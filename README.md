@@ -1249,9 +1249,10 @@ func TestMain(m *testing.M) {
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed. A test in `internal/app` reads the operations
-from the spec instead of listing routes: every POST, PUT, PATCH and DELETE
-answers `403 cross_origin_request` to a cross-site request.
+can't drift apart unnoticed. A test in
+`internal/app/handler_integration_test.go` reads the operations from the spec
+instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
+and DELETE answers `403 cross_origin_request` to a cross-site request.
 
 #### Frontend unit tests
 
