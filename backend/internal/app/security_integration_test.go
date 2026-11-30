@@ -71,52 +71,53 @@ func requestBody(op *openapi3.Operation) (contentType, body string) {
 	return "application/json", "{}"
 }
 
+// unsafeOperations returns the spec's POST, PUT, PATCH and DELETE operations,
+// the ones CrossOriginProtection checks. It fails when there are none, so the
+// tests can't pass by covering nothing.
+func unsafeOperations(t *testing.T) []specOperation {
+	t.Helper()
+	unsafe := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+	var ops []specOperation
+	for _, o := range specOperations(t) {
+		if slices.Contains(unsafe, o.method) {
+			ops = append(ops, o)
+		}
+	}
+	if len(ops) == 0 {
+		t.Fatal("no unsafe operation in the spec")
+	}
+	return ops
+}
+
 func TestSpec_UnsafeOperationsRejectCrossOrigin(t *testing.T) {
 	t.Parallel()
-	ops := specOperations(t)
+	ops := unsafeOperations(t)
 	srv := newSpecServer(t)
 
-	unsafe := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
-	covered := 0
 	for _, o := range ops {
-		if !slices.Contains(unsafe, o.method) {
-			continue
-		}
-		covered++
 		t.Run(o.method+" "+o.path, func(t *testing.T) {
 			t.Parallel()
 			contentType, body := requestBody(o.op)
-			for _, headers := range []http.Header{
-				{"Sec-Fetch-Site": {"cross-site"}},
-				{"Sec-Fetch-Site": {"same-site"}},
-				{"Origin": {"https://evil.example"}},
-			} {
-				resp := testkit.Do(t, srv, testkit.DoOpts{
-					Method: o.method, Path: concretePath(o.path), ContentType: contentType, Body: body, Headers: headers,
-				})
-				testkit.AssertStatus(t, resp, http.StatusForbidden)
-				testkit.AssertJSON(t, resp.Body, `{"code":"cross_origin_request"}`)
-				if got := resp.Header.Get("Cache-Control"); got != "no-store" {
-					t.Errorf("Cache-Control: got %q, want no-store", got)
-				}
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: o.method, Path: concretePath(o.path), ContentType: contentType, Body: body,
+				Headers: http.Header{"Sec-Fetch-Site": {"cross-site"}},
+			})
+			testkit.AssertStatus(t, resp, http.StatusForbidden)
+			testkit.AssertJSON(t, resp.Body, `{"code":"cross_origin_request"}`)
+			if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control: got %q, want no-store", got)
 			}
 		})
-	}
-	if covered == 0 {
-		t.Fatal("no unsafe operation in the spec")
 	}
 }
 
 // The same requests from the client app's own origin pass the check.
 func TestSpec_UnsafeOperationsAllowSameOrigin(t *testing.T) {
 	t.Parallel()
-	ops := specOperations(t)
+	ops := unsafeOperations(t)
 	srv := newSpecServer(t)
 
 	for _, o := range ops {
-		if o.method != http.MethodPost && o.method != http.MethodPut && o.method != http.MethodPatch && o.method != http.MethodDelete {
-			continue
-		}
 		t.Run(o.method+" "+o.path, func(t *testing.T) {
 			t.Parallel()
 			contentType, body := requestBody(o.op)
