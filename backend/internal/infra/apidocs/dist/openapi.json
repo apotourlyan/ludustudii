@@ -100,7 +100,7 @@
             }
           }
         },
-        "description": "The new account's email and password. The email is normalized to NFC,\ntrimmed and lowercased; the password is kept exactly as sent. Omitted or\nnull fields are treated as empty and fail validation.\nUnknown JSON properties are rejected with bind_error.\n",
+        "description": "The new account's email and password. The email is normalized to NFC,\ntrimmed and lowercased; the password is normalized to NFC but never\ntrimmed. Omitted or null fields are treated as empty and fail validation.\nUnknown JSON properties are rejected with bind_error.\n",
         "required": true
       }
     },
@@ -324,6 +324,10 @@
                     {
                       "code": "invalid_format",
                       "field": "email"
+                    },
+                    {
+                      "code": "min_length",
+                      "field": "password"
                     }
                   ]
                 }
@@ -334,7 +338,7 @@
             }
           }
         },
-        "description": "Malformed JSON, incompatible JSON types and unknown fields return\nbind_error. Empty bodies and invalid field values return\nvalidation_error: email reports required, max_length, invalid_format or\ntaken (an account has the email); password reports required.\n",
+        "description": "Malformed JSON, incompatible JSON types and unknown fields return\nbind_error. Empty bodies and invalid field values return\nvalidation_error: email reports required, max_length, invalid_format or\ntaken (an account has the email); password reports required,\ninvalid_characters, min_length or max_length.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -583,13 +587,15 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required (password). Query parameters report invalid_integer or out_of_range\n(limit) and invalid_cursor (cursor). Path IDs report invalid_uuid7\n(id). untrimmed and not_normalized are reserved: fields are\ncanonicalized before validation, so these codes are not currently\nreturned.\n",
+            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required, invalid_characters, min_length or max_length\n(password). Query parameters report invalid_integer or out_of_range\n(limit) and invalid_cursor (cursor). Path IDs report invalid_uuid7\n(id). untrimmed and not_normalized are reserved: fields are\ncanonicalized before validation, so these codes are not currently\nreturned.\n",
             "enum": [
               "invalid_uuid7",
               "invalid_cursor",
               "required",
+              "min_length",
               "max_length",
               "invalid_format",
+              "invalid_characters",
               "taken",
               "untrimmed",
               "not_normalized",
@@ -710,7 +716,7 @@
       },
       "RegisterRequest": {
         "additionalProperties": false,
-        "description": "Length constraints apply to the canonical form of the email, counted in\nUnicode code points: NFC, trimmed and lowercased. Clients should\nvalidate that form; the server canonicalizes before validating. The\npassword is kept exactly as sent. Field errors: email reports required,\nmax_length, invalid_format or taken; password reports required.\n",
+        "description": "Length constraints apply to the canonical form of each field, counted in\nUnicode code points: the email NFC, trimmed and lowercased, the password\nNFC only. Clients should validate that form; the server canonicalizes\nbefore validating. Field errors: email reports required, max_length,\ninvalid_format or taken; password reports required, invalid_characters\n(a control character or U+FFFD), min_length or max_length.\n",
         "properties": {
           "email": {
             "description": "One @ with text on both sides. Must not belong to an account.",
@@ -720,9 +726,11 @@
             "type": "string"
           },
           "password": {
-            "description": "Kept exactly as sent.",
+            "description": "Any printable characters, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.",
             "example": "correct horse battery staple",
             "format": "password",
+            "maxLength": 128,
+            "minLength": 15,
             "type": "string"
           }
         },
@@ -758,7 +766,7 @@
     }
   },
   "info": {
-    "description": "Backend API for accounts and learning cards. No authentication is\nrequired.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. No /api response may be cached: every one\ncarries Cache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nkept exactly as sent. Length limits count Unicode code points after this\nsanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB). Oversized bodies\nreturn 413 with code payload_too_large, whether the size is declared in\nContent-Length or only discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api and unknown /api/* paths return 404\nwith code not_found. Unsupported methods on the collection return 405\nwith code method_not_allowed and Allow: GET, HEAD, POST; unsupported methods\non an individual card return 405 with Allow: DELETE, GET, HEAD, PUT.\nDeeper paths below a card return 404.\n",
+    "description": "Backend API for accounts and learning cards. No authentication is\nrequired.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. No /api response may be cached: every one\ncarries Cache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB). Oversized bodies\nreturn 413 with code payload_too_large, whether the size is declared in\nContent-Length or only discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api and unknown /api/* paths return 404\nwith code not_found. Unsupported methods on the collection return 405\nwith code method_not_allowed and Allow: GET, HEAD, POST; unsupported methods\non an individual card return 405 with Allow: DELETE, GET, HEAD, PUT.\nDeeper paths below a card return 404.\n",
     "license": {
       "name": "MIT",
       "url": "https://opensource.org/licenses/MIT"

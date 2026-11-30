@@ -205,14 +205,15 @@ export interface components {
             /**
              * @description Card fields (title, description) report required or max_length.
              *     Registration reports required, max_length, invalid_format or taken
-             *     (email) and required (password). Query parameters report invalid_integer or out_of_range
+             *     (email) and required, invalid_characters, min_length or max_length
+             *     (password). Query parameters report invalid_integer or out_of_range
              *     (limit) and invalid_cursor (cursor). Path IDs report invalid_uuid7
              *     (id). untrimmed and not_normalized are reserved: fields are
              *     canonicalized before validation, so these codes are not currently
              *     returned.
              * @enum {string}
              */
-            code: "invalid_uuid7" | "invalid_cursor" | "required" | "max_length" | "invalid_format" | "taken" | "untrimmed" | "not_normalized" | "invalid_integer" | "out_of_range";
+            code: "invalid_uuid7" | "invalid_cursor" | "required" | "min_length" | "max_length" | "invalid_format" | "invalid_characters" | "taken" | "untrimmed" | "not_normalized" | "invalid_integer" | "out_of_range";
             /** @example title */
             field: string;
         };
@@ -270,11 +271,12 @@ export interface components {
             status: "ok" | "unavailable";
         };
         /**
-         * @description Length constraints apply to the canonical form of the email, counted in
-         *     Unicode code points: NFC, trimmed and lowercased. Clients should
-         *     validate that form; the server canonicalizes before validating. The
-         *     password is kept exactly as sent. Field errors: email reports required,
-         *     max_length, invalid_format or taken; password reports required.
+         * @description Length constraints apply to the canonical form of each field, counted in
+         *     Unicode code points: the email NFC, trimmed and lowercased, the password
+         *     NFC only. Clients should validate that form; the server canonicalizes
+         *     before validating. Field errors: email reports required, max_length,
+         *     invalid_format or taken; password reports required, invalid_characters
+         *     (a control character or U+FFFD), min_length or max_length.
          */
         RegisterRequest: {
             /**
@@ -284,7 +286,7 @@ export interface components {
             email: string;
             /**
              * Format: password
-             * @description Kept exactly as sent.
+             * @description Any printable characters, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
              * @example correct horse battery staple
              */
             password: string;
@@ -447,7 +449,8 @@ export interface components {
          * @description Malformed JSON, incompatible JSON types and unknown fields return
          *     bind_error. Empty bodies and invalid field values return
          *     validation_error: email reports required, max_length, invalid_format or
-         *     taken (an account has the email); password reports required.
+         *     taken (an account has the email); password reports required,
+         *     invalid_characters, min_length or max_length.
          */
         InvalidRegistrationInput: {
             headers: {
@@ -609,8 +612,8 @@ export interface components {
         };
         /**
          * @description The new account's email and password. The email is normalized to NFC,
-         *     trimmed and lowercased; the password is kept exactly as sent. Omitted or
-         *     null fields are treated as empty and fail validation.
+         *     trimmed and lowercased; the password is normalized to NFC but never
+         *     trimmed. Omitted or null fields are treated as empty and fail validation.
          *     Unknown JSON properties are rejected with bind_error.
          */
         RegisterRequest: {

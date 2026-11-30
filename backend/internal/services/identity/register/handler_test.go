@@ -188,7 +188,7 @@ func TestHandler_Success(t *testing.T) {
 }
 
 // NewHandler wires the real binding, canonicalization and validation: the
-// email is stored canonical and the password hashed exactly as sent.
+// email is stored canonical and the password hashed as typed apart from NFC.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -214,7 +214,7 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "  Cafe\u0301 au lait, no sugar  "; hashed != want {
+	if want := "  Café au lait, no sugar  "; hashed != want {
 		t.Errorf("hashed password: got %q, want %q", hashed, want)
 	}
 	if want := (createParams{Email: "rené@example.com", PasswordHash: "$argon2id$hash"}); stored != want {
@@ -245,6 +245,11 @@ func TestValidate(t *testing.T) {
 	}{
 		{name: "valid", req: request{Email: "a@b", Password: "correct horse battery"}},
 		{name: "empty", req: request{}, wantErrs: []fieldErr{{"email", validator.CodeRequired}, {"password", validator.CodeRequired}}},
+		{
+			name:     "both invalid",
+			req:      request{Email: "nope", Password: "short"},
+			wantErrs: []fieldErr{{"email", domain.CodeInvalidFormat}, {"password", validator.CodeMinLength}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

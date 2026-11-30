@@ -4,25 +4,33 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"golang.org/x/text/unicode/norm"
 )
 
-// EmailMaxLength is the longest address SMTP carries, in code points.
-const EmailMaxLength = 254
+// Length limits in code points. EmailMaxLength is the longest address SMTP
+// carries; the password limits bound what a new password may be.
+const (
+	EmailMaxLength    = 254
+	PasswordMinLength = 15
+	PasswordMaxLength = 128
+)
 
 // Field error codes of the identity endpoints.
 const (
-	CodeInvalidFormat = "invalid_format"
-	CodeTaken         = "taken"
+	CodeInvalidFormat     = "invalid_format"
+	CodeInvalidCharacters = "invalid_characters"
+	CodeTaken             = "taken"
 )
 
 // Errors wrapped by the identity field errors.
 var (
-	ErrInvalidFormat = errors.New("is not in a valid format")
-	ErrNotLowercase  = errors.New("is not lowercase")
+	ErrInvalidFormat     = errors.New("is not in a valid format")
+	ErrInvalidCharacters = errors.New("contains characters that are not allowed")
+	ErrNotLowercase      = errors.New("is not lowercase")
 )
 
 // CanonicalEmail returns the form an email is stored and compared in: NFC,
@@ -30,6 +38,12 @@ var (
 func CanonicalEmail(val string) string {
 	// Lowercasing can leave a string outside NFC, so it is normalized again.
 	return norm.NFC.String(strings.ToLower(sanitizer.String(val)))
+}
+
+// CanonicalPassword returns a password as it is hashed: in NFC, so the same
+// characters typed on two devices match, but never trimmed.
+func CanonicalPassword(val string) string {
+	return sanitizer.Normalize(val)
 }
 
 // ValidateEmail checks an email for a new account: canonical (see
@@ -62,9 +76,34 @@ func ValidateEmail(val string) error {
 	return nil
 }
 
-// ValidatePassword checks a new password, which is kept exactly as sent: it
-// must not be empty. It returns the failed check as a *validator.FieldError
-// for the "password" field.
+// ValidatePassword checks a new password: in NFC, not empty, without
+// control characters (Unicode category Cc) or U+FFFD, and from
+// PasswordMinLength to PasswordMaxLength code points. Spaces, at the ends
+// too, are allowed. It returns the first failed check as a
+// *validator.FieldError for the "password" field.
 func ValidatePassword(val string) error {
-	return validator.Required("password", val)
+	const field = "password"
+	if err := validator.Normalized(field, val); err != nil {
+		return err
+	}
+	if err := validator.Required(field, val); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(val, disallowedInPassword) {
+		return validator.NewFieldError(field, CodeInvalidCharacters,
+			fmt.Errorf("%q: %w", field, ErrInvalidCharacters))
+	}
+	if err := validator.MinLength(field, val, PasswordMinLength); err != nil {
+		return err
+	}
+	if err := validator.MaxLength(field, val, PasswordMaxLength); err != nil {
+		return err
+	}
+	return nil
+}
+
+// disallowedInPassword reports control characters and U+FFFD, which stands in
+// for invalid UTF-8.
+func disallowedInPassword(r rune) bool {
+	return unicode.Is(unicode.Cc, r) || r == unicode.ReplacementChar
 }

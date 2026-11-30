@@ -17,8 +17,8 @@ RegisterRequest:
   required: true
   description: |
     The new account's email and password. The email is normalized to NFC,
-    trimmed and lowercased; the password is kept exactly as sent. Omitted or
-    null fields are treated as empty and fail validation.
+    trimmed and lowercased; the password is normalized to NFC but never
+    trimmed. Omitted or null fields are treated as empty and fail validation.
     Unknown JSON properties are rejected with bind_error.
   content:
     application/json:

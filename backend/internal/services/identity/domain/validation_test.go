@@ -27,6 +27,20 @@ func TestCanonicalEmail(t *testing.T) {
 	}
 }
 
+func TestCanonicalPassword(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ in, want string }{
+		{"  spaces stay  ", "  spaces stay  "},
+		{"Cafe\u0301 Cafe\u0301 Cafe\u0301", "Café Café Café"},
+		{"MixedCase", "MixedCase"},
+	} {
+		if got := CanonicalPassword(tt.in); got != tt.want {
+			t.Errorf("CanonicalPassword(%q): got %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
 type validation struct {
 	name     string
 	val      string
@@ -90,7 +104,22 @@ func TestValidatePassword(t *testing.T) {
 	t.Parallel()
 
 	checkValidation(t, "password", ValidatePassword, []validation{
+		{name: "at min length", val: strings.Repeat("a", PasswordMinLength)},
+		{name: "at max length", val: strings.Repeat("a", PasswordMaxLength)},
+		{name: "at max length in runes", val: strings.Repeat("\U0001F600", PasswordMaxLength)},
 		{name: "spaces at the ends", val: "  correct horse battery  "},
+		{name: "only spaces", val: strings.Repeat(" ", PasswordMinLength)},
+		{name: "non-breaking and other spaces", val: "pass\u00A0word\u2003is long enough"},
+		{name: "printable symbols", val: `!"#$%&'()*+,-./:;<=>?@[\]^_{|}~`},
+		{name: "not NFC", val: "Cafe\u0301 is a long password", wantCode: validator.CodeNormalized},
 		{name: "empty", val: "", wantCode: validator.CodeRequired},
+		{name: "tab", val: "correct\thorse battery", wantCode: CodeInvalidCharacters, wantErr: ErrInvalidCharacters},
+		{name: "DEL", val: "correct horse\x7fbattery", wantCode: CodeInvalidCharacters},
+		{name: "C1 control", val: "correct horse\u0085battery", wantCode: CodeInvalidCharacters},
+		{name: "replacement character", val: "correct horse\uFFFDbattery", wantCode: CodeInvalidCharacters},
+		{name: "characters checked before length", val: "\x00", wantCode: CodeInvalidCharacters},
+		{name: "under min length", val: strings.Repeat("a", PasswordMinLength-1), wantCode: validator.CodeMinLength},
+		{name: "under min length in runes", val: strings.Repeat("é", PasswordMinLength-1), wantCode: validator.CodeMinLength},
+		{name: "over max length", val: strings.Repeat("a", PasswordMaxLength+1), wantCode: validator.CodeMaxLength},
 	})
 }

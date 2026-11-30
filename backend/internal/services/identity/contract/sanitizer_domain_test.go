@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -46,6 +47,39 @@ func FuzzValidateCanonicalEmail(f *testing.F) {
 			wantCode = domain.CodeInvalidFormat
 		}
 		checkCode(t, "email", domain.ValidateEmail(out), wantCode, in, out)
+	})
+}
+
+func FuzzValidateCanonicalPassword(f *testing.F) {
+	f.Add("")
+	f.Add("correct horse battery staple")
+	f.Add("  spaces at both ends  ")
+	f.Add("Cafe\u0301 Cafe\u0301 Cafe\u0301 Cafe\u0301")
+	f.Add("tab\there and long enough")
+	f.Add("invalid \xff UTF-8, long enough")
+	f.Add(strings.Repeat("é", 128))
+	f.Add(strings.Repeat("e\u0301", 128)) // 256 code points before NFC, 128 after
+	f.Add(strings.Repeat("a", 129))
+	f.Fuzz(func(t *testing.T, in string) {
+		in = strings.ToValidUTF8(in, "\uFFFD")
+		out := domain.CanonicalPassword(in)
+		if again := domain.CanonicalPassword(out); again != out {
+			t.Fatalf("not idempotent: %q -> %q -> %q", in, out, again)
+		}
+
+		var wantCode string
+		n := utf8.RuneCountInString(out)
+		switch {
+		case out == "":
+			wantCode = validator.CodeRequired
+		case strings.ContainsFunc(out, func(r rune) bool { return unicode.Is(unicode.Cc, r) || r == utf8.RuneError }):
+			wantCode = domain.CodeInvalidCharacters
+		case n < domain.PasswordMinLength:
+			wantCode = validator.CodeMinLength
+		case n > domain.PasswordMaxLength:
+			wantCode = validator.CodeMaxLength
+		}
+		checkCode(t, "password", domain.ValidatePassword(out), wantCode, in, out)
 	})
 }
 

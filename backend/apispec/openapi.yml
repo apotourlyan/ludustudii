@@ -20,8 +20,8 @@ info:
     nonempty body return 415 with code unsupported_media_type. Titles,
     descriptions and emails are normalized to Unicode NFC and trimmed
     before validation and storage, and emails are lowercased; passwords are
-    kept exactly as sent. Length limits count Unicode code points after this
-    sanitization.
+    normalized to NFC but never trimmed. Length limits count Unicode code
+    points after this sanitization.
 
     Request bodies are limited to 1,048,576 bytes (1 MiB). Oversized bodies
     return 413 with code payload_too_large, whether the size is declared in

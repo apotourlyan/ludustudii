@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,6 +87,11 @@ func TestRegister_FieldErrors(t *testing.T) {
 		{"email with two @", credentials("a@b@c", pw), `[{"field":"email","code":"invalid_format"}]`},
 		{"email too long", credentials(strings.Repeat("a", 253)+"@b", pw), `[{"field":"email","code":"max_length"}]`},
 		{"password required", credentials("a@b", ""), `[{"field":"password","code":"required"}]`},
+		{"password too short", credentials("a@b", strings.Repeat("a", 14)), `[{"field":"password","code":"min_length"}]`},
+		{"password too long", credentials("a@b", strings.Repeat("a", 129)), `[{"field":"password","code":"max_length"}]`},
+		{"password with a tab", credentials("a@b", "correct\thorse battery"), `[{"field":"password","code":"invalid_characters"}]`},
+		// A raw 0xFF byte, which JSON decoding turns into U+FFFD.
+		{"password with invalid UTF-8", "{\"email\":\"a@b\",\"password\":\"correct horse \xff battery\"}", `[{"field":"password","code":"invalid_characters"}]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -93,6 +99,14 @@ func TestRegister_FieldErrors(t *testing.T) {
 			assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":`+tt.want+`}`)
 		})
 	}
+
+	t.Run("password at its limits, spaces kept", func(t *testing.T) {
+		t.Parallel()
+		for i, pw := range []string{strings.Repeat(" ", 15), strings.Repeat("\U0001F600", 128)} {
+			resp := register(t, srv, credentials("limits-"+strconv.Itoa(i)+"@example.com", pw))
+			testkit.AssertStatus(t, resp, http.StatusCreated)
+		}
+	})
 
 	t.Run("unknown field", func(t *testing.T) {
 		t.Parallel()

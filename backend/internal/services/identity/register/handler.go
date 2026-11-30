@@ -48,7 +48,7 @@ func NewHandler(s creator, h hasher) *Handler {
 	}
 }
 
-// Handle registers a user: it sanitizes and validates the JSON email and
+// Handle registers a user: it canonicalizes and validates the JSON email and
 // password (400 for invalid ones, including an email that has an account),
 // stores the user with its password hash and responds 201 with the user in
 // the body and the current user's URL in the Location header. An oversized
@@ -93,7 +93,7 @@ func validate(req request) error {
 	)
 }
 
-// sanitize canonicalizes the email. The password is kept exactly as sent.
 func sanitize(req *request) {
 	req.Email = domain.CanonicalEmail(req.Email)
+	req.Password = domain.CanonicalPassword(req.Password)
 }
