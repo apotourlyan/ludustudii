@@ -41,8 +41,12 @@ backend/
     │   ├── router/        # shared HTTP front: root mux, middleware chain, central error handler
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
-    ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile, httpkit
+    ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
+    │                      # httpkit, password (argon2id)
     ├── services/
+    │   ├── identity/      # accounts: one subpackage per endpoint
+    │   │   ├── domain/    # shared rules, limits and configuration
+    │   │   └── register/  # handler.go + store.go
     │   └── lcards/        # learning cards: one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -61,6 +65,9 @@ Stores contain no inline SQL strings. Package boundaries are enforced by `depgua
 
 - `kit` must not import `infra`, `services` or `app`.
 - `services` must not import `infra` or `app`.
+- A service must not import another service, including from its tests
+  ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
+- Only `kit/password` imports `golang.org/x/crypto`.
 - `app/router` and `app/server` must not import the rest of `app`, `services`,
   any surface (`health`, `spa`, `apidocs`) or `rdb`, including from their tests.
 - The surfaces (`app/api`, `health`, `spa`, `apidocs`) must not import the rest
@@ -75,7 +82,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, `identity.Config` |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -87,10 +94,11 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database. `newHandler` (`internal/app/handler.go`) builds the
-surfaces and mounts them, and `server.Run` owns the process lifecycle:
-serving, draining and graceful shutdown. Tests compose only the surfaces they
-need. Service API tests mount the API surface alone, for example. A future
+reference and the database, and takes the identity service's part of the
+configuration (`identity.Config`) for the API surface. `newHandler`
+(`internal/app/handler.go`) builds the surfaces and mounts them, and
+`server.Run` owns the process lifecycle: serving, draining and graceful
+shutdown. Tests compose only the surfaces they need. Service API tests mount the API surface alone, for example. A future
 binary that serves a subset of the surfaces needs a new composition root, not
 changes to the surfaces ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
 
@@ -149,6 +157,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
+| `POST` | `/api/users` | Register | `201` + `Location` header |
 | `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/lcards/{id}` | Get a card | `200` |
@@ -170,7 +179,9 @@ is the source of truth; the notes below summarize it.
   body with either timestamp gets `400 bind_error`, like any unknown field.
 - **Input** strings are normalized to Unicode NFC and trimmed before
   validation. Title is 1–200 and description 1–2000 code points; the database
-  enforces the same limits with `CHECK` constraints.
+  enforces the same limits with `CHECK` constraints. Emails are also
+  lowercased; passwords are normalized to NFC but never trimmed
+  ([Accounts](#accounts)).
 - **IDs** are hyphenated UUIDv7, accepted in any letter case.
 - **Concurrency**: the last write wins
   ([ADR 0039](docs/adr/0039-last-write-wins-for-user-edited-resources.md)).
@@ -211,9 +222,12 @@ is the source of truth; the notes below summarize it.
   | `unsupported_media_type` | 415 | Body is not `application/json` |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
 
-  Field error codes: `required`, `max_length`, `untrimmed`, `not_normalized`,
-  `invalid_integer`, `out_of_range`, `invalid_uuid7` (invalid path ID),
-  `invalid_cursor` (invalid pagination token).
+  Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
+  `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
+  (invalid path ID), `invalid_cursor` (invalid pagination token),
+  `invalid_format` (an email without exactly one `@` with text on both
+  sides), `invalid_characters` (a password with a control character or
+  U+FFFD), `taken` (an email that has an account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
   `Origin` against `Host`) with `403 cross_origin_request`. Requests without
@@ -223,6 +237,20 @@ is the source of truth; the notes below summarize it.
   depends on who asks. The API surface sets it in one place; a `413` that
   the shared front sends for a declared oversized body, before the API sees
   the request, is the exception.
+
+#### Accounts
+
+The `identity` service owns accounts
+([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). Registration answers
+with the user and `Location: /api/users/me`; it sets no cookie yet, and the
+learning cards don't require an account.
+
+- **The email** is the login name, stored NFC, trimmed and lowercased under a
+  unique constraint, at most 254 code points, with one `@` and text on both
+  sides. It isn't verified.
+- **Passwords** are 15–128 code points, any printable characters, spaces
+  included. They are normalized to NFC, never trimmed, and stored as argon2id
+  hashes in the PHC format, with a random salt per password.
 
 ### Probes
 
@@ -292,10 +320,18 @@ required ones.
 | `APP_API_DOCS` | `false` | Serve the API reference at `/docs` (`make dev` sets `true`) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
+| `AUTH_ARGON2_MEMORY` | `19456` | argon2id memory in KiB, from 8 per lane to 4194304 |
+| `AUTH_ARGON2_ITERATIONS` | `2` | argon2id iterations, 1–1024 |
+| `AUTH_ARGON2_PARALLELISM` | `1` | argon2id lanes, 1–255 |
+| `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
+| `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
-Durations use Go's `time.ParseDuration` syntax. The connection string is
-logged at startup with its password redacted.
+Durations use Go's `time.ParseDuration` syntax. The `AUTH_ARGON2_` defaults
+are production values; the devcontainer, the end-to-end tests
+(`frontend/playwright.e2e.config.ts`) and `testkit` (`testkit.IdentityConfig`)
+set cheap hashing. The connection string is logged at startup with its
+password redacted.
 
 ## Client app
 
@@ -1249,7 +1285,8 @@ func TestMain(m *testing.M) {
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed. A test in
+can't drift apart unnoticed. `testkit.IdentityConfig` is the identity
+configuration for tests, with cheap hashing. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
 and DELETE answers `403 cross_origin_request` to a cross-site request.
