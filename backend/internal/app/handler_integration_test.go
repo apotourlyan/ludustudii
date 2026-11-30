@@ -449,7 +449,7 @@ func requestBody(op *openapi3.Operation) (contentType, body string) {
 	return "application/json", "{}"
 }
 
-func TestAPI_EveryUnsafeOperationRejectsCrossOrigin(t *testing.T) {
+func TestHandler_EveryUnsafeAPIOperationRejectsCrossOrigin(t *testing.T) {
 	t.Parallel()
 	ops := testkit.UnsafeOperations(t)
 	srv := newAPIServer(t)
@@ -472,7 +472,7 @@ func TestAPI_EveryUnsafeOperationRejectsCrossOrigin(t *testing.T) {
 }
 
 // The same requests from the client app's own origin pass the check.
-func TestAPI_EveryUnsafeOperationAllowsSameOrigin(t *testing.T) {
+func TestHandler_EveryUnsafeAPIOperationAllowsSameOrigin(t *testing.T) {
 	t.Parallel()
 	ops := testkit.UnsafeOperations(t)
 	srv := newAPIServer(t)
