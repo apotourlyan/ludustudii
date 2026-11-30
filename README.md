@@ -978,7 +978,7 @@ serve targets that share its logic: `scripts/be-test.sh` runs both
   `$(MAKE_COMMAND)`. Make runs any recipe line that names `$(MAKE)` even
   under `make -n`, so with `$(MAKE)` a dry run would run the script.
 
-`make scripts-lint`, part of `make check`, runs ShellCheck over `scripts/`.
+`make scripts-lint`, part of `make check`, runs ShellCheck over `scripts/` and fails if a tracked `*.sh` file isn't `100755` in git.
 
 ### Running without the backend
 
