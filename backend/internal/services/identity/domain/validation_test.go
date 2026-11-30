@@ -4,10 +4,28 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
+
+func TestCanonicalEmail(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ in, want string }{
+		{"armen@example.com", "armen@example.com"},
+		{"  Armen@Example.COM \n", "armen@example.com"},
+		{"RenÉ@example.com", "rené@example.com"},
+		{"Rene\u0301@example.com", "rené@example.com"}, // decomposed é
+		{"RENE\u0301@EXAMPLE.COM", "rené@example.com"}, // decomposed É, lowercased then composed
+		{"\u00A0x@y\u2003", "x@y"},
+	} {
+		if got := CanonicalEmail(tt.in); got != tt.want {
+			t.Errorf("CanonicalEmail(%q): got %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
 
 type validation struct {
 	name     string
@@ -46,11 +64,25 @@ func checkValidation(t *testing.T, field string, validate func(string) error, te
 func TestValidateEmail(t *testing.T) {
 	t.Parallel()
 
+	local := strings.Repeat("a", EmailMaxLength-len("@b"))
 	checkValidation(t, "email", ValidateEmail, []validation{
 		{name: "simple", val: "armen@example.com"},
+		{name: "shortest", val: "a@b"},
+		{name: "no dot in domain", val: "armen@localhost"},
+		{name: "non-ASCII", val: "rené@examplé.com"},
+		{name: "spaces inside", val: "a b@c d"},
+		{name: "at max length", val: local + "@b"},
+		{name: "at max length in runes", val: strings.Repeat("é", EmailMaxLength-2) + "@b"},
 		{name: "untrimmed", val: " a@b", wantCode: validator.CodeUntrimmed},
-		{name: "not NFC", val: "rené@b", wantCode: validator.CodeNormalized},
+		{name: "not NFC", val: "rene\u0301@b", wantCode: validator.CodeNormalized},
+		{name: "uppercase", val: "Armen@example.com", wantCode: validator.CodeNormalized, wantErr: ErrNotLowercase},
 		{name: "empty", val: "", wantCode: validator.CodeRequired},
+		{name: "over max length", val: "a" + local + "@b", wantCode: validator.CodeMaxLength},
+		{name: "no @", val: "armen.example.com", wantCode: CodeInvalidFormat, wantErr: ErrInvalidFormat},
+		{name: "two @", val: "a@b@c", wantCode: CodeInvalidFormat},
+		{name: "nothing before @", val: "@example.com", wantCode: CodeInvalidFormat},
+		{name: "nothing after @", val: "armen@", wantCode: CodeInvalidFormat},
+		{name: "only @", val: "@", wantCode: CodeInvalidFormat},
 	})
 }
 

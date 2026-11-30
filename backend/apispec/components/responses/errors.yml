@@ -93,8 +93,8 @@ InvalidRegistrationInput:
   description: |
     Malformed JSON, incompatible JSON types and unknown fields return
     bind_error. Empty bodies and invalid field values return
-    validation_error: email reports required or taken (an account has the
-    email); password reports required.
+    validation_error: email reports required, max_length, invalid_format or
+    taken (an account has the email); password reports required.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
@@ -119,9 +119,7 @@ InvalidRegistrationInput:
             code: validation_error
             errors:
               - field: email
-                code: required
-              - field: password
-                code: required
+                code: invalid_format
 NotFound:
   description: No card exists with this ID.
   headers:

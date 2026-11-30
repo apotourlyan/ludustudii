@@ -187,8 +187,8 @@ func TestHandler_Success(t *testing.T) {
 	}
 }
 
-// NewHandler wires the real binding, sanitizing and validation: the email is
-// stored trimmed and NFC, and the password hashed exactly as sent.
+// NewHandler wires the real binding, canonicalization and validation: the
+// email is stored canonical and the password hashed exactly as sent.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -217,10 +217,10 @@ func TestHandler_Wiring(t *testing.T) {
 	if want := "  Cafe\u0301 au lait, no sugar  "; hashed != want {
 		t.Errorf("hashed password: got %q, want %q", hashed, want)
 	}
-	if want := (createParams{Email: "René@Example.COM", PasswordHash: "$argon2id$hash"}); stored != want {
+	if want := (createParams{Email: "rené@example.com", PasswordHash: "$argon2id$hash"}); stored != want {
 		t.Errorf("stored: got %+q, want %+q", stored, want)
 	}
-	assertResponse(t, rec.Body.Bytes(), response{ID: userID, Email: "René@Example.COM"})
+	assertResponse(t, rec.Body.Bytes(), response{ID: userID, Email: "rené@example.com"})
 }
 
 func assertResponse(t *testing.T, body []byte, want response) {

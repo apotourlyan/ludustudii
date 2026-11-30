@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
@@ -66,8 +67,8 @@ func TestRegister(t *testing.T) {
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
 		t.Fatal(err)
 	}
-	if user.Email != "Armen@Example.COM" {
-		t.Errorf("email: got %q, want it trimmed", user.Email)
+	if user.Email != "armen@example.com" {
+		t.Errorf("email: got %q, want it canonical", user.Email)
 	}
 }
 
@@ -81,6 +82,9 @@ func TestRegister_FieldErrors(t *testing.T) {
 	}{
 		{"empty body", ``, `[{"field":"email","code":"required"},{"field":"password","code":"required"}]`},
 		{"email required", credentials("   ", pw), `[{"field":"email","code":"required"}]`},
+		{"email without @", credentials("armen.example.com", pw), `[{"field":"email","code":"invalid_format"}]`},
+		{"email with two @", credentials("a@b@c", pw), `[{"field":"email","code":"invalid_format"}]`},
+		{"email too long", credentials(strings.Repeat("a", 253)+"@b", pw), `[{"field":"email","code":"max_length"}]`},
 		{"password required", credentials("a@b", ""), `[{"field":"password","code":"required"}]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,14 +107,14 @@ func TestRegister_FieldErrors(t *testing.T) {
 	})
 }
 
-// An email is taken whatever white space surrounds it, since it is stored
-// trimmed.
+// An email is taken whatever its case or Unicode form, since it is stored
+// canonical.
 func TestRegister_Taken(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t)
 
-	testkit.AssertStatus(t, register(t, srv, credentials("armen@example.com", "correct horse battery staple")), http.StatusCreated)
-	for _, email := range []string{" armen@example.com "} {
+	testkit.AssertStatus(t, register(t, srv, credentials("rené@example.com", "correct horse battery staple")), http.StatusCreated)
+	for _, email := range []string{"rené@example.com", " RENÉ@Example.com", "Rene\u0301@EXAMPLE.COM"} {
 		resp := register(t, srv, credentials(email, "another long password"))
 		assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
 	}

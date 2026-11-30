@@ -69,6 +69,16 @@ func TestStore_Create_Taken(t *testing.T) {
 	}
 }
 
+func TestStore_Create_MaxLength(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	email := strings.Repeat("é", domain.EmailMaxLength-2) + "@b"
+	if _, err := NewStore(db).Create(t.Context(), createParams{Email: email, PasswordHash: hash}); err != nil {
+		t.Errorf("email at max length: %v", err)
+	}
+}
+
 // The longest hash kit/password accepts fits, and so does the cap.
 func TestStore_Create_PasswordHashLengths(t *testing.T) {
 	t.Parallel()
@@ -98,6 +108,7 @@ func TestStore_Create_CheckConstraints(t *testing.T) {
 		{"no @", createParams{Email: "example.com", PasswordHash: hash}, "users_email_check"},
 		{"two @", createParams{Email: "a@b@c", PasswordHash: hash}, "users_email_check"},
 		{"nothing before @", createParams{Email: "@b", PasswordHash: hash}, "users_email_check"},
+		{"email over max length", createParams{Email: strings.Repeat("a", domain.EmailMaxLength-1) + "@b", PasswordHash: hash}, "users_email_check"},
 		{"not an argon2id hash", createParams{Email: "a@b", PasswordHash: "plain text"}, "users_password_hash_check"},
 		{"hash over 255 characters", createParams{Email: "a@b", PasswordHash: hash + strings.Repeat("a", 256-len(hash))}, "users_password_hash_check"},
 	} {

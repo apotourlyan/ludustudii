@@ -6,22 +6,29 @@ UserId:
   example: 019a0000-0000-7000-8000-0000000000aa
 Email:
   type: string
+  minLength: 3
+  maxLength: 254
   description: |
-    The account's email, normalized to NFC and trimmed. It is the login
-    name, and it isn't verified.
+    The account's email in canonical form: NFC, trimmed and lowercased, with
+    one @ and text on both sides. Length is counted in code points. It is
+    the login name, and it isn't verified.
   example: armen@example.com
 RegisterRequest:
   type: object
   additionalProperties: false
   description: |
-    The server normalizes the email to NFC and trims it before validating;
-    the password is kept exactly as sent. Field errors: email reports
-    required or taken; password reports required.
+    Length constraints apply to the canonical form of the email, counted in
+    Unicode code points: NFC, trimmed and lowercased. Clients should
+    validate that form; the server canonicalizes before validating. The
+    password is kept exactly as sent. Field errors: email reports required,
+    max_length, invalid_format or taken; password reports required.
   required: [email, password]
   properties:
     email:
       type: string
-      description: Must not belong to an account.
+      minLength: 3
+      maxLength: 254
+      description: One @ with text on both sides. Must not belong to an account.
       example: armen@example.com
     password:
       type: string

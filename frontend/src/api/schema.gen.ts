@@ -189,8 +189,9 @@ export interface components {
             id: components["schemas"]["CardId"];
         };
         /**
-         * @description The account's email, normalized to NFC and trimmed. It is the login
-         *     name, and it isn't verified.
+         * @description The account's email in canonical form: NFC, trimmed and lowercased, with
+         *     one @ and text on both sides. Length is counted in code points. It is
+         *     the login name, and it isn't verified.
          * @example armen@example.com
          */
         Email: string;
@@ -203,15 +204,15 @@ export interface components {
         FieldError: {
             /**
              * @description Card fields (title, description) report required or max_length.
-             *     Registration reports required or taken (email) and required
-             *     (password). Query parameters report invalid_integer or out_of_range
+             *     Registration reports required, max_length, invalid_format or taken
+             *     (email) and required (password). Query parameters report invalid_integer or out_of_range
              *     (limit) and invalid_cursor (cursor). Path IDs report invalid_uuid7
              *     (id). untrimmed and not_normalized are reserved: fields are
              *     canonicalized before validation, so these codes are not currently
              *     returned.
              * @enum {string}
              */
-            code: "invalid_uuid7" | "invalid_cursor" | "required" | "max_length" | "taken" | "untrimmed" | "not_normalized" | "invalid_integer" | "out_of_range";
+            code: "invalid_uuid7" | "invalid_cursor" | "required" | "max_length" | "invalid_format" | "taken" | "untrimmed" | "not_normalized" | "invalid_integer" | "out_of_range";
             /** @example title */
             field: string;
         };
@@ -269,13 +270,15 @@ export interface components {
             status: "ok" | "unavailable";
         };
         /**
-         * @description The server normalizes the email to NFC and trims it before validating;
-         *     the password is kept exactly as sent. Field errors: email reports
-         *     required or taken; password reports required.
+         * @description Length constraints apply to the canonical form of the email, counted in
+         *     Unicode code points: NFC, trimmed and lowercased. Clients should
+         *     validate that form; the server canonicalizes before validating. The
+         *     password is kept exactly as sent. Field errors: email reports required,
+         *     max_length, invalid_format or taken; password reports required.
          */
         RegisterRequest: {
             /**
-             * @description Must not belong to an account.
+             * @description One @ with text on both sides. Must not belong to an account.
              * @example armen@example.com
              */
             email: string;
@@ -443,8 +446,8 @@ export interface components {
         /**
          * @description Malformed JSON, incompatible JSON types and unknown fields return
          *     bind_error. Empty bodies and invalid field values return
-         *     validation_error: email reports required or taken (an account has the
-         *     email); password reports required.
+         *     validation_error: email reports required, max_length, invalid_format or
+         *     taken (an account has the email); password reports required.
          */
         InvalidRegistrationInput: {
             headers: {
@@ -605,9 +608,9 @@ export interface components {
             };
         };
         /**
-         * @description The new account's email and password. The email is normalized to NFC
-         *     and trimmed; the password is kept exactly as sent. Omitted or null
-         *     fields are treated as empty and fail validation.
+         * @description The new account's email and password. The email is normalized to NFC,
+         *     trimmed and lowercased; the password is kept exactly as sent. Omitted or
+         *     null fields are treated as empty and fail validation.
          *     Unknown JSON properties are rejected with bind_error.
          */
         RegisterRequest: {

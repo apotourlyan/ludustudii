@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
@@ -94,8 +93,7 @@ func validate(req request) error {
 	)
 }
 
-// sanitize trims and normalizes the email. The password is kept exactly as
-// sent.
+// sanitize canonicalizes the email. The password is kept exactly as sent.
 func sanitize(req *request) {
-	req.Email = sanitizer.String(req.Email)
+	req.Email = domain.CanonicalEmail(req.Email)
 }
