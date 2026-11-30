@@ -526,7 +526,7 @@ export interface components {
     headers: {
         /** @description The response must not be cached. Every /api response depends on who asks, and probe responses on the moment. */
         CacheControlNoStore: "no-store";
-        /** @description Not required, because the router may reject an oversized body before the API sets it, and a 413 isn't cacheable by default. */
+        /** @description Cache-Control no-store when the API sends the response. The router may send a 413 for an oversized body without it; a 413 isn't cacheable by default. */
         CacheControlNoStoreOptional: "no-store";
         /** @description Valid first incoming X-Request-Id value, or a random base32 ID when missing, empty or invalid. */
         RequestId: string;
