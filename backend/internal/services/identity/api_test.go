@@ -56,7 +56,7 @@ func TestRegister(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t)
 
-	resp := register(t, srv, credentials("  Armen@Example.COM ", "correct horse battery staple"))
+	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
 	if got := resp.Header.Get("Location"); got != "/api/users/me" {
 		t.Errorf("Location: got %q, want /api/users/me", got)
@@ -68,7 +68,7 @@ func TestRegister(t *testing.T) {
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
 		t.Fatal(err)
 	}
-	if user.Email != "armen@example.com" {
+	if user.Email != "user@example.com" {
 		t.Errorf("email: got %q, want it canonical", user.Email)
 	}
 }
@@ -83,7 +83,7 @@ func TestRegister_FieldErrors(t *testing.T) {
 	}{
 		{"empty body", ``, `[{"field":"email","code":"required"},{"field":"password","code":"required"}]`},
 		{"email required", credentials("   ", pw), `[{"field":"email","code":"required"}]`},
-		{"email without @", credentials("armen.example.com", pw), `[{"field":"email","code":"invalid_format"}]`},
+		{"email without @", credentials("user.example.com", pw), `[{"field":"email","code":"invalid_format"}]`},
 		{"email with two @", credentials("a@b@c", pw), `[{"field":"email","code":"invalid_format"}]`},
 		{"email too long", credentials(strings.Repeat("a", 253)+"@b", pw), `[{"field":"email","code":"max_length"}]`},
 		{"password required", credentials("a@b", ""), `[{"field":"password","code":"required"}]`},

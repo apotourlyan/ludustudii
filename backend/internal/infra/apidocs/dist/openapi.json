@@ -92,7 +92,7 @@
         "content": {
           "application/json": {
             "example": {
-              "email": "armen@example.com",
+              "email": "user@example.com",
               "password": "correct horse battery staple"
             },
             "schema": {
@@ -548,7 +548,7 @@
       },
       "Email": {
         "description": "The account's email in canonical form: NFC, trimmed and lowercased, with\none @ and text on both sides. Length is counted in code points. It is\nthe login name, and it isn't verified.\n",
-        "example": "armen@example.com",
+        "example": "user@example.com",
         "maxLength": 254,
         "minLength": 3,
         "type": "string"
@@ -720,7 +720,7 @@
         "properties": {
           "email": {
             "description": "One @ with text on both sides. Must not belong to an account.",
-            "example": "armen@example.com",
+            "example": "user@example.com",
             "maxLength": 254,
             "minLength": 3,
             "type": "string"

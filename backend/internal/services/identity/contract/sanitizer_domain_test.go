@@ -19,8 +19,8 @@ import (
 func FuzzValidateCanonicalEmail(f *testing.F) {
 	f.Add("")
 	f.Add("   ")
-	f.Add("armen@example.com")
-	f.Add("  Armen@Example.COM ")
+	f.Add("user@example.com")
+	f.Add("  User@Example.COM ")
 	f.Add("RENE\u0301@EXAMPLE.COM")
 	f.Add("İstanbul@example.com") // İ lowercases to i + U+0307
 	f.Add("K@example.com")        // Kelvin sign lowercases to k

@@ -25,5 +25,5 @@ RegisterRequest:
       schema:
         $ref: 'schemas/user.yml#/RegisterRequest'
       example:
-        email: armen@example.com
+        email: user@example.com
         password: correct horse battery staple

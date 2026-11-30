@@ -192,7 +192,7 @@ export interface components {
          * @description The account's email in canonical form: NFC, trimmed and lowercased, with
          *     one @ and text on both sides. Length is counted in code points. It is
          *     the login name, and it isn't verified.
-         * @example armen@example.com
+         * @example user@example.com
          */
         Email: string;
         ErrorResponse: {
@@ -281,7 +281,7 @@ export interface components {
         RegisterRequest: {
             /**
              * @description One @ with text on both sides. Must not belong to an account.
-             * @example armen@example.com
+             * @example user@example.com
              */
             email: string;
             /**
@@ -620,7 +620,7 @@ export interface components {
             content: {
                 /**
                  * @example {
-                 *       "email": "armen@example.com",
+                 *       "email": "user@example.com",
                  *       "password": "correct horse battery staple"
                  *     }
                  */

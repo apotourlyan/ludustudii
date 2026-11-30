@@ -163,6 +163,10 @@ Surfaces and startup).
   add a new migration. See [ADR 0017](docs/adr/0017-migration-policy.md).
 - Keep the shared lint rules in `backend/.golangci.yml` intact. Follow
   `README.md` (Linting → Exclusion policy) for one-off exceptions.
+- Examples and test data (spec examples, tests, fuzz seeds, docs) use neutral
+  values such as `user@example.com`, never the maintainer's or another real
+  person's name. Where the reference branch or other existing code has a real
+  name, replace it.
 
 ## Decisions
 
