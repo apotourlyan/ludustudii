@@ -25,9 +25,12 @@ pr-title-check-test:
 
 .PHONY: scripts-lint
 
-## scripts-lint: Lints the shell scripts in scripts/ with ShellCheck
+## scripts-lint: Lints the shell scripts in scripts/ with ShellCheck and fails if a tracked *.sh isn't executable in git
+# The mode check reads the index (git ls-files -s), not the checkout: a clone
+# gets the mode git records, and devcontainer.json runs post-create.sh directly.
 # ShellCheck is pinned in backend/tools/go.mod as a WebAssembly build, which
 # opens only files under its working directory. go tool -n builds it and
 # prints its path, so it runs from the repository root rather than backend/.
 scripts-lint:
+	@git ls-files -s -- '*.sh' | awk '$$1 != "100755" { mode = $$1; sub(/^[^\t]*\t/, ""); print "scripts-lint: " $$0 " is " mode " in git, needs 100755 (git update-index --chmod=+x " $$0 ")"; bad = 1 } END { exit bad }'
 	shellcheck=$$($(GO_TOOL) -n shellcheck) && "$$shellcheck" scripts/*.sh
