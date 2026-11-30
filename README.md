@@ -204,6 +204,7 @@ is the source of truth; the notes below summarize it.
   | --- | --- | --- |
   | `bind_error` | 400 | Body could not be decoded |
   | `validation_error` | 400 | A body field, path parameter or query parameter failed validation |
+  | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
   | `not_found` | 404 | Unknown card or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB |
@@ -213,6 +214,15 @@ is the source of truth; the notes below summarize it.
   Field error codes: `required`, `max_length`, `untrimmed`, `not_normalized`,
   `invalid_integer`, `out_of_range`, `invalid_uuid7` (invalid path ID),
   `invalid_cursor` (invalid pagination token).
+- **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
+  method that a browser sent from another origin (by `Sec-Fetch-Site`, or
+  `Origin` against `Host`) with `403 cross_origin_request`. Requests without
+  either header, such as `curl`'s, pass. The API sends no CORS headers
+  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+- **Caching**: every `/api` response is `Cache-Control: no-store`, since it
+  depends on who asks. The API surface sets it in one place; a `413` that
+  the shared front sends for a declared oversized body, before the API sees
+  the request, is the exception.
 
 ### Probes
 
@@ -1239,7 +1249,10 @@ func TestMain(m *testing.M) {
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed.
+can't drift apart unnoticed. A test in
+`internal/app/handler_integration_test.go` reads the operations from the spec
+instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
+and DELETE answers `403 cross_origin_request` to a cross-site request.
 
 #### Frontend unit tests
 

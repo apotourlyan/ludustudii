@@ -11,6 +11,8 @@ get:
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
       content:
         application/json:
           schema:
@@ -52,8 +54,12 @@ put:
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidReplaceInput'
+    '403':
+      $ref: '../components/responses/errors.yml#/CrossOriginRequest'
     '404':
       $ref: '../components/responses/errors.yml#/NotFound'
     '413':
@@ -72,8 +78,12 @@ delete:
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCardId'
+    '403':
+      $ref: '../components/responses/errors.yml#/CrossOriginRequest'
     '404':
       $ref: '../components/responses/errors.yml#/NotFound'
     '413':

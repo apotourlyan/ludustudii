@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
@@ -20,6 +21,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/getkin/kin-openapi/openapi3"
 )
 
 func TestMain(m *testing.M) { os.Exit(testkit.Run(m)) }
@@ -425,4 +427,67 @@ func TestHandler_RequestLogging(t *testing.T) {
 			t.Errorf("log missing client request id:\n%s", logs.String())
 		}
 	})
+}
+
+// The API surface protects every route it registers. These tests read the
+// operations from the spec rather than list routes, so a new operation is
+// covered without editing them.
+
+func newAPIServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	log := discardLogger()
+	onError := router.ErrorHandler(log)
+	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), onError)))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func requestBody(op *openapi3.Operation) (contentType, body string) {
+	if op.RequestBody == nil {
+		return "", ""
+	}
+	return "application/json", "{}"
+}
+
+func TestHandler_EveryUnsafeAPIOperationRejectsCrossOrigin(t *testing.T) {
+	t.Parallel()
+	ops := testkit.UnsafeOperations(t)
+	srv := newAPIServer(t)
+
+	for _, o := range ops {
+		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
+			t.Parallel()
+			contentType, body := requestBody(o.Operation)
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: o.Method, Path: testkit.ConcretePath(o.Path), ContentType: contentType, Body: body,
+				Headers: http.Header{"Sec-Fetch-Site": {"cross-site"}},
+			})
+			testkit.AssertStatus(t, resp, http.StatusForbidden)
+			testkit.AssertJSON(t, resp.Body, `{"code":"cross_origin_request"}`)
+			if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control: got %q, want no-store", got)
+			}
+		})
+	}
+}
+
+// The same requests from the client app's own origin pass the check.
+func TestHandler_EveryUnsafeAPIOperationAllowsSameOrigin(t *testing.T) {
+	t.Parallel()
+	ops := testkit.UnsafeOperations(t)
+	srv := newAPIServer(t)
+
+	for _, o := range ops {
+		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
+			t.Parallel()
+			contentType, body := requestBody(o.Operation)
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: o.Method, Path: testkit.ConcretePath(o.Path), ContentType: contentType, Body: body,
+				Headers: http.Header{"Sec-Fetch-Site": {"same-origin"}, "Origin": {srv.URL}},
+			})
+			if resp.StatusCode == http.StatusForbidden {
+				t.Errorf("same-origin request rejected: %s", resp.Body)
+			}
+		})
+	}
 }
