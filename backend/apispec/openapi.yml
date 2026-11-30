@@ -61,8 +61,8 @@ components:
   headers:
     CacheControlNoStore:
       $ref: './components/headers.yml#/CacheControlNoStore'
-    CacheControlNoStoreUnlessEarly:
-      $ref: './components/headers.yml#/CacheControlNoStoreUnlessEarly'
+    CacheControlNoStoreOptional:
+      $ref: './components/headers.yml#/CacheControlNoStoreOptional'
     RequestId:
       $ref: './components/headers.yml#/RequestId'
   requestBodies:

@@ -11,8 +11,8 @@
           "type": "string"
         }
       },
-      "CacheControlNoStoreUnlessEarly": {
-        "description": "The response must not be cached. Sent by the API, so it is missing when the\nshared front rejects a declared oversized body before the API sees it; a\n413 isn't cacheable by default either.\n",
+      "CacheControlNoStoreOptional": {
+        "description": "Not required, because the router may reject an oversized body before the API sets it, and a 413 isn't cacheable by default.",
         "schema": {
           "enum": [
             "no-store"
@@ -137,7 +137,7 @@
         "description": "Request body exceeds the 1 MiB limit. No response body.",
         "headers": {
           "Cache-Control": {
-            "$ref": "#/components/headers/CacheControlNoStoreUnlessEarly"
+            "$ref": "#/components/headers/CacheControlNoStoreOptional"
           },
           "X-Request-Id": {
             "$ref": "#/components/headers/RequestId"
@@ -368,7 +368,7 @@
         "description": "Request body exceeds the 1 MiB limit.",
         "headers": {
           "Cache-Control": {
-            "$ref": "#/components/headers/CacheControlNoStoreUnlessEarly"
+            "$ref": "#/components/headers/CacheControlNoStoreOptional"
           },
           "X-Request-Id": {
             "$ref": "#/components/headers/RequestId"

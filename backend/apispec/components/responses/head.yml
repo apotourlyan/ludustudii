@@ -25,7 +25,7 @@ HeadPayloadTooLarge:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
     Cache-Control:
-      $ref: '../headers.yml#/CacheControlNoStoreUnlessEarly'
+      $ref: '../headers.yml#/CacheControlNoStoreOptional'
 HeadUnexpectedError:
   description: An unexpected server or storage error occurred. No response body.
   headers:

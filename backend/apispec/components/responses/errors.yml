@@ -108,7 +108,7 @@ PayloadTooLarge:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
     Cache-Control:
-      $ref: '../headers.yml#/CacheControlNoStoreUnlessEarly'
+      $ref: '../headers.yml#/CacheControlNoStoreOptional'
   content:
     application/json:
       schema:

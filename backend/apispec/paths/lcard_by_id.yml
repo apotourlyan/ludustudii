@@ -58,10 +58,10 @@ put:
           $ref: '../components/headers.yml#/CacheControlNoStore'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidReplaceInput'
-    '404':
-      $ref: '../components/responses/errors.yml#/NotFound'
     '403':
       $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+    '404':
+      $ref: '../components/responses/errors.yml#/NotFound'
     '413':
       $ref: '../components/responses/errors.yml#/PayloadTooLarge'
     '415':
@@ -82,10 +82,10 @@ delete:
           $ref: '../components/headers.yml#/CacheControlNoStore'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCardId'
-    '404':
-      $ref: '../components/responses/errors.yml#/NotFound'
     '403':
       $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+    '404':
+      $ref: '../components/responses/errors.yml#/NotFound'
     '413':
       $ref: '../components/responses/errors.yml#/PayloadTooLarge'
     '500':

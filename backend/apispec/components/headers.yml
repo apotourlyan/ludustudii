@@ -12,11 +12,8 @@ CacheControlNoStore:
   schema:
     type: string
     enum: [no-store]
-CacheControlNoStoreUnlessEarly:
-  description: |
-    The response must not be cached. Sent by the API, so it is missing when the
-    shared front rejects a declared oversized body before the API sees it; a
-    413 isn't cacheable by default either.
+CacheControlNoStoreOptional:
+  description: Not required, because the router may reject an oversized body before the API sets it, and a 413 isn't cacheable by default.
   schema:
     type: string
     enum: [no-store]

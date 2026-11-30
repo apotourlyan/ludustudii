@@ -273,7 +273,7 @@ export interface components {
         /** @description Request body exceeds the 1 MiB limit. No response body. */
         HeadPayloadTooLarge: {
             headers: {
-                "Cache-Control": components["headers"]["CacheControlNoStoreUnlessEarly"];
+                "Cache-Control": components["headers"]["CacheControlNoStoreOptional"];
                 "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
@@ -409,7 +409,7 @@ export interface components {
         /** @description Request body exceeds the 1 MiB limit. */
         PayloadTooLarge: {
             headers: {
-                "Cache-Control": components["headers"]["CacheControlNoStoreUnlessEarly"];
+                "Cache-Control": components["headers"]["CacheControlNoStoreOptional"];
                 "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
@@ -526,12 +526,8 @@ export interface components {
     headers: {
         /** @description The response must not be cached. Every /api response depends on who asks, and probe responses on the moment. */
         CacheControlNoStore: "no-store";
-        /**
-         * @description The response must not be cached. Sent by the API, so it is missing when the
-         *     shared front rejects a declared oversized body before the API sees it; a
-         *     413 isn't cacheable by default either.
-         */
-        CacheControlNoStoreUnlessEarly: "no-store";
+        /** @description Not required, because the router may reject an oversized body before the API sets it, and a 413 isn't cacheable by default. */
+        CacheControlNoStoreOptional: "no-store";
         /** @description Valid first incoming X-Request-Id value, or a random base32 ID when missing, empty or invalid. */
         RequestId: string;
     };
