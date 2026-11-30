@@ -19,13 +19,17 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
-// newServer serves the API surface alone on a new database. Passwords are
-// hashed under the production parameters, so few tests reach the hashing.
+// newServer serves the API surface alone on a new database, with the test
+// identity configuration.
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), onError)))
+	surface, err := api.New(testkit.NewDB(t), testkit.IdentityConfig(), onError)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(router.New(log, onError, surface))
 	t.Cleanup(srv.Close)
 	return srv
 }

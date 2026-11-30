@@ -1,4 +1,5 @@
-// Package domain holds the rules shared by the identity endpoints.
+// Package domain holds the rules and configuration shared by the identity
+// endpoints.
 package domain
 
 import "errors"

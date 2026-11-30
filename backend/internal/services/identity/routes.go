@@ -1,11 +1,13 @@
 // Package identity provides accounts (ADR 0046). Each endpoint lives in its
-// own subpackage with a Handler and a Store; rules are in domain.
+// own subpackage with a Handler and a Store; rules and configuration are in
+// domain.
 //
 // Other services never import this package.
 package identity
 
 import (
 	"database/sql"
+	"fmt"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
@@ -13,20 +15,23 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/register"
 )
 
-// passwordParams are the argon2id parameters of new hashes, OWASP's minimum
-// recommendation.
-var passwordParams = password.Params{Memory: 19456, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+// Config is the identity service's configuration (see domain.Config).
+type Config = domain.Config
 
 // Service is the identity service's routes.
 type Service struct {
 	register *register.Handler
 }
 
-// New builds the identity service on db.
-func New(db *sql.DB) *Service {
-	return &Service{
-		register: register.NewHandler(register.NewStore(db), password.NewHasher(passwordParams)),
+// New builds the identity service on db, or fails for an invalid cfg.
+func New(db *sql.DB, cfg Config) (*Service, error) {
+	hasher, err := password.NewHasher(cfg.Password)
+	if err != nil {
+		return nil, fmt.Errorf("identity config: %w", err)
 	}
+	return &Service{
+		register: register.NewHandler(register.NewStore(db), hasher),
+	}, nil
 }
 
 // RegisterRoutes registers the identity endpoints:

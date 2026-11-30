@@ -5,6 +5,7 @@ package register
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -65,6 +66,23 @@ func TestStore_Create_Taken(t *testing.T) {
 	_, err := s.Create(t.Context(), createParams{Email: "a@example.com", PasswordHash: hash})
 	if !errors.Is(err, domain.ErrEmailTaken) {
 		t.Errorf("err: got %v, want domain.ErrEmailTaken", err)
+	}
+}
+
+// The longest hash kit/password accepts fits, and so does the cap.
+func TestStore_Create_PasswordHashLengths(t *testing.T) {
+	t.Parallel()
+
+	longest := "$argon2id$v=19$m=4194304,t=1024,p=255$" + strings.Repeat("A", 86) + "$" + strings.Repeat("A", 86)
+	if len(longest) != 211 {
+		t.Fatalf("longest hash: %d characters, want 211", len(longest))
+	}
+	atCap := hash + strings.Repeat("a", 255-len(hash))
+	for i, h := range []string{longest, atCap} {
+		email := fmt.Sprintf("hash-%d@example.com", i)
+		if _, err := NewStore(testkit.NewDB(t)).Create(t.Context(), createParams{Email: email, PasswordHash: h}); err != nil {
+			t.Errorf("%d-character hash: %v", len(h), err)
+		}
 	}
 }
 
