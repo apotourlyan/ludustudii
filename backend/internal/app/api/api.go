@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 )
 
@@ -25,6 +26,7 @@ type Surface struct {
 // from other origins get 403 cross_origin_request.
 func New(db *sql.DB, onError httpkit.ErrorHandler) *Surface {
 	api := httpkit.NewAPI(onError)
+	identity.New(db).RegisterRoutes(api)
 	lcards.RegisterRoutes(api, db)
 	return &Surface{
 		handler: httpkit.Chain(

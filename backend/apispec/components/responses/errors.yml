@@ -89,6 +89,39 @@ InvalidCardId:
         errors:
           - field: id
             code: invalid_uuid7
+InvalidRegistrationInput:
+  description: |
+    Malformed JSON, incompatible JSON types and unknown fields return
+    bind_error. Empty bodies and invalid field values return
+    validation_error: email reports required or taken (an account has the
+    email); password reports required.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/errors.yml#/ErrorResponse'
+      examples:
+        binding:
+          value:
+            code: bind_error
+        taken:
+          value:
+            code: validation_error
+            errors:
+              - field: email
+                code: taken
+        validation:
+          value:
+            code: validation_error
+            errors:
+              - field: email
+                code: required
+              - field: password
+                code: required
 NotFound:
   description: No card exists with this ID.
   headers:

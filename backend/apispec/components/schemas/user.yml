@@ -1,0 +1,39 @@
+UserId:
+  type: string
+  format: uuid
+  description: Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+  example: 019a0000-0000-7000-8000-0000000000aa
+Email:
+  type: string
+  description: |
+    The account's email, normalized to NFC and trimmed. It is the login
+    name, and it isn't verified.
+  example: armen@example.com
+RegisterRequest:
+  type: object
+  additionalProperties: false
+  description: |
+    The server normalizes the email to NFC and trims it before validating;
+    the password is kept exactly as sent. Field errors: email reports
+    required or taken; password reports required.
+  required: [email, password]
+  properties:
+    email:
+      type: string
+      description: Must not belong to an account.
+      example: armen@example.com
+    password:
+      type: string
+      format: password
+      description: Kept exactly as sent.
+      example: correct horse battery staple
+User:
+  type: object
+  additionalProperties: false
+  required: [id, email]
+  properties:
+    id:
+      $ref: '#/UserId'
+    email:
+      $ref: '#/Email'
