@@ -43,7 +43,7 @@ func Run() (err error) {
 		KeyLength:   ev.AuthArgon2KeyLength,
 	})
 	if err != nil {
-		return fmt.Errorf("env AUTH_ARGON2_*: %w", err)
+		return fmt.Errorf("create password hasher: %w", err)
 	}
 	log, err := logging.New(logging.Options{
 		Level:  ev.LogLevel,
