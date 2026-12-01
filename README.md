@@ -147,8 +147,9 @@ shared JSON error shape. `httpkit` request errors retain their causes and named
 responses; `kit.ErrNotFound` maps to 404.
 Status errors carry their own status and response body and are logged at debug
 level. A `context.Canceled` from a request whose client went away is logged at
-debug level with no response written. All other errors, including server-side
-timeouts, are logged at error level and returned as a generic 500.
+debug level with no response written, and the request log records it as `499`
+(see Logs). All other errors, including server-side timeouts, are logged at
+error level and returned as a generic 500.
 Handler function fields remain the seams for isolating binding and validation
 in unit tests.
 
@@ -1526,6 +1527,9 @@ with `LOG_FILE=...`). These targets query it with `jq`:
 
 Each request produces one `request` record with method, route, path, status
 and latency, logged at `ERROR` for 5xx, `WARN` for 4xx and `INFO` otherwise.
+A request whose client went away before any response was written is recorded
+with status `499` ("client closed request") at `INFO`; 499 is never sent
+([ADR 0050](docs/adr/0050-client-disconnects-are-not-errors.md)).
 The quiet probe paths `/livez` and `/readyz` log their summaries at `DEBUG`
 regardless of status. Readiness logs state transitions once: `WARN` with the
 reason when becoming unavailable, `INFO` on recovery, and `INFO` when stopping
