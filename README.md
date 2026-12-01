@@ -146,7 +146,9 @@ Handlers return failures to the app's central error handler, which writes the
 shared JSON error shape. `httpkit` request errors retain their causes and named
 responses; `kit.ErrNotFound` maps to 404.
 Status errors carry their own status and response body and are logged at debug
-level. All other errors are logged at error level and returned as a generic 500.
+level. A `context.Canceled` from a request whose client went away is logged at
+debug level with no response written. All other errors, including server-side
+timeouts, are logged at error level and returned as a generic 500.
 Handler function fields remain the seams for isolating binding and validation
 in unit tests.
 
