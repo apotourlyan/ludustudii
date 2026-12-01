@@ -1,6 +1,6 @@
 # 0046. Accounts and passwords
 
-- Status: Accepted
+- Status: Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) (an email is checked against RFC 5322 address syntax, not only for one `@`)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 
