@@ -1,6 +1,6 @@
 # 0046. Accounts and passwords
 
-- Status: Accepted
+- Status: Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) (an email is checked against RFC 5322 address syntax, not only for one `@`)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 
@@ -31,7 +31,7 @@ password can't be reset by email.
   (sessions: the next record); `GET /api/users/me` returns the current
   user. No endpoint exposes other users.
 - **The email is the login name.** It is stored canonical: NFC, trimmed and
-  lowercased, under a unique constraint, so `Armen@` and `armen@` are one
+  lowercased, under a unique constraint, so `User@` and `user@` are one
   account. Its check is deliberately loose: one `@` with text on both
   sides, and a maximum length. It isn't verified until email sending
   exists; `email_verified_at` stays empty until then.

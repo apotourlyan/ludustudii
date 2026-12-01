@@ -235,6 +235,50 @@ func TestRequired(t *testing.T) {
 	}
 }
 
+func TestMinLength(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      string
+		min      int
+		wantCode string
+	}{
+		{name: "at min", val: "abcde", min: 5},
+		{name: "over min", val: "abcdef", min: 5},
+		{name: "at min multi-byte", val: strings.Repeat("\u00E9", 5), min: 5},
+		{name: "empty", val: "", min: 5, wantCode: CodeMinLength},
+		{name: "under min", val: "abcd", min: 5, wantCode: CodeMinLength},
+		// Five bytes, but only three runes.
+		{name: "under min multi-byte", val: "a\u00E9\u00E9", min: 5, wantCode: CodeMinLength},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := MinLength("field", tt.val, tt.min)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+
+			fe, ok := errors.AsType[*FieldError](err)
+			if !ok {
+				t.Fatalf("error: got %v, want *FieldError", err)
+			}
+			if fe.Field != "field" || fe.Code != tt.wantCode {
+				t.Errorf("field error: got %s/%s, want field/%s", fe.Field, fe.Code, tt.wantCode)
+			}
+			if !errors.Is(err, ErrMinLength) {
+				t.Errorf("err: got %v, want %v", err, ErrMinLength)
+			}
+		})
+	}
+}
+
 func TestMaxLength(t *testing.T) {
 	t.Parallel()
 
@@ -317,6 +361,163 @@ func TestIntRange(t *testing.T) {
 			}
 			if !errors.Is(err, ErrOutOfRange) {
 				t.Errorf("err: got %v, want %v", err, ErrOutOfRange)
+			}
+		})
+	}
+}
+
+func TestLowercase(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "lowercase", val: "user@example.com"},
+		{name: "empty", val: ""},
+		{name: "no letters", val: "123 !?"},
+		{name: "non-ASCII lowercase", val: "ren\u00E9"},
+		{name: "uncased letters", val: "\u6F22\u5B57"},
+		{name: "uppercase ASCII", val: "User", wantCode: CodeNormalized},
+		{name: "uppercase non-ASCII", val: "ren\u00C9", wantCode: CodeNormalized},
+		{name: "title case", val: "\u01C5", wantCode: CodeNormalized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := Lowercase("field", tt.val)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+
+			fe, ok := errors.AsType[*FieldError](err)
+			if !ok {
+				t.Fatalf("error: got %v, want *FieldError", err)
+			}
+			if fe.Field != "field" || fe.Code != tt.wantCode {
+				t.Errorf("field error: got %s/%s, want field/%s", fe.Field, fe.Code, tt.wantCode)
+			}
+			if !errors.Is(err, ErrNotLowercase) {
+				t.Errorf("err: got %v, want %v", err, ErrNotLowercase)
+			}
+		})
+	}
+}
+
+func TestEmail(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "simple", val: "user@example.com"},
+		{name: "dots and plus", val: "first.last+tag@example.co.uk"},
+		{name: "non-ASCII", val: "\u00FCser@ex\u00E4mple.com"},
+		{name: "no dot in domain", val: "user@localhost"},
+		{name: "shortest", val: "a@b"},
+		// Syntax only: domains that aren't host names pass (ADR 0049).
+		{name: "underscore in domain", val: "user@example_com"},
+		{name: "domain literal", val: "user@[192.0.2.1]"},
+
+		// Dropped by the parser, so the address differs from the input.
+		{name: "display name", val: "Name <user@example.com>", wantCode: CodeInvalidFormat},
+		{name: "angle brackets", val: "<user@example.com>", wantCode: CodeInvalidFormat},
+		{name: "comment", val: "user@example.com (comment)", wantCode: CodeInvalidFormat},
+		{name: "quoted local part", val: `"john doe"@example.com`, wantCode: CodeInvalidFormat},
+		{name: "needlessly quoted local part", val: `"user"@example.com`, wantCode: CodeInvalidFormat},
+
+		// Rejected by the parser.
+		{name: "space", val: "user @example.com", wantCode: CodeInvalidFormat},
+		{name: "spaces inside", val: "a b@c d", wantCode: CodeInvalidFormat},
+		{name: "consecutive dots in local part", val: "user..x@example.com", wantCode: CodeInvalidFormat},
+		{name: "leading dot", val: ".user@example.com", wantCode: CodeInvalidFormat},
+		{name: "trailing dot in local part", val: "user.@example.com", wantCode: CodeInvalidFormat},
+		{name: "consecutive dots in domain", val: "user@example..com", wantCode: CodeInvalidFormat},
+		{name: "trailing dot in domain", val: "user@example.com.", wantCode: CodeInvalidFormat},
+		{name: "two @", val: "a@b@c", wantCode: CodeInvalidFormat},
+		{name: "nothing after @", val: "user@", wantCode: CodeInvalidFormat},
+		{name: "nothing before @", val: "@example.com", wantCode: CodeInvalidFormat},
+		{name: "no @", val: "user.example.com", wantCode: CodeInvalidFormat},
+		{name: "only @", val: "@", wantCode: CodeInvalidFormat},
+		{name: "empty", val: "", wantCode: CodeInvalidFormat},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := Email("field", tt.val)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+
+			fe, ok := errors.AsType[*FieldError](err)
+			if !ok {
+				t.Fatalf("error: got %v, want *FieldError", err)
+			}
+			if fe.Field != "field" || fe.Code != tt.wantCode {
+				t.Errorf("field error: got %s/%s, want field/%s", fe.Field, fe.Code, tt.wantCode)
+			}
+			if !errors.Is(err, ErrInvalidEmail) {
+				t.Errorf("err: got %v, want %v", err, ErrInvalidEmail)
+			}
+		})
+	}
+}
+
+func TestNoControlCharacters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "printable ASCII", val: `!"#$%&'()*+,-./:;<=>?@[\]^_{|}~ aZ09`},
+		{name: "empty", val: ""},
+		{name: "spaces", val: "  spaces at the ends  "},
+		{name: "non-breaking and other spaces", val: "a\u00A0b\u2003c"},
+		{name: "emoji", val: "\U0001F600"},
+		{name: "NUL", val: "a\x00b", wantCode: CodeInvalidCharacters},
+		{name: "tab", val: "a\tb", wantCode: CodeInvalidCharacters},
+		{name: "newline", val: "a\nb", wantCode: CodeInvalidCharacters},
+		{name: "DEL", val: "a\x7fb", wantCode: CodeInvalidCharacters},
+		{name: "C1 control", val: "a\u0085b", wantCode: CodeInvalidCharacters},
+		{name: "replacement character", val: "a\uFFFDb", wantCode: CodeInvalidCharacters},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := NoControlCharacters("field", tt.val)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+
+			fe, ok := errors.AsType[*FieldError](err)
+			if !ok {
+				t.Fatalf("error: got %v, want *FieldError", err)
+			}
+			if fe.Field != "field" || fe.Code != tt.wantCode {
+				t.Errorf("field error: got %s/%s, want field/%s", fe.Field, fe.Code, tt.wantCode)
+			}
+			if !errors.Is(err, ErrInvalidCharacters) {
+				t.Errorf("err: got %v, want %v", err, ErrInvalidCharacters)
 			}
 		})
 	}
