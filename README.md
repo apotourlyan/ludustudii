@@ -94,14 +94,14 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds the password hasher for the API
-surface from the `AUTH_ARGON2_` variables, whose bounds `password.NewHasher`
-checks. `newHandler`
-(`internal/app/handler.go`) builds the surfaces and mounts them, and
-`server.Run` owns the process lifecycle: serving, draining and graceful
-shutdown. Tests compose only the surfaces they need. Service API tests mount the API surface alone, for example. A future
-binary that serves a subset of the surfaces needs a new composition root, not
-changes to the surfaces ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
+reference and the database, and builds the password hasher for the API surface
+from the `AUTH_ARGON2_` variables, whose bounds `password.NewHasher` checks.
+`newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
+and `server.Run` owns the process lifecycle: serving, draining and graceful
+shutdown. Tests compose only the surfaces they need. Service API tests mount
+the API surface alone, for example. A future binary that serves a subset of the
+surfaces needs a new composition root, not changes to the surfaces ([ADR
+0001](docs/adr/0001-single-binary-services-as-packages.md)).
 
 #### Routing
 

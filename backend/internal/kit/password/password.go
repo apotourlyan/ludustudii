@@ -67,7 +67,7 @@ type Hasher struct {
 // NewHasher returns a Hasher for p, or the error of p.Validate.
 func NewHasher(p Params) (*Hasher, error) {
 	if err := p.Validate(); err != nil {
-		return nil, fmt.Errorf("new hasher: %w", err)
+		return nil, fmt.Errorf("validate argon2id params: %w", err)
 	}
 	return &Hasher{params: p}, nil
 }

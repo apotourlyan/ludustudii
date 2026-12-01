@@ -26,10 +26,10 @@ import (
 )
 
 // Run loads the environment, builds the password hasher from it and sets the
-// default logger, loads the client app
-// and, when APP_API_DOCS is set, the API reference, connects to the database
-// and serves HTTP until the server fails or the process receives SIGINT or
-// SIGTERM (see server.Run). The database is closed before Run returns.
+// default logger, loads the client app and, when APP_API_DOCS is set, the API
+// reference, connects to the database and serves HTTP until the server fails
+// or the process receives SIGINT or SIGTERM (see server.Run). The database is
+// closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
