@@ -419,16 +419,35 @@ func TestEmail(t *testing.T) {
 		wantCode string
 	}{
 		{name: "simple", val: "user@example.com"},
-		{name: "shortest", val: "a@b"},
+		{name: "dots and plus", val: "first.last+tag@example.co.uk"},
+		{name: "non-ASCII", val: "\u00FCser@ex\u00E4mple.com"},
 		{name: "no dot in domain", val: "user@localhost"},
-		{name: "non-ASCII", val: "ren\u00E9@exampl\u00E9.com"},
-		{name: "spaces inside", val: "a b@c d"},
-		{name: "empty", val: "", wantCode: CodeInvalidFormat},
-		{name: "no @", val: "user.example.com", wantCode: CodeInvalidFormat},
+		{name: "shortest", val: "a@b"},
+		// Syntax only: domains that aren't host names pass (ADR 0049).
+		{name: "underscore in domain", val: "user@example_com"},
+		{name: "domain literal", val: "user@[192.0.2.1]"},
+
+		// Dropped by the parser, so the address differs from the input.
+		{name: "display name", val: "Name <user@example.com>", wantCode: CodeInvalidFormat},
+		{name: "angle brackets", val: "<user@example.com>", wantCode: CodeInvalidFormat},
+		{name: "comment", val: "user@example.com (comment)", wantCode: CodeInvalidFormat},
+		{name: "quoted local part", val: `"john doe"@example.com`, wantCode: CodeInvalidFormat},
+		{name: "needlessly quoted local part", val: `"user"@example.com`, wantCode: CodeInvalidFormat},
+
+		// Rejected by the parser.
+		{name: "space", val: "user @example.com", wantCode: CodeInvalidFormat},
+		{name: "spaces inside", val: "a b@c d", wantCode: CodeInvalidFormat},
+		{name: "consecutive dots in local part", val: "user..x@example.com", wantCode: CodeInvalidFormat},
+		{name: "leading dot", val: ".user@example.com", wantCode: CodeInvalidFormat},
+		{name: "trailing dot in local part", val: "user.@example.com", wantCode: CodeInvalidFormat},
+		{name: "consecutive dots in domain", val: "user@example..com", wantCode: CodeInvalidFormat},
+		{name: "trailing dot in domain", val: "user@example.com.", wantCode: CodeInvalidFormat},
 		{name: "two @", val: "a@b@c", wantCode: CodeInvalidFormat},
-		{name: "nothing before @", val: "@example.com", wantCode: CodeInvalidFormat},
 		{name: "nothing after @", val: "user@", wantCode: CodeInvalidFormat},
+		{name: "nothing before @", val: "@example.com", wantCode: CodeInvalidFormat},
+		{name: "no @", val: "user.example.com", wantCode: CodeInvalidFormat},
 		{name: "only @", val: "@", wantCode: CodeInvalidFormat},
+		{name: "empty", val: "", wantCode: CodeInvalidFormat},
 	}
 
 	for _, tt := range tests {

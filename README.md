@@ -226,8 +226,8 @@ is the source of truth; the notes below summarize it.
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
   (invalid path ID), `invalid_cursor` (invalid pagination token),
-  `invalid_format` (an email without exactly one `@` with text on both
-  sides), `invalid_characters` (a password with a control character or
+  `invalid_format` (an email that isn't an address in RFC 5322 syntax),
+  `invalid_characters` (a password with a control character or
   U+FFFD), `taken` (an email that has an account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
@@ -247,8 +247,11 @@ with the user and `Location: /api/users/me`; it sets no cookie yet, and the
 learning cards don't require an account.
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
-  unique constraint, at most 254 code points, with one `@` and text on both
-  sides. It isn't verified.
+  unique constraint, at most 254 code points. It must be a bare address in
+  RFC 5322 syntax, as `net/mail.ParseAddress` reads it: no display name,
+  angle brackets, comment or quotes
+  ([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)).
+  Only the syntax is checked, not the domain, and the address isn't verified.
 - **Passwords** are 15–128 code points, any printable characters, spaces
   included. They are normalized to NFC, never trimmed, and stored as argon2id
   hashes in the PHC format, with a random salt per password.

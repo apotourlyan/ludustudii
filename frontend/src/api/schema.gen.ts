@@ -189,9 +189,10 @@ export interface components {
             id: components["schemas"]["CardId"];
         };
         /**
-         * @description The account's email in canonical form: NFC, trimmed and lowercased, with
-         *     one @ and text on both sides. Length is counted in code points. It is
-         *     the login name, and it isn't verified.
+         * @description The account's email in canonical form: NFC, trimmed and lowercased. It
+         *     is a bare address in RFC 5322 syntax (no display name, angle brackets,
+         *     comment or quotes); the domain isn't checked. Length is counted in code
+         *     points. It is the login name, and it isn't verified.
          * @example user@example.com
          */
         Email: string;

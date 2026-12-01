@@ -5,6 +5,7 @@ package validator
 
 import (
 	"fmt"
+	"net/mail"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -116,10 +117,13 @@ func IntRange(field string, val, min, max int) error {
 	return nil
 }
 
-// Email checks that val is an email address: one @ with text on both sides.
+// Email checks that val is an email address in the syntax of RFC 5322, as
+// net/mail parses it, and nothing else: a display name, angle brackets, a
+// comment or quotes that the parser drops make it invalid. It checks syntax
+// only, not that the domain is a host name or receives mail.
 func Email(field, val string) error {
-	local, domain, ok := strings.Cut(val, "@")
-	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
+	addr, err := mail.ParseAddress(val)
+	if err != nil || addr.Address != val {
 		return NewFieldError(field, CodeInvalidFormat,
 			fmt.Errorf("%q: %w", field, ErrInvalidEmail))
 	}

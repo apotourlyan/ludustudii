@@ -7,6 +7,7 @@ package contract
 
 import (
 	"errors"
+	"net/mail"
 	"strings"
 	"testing"
 	"unicode"
@@ -27,6 +28,8 @@ func FuzzValidateSanitizedEmail(f *testing.F) {
 	f.Add("K@example.com")       // Kelvin sign lowercases to k
 	f.Add("a@b@c")
 	f.Add("@")
+	f.Add("Name <User@Example.com>")
+	f.Add("user..x@example.com")
 	f.Add(strings.Repeat("A", 252) + "@b")
 	f.Add(strings.Repeat("A", 253) + "@b")
 	f.Fuzz(func(t *testing.T, in string) {
@@ -38,13 +41,13 @@ func FuzzValidateSanitizedEmail(f *testing.F) {
 		}
 
 		var wantCode string
-		local, host, _ := strings.Cut(out, "@")
+		addr, err := mail.ParseAddress(out)
 		switch {
 		case out == "":
 			wantCode = validator.CodeRequired
 		case utf8.RuneCountInString(out) > domain.EmailMaxLength:
 			wantCode = validator.CodeMaxLength
-		case local == "" || host == "" || strings.Count(out, "@") != 1:
+		case err != nil || addr.Address != out: // ADR 0049
 			wantCode = validator.CodeInvalidFormat
 		}
 		checkCode(t, "email", domain.ValidateEmail(out), wantCode, in, out)
