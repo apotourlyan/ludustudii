@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
-	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // Names of the environment variables read by Load.
@@ -79,8 +78,11 @@ type Vars struct {
 	LogLevel              *slog.LevelVar
 	LogFormat             logging.Format
 
-	// AuthArgon2 holds the five AUTH_ARGON2_ variables, validated together.
-	AuthArgon2 password.Params
+	AuthArgon2Memory      uint32
+	AuthArgon2Iterations  uint32
+	AuthArgon2Parallelism uint8
+	AuthArgon2SaltLength  uint32
+	AuthArgon2KeyLength   uint32
 }
 
 // Load reads the configuration from the environment. DB_CONNECTION and
@@ -90,8 +92,9 @@ type Vars struct {
 // Durations use time.ParseDuration syntax, booleans use
 // strconv.ParseBool syntax (such as "true" or "0"), LOG_LEVEL uses slog.Level
 // names (such as "debug" or "warn") and LOG_FORMAT is "json" or "text". The
-// argon2id parameters must be within the bounds of password.Params. Load
-// reports every invalid or missing variable, joined into one error.
+// AUTH_ARGON2_ variables are decimal integers within their field's type;
+// Load doesn't check them against argon2id's bounds. Load reports every
+// invalid or missing variable, joined into one error.
 func Load() (*Vars, error) {
 	var errs []error
 
@@ -147,7 +150,19 @@ func Load() (*Vars, error) {
 	logFormat, err := getEnvFormat(EnvLogFormat, DefaultLogFormat)
 	errs = append(errs, err)
 
-	authArgon2, err := loadArgon2()
+	authArgon2Memory, err := getEnvUint32(EnvAuthArgon2Memory, DefaultAuthArgon2Memory)
+	errs = append(errs, err)
+
+	authArgon2Iterations, err := getEnvUint32(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations)
+	errs = append(errs, err)
+
+	authArgon2Parallelism, err := getEnvUint8(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
+	errs = append(errs, err)
+
+	authArgon2SaltLength, err := getEnvUint32(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength)
+	errs = append(errs, err)
+
+	authArgon2KeyLength, err := getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
 	errs = append(errs, err)
 
 	if err := errors.Join(errs...); err != nil {
@@ -169,39 +184,12 @@ func Load() (*Vars, error) {
 		AppAPIDocs:            appAPIDocs,
 		LogLevel:              logLevel,
 		LogFormat:             logFormat,
-		AuthArgon2:            authArgon2,
+		AuthArgon2Memory:      authArgon2Memory,
+		AuthArgon2Iterations:  authArgon2Iterations,
+		AuthArgon2Parallelism: authArgon2Parallelism,
+		AuthArgon2SaltLength:  authArgon2SaltLength,
+		AuthArgon2KeyLength:   authArgon2KeyLength,
 	}, nil
-}
-
-// loadArgon2 reads the AUTH_ARGON2_ variables and, when each parses, checks
-// them together against the bounds of password.Params.
-func loadArgon2() (password.Params, error) {
-	var p password.Params
-	var errs []error
-	var err error
-
-	p.Memory, err = getEnvUint32(EnvAuthArgon2Memory, DefaultAuthArgon2Memory)
-	errs = append(errs, err)
-	p.Iterations, err = getEnvUint32(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations)
-	errs = append(errs, err)
-	parallelism, err := getEnvUint32(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
-	if err == nil && parallelism > 255 {
-		err = fmt.Errorf("parse env %s: must be at most 255", EnvAuthArgon2Parallelism)
-	}
-	errs = append(errs, err)
-	p.Parallelism = uint8(min(parallelism, 255)) // #nosec G115 -- Capped at 255 above.
-	p.SaltLength, err = getEnvUint32(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength)
-	errs = append(errs, err)
-	p.KeyLength, err = getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
-	errs = append(errs, err)
-
-	if err := errors.Join(errs...); err != nil {
-		return password.Params{}, err
-	}
-	if err := p.Validate(); err != nil {
-		return password.Params{}, fmt.Errorf("env AUTH_ARGON2_*: %w", err)
-	}
-	return p, nil
 }
 
 // LogAttrs returns the loaded values as log attrs keyed by environment variable name. The
@@ -233,11 +221,11 @@ func (v *Vars) LogAttrs() []slog.Attr {
 		slog.Bool(EnvAppAPIDocs, v.AppAPIDocs),
 		slog.String(EnvLogLevel, v.LogLevel.Level().String()),
 		slog.String(EnvLogFormat, v.LogFormat.String()),
-		slog.Uint64(EnvAuthArgon2Memory, uint64(v.AuthArgon2.Memory)),
-		slog.Uint64(EnvAuthArgon2Iterations, uint64(v.AuthArgon2.Iterations)),
-		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2.Parallelism)),
-		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2.SaltLength)),
-		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2.KeyLength)),
+		slog.Uint64(EnvAuthArgon2Memory, uint64(v.AuthArgon2Memory)),
+		slog.Uint64(EnvAuthArgon2Iterations, uint64(v.AuthArgon2Iterations)),
+		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2Parallelism)),
+		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2SaltLength)),
+		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2KeyLength)),
 	}
 }
 
@@ -275,6 +263,18 @@ func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
 		return 0, fmt.Errorf("parse env %s: %w", key, err)
 	}
 	return uint32(value), nil // #nosec G115 -- Parsed with a 32-bit limit.
+}
+
+func getEnvUint8(key string, defaultValue uint8) (uint8, error) {
+	valueStr := os.Getenv(key)
+	if valueStr == "" {
+		return defaultValue, nil
+	}
+	value, err := strconv.ParseUint(valueStr, 10, 8)
+	if err != nil {
+		return 0, fmt.Errorf("parse env %s: %w", key, err)
+	}
+	return uint8(value), nil // #nosec G115 -- Parsed with an 8-bit limit.
 }
 
 func getEnvDuration(key string, defaultValue time.Duration) (time.Duration, error) {

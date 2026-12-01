@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
-	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // setRequired sets the vars Load needs and clears the vars under test so the
@@ -331,6 +330,15 @@ func clearAuth(t *testing.T) {
 	}
 }
 
+func assertArgon2(t *testing.T, v *Vars, memory, iterations uint32, parallelism uint8, saltLength, keyLength uint32) {
+	t.Helper()
+	got := [5]uint64{uint64(v.AuthArgon2Memory), uint64(v.AuthArgon2Iterations), uint64(v.AuthArgon2Parallelism), uint64(v.AuthArgon2SaltLength), uint64(v.AuthArgon2KeyLength)}
+	want := [5]uint64{uint64(memory), uint64(iterations), uint64(parallelism), uint64(saltLength), uint64(keyLength)}
+	if got != want {
+		t.Errorf("argon2id (memory, iterations, parallelism, salt length, key length): got %v, want %v", got, want)
+	}
+}
+
 // The production values are in effect by default: tests elsewhere use cheap
 // ones (ADR 0046).
 func TestLoad_AuthDefaults(t *testing.T) {
@@ -341,9 +349,7 @@ func TestLoad_AuthDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got, want := v.AuthArgon2, (password.Params{Memory: 19456, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}); got != want {
-		t.Errorf("argon2id: got %v, want %v", got, want)
-	}
+	assertArgon2(t, v, 19456, 2, 1, 16, 32)
 }
 
 func TestLoad_Auth(t *testing.T) {
@@ -363,9 +369,7 @@ func TestLoad_Auth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got, want := v.AuthArgon2, (password.Params{Memory: 64, Iterations: 1, Parallelism: 2, SaltLength: 32, KeyLength: 64}); got != want {
-		t.Errorf("argon2id: got %v, want %v", got, want)
-	}
+	assertArgon2(t, v, 64, 1, 2, 32, 64)
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
@@ -383,8 +387,7 @@ func TestLoad_AuthErrors(t *testing.T) {
 		{EnvAuthArgon2Memory, "lots", EnvAuthArgon2Memory},
 		{EnvAuthArgon2Memory, "4294967296", EnvAuthArgon2Memory},
 		{EnvAuthArgon2Parallelism, "256", EnvAuthArgon2Parallelism},
-		// Parsed, but outside the bounds of password.Params.
-		{EnvAuthArgon2Iterations, "0", "iterations"},
+		{EnvAuthArgon2SaltLength, "-1", EnvAuthArgon2SaltLength},
 	} {
 		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
 			setRequired(t)

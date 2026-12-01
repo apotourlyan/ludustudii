@@ -35,11 +35,15 @@ func Run() (err error) {
 	if err != nil {
 		return fmt.Errorf("load environment: %w", err)
 	}
-	// Load validated the parameters already; NewHasher checks them again
-	// because kit/password never trusts its caller.
-	hasher, err := password.NewHasher(ev.AuthArgon2)
+	hasher, err := password.NewHasher(password.Params{
+		Memory:      ev.AuthArgon2Memory,
+		Iterations:  ev.AuthArgon2Iterations,
+		Parallelism: ev.AuthArgon2Parallelism,
+		SaltLength:  ev.AuthArgon2SaltLength,
+		KeyLength:   ev.AuthArgon2KeyLength,
+	})
 	if err != nil {
-		return fmt.Errorf("create password hasher: %w", err)
+		return fmt.Errorf("env AUTH_ARGON2_*: %w", err)
 	}
 	log, err := logging.New(logging.Options{
 		Level:  ev.LogLevel,
