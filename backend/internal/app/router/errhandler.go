@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,9 +12,14 @@ import (
 
 // httpErrorHandler sends status errors as supplied and logs unexpected errors
 // before returning a generic 500. HEAD responses omit the body and committed
-// responses are left alone.
+// responses are left alone. A request abandoned by its client is logged at
+// debug and gets no response.
 func httpErrorHandler(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
 	if httpkit.IsCommitted(w) {
+		return
+	}
+	if clientWentAway(r, err) {
+		log.DebugContext(r.Context(), "Client went away", "error", err, "method", r.Method, "path", r.URL.Path)
 		return
 	}
 
@@ -33,6 +39,13 @@ func httpErrorHandler(log *slog.Logger, w http.ResponseWriter, r *http.Request, 
 	if err := httpkit.JSON(w, se.Code, se.Response); err != nil {
 		log.ErrorContext(r.Context(), "Failed to send error response", "error", err)
 	}
+}
+
+// clientWentAway reports whether err is the cancellation of r's own context,
+// which net/http does when the client disconnects. A cancellation while the
+// request's context is still live comes from server code and stays unexpected.
+func clientWentAway(r *http.Request, err error) bool {
+	return errors.Is(err, context.Canceled) && r.Context().Err() != nil
 }
 
 // toStatusError maps the storage sentinel to HTTP; anything else must already be a StatusError.

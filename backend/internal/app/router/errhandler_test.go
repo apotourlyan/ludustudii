@@ -4,6 +4,7 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -83,6 +84,8 @@ func TestHTTPErrorHandler(t *testing.T) {
 		{name: "HEAD unexpected error", method: http.MethodHead, err: errors.New("head failure"), wantStatus: http.StatusInternalServerError, wantLog: true},
 		{name: "wrapped routing error", method: http.MethodGet, err: fmt.Errorf("wrapped: %w", httpkit.ErrNotFound), wantStatus: http.StatusNotFound, wantJSON: `{"code":"not_found"}`},
 		{name: "unconverted body-limit error becomes 500", method: http.MethodPost, err: &http.MaxBytesError{Limit: MaxBodyBytes}, wantStatus: http.StatusInternalServerError, wantJSON: `{"code":"unexpected_error"}`, wantLog: true},
+		{name: "cancellation with live request context becomes 500", method: http.MethodPost, err: fmt.Errorf("wait for a hashing slot: %w", context.Canceled), wantStatus: http.StatusInternalServerError, wantJSON: `{"code":"unexpected_error"}`, wantLog: true},
+		{name: "server timeout becomes 500", method: http.MethodGet, err: fmt.Errorf("query: %w", context.DeadlineExceeded), wantStatus: http.StatusInternalServerError, wantJSON: `{"code":"unexpected_error"}`, wantLog: true},
 	}
 
 	for _, tt := range tests {
@@ -144,6 +147,68 @@ func TestHTTPErrorHandler(t *testing.T) {
 		if got := rec.Body.String(); got != "x" {
 			t.Errorf("body: got %q, want %q", got, "x")
 		}
+	})
+}
+
+func TestHTTPErrorHandler_ClientWentAway(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		method string
+		err    error
+	}{
+		{name: "GET store query cancelled", method: http.MethodGet, err: fmt.Errorf("query: %w", context.Canceled)},
+		{name: "POST hashing slot wait cancelled", method: http.MethodPost, err: fmt.Errorf("wait for a hashing slot: %w", context.Canceled)},
+		{name: "HEAD cancelled", method: http.MethodHead, err: context.Canceled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+			log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			req := httptest.NewRequestWithContext(ctx, tt.method, "/api/test", nil)
+			rec := httptest.NewRecorder()
+			w := httpkit.NewResponseWriter(rec, req)
+
+			httpErrorHandler(log, w, req, tt.err)
+
+			if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "Client went away") {
+				t.Errorf("missing debug log: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "level=ERROR") {
+				t.Errorf("unexpected error log: %s", logs.String())
+			}
+			if w.Committed || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: committed %v, headers %v, body %q", w.Committed, rec.Header(), rec.Body.String())
+			}
+		})
+	}
+
+	t.Run("other error with cancelled request context becomes 500", func(t *testing.T) {
+		t.Parallel()
+
+		var logs bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&logs, nil))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/test", nil)
+		rec := httptest.NewRecorder()
+		w := httpkit.NewResponseWriter(rec, req)
+
+		httpErrorHandler(log, w, req, errors.New("boom"))
+
+		if !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "Unhandled error") {
+			t.Errorf("missing error log: %s", logs.String())
+		}
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status: got %d, want %d", rec.Code, http.StatusInternalServerError)
+		}
+		testkit.AssertJSON(t, rec.Body.Bytes(), `{"code":"unexpected_error"}`)
 	})
 }
 

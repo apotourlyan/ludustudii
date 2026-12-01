@@ -1,6 +1,6 @@
 # 0026. Request IDs and request logging
 
-- Status: Accepted
+- Status: Accepted, Amended by [0050](0050-client-disconnects-are-not-errors.md) (a request whose client went away before a response was written is logged with status 499 at info)
 - Date: 2026-11-06
 - Tags: back-end, api, observability
 - Consolidates: [0012](archive/0012-request-ids-and-one-log-record-per-request.md), [0021](archive/0021-bounded-client-request-ids.md), [0023](archive/0023-liveness-and-readiness-probes.md)
