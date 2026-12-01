@@ -248,7 +248,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:     "both invalid",
 			req:      request{Email: "nope", Password: "short"},
-			wantErrs: []fieldErr{{"email", domain.CodeInvalidFormat}, {"password", validator.CodeMinLength}},
+			wantErrs: []fieldErr{{"email", validator.CodeInvalidFormat}, {"password", validator.CodeMinLength}},
 		},
 	}
 	for _, tt := range tests {

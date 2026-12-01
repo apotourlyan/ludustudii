@@ -12,18 +12,19 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
-func FuzzValidateCanonicalEmail(f *testing.F) {
+func FuzzValidateSanitizedEmail(f *testing.F) {
 	f.Add("")
 	f.Add("   ")
 	f.Add("user@example.com")
 	f.Add("  User@Example.COM ")
 	f.Add("RENE\u0301@EXAMPLE.COM")
-	f.Add("İstanbul@example.com") // İ lowercases to i + U+0307
-	f.Add("K@example.com")        // Kelvin sign lowercases to k
+	f.Add("J\u030C@example.com") // lowercases to j + U+030C, which NFC composes
+	f.Add("K@example.com")       // Kelvin sign lowercases to k
 	f.Add("a@b@c")
 	f.Add("@")
 	f.Add(strings.Repeat("A", 252) + "@b")
@@ -31,8 +32,8 @@ func FuzzValidateCanonicalEmail(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in string) {
 		// encoding/json never produces invalid UTF-8
 		in = strings.ToValidUTF8(in, "\uFFFD")
-		out := domain.CanonicalEmail(in)
-		if again := domain.CanonicalEmail(out); again != out {
+		out := sanitizer.Email(in)
+		if again := sanitizer.Email(out); again != out {
 			t.Fatalf("not idempotent: %q -> %q -> %q", in, out, again)
 		}
 
@@ -44,13 +45,13 @@ func FuzzValidateCanonicalEmail(f *testing.F) {
 		case utf8.RuneCountInString(out) > domain.EmailMaxLength:
 			wantCode = validator.CodeMaxLength
 		case local == "" || host == "" || strings.Count(out, "@") != 1:
-			wantCode = domain.CodeInvalidFormat
+			wantCode = validator.CodeInvalidFormat
 		}
 		checkCode(t, "email", domain.ValidateEmail(out), wantCode, in, out)
 	})
 }
 
-func FuzzValidateCanonicalPassword(f *testing.F) {
+func FuzzValidateSanitizedPassword(f *testing.F) {
 	f.Add("")
 	f.Add("correct horse battery staple")
 	f.Add("  spaces at both ends  ")
@@ -62,8 +63,8 @@ func FuzzValidateCanonicalPassword(f *testing.F) {
 	f.Add(strings.Repeat("a", 129))
 	f.Fuzz(func(t *testing.T, in string) {
 		in = strings.ToValidUTF8(in, "\uFFFD")
-		out := domain.CanonicalPassword(in)
-		if again := domain.CanonicalPassword(out); again != out {
+		out := sanitizer.Normalize(in)
+		if again := sanitizer.Normalize(out); again != out {
 			t.Fatalf("not idempotent: %q -> %q -> %q", in, out, again)
 		}
 
@@ -73,7 +74,7 @@ func FuzzValidateCanonicalPassword(f *testing.F) {
 		case out == "":
 			wantCode = validator.CodeRequired
 		case strings.ContainsFunc(out, func(r rune) bool { return unicode.Is(unicode.Cc, r) || r == utf8.RuneError }):
-			wantCode = domain.CodeInvalidCharacters
+			wantCode = validator.CodeInvalidCharacters
 		case n < domain.PasswordMinLength:
 			wantCode = validator.CodeMinLength
 		case n > domain.PasswordMaxLength:

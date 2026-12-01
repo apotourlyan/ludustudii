@@ -1,14 +1,7 @@
 package domain
 
 import (
-	"errors"
-	"fmt"
-	"strings"
-	"unicode"
-
-	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Length limits in code points. EmailMaxLength is the longest address SMTP
@@ -19,37 +12,14 @@ const (
 	PasswordMaxLength = 128
 )
 
-// Field error codes of the identity endpoints.
-const (
-	CodeInvalidFormat     = "invalid_format"
-	CodeInvalidCharacters = "invalid_characters"
-	CodeTaken             = "taken"
-)
+// CodeTaken identifies an email that already has an account.
+const CodeTaken = "taken"
 
-// Errors wrapped by the identity field errors.
-var (
-	ErrInvalidFormat     = errors.New("is not in a valid format")
-	ErrInvalidCharacters = errors.New("contains characters that are not allowed")
-	ErrNotLowercase      = errors.New("is not lowercase")
-)
-
-// CanonicalEmail returns the form an email is stored and compared in: NFC,
-// trimmed and lowercased.
-func CanonicalEmail(val string) string {
-	// Lowercasing can leave a string outside NFC, so it is normalized again.
-	return norm.NFC.String(strings.ToLower(sanitizer.String(val)))
-}
-
-// CanonicalPassword returns a password as it is hashed: in NFC, so the same
-// characters typed on two devices match, but never trimmed.
-func CanonicalPassword(val string) string {
-	return sanitizer.Normalize(val)
-}
-
-// ValidateEmail checks an email for a new account: canonical (see
-// CanonicalEmail), not empty, at most EmailMaxLength code points, and one @
-// with text on both sides. It returns the first failed check as a
-// *validator.FieldError for the "email" field.
+// ValidateEmail checks an email for a new account: in the form
+// sanitizer.Email leaves it (trimmed, in NFC, lowercase), not empty, at most
+// EmailMaxLength code points, and an email address (validator.Email). It
+// returns the first failed check as a *validator.FieldError for the "email"
+// field.
 func ValidateEmail(val string) error {
 	const field = "email"
 	if err := validator.Trimmed(field, val); err != nil {
@@ -58,9 +28,8 @@ func ValidateEmail(val string) error {
 	if err := validator.Normalized(field, val); err != nil {
 		return err
 	}
-	if val != strings.ToLower(val) {
-		return validator.NewFieldError(field, validator.CodeNormalized,
-			fmt.Errorf("%q: %w", field, ErrNotLowercase))
+	if err := validator.Lowercase(field, val); err != nil {
+		return err
 	}
 	if err := validator.Required(field, val); err != nil {
 		return err
@@ -68,16 +37,14 @@ func ValidateEmail(val string) error {
 	if err := validator.MaxLength(field, val, EmailMaxLength); err != nil {
 		return err
 	}
-	local, domain, ok := strings.Cut(val, "@")
-	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
-		return validator.NewFieldError(field, CodeInvalidFormat,
-			fmt.Errorf("%q: %w", field, ErrInvalidFormat))
+	if err := validator.Email(field, val); err != nil {
+		return err
 	}
 	return nil
 }
 
 // ValidatePassword checks a new password: in NFC, not empty, without
-// control characters (Unicode category Cc) or U+FFFD, and from
+// control characters (validator.NoControlCharacters), and from
 // PasswordMinLength to PasswordMaxLength code points. Spaces, at the ends
 // too, are allowed. It returns the first failed check as a
 // *validator.FieldError for the "password" field.
@@ -89,9 +56,8 @@ func ValidatePassword(val string) error {
 	if err := validator.Required(field, val); err != nil {
 		return err
 	}
-	if strings.ContainsFunc(val, disallowedInPassword) {
-		return validator.NewFieldError(field, CodeInvalidCharacters,
-			fmt.Errorf("%q: %w", field, ErrInvalidCharacters))
+	if err := validator.NoControlCharacters(field, val); err != nil {
+		return err
 	}
 	if err := validator.MinLength(field, val, PasswordMinLength); err != nil {
 		return err
@@ -100,10 +66,4 @@ func ValidatePassword(val string) error {
 		return err
 	}
 	return nil
-}
-
-// disallowedInPassword reports control characters and U+FFFD, which stands in
-// for invalid UTF-8.
-func disallowedInPassword(r rune) bool {
-	return unicode.Is(unicode.Cc, r) || r == unicode.ReplacementChar
 }

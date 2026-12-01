@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
@@ -94,6 +95,7 @@ func validate(req request) error {
 }
 
 func sanitize(req *request) {
-	req.Email = domain.CanonicalEmail(req.Email)
-	req.Password = domain.CanonicalPassword(req.Password)
+	req.Email = sanitizer.Email(req.Email)
+	// A password is hashed as typed, so it is normalized but never trimmed.
+	req.Password = sanitizer.Normalize(req.Password)
 }

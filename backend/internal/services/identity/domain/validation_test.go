@@ -10,37 +10,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
 
-func TestCanonicalEmail(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ in, want string }{
-		{"user@example.com", "user@example.com"},
-		{"  User@Example.COM \n", "user@example.com"},
-		{"RenÉ@example.com", "rené@example.com"},
-		{"Rene\u0301@example.com", "rené@example.com"}, // decomposed é
-		{"RENE\u0301@EXAMPLE.COM", "rené@example.com"}, // decomposed É, lowercased then composed
-		{"\u00A0x@y\u2003", "x@y"},
-	} {
-		if got := CanonicalEmail(tt.in); got != tt.want {
-			t.Errorf("CanonicalEmail(%q): got %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
-func TestCanonicalPassword(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ in, want string }{
-		{"  spaces stay  ", "  spaces stay  "},
-		{"Cafe\u0301 Cafe\u0301 Cafe\u0301", "Café Café Café"},
-		{"MixedCase", "MixedCase"},
-	} {
-		if got := CanonicalPassword(tt.in); got != tt.want {
-			t.Errorf("CanonicalPassword(%q): got %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 type validation struct {
 	name     string
 	val      string
@@ -80,23 +49,20 @@ func TestValidateEmail(t *testing.T) {
 
 	local := strings.Repeat("a", EmailMaxLength-len("@b"))
 	checkValidation(t, "email", ValidateEmail, []validation{
-		{name: "simple", val: "user@example.com"},
-		{name: "shortest", val: "a@b"},
-		{name: "no dot in domain", val: "user@localhost"},
-		{name: "non-ASCII", val: "rené@examplé.com"},
-		{name: "spaces inside", val: "a b@c d"},
+		{name: "valid", val: "user@example.com"},
 		{name: "at max length", val: local + "@b"},
 		{name: "at max length in runes", val: strings.Repeat("é", EmailMaxLength-2) + "@b"},
-		{name: "untrimmed", val: " a@b", wantCode: validator.CodeUntrimmed},
-		{name: "not NFC", val: "rene\u0301@b", wantCode: validator.CodeNormalized},
-		{name: "uppercase", val: "User@example.com", wantCode: validator.CodeNormalized, wantErr: ErrNotLowercase},
-		{name: "empty", val: "", wantCode: validator.CodeRequired},
-		{name: "over max length", val: "a" + local + "@b", wantCode: validator.CodeMaxLength},
-		{name: "no @", val: "user.example.com", wantCode: CodeInvalidFormat, wantErr: ErrInvalidFormat},
-		{name: "two @", val: "a@b@c", wantCode: CodeInvalidFormat},
-		{name: "nothing before @", val: "@example.com", wantCode: CodeInvalidFormat},
-		{name: "nothing after @", val: "user@", wantCode: CodeInvalidFormat},
-		{name: "only @", val: "@", wantCode: CodeInvalidFormat},
+		{name: "untrimmed", val: " a@b", wantCode: validator.CodeUntrimmed, wantErr: validator.ErrUntrimmed},
+		{name: "not NFC", val: "rene\u0301@b", wantCode: validator.CodeNormalized, wantErr: validator.ErrNormalized},
+		{name: "uppercase", val: "User@example.com", wantCode: validator.CodeNormalized, wantErr: validator.ErrNotLowercase},
+		{name: "empty", val: "", wantCode: validator.CodeRequired, wantErr: validator.ErrRequired},
+		{name: "over max length", val: "a" + local + "@b", wantCode: validator.CodeMaxLength, wantErr: validator.ErrMaxLength},
+		{name: "not an email", val: "user.example.com", wantCode: validator.CodeInvalidFormat, wantErr: validator.ErrInvalidEmail},
+
+		// The first failed check is reported.
+		{name: "trim checked before NFC", val: " rene\u0301@b", wantCode: validator.CodeUntrimmed},
+		{name: "NFC checked before case", val: "RENE\u0301@b", wantCode: validator.CodeNormalized, wantErr: validator.ErrNormalized},
+		{name: "length checked before format", val: strings.Repeat("a", EmailMaxLength+1), wantCode: validator.CodeMaxLength},
 	})
 }
 
@@ -109,17 +75,15 @@ func TestValidatePassword(t *testing.T) {
 		{name: "at max length in runes", val: strings.Repeat("\U0001F600", PasswordMaxLength)},
 		{name: "spaces at the ends", val: "  correct horse battery  "},
 		{name: "only spaces", val: strings.Repeat(" ", PasswordMinLength)},
-		{name: "non-breaking and other spaces", val: "pass\u00A0word\u2003is long enough"},
-		{name: "printable symbols", val: `!"#$%&'()*+,-./:;<=>?@[\]^_{|}~`},
-		{name: "not NFC", val: "Cafe\u0301 is a long password", wantCode: validator.CodeNormalized},
-		{name: "empty", val: "", wantCode: validator.CodeRequired},
-		{name: "tab", val: "correct\thorse battery", wantCode: CodeInvalidCharacters, wantErr: ErrInvalidCharacters},
-		{name: "DEL", val: "correct horse\x7fbattery", wantCode: CodeInvalidCharacters},
-		{name: "C1 control", val: "correct horse\u0085battery", wantCode: CodeInvalidCharacters},
-		{name: "replacement character", val: "correct horse\uFFFDbattery", wantCode: CodeInvalidCharacters},
-		{name: "characters checked before length", val: "\x00", wantCode: CodeInvalidCharacters},
-		{name: "under min length", val: strings.Repeat("a", PasswordMinLength-1), wantCode: validator.CodeMinLength},
+		{name: "not NFC", val: "Cafe\u0301 is a long password", wantCode: validator.CodeNormalized, wantErr: validator.ErrNormalized},
+		{name: "empty", val: "", wantCode: validator.CodeRequired, wantErr: validator.ErrRequired},
+		{name: "control character", val: "correct\thorse battery", wantCode: validator.CodeInvalidCharacters, wantErr: validator.ErrInvalidCharacters},
+		{name: "under min length", val: strings.Repeat("a", PasswordMinLength-1), wantCode: validator.CodeMinLength, wantErr: validator.ErrMinLength},
 		{name: "under min length in runes", val: strings.Repeat("é", PasswordMinLength-1), wantCode: validator.CodeMinLength},
-		{name: "over max length", val: strings.Repeat("a", PasswordMaxLength+1), wantCode: validator.CodeMaxLength},
+		{name: "over max length", val: strings.Repeat("a", PasswordMaxLength+1), wantCode: validator.CodeMaxLength, wantErr: validator.ErrMaxLength},
+
+		// The first failed check is reported.
+		{name: "characters checked before length", val: "\x00", wantCode: validator.CodeInvalidCharacters},
+		{name: "NFC checked before characters", val: "e\u0301\x00", wantCode: validator.CodeNormalized},
 	})
 }

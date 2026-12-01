@@ -6,6 +6,7 @@ package validator
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -14,14 +15,16 @@ import (
 
 // Machine-readable codes sent in FieldError.Code.
 const (
-	CodeInvalidUUID7   = "invalid_uuid7"
-	CodeRequired       = "required"
-	CodeMaxLength      = "max_length"
-	CodeMinLength      = "min_length"
-	CodeUntrimmed      = "untrimmed"
-	CodeNormalized     = "not_normalized"
-	CodeOutOfRange     = "out_of_range"
-	CodeInvalidInteger = "invalid_integer"
+	CodeInvalidUUID7      = "invalid_uuid7"
+	CodeRequired          = "required"
+	CodeMaxLength         = "max_length"
+	CodeMinLength         = "min_length"
+	CodeUntrimmed         = "untrimmed"
+	CodeNormalized        = "not_normalized"
+	CodeOutOfRange        = "out_of_range"
+	CodeInvalidInteger    = "invalid_integer"
+	CodeInvalidFormat     = "invalid_format"
+	CodeInvalidCharacters = "invalid_characters"
 )
 
 // EmptyOrUUID7 accepts an empty string or a UUID7 in canonical form.
@@ -64,6 +67,17 @@ func Normalized(field, val string) error {
 	return nil
 }
 
+// Lowercase checks that val has no uppercase letters, as strings.ToLower
+// leaves it. It reports CodeNormalized: like Normalized, it fails only for
+// input the sanitizer would have changed.
+func Lowercase(field, val string) error {
+	if val != strings.ToLower(val) {
+		return NewFieldError(field, CodeNormalized,
+			fmt.Errorf("%q: %w", field, ErrNotLowercase))
+	}
+	return nil
+}
+
 // Required checks that val is not empty.
 func Required(field, val string) error {
 	if val == "" {
@@ -100,4 +114,28 @@ func IntRange(field string, val, min, max int) error {
 			fmt.Errorf("%q %d not in %d..%d: %w", field, val, min, max, ErrOutOfRange))
 	}
 	return nil
+}
+
+// Email checks that val is an email address: one @ with text on both sides.
+func Email(field, val string) error {
+	local, domain, ok := strings.Cut(val, "@")
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
+		return NewFieldError(field, CodeInvalidFormat,
+			fmt.Errorf("%q: %w", field, ErrInvalidEmail))
+	}
+	return nil
+}
+
+// NoControlCharacters checks that val has no control characters (Unicode
+// category Cc) and no U+FFFD, which stands in for invalid UTF-8.
+func NoControlCharacters(field, val string) error {
+	if strings.ContainsFunc(val, isControlOrReplacement) {
+		return NewFieldError(field, CodeInvalidCharacters,
+			fmt.Errorf("%q: %w", field, ErrInvalidCharacters))
+	}
+	return nil
+}
+
+func isControlOrReplacement(r rune) bool {
+	return unicode.Is(unicode.Cc, r) || r == unicode.ReplacementChar
 }
