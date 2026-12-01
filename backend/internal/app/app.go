@@ -41,7 +41,7 @@ func Run() (err error) {
 		Parallelism: ev.AuthArgon2Parallelism,
 		SaltLength:  ev.AuthArgon2SaltLength,
 		KeyLength:   ev.AuthArgon2KeyLength,
-	})
+	}, ev.AuthHashConcurrency)
 	if err != nil {
 		return fmt.Errorf("create password hasher: %w", err)
 	}

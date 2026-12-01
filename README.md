@@ -95,7 +95,7 @@ Every surface reports errors to the same `router.ErrorHandler`.
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
 reference and the database, and builds the password hasher for the API surface
-from the `AUTH_ARGON2_` variables, whose bounds `password.NewHasher` checks.
+from the `AUTH_` variables, whose bounds `password.NewHasher` checks.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
 shutdown. Tests compose only the surfaces they need. Service API tests mount
@@ -253,8 +253,11 @@ learning cards don't require an account.
   ([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)).
   Only the syntax is checked, not the domain, and the address isn't verified.
 - **Passwords** are 15–128 code points, any characters except control
-  characters (Unicode category Cc) and U+FFFD, spaces included. They are normalized to NFC, never trimmed, and stored as argon2id
-  hashes in the PHC format, with a random salt per password.
+  characters (Unicode category Cc) and U+FFFD, spaces included. They are
+  normalized to NFC, never trimmed, and stored as argon2id hashes in the PHC
+  format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
+  hashes run at once; a request past the cap waits for a free slot, or fails
+  if it ends first.
 
 ### Probes
 
@@ -329,6 +332,7 @@ required ones.
 | `AUTH_ARGON2_PARALLELISM` | `1` | argon2id lanes, 1–255 |
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
+| `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes running at once, at least 1 |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax. The `AUTH_ARGON2_` defaults
