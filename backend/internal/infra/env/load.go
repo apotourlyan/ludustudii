@@ -79,23 +79,8 @@ type Vars struct {
 	LogLevel              *slog.LevelVar
 	LogFormat             logging.Format
 
-	AuthArgon2Memory      uint32
-	AuthArgon2Iterations  uint32
-	AuthArgon2Parallelism uint8
-	AuthArgon2SaltLength  uint32
-	AuthArgon2KeyLength   uint32
-}
-
-// PasswordParams returns the argon2id parameters from the AUTH_ARGON2_
-// variables.
-func (v *Vars) PasswordParams() password.Params {
-	return password.Params{
-		Memory:      v.AuthArgon2Memory,
-		Iterations:  v.AuthArgon2Iterations,
-		Parallelism: v.AuthArgon2Parallelism,
-		SaltLength:  v.AuthArgon2SaltLength,
-		KeyLength:   v.AuthArgon2KeyLength,
-	}
+	// AuthArgon2 holds the five AUTH_ARGON2_ variables, validated together.
+	AuthArgon2 password.Params
 }
 
 // Load reads the configuration from the environment. DB_CONNECTION and
@@ -162,7 +147,7 @@ func Load() (*Vars, error) {
 	logFormat, err := getEnvFormat(EnvLogFormat, DefaultLogFormat)
 	errs = append(errs, err)
 
-	argon2, err := loadArgon2()
+	authArgon2, err := loadArgon2()
 	errs = append(errs, err)
 
 	if err := errors.Join(errs...); err != nil {
@@ -184,11 +169,7 @@ func Load() (*Vars, error) {
 		AppAPIDocs:            appAPIDocs,
 		LogLevel:              logLevel,
 		LogFormat:             logFormat,
-		AuthArgon2Memory:      argon2.Memory,
-		AuthArgon2Iterations:  argon2.Iterations,
-		AuthArgon2Parallelism: argon2.Parallelism,
-		AuthArgon2SaltLength:  argon2.SaltLength,
-		AuthArgon2KeyLength:   argon2.KeyLength,
+		AuthArgon2:            authArgon2,
 	}, nil
 }
 
@@ -252,11 +233,11 @@ func (v *Vars) LogAttrs() []slog.Attr {
 		slog.Bool(EnvAppAPIDocs, v.AppAPIDocs),
 		slog.String(EnvLogLevel, v.LogLevel.Level().String()),
 		slog.String(EnvLogFormat, v.LogFormat.String()),
-		slog.Uint64(EnvAuthArgon2Memory, uint64(v.AuthArgon2Memory)),
-		slog.Uint64(EnvAuthArgon2Iterations, uint64(v.AuthArgon2Iterations)),
-		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2Parallelism)),
-		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2SaltLength)),
-		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2KeyLength)),
+		slog.Uint64(EnvAuthArgon2Memory, uint64(v.AuthArgon2.Memory)),
+		slog.Uint64(EnvAuthArgon2Iterations, uint64(v.AuthArgon2.Iterations)),
+		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2.Parallelism)),
+		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2.SaltLength)),
+		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2.KeyLength)),
 	}
 }
 

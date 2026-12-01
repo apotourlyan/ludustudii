@@ -1,13 +1,11 @@
 // Package identity provides accounts (ADR 0046). Each endpoint lives in its
-// own subpackage with a Handler and a Store; rules and configuration are in
-// domain.
+// own subpackage with a Handler and a Store; shared rules are in domain.
 //
 // Other services never import this package.
 package identity
 
 import (
 	"database/sql"
-	"fmt"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
@@ -15,28 +13,12 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/register"
 )
 
-// Config is the identity service's configuration (see domain.Config).
-type Config = domain.Config
-
-// Service is the identity service's routes.
-type Service struct {
-	register *register.Handler
-}
-
-// New builds the identity service on db, or fails for an invalid cfg.
-func New(db *sql.DB, cfg Config) (*Service, error) {
-	hasher, err := password.NewHasher(cfg.Password)
-	if err != nil {
-		return nil, fmt.Errorf("identity config: %w", err)
-	}
-	return &Service{
-		register: register.NewHandler(register.NewStore(db), hasher),
-	}, nil
-}
-
-// RegisterRoutes registers the identity endpoints:
+// RegisterRoutes registers the identity endpoints, hashing new passwords with
+// hasher:
 //
 //	POST /api/users  register (register)
-func (s *Service) RegisterRoutes(api *httpkit.API) {
-	api.HandleFunc("POST "+domain.UsersPath, s.register.Handle)
+func RegisterRoutes(api *httpkit.API, db *sql.DB, hasher *password.Hasher) {
+	r := register.NewHandler(register.NewStore(db), hasher)
+
+	api.HandleFunc("POST "+domain.UsersPath, r.Handle)
 }

@@ -30,16 +30,11 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// newIntegrationHandler builds the handler with the test identity
-// configuration.
+// newIntegrationHandler builds the handler with the test password hasher.
 func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.identity = testkit.IdentityConfig()
-	h, err := newHandler(log, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
+	p.hasher = testkit.Hasher(t)
+	return newHandler(log, p)
 }
 
 func newHandlerServer(t *testing.T) *httptest.Server {
@@ -449,11 +444,7 @@ func newAPIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
-	surface, err := api.New(testkit.NewDB(t), testkit.IdentityConfig(), onError)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(router.New(log, onError, surface))
+	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }

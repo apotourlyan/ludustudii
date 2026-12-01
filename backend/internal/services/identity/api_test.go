@@ -22,16 +22,12 @@ func TestMain(m *testing.M) {
 }
 
 // newServer serves the API surface alone on a new database, with the test
-// identity configuration.
+// password hasher.
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	surface, err := api.New(testkit.NewDB(t), testkit.IdentityConfig(), onError)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(router.New(log, onError, surface))
+	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }

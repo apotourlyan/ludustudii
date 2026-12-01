@@ -22,24 +22,11 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
 
-// newTestHandler builds the handler with the test identity configuration.
+// newTestHandler builds the handler with the test password hasher.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.identity = testkit.IdentityConfig()
-	h, err := newHandler(log, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
-}
-
-// The server doesn't start with hashing parameters it can't use.
-func TestNewHandler_InvalidIdentityConfig(t *testing.T) {
-	t.Parallel()
-	log := slog.New(slog.DiscardHandler)
-	if _, err := newHandler(log, parts{readiness: health.NewState(log, nil)}); err == nil {
-		t.Fatal("expected an error for a zero identity configuration")
-	}
+	p.hasher = testkit.Hasher(t)
+	return newHandler(log, p)
 }
 
 func TestHandler_PathNormalization(t *testing.T) {

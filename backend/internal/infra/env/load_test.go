@@ -341,7 +341,7 @@ func TestLoad_AuthDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got, want := v.PasswordParams(), (password.Params{Memory: 19456, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}); got != want {
+	if got, want := v.AuthArgon2, (password.Params{Memory: 19456, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}); got != want {
 		t.Errorf("argon2id: got %v, want %v", got, want)
 	}
 }
@@ -363,7 +363,7 @@ func TestLoad_Auth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got, want := v.PasswordParams(), (password.Params{Memory: 64, Iterations: 1, Parallelism: 2, SaltLength: 32, KeyLength: 64}); got != want {
+	if got, want := v.AuthArgon2, (password.Params{Memory: 64, Iterations: 1, Parallelism: 2, SaltLength: 32, KeyLength: 64}); got != want {
 		t.Errorf("argon2id: got %v, want %v", got, want)
 	}
 

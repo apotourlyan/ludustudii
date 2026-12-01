@@ -29,11 +29,7 @@ func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	surface, err := api.New(db, testkit.IdentityConfig(), onError)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(router.New(log, onError, surface))
+	srv := httptest.NewServer(router.New(log, onError, api.New(db, testkit.Hasher(t), onError)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
