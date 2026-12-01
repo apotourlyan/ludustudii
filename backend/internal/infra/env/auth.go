@@ -1,0 +1,74 @@
+package env
+
+import (
+	"errors"
+	"log/slog"
+)
+
+// Names of the AUTH_ environment variables.
+const (
+	EnvAuthArgon2Memory      = "AUTH_ARGON2_MEMORY"
+	EnvAuthArgon2Iterations  = "AUTH_ARGON2_ITERATIONS"
+	EnvAuthArgon2Parallelism = "AUTH_ARGON2_PARALLELISM"
+	EnvAuthArgon2SaltLength  = "AUTH_ARGON2_SALT_LENGTH"
+	EnvAuthArgon2KeyLength   = "AUTH_ARGON2_KEY_LENGTH"
+)
+
+// Values Load uses for optional AUTH_ variables that are unset or empty.
+const (
+	// The argon2id parameters are OWASP's minimum recommendation.
+	DefaultAuthArgon2Memory      = 19456 // KiB
+	DefaultAuthArgon2Iterations  = 2
+	DefaultAuthArgon2Parallelism = 1
+	DefaultAuthArgon2SaltLength  = 16
+	DefaultAuthArgon2KeyLength   = 32
+)
+
+// AuthVars holds the AUTH_ variables, which are optional. The AUTH_ARGON2_
+// variables are decimal integers within their field's type; Load doesn't
+// check them against argon2id's bounds.
+type AuthVars struct {
+	AuthArgon2Memory      uint32
+	AuthArgon2Iterations  uint32
+	AuthArgon2Parallelism uint8
+	AuthArgon2SaltLength  uint32
+	AuthArgon2KeyLength   uint32
+}
+
+// loadAuth reads the AUTH_ variables and reports every invalid one, joined
+// into one error.
+func loadAuth() (AuthVars, error) {
+	var v AuthVars
+	var errs []error
+	var err error
+
+	v.AuthArgon2Memory, err = getEnvUint32(EnvAuthArgon2Memory, DefaultAuthArgon2Memory)
+	errs = append(errs, err)
+
+	v.AuthArgon2Iterations, err = getEnvUint32(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations)
+	errs = append(errs, err)
+
+	v.AuthArgon2Parallelism, err = getEnvUint8(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
+	errs = append(errs, err)
+
+	v.AuthArgon2SaltLength, err = getEnvUint32(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength)
+	errs = append(errs, err)
+
+	v.AuthArgon2KeyLength, err = getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
+	errs = append(errs, err)
+
+	return v, errors.Join(errs...)
+}
+
+// logAttrs returns the AUTH_ values as log attrs.
+//
+//nolint:sloglint // Preserve the exact environment variable names as log keys.
+func (v *AuthVars) logAttrs() []slog.Attr {
+	return []slog.Attr{
+		slog.Uint64(EnvAuthArgon2Memory, uint64(v.AuthArgon2Memory)),
+		slog.Uint64(EnvAuthArgon2Iterations, uint64(v.AuthArgon2Iterations)),
+		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2Parallelism)),
+		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2SaltLength)),
+		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2KeyLength)),
+	}
+}
