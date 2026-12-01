@@ -287,7 +287,7 @@ export interface components {
             email: string;
             /**
              * Format: password
-             * @description Any printable characters, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
+             * @description Any characters except control characters (Unicode category Cc) and U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
              * @example correct horse battery staple
              */
             password: string;

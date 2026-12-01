@@ -252,8 +252,8 @@ learning cards don't require an account.
   angle brackets, comment or quotes
   ([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)).
   Only the syntax is checked, not the domain, and the address isn't verified.
-- **Passwords** are 15–128 code points, any printable characters, spaces
-  included. They are normalized to NFC, never trimmed, and stored as argon2id
+- **Passwords** are 15–128 code points, any characters except control
+  characters (Unicode category Cc) and U+FFFD, spaces included. They are normalized to NFC, never trimmed, and stored as argon2id
   hashes in the PHC format, with a random salt per password.
 
 ### Probes
