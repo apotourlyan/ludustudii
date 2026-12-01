@@ -1,6 +1,6 @@
 # 0006. Handlers return errors to a central error handler
 
-- Status: Accepted
+- Status: Accepted, Amended by [0050](0050-client-disconnects-are-not-errors.md) (a `context.Canceled` from a client that went away is logged at debug with no response, not as an unexpected error)
 - Date: 2026-11-05
 - Tags: back-end, api
 
