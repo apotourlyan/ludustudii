@@ -25,7 +25,8 @@ received.
   "client closed request" (nginx), at info level. 499 is never sent; it only
   keeps the log from showing a success or a failure that didn't happen.
 
-This amends 0006's "anything else is unexpected".
+This amends 0006's "anything else is unexpected" and
+[0026](0026-request-ids-and-request-logging.md)'s "warning for 4xx".
 
 ## Alternatives considered
 

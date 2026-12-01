@@ -65,7 +65,7 @@ Records in force. Superseded records are kept as history in
 | [0020](0020-pinned-tooling-and-single-quality-gate.md) | Pinned tooling and a single quality gate | Accepted | back-end, tooling |
 | [0022](0022-opaque-pagination-cursor-contract.md) | Opaque pagination cursor contract | Accepted | back-end, api |
 | [0025](0025-error-responses.md) | Error responses | Accepted | back-end, front-end, api |
-| [0026](0026-request-ids-and-request-logging.md) | Request IDs and request logging | Accepted | back-end, api, observability |
+| [0026](0026-request-ids-and-request-logging.md) | Request IDs and request logging | Accepted, Amended by [0050](0050-client-disconnects-are-not-errors.md) | back-end, api, observability |
 | [0027](0027-liveness-and-readiness-probes.md) | Liveness and readiness probes | Accepted | back-end, operations, observability |
 | [0028](0028-ci-reuses-the-devcontainer-test-database.md) | CI reuses the devcontainer test database and tool versions | Accepted | back-end, tooling |
 | [0029](0029-http-surfaces-composed-in-one-place.md) | HTTP surfaces composed in one place | Accepted | back-end, architecture |
