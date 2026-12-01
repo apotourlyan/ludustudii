@@ -27,7 +27,7 @@ type creator interface {
 }
 
 type hasher interface {
-	Hash(password string) string
+	Hash(ctx context.Context, password string) (string, error)
 }
 
 // Handler serves the POST /api/users endpoint.
@@ -54,7 +54,8 @@ func NewHandler(s creator, h hasher) *Handler {
 // stores the user with its password hash and responds 201 with the user in
 // the body and the current user's URL in the Location header. An oversized
 // body (413) or an unsupported Content-Type (415) is returned for the
-// router's error handler to report.
+// router's error handler to report, as are hashing and store errors, such as
+// the request ending while it waits for a hashing slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -69,7 +70,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	hash := h.hasher.Hash(req.Password)
+	hash, err := h.hasher.Hash(ctx, req.Password)
+	if err != nil {
+		return err
+	}
 
 	data, err := h.store.Create(ctx, createParams{Email: req.Email, PasswordHash: hash})
 	if errors.Is(err, domain.ErrEmailTaken) {

@@ -3,6 +3,8 @@
 package password
 
 import (
+	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,7 +29,7 @@ func TestHasher_Hash(t *testing.T) {
 
 	// The Hasher's parameters, a 16-byte salt and a 32-byte key.
 	phc := regexp.MustCompile(`^\$argon2id\$v=19\$m=64,t=1,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`)
-	if got := newHasher(t, cheap).Hash("correct horse battery staple"); !phc.MatchString(got) {
+	if got := hash(t, newHasher(t, cheap, 1), "correct horse battery staple"); !phc.MatchString(got) {
 		t.Errorf("hash: got %q, want a PHC string under %+v", got, cheap)
 	}
 }
@@ -35,17 +37,81 @@ func TestHasher_Hash(t *testing.T) {
 func TestHasher_Hash_NewSaltEachTime(t *testing.T) {
 	t.Parallel()
 
-	h := newHasher(t, cheap)
-	if a, b := h.Hash("same password"), h.Hash("same password"); a == b {
+	h := newHasher(t, cheap, 1)
+	if a, b := hash(t, h, "same password"), hash(t, h, "same password"); a == b {
 		t.Errorf("two hashes of one password are equal: %q", a)
 	}
 }
 
-func TestNewHasher_InvalidParams(t *testing.T) {
+func TestNewHasher_Invalid(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewHasher(Params{}); err == nil {
-		t.Error("expected an error for zero parameters")
+	for _, tt := range []struct {
+		name        string
+		params      Params
+		concurrency int
+		want        []string
+	}{
+		{name: "params", params: Params{}, concurrency: 1, want: []string{"validate argon2id params: "}},
+		{name: "concurrency", params: cheap, concurrency: 0, want: []string{"validate concurrency: must be at least 1, got 0"}},
+		{name: "both", params: Params{}, concurrency: 0, want: []string{"validate argon2id params: ", "validate concurrency: "}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h, err := NewHasher(tt.params, tt.concurrency)
+			if err == nil {
+				t.Fatalf("new hasher: got %v, want an error", h)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("new hasher: got %q, want it to mention %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// With every slot taken, a caller whose context ends gets its error without
+// hashing, and a caller succeeds once a slot frees. The slots are filled
+// directly, so nothing depends on timing.
+func TestHasher_Hash_WaitsForASlot(t *testing.T) {
+	t.Parallel()
+
+	const concurrency = 2
+	h := newHasher(t, cheap, concurrency)
+	for range concurrency {
+		h.slots <- struct{}{}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got, err := h.Hash(ctx, "correct horse battery staple")
+	if !errors.Is(err, context.Canceled) || got != "" {
+		t.Errorf("hash with every slot taken: got %q, %v, want no hash and context.Canceled", got, err)
+	}
+	if n := len(h.slots); n != concurrency {
+		t.Errorf("slots taken after a cancelled hash: got %d, want %d", n, concurrency)
+	}
+
+	<-h.slots
+	if _, err := h.Hash(t.Context(), "correct horse battery staple"); err != nil {
+		t.Errorf("hash after a slot freed: %v", err)
+	}
+}
+
+// Each hash releases its slot, so hashes in a row never wait, however many
+// there are.
+func TestHasher_Hash_ReleasesTheSlot(t *testing.T) {
+	t.Parallel()
+
+	const concurrency = 2
+	h := newHasher(t, cheap, concurrency)
+	for i := range concurrency + 1 {
+		hash(t, h, "correct horse battery staple")
+		if n := len(h.slots); n != 0 {
+			t.Fatalf("slots taken after hash %d: got %d, want 0", i+1, n)
+		}
 	}
 }
 
@@ -103,11 +169,21 @@ func TestParams_Validate_ReportsEvery(t *testing.T) {
 	}
 }
 
-func newHasher(t *testing.T, p Params) *Hasher {
+func newHasher(t *testing.T, p Params, concurrency int) *Hasher {
 	t.Helper()
-	h, err := NewHasher(p)
+	h, err := NewHasher(p, concurrency)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// hash returns h's hash of password, failing the test on an error.
+func hash(t *testing.T, h *Hasher, password string) string {
+	t.Helper()
+	got, err := h.Hash(t.Context(), password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }

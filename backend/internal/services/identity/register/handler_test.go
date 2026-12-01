@@ -29,11 +29,11 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 }
 
 type mockHasher struct {
-	hashFn func(password string) string
+	hashFn func(ctx context.Context, password string) (string, error)
 }
 
-func (m *mockHasher) Hash(password string) string {
-	return m.hashFn(password)
+func (m *mockHasher) Hash(ctx context.Context, password string) (string, error) {
+	return m.hashFn(ctx, password)
 }
 
 type mocks struct {
@@ -57,9 +57,9 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 			t.Fatal("unexpected call to createFn")
 			return row{}, nil
 		}},
-		hasher: &mockHasher{hashFn: func(string) string {
+		hasher: &mockHasher{hashFn: func(context.Context, string) (string, error) {
 			t.Fatal("unexpected call to hashFn")
-			return ""
+			return "", nil
 		}},
 	}
 	h := &Handler{
@@ -75,7 +75,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 }
 
 func succeed(m *mocks) {
-	m.hasher.hashFn = func(string) string { return "$argon2id$hash" }
+	m.hasher.hashFn = func(context.Context, string) (string, error) { return "$argon2id$hash", nil }
 	m.store.createFn = func(_ context.Context, p createParams) (row, error) {
 		return row{ID: userID, Email: p.Email}, nil
 	}
@@ -187,6 +187,30 @@ func TestHandler_Success(t *testing.T) {
 	}
 }
 
+// The hasher gets the request's context, and its error, such as the request
+// ending while it waits for a hashing slot, is returned as is without storing
+// anything.
+func TestHandler_HashError(t *testing.T) {
+	t.Parallel()
+
+	hashErr := fmt.Errorf("wait for a hashing slot: %w", context.Canceled)
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		m.hasher.hashFn = func(ctx context.Context, _ string) (string, error) {
+			if ctx != r.Context() {
+				t.Error("hash: got a context other than the request's")
+			}
+			return "", hashErr
+		}
+	})
+	if err := h.Handle(rec, r); err != hashErr { //nolint:errorlint // The error must be returned as is.
+		t.Fatalf("returned error: got %v, want %v", err, hashErr)
+	}
+	if rec.Body.Len() != 0 || rec.Header().Get("Location") != "" {
+		t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+	}
+}
+
 // NewHandler wires the real binding, canonicalization and validation: the
 // email is stored canonical and the password hashed as typed apart from NFC.
 func TestHandler_Wiring(t *testing.T) {
@@ -199,9 +223,9 @@ func TestHandler_Wiring(t *testing.T) {
 			stored = p
 			return row{ID: userID, Email: p.Email}, nil
 		}},
-		&mockHasher{hashFn: func(pw string) string {
+		&mockHasher{hashFn: func(_ context.Context, pw string) (string, error) {
 			hashed = pw
-			return "$argon2id$hash"
+			return "$argon2id$hash", nil
 		}},
 	)
 

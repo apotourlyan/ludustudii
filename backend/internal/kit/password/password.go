@@ -3,11 +3,13 @@
 //
 //	$argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>
 //
-// The salt and key are standard base64 without padding. It is the only package
-// that uses golang.org/x/crypto.
+// The salt and key are standard base64 without padding. A Hasher runs at most
+// a fixed number of hashes at once, since each costs memory and CPU. It is
+// the only package that uses golang.org/x/crypto.
 package password
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -59,27 +61,47 @@ func (p Params) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Hasher hashes passwords under configured parameters.
+// Hasher hashes passwords under configured parameters, with at most a fixed
+// number of hashes running at once. A caller past the cap waits for a slot or
+// for its context to end. A Hasher is safe for concurrent use.
 type Hasher struct {
 	params Params
+	slots  chan struct{}
 }
 
-// NewHasher returns a Hasher for p, or the error of p.Validate.
-func NewHasher(p Params) (*Hasher, error) {
+// NewHasher returns a Hasher for p that runs at most concurrency hashes at
+// once. It reports the error of p.Validate and a concurrency below 1, joined
+// when both fail.
+func NewHasher(p Params, concurrency int) (*Hasher, error) {
+	var errs []error
 	if err := p.Validate(); err != nil {
-		return nil, fmt.Errorf("validate argon2id params: %w", err)
+		errs = append(errs, fmt.Errorf("validate argon2id params: %w", err))
 	}
-	return &Hasher{params: p}, nil
+	if concurrency < 1 {
+		errs = append(errs, fmt.Errorf("validate concurrency: must be at least 1, got %d", concurrency))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Hasher{params: p, slots: make(chan struct{}, concurrency)}, nil
 }
 
 // Hash returns the PHC string of password under the Hasher's parameters,
-// with a new random salt.
-func (h *Hasher) Hash(password string) string {
+// with a new random salt. It waits for a free slot first, and returns an
+// error wrapping ctx.Err() if ctx ends before one frees.
+func (h *Hasher) Hash(ctx context.Context, password string) (string, error) {
+	select {
+	case h.slots <- struct{}{}:
+	case <-ctx.Done():
+		return "", fmt.Errorf("wait for a hashing slot: %w", ctx.Err())
+	}
+	defer func() { <-h.slots }()
+
 	p := h.params
 	salt := make([]byte, p.SaltLength)
 	_, _ = rand.Read(salt) // Never fails; see crypto/rand.Read.
 	key := argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
-	return encode(p, salt, key)
+	return encode(p, salt, key), nil
 }
 
 var b64 = base64.RawStdEncoding

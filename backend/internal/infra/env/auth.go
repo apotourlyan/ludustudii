@@ -3,6 +3,7 @@ package env
 import (
 	"errors"
 	"log/slog"
+	"runtime"
 )
 
 // Names of the AUTH_ environment variables.
@@ -12,6 +13,7 @@ const (
 	EnvAuthArgon2Parallelism = "AUTH_ARGON2_PARALLELISM"
 	EnvAuthArgon2SaltLength  = "AUTH_ARGON2_SALT_LENGTH"
 	EnvAuthArgon2KeyLength   = "AUTH_ARGON2_KEY_LENGTH"
+	EnvAuthHashConcurrency   = "AUTH_HASH_CONCURRENCY"
 )
 
 // Values Load uses for optional AUTH_ variables that are unset or empty.
@@ -24,15 +26,23 @@ const (
 	DefaultAuthArgon2KeyLength   = 32
 )
 
+// DefaultAuthHashConcurrency is the value Load uses for AUTH_HASH_CONCURRENCY
+// when it is unset or empty: the number of CPUs. It is a variable, not a
+// constant, because the CPU count is only known at startup.
+var DefaultAuthHashConcurrency = runtime.NumCPU()
+
 // AuthVars holds the AUTH_ variables, which are optional. The AUTH_ARGON2_
 // variables are decimal integers within their field's type; Load doesn't
-// check them against argon2id's bounds.
+// check them against argon2id's bounds. AUTH_HASH_CONCURRENCY, the cap on
+// concurrent password hashes, is a decimal integer; Load doesn't check that
+// it is at least 1.
 type AuthVars struct {
 	AuthArgon2Memory      uint32
 	AuthArgon2Iterations  uint32
 	AuthArgon2Parallelism uint8
 	AuthArgon2SaltLength  uint32
 	AuthArgon2KeyLength   uint32
+	AuthHashConcurrency   int
 }
 
 // loadAuth reads the AUTH_ variables and reports every invalid one, joined
@@ -57,6 +67,9 @@ func loadAuth() (AuthVars, error) {
 	v.AuthArgon2KeyLength, err = getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
 	errs = append(errs, err)
 
+	v.AuthHashConcurrency, err = getEnvInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
+	errs = append(errs, err)
+
 	return v, errors.Join(errs...)
 }
 
@@ -70,5 +83,6 @@ func (v *AuthVars) logAttrs() []slog.Attr {
 		slog.Uint64(EnvAuthArgon2Parallelism, uint64(v.AuthArgon2Parallelism)),
 		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2SaltLength)),
 		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2KeyLength)),
+		slog.Int(EnvAuthHashConcurrency, v.AuthHashConcurrency),
 	}
 }
