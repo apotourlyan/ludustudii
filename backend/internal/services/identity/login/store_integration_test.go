@@ -3,12 +3,17 @@
 package login
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
 
@@ -55,5 +60,143 @@ func TestStore_FindByEmail_CanceledContext(t *testing.T) {
 	_, err := NewStore(testkit.NewDB(t)).FindByEmail(ctx, "user@example.com")
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
+	}
+}
+
+// insertUser adds a user directly, so the session tests don't depend on
+// registration.
+func insertUser(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var id string
+	if err := db.QueryRowContext(t.Context(),
+		`INSERT INTO users (email, password_hash, created_at, updated_at) VALUES ('user@example.com', $1, now(), now()) RETURNING id`,
+		hash,
+	).Scan(&id); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	return id
+}
+
+func hashOf(s string) []byte {
+	sum := sha256.Sum256([]byte(s))
+	return sum[:]
+}
+
+// lastSeen has nanoseconds, which the store's microsecond times drop.
+var lastSeen = time.Date(2026, 11, 28, 9, 30, 0, 123456789, time.UTC)
+
+func TestStore_CreateSession(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+
+	created, err := NewStore(db).CreateSession(t.Context(), newSession{
+		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validator.UUID7("id", created.ID); err != nil {
+		t.Errorf("id %q: %v", created.ID, err)
+	}
+	stored := lastSeen.Truncate(time.Microsecond)
+	if !created.ExpiresAt.Equal(stored.Add(time.Hour)) {
+		t.Errorf("expires at: got %v, want %v", created.ExpiresAt, stored.Add(time.Hour))
+	}
+
+	var userID string
+	var tokenHash []byte
+	var lastSeenAt, createdAt, updatedAt time.Time
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT user_id, token_hash, last_seen_at, created_at, updated_at FROM sessions WHERE id = $1`, created.ID,
+	).Scan(&userID, &tokenHash, &lastSeenAt, &createdAt, &updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if userID != uid || !lastSeenAt.Equal(stored) {
+		t.Errorf("row: user %s, last seen %v; want %s, %v", userID, lastSeenAt, uid, stored)
+	}
+	if !bytes.Equal(tokenHash, hashOf("token")) {
+		t.Errorf("token_hash: got %x, want %x", tokenHash, hashOf("token"))
+	}
+	if !createdAt.Equal(updatedAt) {
+		t.Errorf("timestamps: created_at %v, updated_at %v; want equal", createdAt, updatedAt)
+	}
+}
+
+func TestStore_CreateSession_Constraints(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	store := NewStore(db)
+	valid := newSession{UserID: insertUser(t, db), TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}
+	if _, err := store.CreateSession(t.Context(), valid); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("token hash taken", func(t *testing.T) {
+		t.Parallel()
+		_, err := store.CreateSession(t.Context(), valid)
+		testkit.AssertPgCode(t, err, testkit.PgCodeUniqueViolation)
+	})
+	t.Run("token hash not 32 bytes", func(t *testing.T) {
+		t.Parallel()
+		s := valid
+		s.TokenHash = []byte("short")
+		_, err := store.CreateSession(t.Context(), s)
+		testkit.AssertPgConstraint(t, err, "sessions_token_hash_check")
+	})
+	t.Run("expired at its last use", func(t *testing.T) {
+		t.Parallel()
+		s := valid
+		s.TokenHash, s.ExpiresAt = hashOf("expired"), lastSeen
+		_, err := store.CreateSession(t.Context(), s)
+		testkit.AssertPgConstraint(t, err, "sessions_expiry_check")
+	})
+	t.Run("unknown user", func(t *testing.T) {
+		t.Parallel()
+		s := valid
+		s.UserID, s.TokenHash = "019a0000-0000-7000-8000-000000000001", hashOf("orphan")
+		_, err := store.CreateSession(t.Context(), s)
+		testkit.AssertPgCode(t, err, testkit.PgCodeForeignKeyViolation)
+	})
+}
+
+func TestStore_CreateSession_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := NewStore(db).CreateSession(ctx, newSession{
+		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err: got %v, want %v", err, context.Canceled)
+	}
+}
+
+// Deleting a user deletes its sessions: both tables belong to identity, so
+// the foreign key cascades (ADR 0001 forbids them only across services).
+func TestStore_CreateSession_UserDeletionCascades(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+	if _, err := NewStore(db).CreateSession(t.Context(), newSession{
+		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM users WHERE id = $1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("sessions of a deleted user: got %d, want 0", n)
 	}
 }

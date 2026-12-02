@@ -11,8 +11,8 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/sessions"
 )
 
 type request struct {
@@ -31,34 +31,34 @@ type response struct {
 	User      userResponse `json:"user"`
 }
 
-type finder interface {
+type store interface {
 	FindByEmail(ctx context.Context, email string) (user, error)
+	CreateSession(ctx context.Context, n newSession) (session, error)
 }
 
 type verifier interface {
 	Verify(ctx context.Context, password, encoded string) (bool, error)
 }
 
-type starter interface {
-	Start(ctx context.Context, w http.ResponseWriter, userID string) (sessions.Session, error)
-}
-
 // Handler serves the POST /api/sessions endpoint.
 type Handler struct {
-	store    finder
+	store    store
 	hasher   verifier
-	sessions starter
+	policy   domain.SessionPolicy
+	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
 }
 
-// NewHandler returns a Handler that finds users in s, verifies their
-// passwords with h and starts their sessions with sm.
-func NewHandler(s finder, h verifier, sm starter) *Handler {
+// NewHandler returns a Handler that finds users and stores their sessions in
+// s, verifies their passwords with h, and expires sessions by p on the system
+// clock.
+func NewHandler(s store, h verifier, p domain.SessionPolicy) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
-		sessions: sm,
+		policy:   p,
+		now:      time.Now,
 		bind:     bind,
 		validate: validate,
 	}
@@ -67,8 +67,9 @@ func NewHandler(s finder, h verifier, sm starter) *Handler {
 // Handle logs a user in: it canonicalizes the JSON email and password and
 // checks only that both are present and not too long (400). An unknown email
 // and a wrong password both return 401 invalid_credentials. Otherwise it
-// starts a session, which sets the session cookie, and responds 201 with the
-// session in the body. An oversized body (413) or an unsupported
+// stores a new session, last used now, with the hash of a new token, sets the
+// session cookie carrying the token, and responds 201 with the session in the
+// body. When storing fails, it sets no cookie. An oversized body (413) or an unsupported
 // Content-Type (415) is returned for the router's error handler to report,
 // as are store, verification and session errors, such as the request ending
 // while it waits for a hashing slot.
@@ -102,10 +103,18 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.ErrInvalidCredentials
 	}
 
-	s, err := h.sessions.Start(ctx, w, u.ID)
+	tok, hash := token.New()
+	now := h.now()
+	s, err := h.store.CreateSession(ctx, newSession{
+		UserID:     u.ID,
+		TokenHash:  hash,
+		LastSeenAt: now,
+		ExpiresAt:  h.policy.ExpiresAt(now, now),
+	})
 	if err != nil {
 		return err
 	}
+	http.SetCookie(w, domain.SessionCookie(tok, h.policy))
 
 	return httpkit.JSON(w, http.StatusCreated, response{
 		ID:        s.ID,

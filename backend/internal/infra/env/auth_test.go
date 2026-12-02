@@ -91,7 +91,7 @@ func TestLoad_Auth(t *testing.T) {
 	if got := v.AuthHashConcurrency; got != 3 {
 		t.Errorf("hash concurrency: got %d, want 3", got)
 	}
-	// A zero timeout loads: sessions.NewPolicy rejects it at startup.
+	// A zero timeout loads: domain.NewSessionPolicy rejects it at startup.
 	assertSessionTimeouts(t, v, time.Hour, 0)
 
 	attrs := map[string]string{}

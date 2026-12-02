@@ -1,8 +1,9 @@
 //go:build unit
 
-package sessions
+package domain
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -10,19 +11,19 @@ import (
 
 const day = 24 * time.Hour
 
-func TestNewPolicy(t *testing.T) {
+func TestNewSessionPolicy(t *testing.T) {
 	t.Parallel()
 
-	p, err := NewPolicy(7*day, 30*day)
+	p, err := NewSessionPolicy(7*day, 30*day)
 	if err != nil {
 		t.Fatalf("valid timeouts: %v", err)
 	}
-	if want := (Policy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}); p != want {
+	if want := (SessionPolicy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}); p != want {
 		t.Errorf("policy: got %+v, want %+v", p, want)
 	}
 }
 
-func TestNewPolicy_Invalid(t *testing.T) {
+func TestNewSessionPolicy_Invalid(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
@@ -37,7 +38,7 @@ func TestNewPolicy_Invalid(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p, err := NewPolicy(tt.idle, tt.absolute)
+			p, err := NewSessionPolicy(tt.idle, tt.absolute)
 			if err == nil {
 				t.Fatalf("new policy: got %+v, want an error", p)
 			}
@@ -50,14 +51,14 @@ func TestNewPolicy_Invalid(t *testing.T) {
 	}
 }
 
-func TestPolicy_ExpiresAt(t *testing.T) {
+func TestSessionPolicy_ExpiresAt(t *testing.T) {
 	t.Parallel()
 
 	created := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	policy := Policy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}
+	policy := SessionPolicy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}
 	for _, tt := range []struct {
 		name     string
-		policy   Policy
+		policy   SessionPolicy
 		lastSeen time.Duration // after creation
 		want     time.Duration // after creation
 	}{
@@ -65,7 +66,7 @@ func TestPolicy_ExpiresAt(t *testing.T) {
 		{"used after a day: extended", policy, day, 8 * day},
 		{"used after 23 days: idle meets the absolute limit", policy, 23 * day, 30 * day},
 		{"used after 29 days: the absolute limit", policy, 29 * day, 30 * day},
-		{"absolute limit shorter than idle: wins from the start", Policy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}, 0, time.Minute},
+		{"absolute limit shorter than idle: wins from the start", SessionPolicy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}, 0, time.Minute},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -75,5 +76,26 @@ func TestPolicy_ExpiresAt(t *testing.T) {
 				t.Errorf("expires at: got %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// The session cookie is one a browser accepts under the __Host- prefix, with
+// the absolute timeout as its lifetime.
+func TestSessionCookie(t *testing.T) {
+	t.Parallel()
+
+	c := SessionCookie("token", SessionPolicy{IdleTimeout: time.Minute, AbsoluteTimeout: 90 * time.Minute})
+	want := http.Cookie{
+		Name: "__Host-session", Value: "token", Path: "/", MaxAge: 5400,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+	if c.String() != want.String() {
+		t.Errorf("cookie: got %q, want %q", c.String(), want.String())
+	}
+	if err := c.Valid(); err != nil {
+		t.Errorf("cookie: %v", err)
+	}
+	if c.Domain != "" {
+		t.Errorf("cookie has Domain %q, which __Host- forbids", c.Domain)
 	}
 }

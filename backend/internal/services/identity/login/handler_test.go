@@ -3,7 +3,10 @@
 package login
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +20,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/sessions"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
 const (
@@ -26,12 +29,25 @@ const (
 	storedHash = "$argon2id$stored"
 )
 
+// The fixed clock and the policy of the test Handler: a new session expires
+// after the idle timeout, at expiresAt.
+var (
+	start     = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	policy    = domain.SessionPolicy{IdleTimeout: 7 * 24 * time.Hour, AbsoluteTimeout: 30 * 24 * time.Hour}
+	expiresAt = time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+)
+
 type mockStore struct {
-	findFn func(ctx context.Context, email string) (user, error)
+	findFn   func(ctx context.Context, email string) (user, error)
+	createFn func(ctx context.Context, n newSession) (session, error)
 }
 
 func (m *mockStore) FindByEmail(ctx context.Context, email string) (user, error) {
 	return m.findFn(ctx, email)
+}
+
+func (m *mockStore) CreateSession(ctx context.Context, n newSession) (session, error) {
+	return m.createFn(ctx, n)
 }
 
 type mockHasher struct {
@@ -42,18 +58,9 @@ func (m *mockHasher) Verify(ctx context.Context, password, encoded string) (bool
 	return m.verifyFn(ctx, password, encoded)
 }
 
-type mockSessions struct {
-	startFn func(ctx context.Context, w http.ResponseWriter, userID string) (sessions.Session, error)
-}
-
-func (m *mockSessions) Start(ctx context.Context, w http.ResponseWriter, userID string) (sessions.Session, error) {
-	return m.startFn(ctx, w, userID)
-}
-
 type mocks struct {
-	store    *mockStore
-	hasher   *mockHasher
-	sessions *mockSessions
+	store  *mockStore
+	hasher *mockHasher
 }
 
 func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
@@ -63,29 +70,32 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 	return req, httptest.NewRecorder()
 }
 
-// testHandler returns a Handler whose binding and validation succeed without
-// effects and whose store, hasher and sessions fail the test unless setup
-// replaces them.
+// testHandler returns a Handler on the fixed clock and policy whose binding
+// and validation succeed without effects and whose store and hasher fail the
+// test unless setup replaces them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
-		store: &mockStore{findFn: func(context.Context, string) (user, error) {
-			t.Fatal("unexpected call to findFn")
-			return user{}, nil
-		}},
+		store: &mockStore{
+			findFn: func(context.Context, string) (user, error) {
+				t.Fatal("unexpected call to findFn")
+				return user{}, nil
+			},
+			createFn: func(context.Context, newSession) (session, error) {
+				t.Fatal("unexpected call to createFn")
+				return session{}, nil
+			},
+		},
 		hasher: &mockHasher{verifyFn: func(context.Context, string, string) (bool, error) {
 			t.Fatal("unexpected call to verifyFn")
 			return false, nil
-		}},
-		sessions: &mockSessions{startFn: func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
-			t.Fatal("unexpected call to startFn")
-			return sessions.Session{}, nil
 		}},
 	}
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
-		sessions: m.sessions,
+		policy:   policy,
+		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
 	}
@@ -96,15 +106,14 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 }
 
 // succeed makes every step succeed: the user exists, the password matches
-// and the session starts, setting a cookie.
+// and the session is stored as given.
 func succeed(m *mocks) {
 	m.store.findFn = func(_ context.Context, email string) (user, error) {
 		return user{ID: userID, Email: email, PasswordHash: storedHash}, nil
 	}
 	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
-	m.sessions.startFn = func(_ context.Context, w http.ResponseWriter, _ string) (sessions.Session, error) {
-		w.Header().Set("Set-Cookie", "__Host-session=token")
-		return sessions.Session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}, nil
+	m.store.createFn = func(_ context.Context, n newSession) (session, error) {
+		return session{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
 	}
 }
 
@@ -165,16 +174,6 @@ func TestHandler_Handle(t *testing.T) {
 			},
 			wantCode: http.StatusInternalServerError,
 		},
-		{
-			name: "session error",
-			setup: func(_ *Handler, m *mocks) {
-				succeed(m)
-				m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
-					return sessions.Session{}, errors.New("")
-				}
-			},
-			wantCode: http.StatusInternalServerError,
-		},
 	}
 
 	for _, tt := range tests {
@@ -223,20 +222,22 @@ func TestHandler_SameFailure(t *testing.T) {
 	}
 }
 
-// The request's context reaches every step, the stored hash is verified and
-// the session starts for the user found.
+// The request's context reaches every step, the stored hash is verified,
+// and the session stored for the user found is last used now, expires by the
+// policy and holds the hash of the token the cookie carries.
 func TestHandler_Success(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, `{}`)
-	var verified, startedFor string
+	var verified string
+	var stored []newSession
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		h.bind = func(_ *http.Request, i any) error {
 			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
 			return nil
 		}
-		find, start := m.store.findFn, m.sessions.startFn
+		find, create := m.store.findFn, m.store.createFn
 		m.store.findFn = func(ctx context.Context, email string) (user, error) {
 			if ctx != r.Context() {
 				t.Error("find: got a context other than the request's")
@@ -250,12 +251,12 @@ func TestHandler_Success(t *testing.T) {
 			verified = pw + " against " + encoded
 			return true, nil
 		}
-		m.sessions.startFn = func(ctx context.Context, w http.ResponseWriter, id string) (sessions.Session, error) {
+		m.store.createFn = func(ctx context.Context, n newSession) (session, error) {
 			if ctx != r.Context() {
-				t.Error("start: got a context other than the request's")
+				t.Error("create: got a context other than the request's")
 			}
-			startedFor = id
-			return start(ctx, w, id)
+			stored = append(stored, n)
+			return create(ctx, n)
 		}
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -267,14 +268,80 @@ func TestHandler_Success(t *testing.T) {
 	if want := "correct horse battery staple against " + storedHash; verified != want {
 		t.Errorf("verified %q, want %q", verified, want)
 	}
-	if startedFor != userID {
-		t.Errorf("session started for %q, want %q", startedFor, userID)
+	if len(stored) != 1 {
+		t.Fatalf("stored sessions: got %d, want 1", len(stored))
 	}
-	if got := rec.Header().Get("Set-Cookie"); got != "__Host-session=token" {
-		t.Errorf("Set-Cookie: got %q, want the session's", got)
+	n := stored[0]
+	if n.UserID != userID || !n.LastSeenAt.Equal(start) || !n.ExpiresAt.Equal(expiresAt) {
+		t.Errorf("stored: got %+v, want user %s, last seen %v, expiring %v", n, userID, start, expiresAt)
 	}
+
+	// The cookie is the domain's session cookie, and the store gets the
+	// SHA-256 of the token's 32 bytes, never the token.
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies: got %d, want 1", len(cookies))
+	}
+	tok := cookies[0].Value
+	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(tok, policy).String(); got != want {
+		t.Errorf("Set-Cookie: got %q, want %q", got, want)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	if err != nil || len(raw) != 32 {
+		t.Fatalf("token %q: %d bytes, %v; want 32", tok, len(raw), err)
+	}
+	if sum := sha256.Sum256(raw); !bytes.Equal(n.TokenHash, sum[:]) {
+		t.Errorf("stored hash %x, want the token's SHA-256 %x", n.TokenHash, sum)
+	}
+
 	assertJSON(t, rec.Body.Bytes(),
 		`{"id":"`+sessionID+`","expires_at":"2026-12-05T09:00:00Z","user":{"id":"`+userID+`","email":"user@example.com"}}`)
+}
+
+// The expiry comes from the policy on the handler's clock: with an absolute
+// timeout shorter than the idle one, a new session expires at the absolute
+// limit.
+func TestHandler_Success_ExpiryFromPolicy(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	var got time.Time
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		succeed(m)
+		h.policy = domain.SessionPolicy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}
+		m.store.createFn = func(_ context.Context, n newSession) (session, error) {
+			got = n.ExpiresAt
+			return session{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := start.Add(time.Minute); !got.Equal(want) {
+		t.Errorf("expires at: got %v, want %v", got, want)
+	}
+	if c := rec.Result().Cookies(); len(c) != 1 || c[0].MaxAge != 60 {
+		t.Errorf("cookies: got %v, want one with Max-Age 60", c)
+	}
+}
+
+// When storing the session fails, the store's error is returned and no
+// cookie is set.
+func TestHandler_CreateSessionError(t *testing.T) {
+	t.Parallel()
+
+	storeErr := errors.New("boom")
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		m.store.createFn = func(context.Context, newSession) (session, error) { return session{}, storeErr }
+	})
+	if err := h.Handle(rec, r); err != storeErr { //nolint:errorlint // The error must be returned as is.
+		t.Fatalf("returned error: got %v, want %v", err, storeErr)
+	}
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Errorf("Set-Cookie: got %q, want none", got)
+	}
 }
 
 // The response's expires_at is in UTC, whatever the store's time zone.
@@ -284,9 +351,9 @@ func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
-		m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
+		m.store.createFn = func(context.Context, newSession) (session, error) {
 			east := time.FixedZone("UTC+2", 2*60*60)
-			return sessions.Session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
+			return session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -304,7 +371,7 @@ func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
 }
 
 // The hasher's error, such as the request ending while it waits for a
-// hashing slot, is returned as is without starting a session.
+// hashing slot, is returned as is without storing a session.
 func TestHandler_VerifyError(t *testing.T) {
 	t.Parallel()
 
@@ -313,9 +380,9 @@ func TestHandler_VerifyError(t *testing.T) {
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
 		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, verifyErr }
-		m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
-			t.Fatal("unexpected call to startFn")
-			return sessions.Session{}, nil
+		m.store.createFn = func(context.Context, newSession) (session, error) {
+			t.Fatal("unexpected call to createFn")
+			return session{}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != verifyErr { //nolint:errorlint // The error must be returned as is.
@@ -339,7 +406,7 @@ func TestHandler_Wiring(t *testing.T) {
 			verified = pw
 			return false, nil
 		}},
-		&mockSessions{},
+		policy,
 	)
 
 	body, _ := json.Marshal(request{
