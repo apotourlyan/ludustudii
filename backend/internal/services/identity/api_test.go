@@ -214,6 +214,9 @@ func TestLogin(t *testing.T) {
 	before := time.Now()
 	resp := login(t, srv, credentials(" "+strings.ToUpper(u.Email)+" ", u.Password))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
+	if got := resp.Header.Get("Location"); got != "/api/sessions/current" {
+		t.Errorf("Location: got %q, want /api/sessions/current", got)
+	}
 	var s struct {
 		ID        string    `json:"id"`
 		ExpiresAt time.Time `json:"expires_at"`

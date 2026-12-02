@@ -283,6 +283,9 @@ func TestHandler_Success(t *testing.T) {
 		t.Fatalf("cookies: got %d, want 1", len(cookies))
 	}
 	tok := cookies[0].Value
+	if got := rec.Header().Get("Location"); got != "/api/sessions/current" {
+		t.Errorf("Location: got %q, want /api/sessions/current", got)
+	}
 	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(tok, policy).String(); got != want {
 		t.Errorf("Set-Cookie: got %q, want %q", got, want)
 	}
@@ -341,6 +344,9 @@ func TestHandler_CreateSessionError(t *testing.T) {
 	}
 	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
 		t.Errorf("Set-Cookie: got %q, want none", got)
+	}
+	if got := rec.Header().Get("Location"); got != "" {
+		t.Errorf("Location: got %q, want none", got)
 	}
 }
 

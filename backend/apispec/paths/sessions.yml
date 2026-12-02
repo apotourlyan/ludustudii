@@ -14,7 +14,7 @@ sessions:
       $ref: '../components/requestBodies.yml#/LoginRequest'
     responses:
       '201':
-        description: Logged in. The body is the session; the token is only in the cookie.
+        description: Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL.
         headers:
           X-Request-Id:
             $ref: '../components/headers.yml#/RequestId'
@@ -22,6 +22,12 @@ sessions:
             $ref: '../components/headers.yml#/CacheControlNoStore'
           Set-Cookie:
             $ref: '../components/headers.yml#/SetSessionCookie'
+          Location:
+            description: URL of the current session.
+            required: true
+            schema:
+              type: string
+              enum: [/api/sessions/current]
         content:
           application/json:
             schema:

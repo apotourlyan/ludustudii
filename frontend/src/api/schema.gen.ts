@@ -1045,10 +1045,12 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LoginRequest"];
         responses: {
-            /** @description Logged in. The body is the session; the token is only in the cookie. */
+            /** @description Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL. */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    /** @description URL of the current session. */
+                    Location: "/api/sessions/current";
                     "Set-Cookie": components["headers"]["SetSessionCookie"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;

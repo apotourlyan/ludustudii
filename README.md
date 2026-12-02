@@ -171,7 +171,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/api/users` | Register | `201` + `Location` header |
-| `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` header |
+| `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/lcards/{id}` | Get a card | `200` |
@@ -278,7 +278,8 @@ learning cards don't require an account.
   out an account. An unknown email and a wrong password both get
   `401 invalid_credentials`, without `WWW-Authenticate`. Verifying a
   password takes a hashing slot, as hashing one does. Every login creates a
-  new session and answers with it (`id`, `expires_at` and `user`)
+  new session and answers with it (`id`, `expires_at` and `user`) and
+  `Location: /api/sessions/current`
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,

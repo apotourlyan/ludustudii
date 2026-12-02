@@ -69,7 +69,7 @@ func NewHandler(s store, h verifier, p domain.SessionPolicy) *Handler {
 // and a wrong password both return 401 invalid_credentials. Otherwise it
 // stores a new session, last used now, with the hash of a new token, sets the
 // session cookie carrying the token, and responds 201 with the session in the
-// body. When storing fails, it sets no cookie. An oversized body (413) or an unsupported
+// body and the current session's URL in the Location header. When storing fails, it sets no cookie. An oversized body (413) or an unsupported
 // Content-Type (415) is returned for the router's error handler to report,
 // as are store, verification and session errors, such as the request ending
 // while it waits for a hashing slot.
@@ -116,6 +116,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
+	w.Header().Set("Location", domain.CurrentSessionPath)
 
 	return httpkit.JSON(w, http.StatusCreated, response{
 		ID:        s.ID,

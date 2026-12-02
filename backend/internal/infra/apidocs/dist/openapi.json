@@ -1233,10 +1233,20 @@
                 }
               }
             },
-            "description": "Logged in. The body is the session; the token is only in the cookie.",
+            "description": "Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "Location": {
+                "description": "URL of the current session.",
+                "required": true,
+                "schema": {
+                  "enum": [
+                    "/api/sessions/current"
+                  ],
+                  "type": "string"
+                }
               },
               "Set-Cookie": {
                 "$ref": "#/components/headers/SetSessionCookie"
