@@ -280,10 +280,13 @@ learning cards don't require an account.
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
   out an account. An unknown email and a wrong password both get
-  `401 invalid_credentials`, without `WWW-Authenticate`. Verifying a
-  password takes a hashing slot, as hashing one does. Every login creates a
-  new session and answers with it (`id`, `expires_at` and `user`) and
-  `Location: /api/sessions/current`
+  `401 invalid_credentials`, without `WWW-Authenticate`, and take the same
+  time: for an unknown email, the password hasher verifies the password
+  against its dummy hash, the hash of a random password that
+  `password.NewHasher` makes with the configured parameters. Verifying a
+  password, the dummy hash included, takes a hashing slot, as hashing one
+  does. Every login creates a new session and answers with it (`id`,
+  `expires_at` and `user`) and `Location: /api/sessions/current`
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,

@@ -69,11 +69,16 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 }
 
 type mockHasher struct {
-	verifyFn func(ctx context.Context, password, encoded string) (bool, error)
+	verifyFn      func(ctx context.Context, password, encoded string) (bool, error)
+	verifyDummyFn func(ctx context.Context, password string) error
 }
 
 func (m *mockHasher) Verify(ctx context.Context, password, encoded string) (bool, error) {
 	return m.verifyFn(ctx, password, encoded)
+}
+
+func (m *mockHasher) VerifyDummy(ctx context.Context, password string) error {
+	return m.verifyDummyFn(ctx, password)
 }
 
 type mocks struct {
@@ -104,10 +109,16 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				return createSessionResult{}, nil
 			},
 		},
-		hasher: &mockHasher{verifyFn: func(context.Context, string, string) (bool, error) {
-			t.Fatal("unexpected call to verifyFn")
-			return false, nil
-		}},
+		hasher: &mockHasher{
+			verifyFn: func(context.Context, string, string) (bool, error) {
+				t.Fatal("unexpected call to verifyFn")
+				return false, nil
+			},
+			verifyDummyFn: func(context.Context, string) error {
+				t.Fatal("unexpected call to verifyDummyFn")
+				return nil
+			},
+		},
 	}
 	h := &Handler{
 		store:    m.store,
@@ -121,6 +132,12 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		setup(h, m)
 	}
 	return h
+}
+
+// unknown makes the email unknown, with verifying the dummy hash succeeding.
+func unknown(m *mocks) {
+	m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
+	m.hasher.verifyDummyFn = func(context.Context, string) error { return nil }
 }
 
 // succeed makes every step succeed: the user exists, the password matches
@@ -161,10 +178,8 @@ func TestHandler_Handle(t *testing.T) {
 			wantErrCode: erresp.CodeValidation,
 		},
 		{
-			name: "unknown email",
-			setup: func(_ *Handler, m *mocks) {
-				m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
-			},
+			name:        "unknown email",
+			setup:       func(_ *Handler, m *mocks) { unknown(m) },
 			wantCode:    http.StatusUnauthorized,
 			wantErrCode: erresp.CodeInvalidCredentials,
 		},
@@ -225,18 +240,62 @@ func TestHandler_Handle(t *testing.T) {
 func TestHandler_SameFailure(t *testing.T) {
 	t.Parallel()
 
-	unknown := testHandler(t, func(_ *Handler, m *mocks) {
-		m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
-	})
+	unknownEmail := testHandler(t, func(_ *Handler, m *mocks) { unknown(m) })
 	wrong := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
 		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
 	})
 	r1, rec1 := testContext(t, `{}`)
 	r2, rec2 := testContext(t, `{}`)
-	err1, err2 := unknown.Handle(rec1, r1), wrong.Handle(rec2, r2)
+	err1, err2 := unknownEmail.Handle(rec1, r1), wrong.Handle(rec2, r2)
 	if err1 != httpkit.ErrInvalidCredentials || err2 != httpkit.ErrInvalidCredentials { //nolint:errorlint // Both must be the sentinel itself, not merely wrap it.
 		t.Errorf("unknown email %v, wrong password %v; want httpkit.ErrInvalidCredentials for both", err1, err2)
+	}
+}
+
+// An unknown email has the hasher verify the request's password against its
+// dummy hash, with the request's context, so it takes as long as a wrong
+// password, and fails with invalid_credentials without storing a session.
+func TestHandler_UnknownEmail(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	var verified []string
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		unknown(m)
+		h.bind = func(_ *http.Request, i any) error {
+			*i.(*request) = request{Email: "nobody@example.com", Password: "correct horse battery staple"}
+			return nil
+		}
+		m.hasher.verifyDummyFn = func(ctx context.Context, pw string) error {
+			if ctx != r.Context() {
+				t.Error("verify dummy: got a context other than the request's")
+			}
+			verified = append(verified, pw)
+			return nil
+		}
+	})
+	if err := h.Handle(rec, r); err != httpkit.ErrInvalidCredentials { //nolint:errorlint // The error must be the sentinel itself.
+		t.Fatalf("returned error: got %v, want httpkit.ErrInvalidCredentials", err)
+	}
+	if want := "correct horse battery staple"; len(verified) != 1 || verified[0] != want {
+		t.Errorf("verified %q, want one verification of %q", verified, want)
+	}
+}
+
+// When verifying the dummy hash fails, such as the request ending while it
+// waits for a hashing slot, the hasher's error is returned as is.
+func TestHandler_UnknownEmail_VerifyError(t *testing.T) {
+	t.Parallel()
+
+	verifyErr := fmt.Errorf("wait for a hashing slot: %w", context.Canceled)
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		unknown(m)
+		m.hasher.verifyDummyFn = func(context.Context, string) error { return verifyErr }
+	})
+	if err := h.Handle(rec, r); err != verifyErr { //nolint:errorlint // The error must be returned as is.
+		t.Fatalf("returned error: got %v, want %v", err, verifyErr)
 	}
 }
 
@@ -417,8 +476,8 @@ func TestHandler_VerifyError(t *testing.T) {
 }
 
 // NewHandler wires the real binding, canonicalization and validation: the
-// lookup takes the canonical email, and the password is verified as typed
-// apart from NFC.
+// lookup takes the canonical email, and for an unknown email the hasher
+// verifies the password as typed apart from NFC against its dummy hash.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -426,11 +485,11 @@ func TestHandler_Wiring(t *testing.T) {
 	h := NewHandler(
 		&mockStore{findFn: func(_ context.Context, email string) (findUserResult, error) {
 			found = email
-			return findUserResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
+			return findUserResult{}, kit.ErrNotFound
 		}},
-		&mockHasher{verifyFn: func(_ context.Context, pw, _ string) (bool, error) {
+		&mockHasher{verifyDummyFn: func(_ context.Context, pw string) error {
 			verified = pw
-			return false, nil
+			return nil
 		}},
 		defaultPolicy(t),
 	)

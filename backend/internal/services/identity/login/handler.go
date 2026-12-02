@@ -38,6 +38,7 @@ type store interface {
 
 type verifier interface {
 	Verify(ctx context.Context, password, encoded string) (bool, error)
+	VerifyDummy(ctx context.Context, password string) error
 }
 
 // Handler serves the POST /api/sessions endpoint.
@@ -66,14 +67,16 @@ func NewHandler(s store, h verifier, p domain.SessionPolicy) *Handler {
 
 // Handle logs a user in: it canonicalizes the JSON email and password and
 // checks only that both are present and not too long (400). An unknown
-// email and a wrong password both return 401 invalid_credentials.
-// Otherwise it stores a new session, last used now, with the hash of a new
-// token, sets the session cookie carrying the token, and responds 201 with
-// the session in the body and the current session's URL in the Location
-// header. When storing fails, it sets no cookie. An oversized body (413)
-// or an unsupported Content-Type (415) is returned for the router's error
-// handler to report, as are store, verification and session errors, such
-// as the request ending while it waits for a hashing slot.
+// email and a wrong password both return 401 invalid_credentials, and take
+// as long: for an unknown email, the hasher verifies the password against
+// its dummy hash. Otherwise it stores a new session, last used now, with
+// the hash of a new token, sets the session cookie carrying the token, and
+// responds 201 with the session in the body and the current session's URL
+// in the Location header. When storing fails, it sets no cookie. An
+// oversized body (413) or an unsupported Content-Type (415) is returned for
+// the router's error handler to report, as are store, verification and
+// session errors, such as the request ending while it waits for a hashing
+// slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -90,6 +93,9 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	u, err := h.store.FindUser(ctx, req.Email)
 	if errors.Is(err, kit.ErrNotFound) {
+		if err := h.hasher.VerifyDummy(ctx, req.Password); err != nil {
+			return err
+		}
 		return httpkit.ErrInvalidCredentials
 	}
 	if err != nil {
