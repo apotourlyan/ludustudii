@@ -18,7 +18,7 @@ func TestNewSessionPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid timeouts: %v", err)
 	}
-	if want := (SessionPolicy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}); p != want {
+	if want := (SessionPolicy{idleTimeout: 7 * day, absoluteTimeout: 30 * day}); p != want {
 		t.Errorf("policy: got %+v, want %+v", p, want)
 	}
 }
@@ -32,7 +32,8 @@ func TestNewSessionPolicy_Invalid(t *testing.T) {
 		want           []string
 	}{
 		{name: "zero idle", idle: 0, absolute: day, want: []string{"validate idle timeout: must be positive, got 0s"}},
-		{name: "negative absolute", idle: day, absolute: -time.Hour, want: []string{"validate absolute timeout: must be positive, got -1h0m0s"}},
+		{name: "negative absolute", idle: day, absolute: -time.Hour, want: []string{"validate absolute timeout: must be at least 1s, got -1h0m0s"}},
+		{name: "absolute under a second", idle: day, absolute: 500 * time.Millisecond, want: []string{"validate absolute timeout: must be at least 1s, got 500ms"}},
 		{name: "both", want: []string{"validate idle timeout: ", "validate absolute timeout: "}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,7 +56,7 @@ func TestSessionPolicy_ExpiresAt(t *testing.T) {
 	t.Parallel()
 
 	created := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	policy := SessionPolicy{IdleTimeout: 7 * day, AbsoluteTimeout: 30 * day}
+	policy := SessionPolicy{idleTimeout: 7 * day, absoluteTimeout: 30 * day}
 	for _, tt := range []struct {
 		name     string
 		policy   SessionPolicy
@@ -66,7 +67,7 @@ func TestSessionPolicy_ExpiresAt(t *testing.T) {
 		{"used after a day: extended", policy, day, 8 * day},
 		{"used after 23 days: idle meets the absolute limit", policy, 23 * day, 30 * day},
 		{"used after 29 days: the absolute limit", policy, 29 * day, 30 * day},
-		{"absolute limit shorter than idle: wins from the start", SessionPolicy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}, 0, time.Minute},
+		{"absolute limit shorter than idle: wins from the start", SessionPolicy{idleTimeout: time.Hour, absoluteTimeout: time.Minute}, 0, time.Minute},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -84,7 +85,7 @@ func TestSessionPolicy_ExpiresAt(t *testing.T) {
 func TestSessionCookie(t *testing.T) {
 	t.Parallel()
 
-	c := SessionCookie("token", SessionPolicy{IdleTimeout: time.Minute, AbsoluteTimeout: 90 * time.Minute})
+	c := SessionCookie("token", SessionPolicy{idleTimeout: time.Minute, absoluteTimeout: 90 * time.Minute})
 	want := http.Cookie{
 		Name: "__Host-session", Value: "token", Path: "/", MaxAge: 5400,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,

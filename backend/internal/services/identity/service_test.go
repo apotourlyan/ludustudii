@@ -52,7 +52,7 @@ func TestNew_Errors(t *testing.T) {
 		{
 			name:   "negative absolute timeout",
 			modify: func(c *Config) { c.SessionAbsoluteTimeout = -time.Hour },
-			want:   []string{"create session policy: validate absolute timeout: must be positive, got -1h0m0s"},
+			want:   []string{"create session policy: validate absolute timeout: must be at least 1s, got -1h0m0s"},
 			absent: []string{"create password hasher"},
 		},
 		{

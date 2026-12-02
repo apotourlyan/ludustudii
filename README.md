@@ -365,7 +365,7 @@ required ones.
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
 | `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
 | `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
-| `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, positive; the cookie's `Max-Age` |
+| `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.

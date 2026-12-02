@@ -29,13 +29,31 @@ const (
 	storedHash = "$argon2id$stored"
 )
 
-// The fixed clock and the policy of the test Handler: a new session expires
-// after the idle timeout, at expiresAt.
+// The fixed clock of the test Handler. Under its policy (newPolicy with the
+// default timeouts), a new session expires after the idle timeout, at
+// expiresAt.
 var (
 	start     = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	policy    = domain.SessionPolicy{IdleTimeout: 7 * 24 * time.Hour, AbsoluteTimeout: 30 * 24 * time.Hour}
 	expiresAt = time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 )
+
+// newPolicy returns the session policy for the timeouts, failing the test if
+// they are invalid.
+func newPolicy(t *testing.T, idle, absolute time.Duration) domain.SessionPolicy {
+	t.Helper()
+	p, err := domain.NewSessionPolicy(idle, absolute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// defaultPolicy returns the policy of the test Handler: 7 days idle and 30
+// days in all.
+func defaultPolicy(t *testing.T) domain.SessionPolicy {
+	t.Helper()
+	return newPolicy(t, 7*24*time.Hour, 30*24*time.Hour)
+}
 
 type mockStore struct {
 	findFn   func(ctx context.Context, email string) (findResult, error)
@@ -94,7 +112,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
-		policy:   policy,
+		policy:   defaultPolicy(t),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -286,7 +304,7 @@ func TestHandler_Success(t *testing.T) {
 	if got := rec.Header().Get("Location"); got != "/api/sessions/current" {
 		t.Errorf("Location: got %q, want /api/sessions/current", got)
 	}
-	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(tok, policy).String(); got != want {
+	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(tok, defaultPolicy(t)).String(); got != want {
 		t.Errorf("Set-Cookie: got %q, want %q", got, want)
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
@@ -311,7 +329,7 @@ func TestHandler_Success_ExpiryFromPolicy(t *testing.T) {
 	var got time.Time
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
-		h.policy = domain.SessionPolicy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}
+		h.policy = newPolicy(t, time.Hour, time.Minute)
 		m.store.createFn = func(_ context.Context, n createParams) (createResult, error) {
 			got = n.ExpiresAt
 			return createResult{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
@@ -412,7 +430,7 @@ func TestHandler_Wiring(t *testing.T) {
 			verified = pw
 			return false, nil
 		}},
-		policy,
+		defaultPolicy(t),
 	)
 
 	body, _ := json.Marshal(request{

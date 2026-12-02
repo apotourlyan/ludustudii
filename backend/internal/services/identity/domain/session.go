@@ -12,36 +12,39 @@ import (
 // Domain, so no subdomain can set it.
 const SessionCookieName = "__Host-session"
 
-// SessionPolicy decides when a session expires: IdleTimeout after its last
-// use, and no later than AbsoluteTimeout after its creation. Build one with
-// NewSessionPolicy.
+// SessionPolicy decides when a session expires: the idle timeout after its
+// last use, and no later than the absolute timeout after its creation. Its
+// fields are unexported, so only NewSessionPolicy builds one, and a zero or
+// unchecked policy can't be built outside domain.
 type SessionPolicy struct {
-	IdleTimeout     time.Duration
-	AbsoluteTimeout time.Duration
+	idleTimeout     time.Duration
+	absoluteTimeout time.Duration
 }
 
 // NewSessionPolicy returns the SessionPolicy for the idle and absolute
-// timeouts. It reports each timeout that isn't positive, joined when both
-// fail.
+// timeouts. The idle timeout must be positive, and the absolute one at least
+// a second: it is the cookie's Max-Age, which counts whole seconds, and a
+// Max-Age of 0 would make the cookie last only the browser session. It
+// reports each invalid timeout, joined when both fail.
 func NewSessionPolicy(idle, absolute time.Duration) (SessionPolicy, error) {
 	var errs []error
 	if idle <= 0 {
 		errs = append(errs, fmt.Errorf("validate idle timeout: must be positive, got %v", idle))
 	}
-	if absolute <= 0 {
-		errs = append(errs, fmt.Errorf("validate absolute timeout: must be positive, got %v", absolute))
+	if absolute < time.Second {
+		errs = append(errs, fmt.Errorf("validate absolute timeout: must be at least 1s, got %v", absolute))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return SessionPolicy{}, err
 	}
-	return SessionPolicy{IdleTimeout: idle, AbsoluteTimeout: absolute}, nil
+	return SessionPolicy{idleTimeout: idle, absoluteTimeout: absolute}, nil
 }
 
 // ExpiresAt returns when a session created at createdAt and last used at
 // lastSeenAt expires: the earlier of its idle and absolute limits.
 func (p SessionPolicy) ExpiresAt(createdAt, lastSeenAt time.Time) time.Time {
-	idle := lastSeenAt.Add(p.IdleTimeout)
-	absolute := createdAt.Add(p.AbsoluteTimeout)
+	idle := lastSeenAt.Add(p.idleTimeout)
+	absolute := createdAt.Add(p.absoluteTimeout)
 	if idle.Before(absolute) {
 		return idle
 	}
@@ -57,7 +60,7 @@ func SessionCookie(token string, p SessionPolicy) *http.Cookie {
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(p.AbsoluteTimeout / time.Second),
+		MaxAge:   int(p.absoluteTimeout / time.Second),
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
