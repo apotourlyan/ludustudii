@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,12 +57,17 @@ func defaultPolicy(t *testing.T) domain.SessionPolicy {
 }
 
 type mockStore struct {
-	findFn   func(ctx context.Context, email string) (findUserResult, error)
-	createFn func(ctx context.Context, n createSessionParams) (createSessionResult, error)
+	findFn       func(ctx context.Context, email string) (findUserResult, error)
+	updateHashFn func(ctx context.Context, userID, hash string) error
+	createFn     func(ctx context.Context, n createSessionParams) (createSessionResult, error)
 }
 
 func (m *mockStore) FindUser(ctx context.Context, email string) (findUserResult, error) {
 	return m.findFn(ctx, email)
+}
+
+func (m *mockStore) UpdatePasswordHash(ctx context.Context, userID, hash string) error {
+	return m.updateHashFn(ctx, userID, hash)
 }
 
 func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (createSessionResult, error) {
@@ -69,8 +75,14 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 }
 
 type mockHasher struct {
+	hashFn        func(ctx context.Context, password string) (string, error)
 	verifyFn      func(ctx context.Context, password, encoded string) (bool, error)
 	verifyDummyFn func(ctx context.Context, password string) error
+	needsRehashFn func(encoded string) bool
+}
+
+func (m *mockHasher) Hash(ctx context.Context, password string) (string, error) {
+	return m.hashFn(ctx, password)
 }
 
 func (m *mockHasher) Verify(ctx context.Context, password, encoded string) (bool, error) {
@@ -79,6 +91,10 @@ func (m *mockHasher) Verify(ctx context.Context, password, encoded string) (bool
 
 func (m *mockHasher) VerifyDummy(ctx context.Context, password string) error {
 	return m.verifyDummyFn(ctx, password)
+}
+
+func (m *mockHasher) NeedsRehash(encoded string) bool {
+	return m.needsRehashFn(encoded)
 }
 
 type mocks struct {
@@ -94,8 +110,8 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 }
 
 // testHandler returns a Handler on the fixed clock and policy whose binding
-// and validation succeed without effects and whose store and hasher fail the
-// test unless setup replaces them.
+// and validation succeed without effects, whose store and hasher fail the
+// test unless setup replaces them, and whose log is discarded.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
@@ -104,12 +120,20 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				t.Fatal("unexpected call to findFn")
 				return findUserResult{}, nil
 			},
+			updateHashFn: func(context.Context, string, string) error {
+				t.Fatal("unexpected call to updateHashFn")
+				return nil
+			},
 			createFn: func(context.Context, createSessionParams) (createSessionResult, error) {
 				t.Fatal("unexpected call to createFn")
 				return createSessionResult{}, nil
 			},
 		},
 		hasher: &mockHasher{
+			hashFn: func(context.Context, string) (string, error) {
+				t.Fatal("unexpected call to hashFn")
+				return "", nil
+			},
 			verifyFn: func(context.Context, string, string) (bool, error) {
 				t.Fatal("unexpected call to verifyFn")
 				return false, nil
@@ -118,6 +142,10 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				t.Fatal("unexpected call to verifyDummyFn")
 				return nil
 			},
+			needsRehashFn: func(string) bool {
+				t.Fatal("unexpected call to needsRehashFn")
+				return false
+			},
 		},
 	}
 	h := &Handler{
@@ -125,6 +153,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
 		now:      func() time.Time { return start },
+		log:      slog.New(slog.DiscardHandler),
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
 	}
@@ -140,13 +169,14 @@ func unknown(m *mocks) {
 	m.hasher.verifyDummyFn = func(context.Context, string) error { return nil }
 }
 
-// succeed makes every step succeed: the user exists, the password matches
-// and the session is stored as given.
+// succeed makes every step succeed: the user exists, the password matches,
+// its hash is current and the session is stored as given.
 func succeed(m *mocks) {
 	m.store.findFn = func(_ context.Context, email string) (findUserResult, error) {
 		return findUserResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
 	}
 	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
+	m.hasher.needsRehashFn = func(string) bool { return false }
 	m.store.createFn = func(_ context.Context, n createSessionParams) (createSessionResult, error) {
 		return createSessionResult{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
 	}
@@ -376,6 +406,135 @@ func TestHandler_Success(t *testing.T) {
 
 	assertJSON(t, rec.Body.Bytes(),
 		`{"id":"`+sessionID+`","expires_at":"2026-12-05T09:00:00Z","user":{"id":"`+userID+`","email":"user@example.com"}}`)
+}
+
+// A current hash is checked for a rehash but not rehashed: the hasher
+// doesn't hash and the store doesn't update, which testHandler's defaults
+// would fail the test for.
+func TestHandler_CurrentHash(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	var asked []string
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		m.hasher.needsRehashFn = func(encoded string) bool {
+			asked = append(asked, encoded)
+			return false
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != storedHash {
+		t.Errorf("needs rehash asked about %q, want only %q", asked, storedHash)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Errorf("status: got %d, want 201", rec.Code)
+	}
+}
+
+// An outdated hash is replaced before the session starts: the hasher hashes
+// the request's password with the request's context, and the store gets the
+// new hash for the user found.
+func TestHandler_Rehash(t *testing.T) {
+	t.Parallel()
+
+	const newHash = "$argon2id$new"
+	r, rec := testContext(t, `{}`)
+	var steps []string
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		succeed(m)
+		h.bind = func(_ *http.Request, i any) error {
+			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
+			return nil
+		}
+		m.hasher.needsRehashFn = func(encoded string) bool { return encoded == storedHash }
+		m.hasher.hashFn = func(ctx context.Context, pw string) (string, error) {
+			if ctx != r.Context() {
+				t.Error("hash: got a context other than the request's")
+			}
+			steps = append(steps, "hash "+pw)
+			return newHash, nil
+		}
+		m.store.updateHashFn = func(ctx context.Context, id, encoded string) error {
+			if ctx != r.Context() {
+				t.Error("update hash: got a context other than the request's")
+			}
+			steps = append(steps, "update "+id+" to "+encoded)
+			return nil
+		}
+		create := m.store.createFn
+		m.store.createFn = func(ctx context.Context, n createSessionParams) (createSessionResult, error) {
+			steps = append(steps, "create session")
+			return create(ctx, n)
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hash correct horse battery staple", "update " + userID + " to " + newHash, "create session"}
+	if strings.Join(steps, "\n") != strings.Join(want, "\n") {
+		t.Errorf("steps:\n got %q\nwant %q", steps, want)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Errorf("status: got %d, want 201", rec.Code)
+	}
+}
+
+// A failure to hash or to store the new hash only logs a warning with the
+// error: the login still stores its session, sets the cookie and responds
+// 201.
+func TestHandler_RehashError(t *testing.T) {
+	t.Parallel()
+
+	rehashErr := errors.New("boom")
+	for _, tt := range []struct {
+		name  string
+		setup func(*mocks)
+	}{
+		{"hash", func(m *mocks) {
+			m.hasher.hashFn = func(context.Context, string) (string, error) { return "", rehashErr }
+		}},
+		{"update", func(m *mocks) {
+			m.hasher.hashFn = func(context.Context, string) (string, error) { return "$argon2id$new", nil }
+			m.store.updateHashFn = func(context.Context, string, string) error { return rehashErr }
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, `{}`)
+			var logged bytes.Buffer
+			var sessions int
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				succeed(m)
+				h.log = slog.New(slog.NewJSONHandler(&logged, nil))
+				m.hasher.needsRehashFn = func(string) bool { return true }
+				tt.setup(m)
+				create := m.store.createFn
+				m.store.createFn = func(ctx context.Context, n createSessionParams) (createSessionResult, error) {
+					sessions++
+					return create(ctx, n)
+				}
+			})
+			if err := h.Handle(rec, r); err != nil {
+				t.Fatalf("returned error: got %v, want none", err)
+			}
+			if rec.Code != http.StatusCreated || sessions != 1 || len(rec.Result().Cookies()) != 1 {
+				t.Errorf("got status %d, %d sessions, cookies %q; want 201, 1 session and the cookie",
+					rec.Code, sessions, rec.Header().Values("Set-Cookie"))
+			}
+
+			var entry struct{ Level, Msg, Error string }
+			if err := json.Unmarshal(logged.Bytes(), &entry); err != nil {
+				t.Fatalf("log %q: want one JSON entry: %v", logged.String(), err)
+			}
+			if want := (struct{ Level, Msg, Error string }{"WARN", "Rehashing a password failed", "boom"}); entry != want {
+				t.Errorf("log entry: got %+v, want %+v", entry, want)
+			}
+		})
+	}
 }
 
 // The expiry comes from the policy on the handler's clock: with an absolute

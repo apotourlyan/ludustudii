@@ -17,6 +17,9 @@ var findUserSQL string
 //go:embed create_session.sql
 var createSessionSQL string
 
+//go:embed update_password_hash.sql
+var updatePasswordHashSQL string
+
 // findUserResult is the user FindUser finds.
 type findUserResult struct {
 	ID           string
@@ -39,7 +42,8 @@ type createSessionResult struct {
 	ExpiresAt time.Time
 }
 
-// Store reads users and creates sessions in the database.
+// Store reads users, updates their password hashes and creates sessions in
+// the database.
 type Store struct {
 	db *sql.DB
 }
@@ -73,4 +77,21 @@ func (s *Store) CreateSession(ctx context.Context, p createSessionParams) (creat
 		return createSessionResult{}, fmt.Errorf("create session: %w", err)
 	}
 	return out, nil
+}
+
+// UpdatePasswordHash replaces the password hash of the user with userID, or
+// returns kit.ErrNotFound for an unknown user.
+func (s *Store) UpdatePasswordHash(ctx context.Context, userID, hash string) error {
+	res, err := s.db.ExecContext(ctx, updatePasswordHashSQL, hash, userID)
+	if err != nil {
+		return fmt.Errorf("update password hash: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update password hash: rows affected: %w", err)
+	}
+	if n == 0 {
+		return kit.ErrNotFound
+	}
+	return nil
 }

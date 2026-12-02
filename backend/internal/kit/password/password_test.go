@@ -295,6 +295,86 @@ func TestHasher_VerifyDummy_WaitsForASlot(t *testing.T) {
 	}
 }
 
+// NeedsRehash is false for a hash the Hasher made and true when any one
+// parameter differs.
+func TestHasher_NeedsRehash(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	if h.NeedsRehash(hash(t, h, "correct horse battery staple")) {
+		t.Error("needs rehash of the Hasher's own hash: got true, want false")
+	}
+
+	for _, tt := range []struct {
+		name   string
+		change func(*Params)
+	}{
+		{"memory", func(p *Params) { p.Memory = 128 }},
+		{"iterations", func(p *Params) { p.Iterations = 2 }},
+		{"parallelism", func(p *Params) { p.Parallelism, p.Memory = 2, 64 }},
+		{"salt length", func(p *Params) { p.SaltLength = 32 }},
+		{"key length", func(p *Params) { p.KeyLength = 64 }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			other := cheap
+			tt.change(&other)
+			encoded := hash(t, newHasher(t, other, 1), "correct horse battery staple")
+			if !h.NeedsRehash(encoded) {
+				t.Errorf("needs rehash of a hash under %+v by a Hasher under %+v: got false, want true", other, cheap)
+			}
+		})
+	}
+}
+
+// A hash this package doesn't accept needs a rehash, so the answer is safe
+// even for a hash Verify would have rejected.
+func TestHasher_NeedsRehash_Malformed(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	for _, encoded := range []string{"", "$argon2id$v=19$m=064,t=1,p=1$" + knownSalt + "$" + knownKey, "$argon2i$v=19$m=64,t=1,p=1$" + knownSalt + "$" + knownKey} {
+		if !h.NeedsRehash(encoded) {
+			t.Errorf("needs rehash of %q: got false, want true", encoded)
+		}
+	}
+}
+
+// NeedsRehash only parses, so it answers with every slot taken.
+func TestHasher_NeedsRehash_TakesNoSlot(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	h.slots <- struct{}{}
+	if h.NeedsRehash(known) {
+		t.Error("needs rehash of the known vector under its own parameters: got true, want false")
+	}
+}
+
+// Changing the parameters keeps old hashes working: a hash made under older,
+// still valid parameters verifies with a Hasher configured differently, and
+// that Hasher reports it needs a rehash.
+func TestHasher_ChangedParameters(t *testing.T) {
+	t.Parallel()
+
+	older := newHasher(t, cheap, 1)
+	newer := cheap
+	newer.Memory, newer.Iterations, newer.SaltLength, newer.KeyLength = 128, 2, 32, 64
+	h := newHasher(t, newer, 1)
+
+	encoded := hash(t, older, "correct horse battery staple")
+	if !verify(t, h, "correct horse battery staple", encoded) {
+		t.Error("verify an older hash with the newer Hasher: got false, want true")
+	}
+	if !h.NeedsRehash(encoded) {
+		t.Error("needs rehash of an older hash by the newer Hasher: got false, want true")
+	}
+	if rehashed := hash(t, h, "correct horse battery staple"); h.NeedsRehash(rehashed) {
+		t.Errorf("needs rehash of the newer Hasher's own hash %q: got true, want false", rehashed)
+	}
+}
+
 // What Hash writes, parse reads back with the Hasher's parameters, and
 // encoding the parsed hash gives the same string.
 func TestParse_RoundTrip(t *testing.T) {
