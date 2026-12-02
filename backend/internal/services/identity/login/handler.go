@@ -65,14 +65,15 @@ func NewHandler(s store, h verifier, p domain.SessionPolicy) *Handler {
 }
 
 // Handle logs a user in: it canonicalizes the JSON email and password and
-// checks only that both are present and not too long (400). An unknown email
-// and a wrong password both return 401 invalid_credentials. Otherwise it
-// stores a new session, last used now, with the hash of a new token, sets the
-// session cookie carrying the token, and responds 201 with the session in the
-// body and the current session's URL in the Location header. When storing fails, it sets no cookie. An oversized body (413) or an unsupported
-// Content-Type (415) is returned for the router's error handler to report,
-// as are store, verification and session errors, such as the request ending
-// while it waits for a hashing slot.
+// checks only that both are present and not too long (400). An unknown
+// email and a wrong password both return 401 invalid_credentials.
+// Otherwise it stores a new session, last used now, with the hash of a new
+// token, sets the session cookie carrying the token, and responds 201 with
+// the session in the body and the current session's URL in the Location
+// header. When storing fails, it sets no cookie. An oversized body (413)
+// or an unsupported Content-Type (415) is returned for the router's error
+// handler to report, as are store, verification and session errors, such
+// as the request ending while it waits for a hashing slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -104,13 +105,14 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	tok := token.New()
+	// A new session is created and last used now; the times differ once a
+	// used session is extended.
 	now := h.now()
 	s, err := h.store.CreateSession(ctx, createSessionParams{
 		UserID:     u.ID,
 		TokenHash:  tok.Hash,
 		LastSeenAt: now,
-		// A new session is created and last used now; the times differ once a used session is extended.
-		ExpiresAt: h.policy.ExpiresAt(now, now),
+		ExpiresAt:  h.policy.ExpiresAt(now, now),
 	})
 	if err != nil {
 		return err
