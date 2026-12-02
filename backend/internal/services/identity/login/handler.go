@@ -103,18 +103,18 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.ErrInvalidCredentials
 	}
 
-	tok, hash := token.New()
+	tok := token.New()
 	now := h.now()
 	s, err := h.store.CreateSession(ctx, createParams{
 		UserID:     u.ID,
-		TokenHash:  hash,
+		TokenHash:  tok.Hash,
 		LastSeenAt: now,
 		ExpiresAt:  h.policy.ExpiresAt(now, now),
 	})
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, domain.SessionCookie(tok, h.policy))
+	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
 
 	return httpkit.JSON(w, http.StatusCreated, response{
 		ID:        s.ID,
