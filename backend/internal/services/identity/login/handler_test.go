@@ -38,15 +38,15 @@ var (
 )
 
 type mockStore struct {
-	findFn   func(ctx context.Context, email string) (user, error)
-	createFn func(ctx context.Context, n newSession) (session, error)
+	findFn   func(ctx context.Context, email string) (findResult, error)
+	createFn func(ctx context.Context, n createParams) (createResult, error)
 }
 
-func (m *mockStore) FindByEmail(ctx context.Context, email string) (user, error) {
+func (m *mockStore) FindUser(ctx context.Context, email string) (findResult, error) {
 	return m.findFn(ctx, email)
 }
 
-func (m *mockStore) CreateSession(ctx context.Context, n newSession) (session, error) {
+func (m *mockStore) CreateSession(ctx context.Context, n createParams) (createResult, error) {
 	return m.createFn(ctx, n)
 }
 
@@ -77,13 +77,13 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
 		store: &mockStore{
-			findFn: func(context.Context, string) (user, error) {
+			findFn: func(context.Context, string) (findResult, error) {
 				t.Fatal("unexpected call to findFn")
-				return user{}, nil
+				return findResult{}, nil
 			},
-			createFn: func(context.Context, newSession) (session, error) {
+			createFn: func(context.Context, createParams) (createResult, error) {
 				t.Fatal("unexpected call to createFn")
-				return session{}, nil
+				return createResult{}, nil
 			},
 		},
 		hasher: &mockHasher{verifyFn: func(context.Context, string, string) (bool, error) {
@@ -108,12 +108,12 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 // succeed makes every step succeed: the user exists, the password matches
 // and the session is stored as given.
 func succeed(m *mocks) {
-	m.store.findFn = func(_ context.Context, email string) (user, error) {
-		return user{ID: userID, Email: email, PasswordHash: storedHash}, nil
+	m.store.findFn = func(_ context.Context, email string) (findResult, error) {
+		return findResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
 	}
 	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
-	m.store.createFn = func(_ context.Context, n newSession) (session, error) {
-		return session{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
+	m.store.createFn = func(_ context.Context, n createParams) (createResult, error) {
+		return createResult{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
 	}
 }
 
@@ -145,7 +145,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "unknown email",
 			setup: func(_ *Handler, m *mocks) {
-				m.store.findFn = func(context.Context, string) (user, error) { return user{}, kit.ErrNotFound }
+				m.store.findFn = func(context.Context, string) (findResult, error) { return findResult{}, kit.ErrNotFound }
 			},
 			wantCode:    http.StatusUnauthorized,
 			wantErrCode: erresp.CodeInvalidCredentials,
@@ -153,7 +153,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "store error",
 			setup: func(_ *Handler, m *mocks) {
-				m.store.findFn = func(context.Context, string) (user, error) { return user{}, errors.New("") }
+				m.store.findFn = func(context.Context, string) (findResult, error) { return findResult{}, errors.New("") }
 			},
 			wantCode: http.StatusInternalServerError,
 		},
@@ -208,7 +208,7 @@ func TestHandler_SameFailure(t *testing.T) {
 	t.Parallel()
 
 	unknown := testHandler(t, func(_ *Handler, m *mocks) {
-		m.store.findFn = func(context.Context, string) (user, error) { return user{}, kit.ErrNotFound }
+		m.store.findFn = func(context.Context, string) (findResult, error) { return findResult{}, kit.ErrNotFound }
 	})
 	wrong := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
@@ -230,7 +230,7 @@ func TestHandler_Success(t *testing.T) {
 
 	r, rec := testContext(t, `{}`)
 	var verified string
-	var stored []newSession
+	var stored []createParams
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		h.bind = func(_ *http.Request, i any) error {
@@ -238,7 +238,7 @@ func TestHandler_Success(t *testing.T) {
 			return nil
 		}
 		find, create := m.store.findFn, m.store.createFn
-		m.store.findFn = func(ctx context.Context, email string) (user, error) {
+		m.store.findFn = func(ctx context.Context, email string) (findResult, error) {
 			if ctx != r.Context() {
 				t.Error("find: got a context other than the request's")
 			}
@@ -251,7 +251,7 @@ func TestHandler_Success(t *testing.T) {
 			verified = pw + " against " + encoded
 			return true, nil
 		}
-		m.store.createFn = func(ctx context.Context, n newSession) (session, error) {
+		m.store.createFn = func(ctx context.Context, n createParams) (createResult, error) {
 			if ctx != r.Context() {
 				t.Error("create: got a context other than the request's")
 			}
@@ -309,9 +309,9 @@ func TestHandler_Success_ExpiryFromPolicy(t *testing.T) {
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		h.policy = domain.SessionPolicy{IdleTimeout: time.Hour, AbsoluteTimeout: time.Minute}
-		m.store.createFn = func(_ context.Context, n newSession) (session, error) {
+		m.store.createFn = func(_ context.Context, n createParams) (createResult, error) {
 			got = n.ExpiresAt
-			return session{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
+			return createResult{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -334,7 +334,7 @@ func TestHandler_CreateSessionError(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
-		m.store.createFn = func(context.Context, newSession) (session, error) { return session{}, storeErr }
+		m.store.createFn = func(context.Context, createParams) (createResult, error) { return createResult{}, storeErr }
 	})
 	if err := h.Handle(rec, r); err != storeErr { //nolint:errorlint // The error must be returned as is.
 		t.Fatalf("returned error: got %v, want %v", err, storeErr)
@@ -351,9 +351,9 @@ func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
-		m.store.createFn = func(context.Context, newSession) (session, error) {
+		m.store.createFn = func(context.Context, createParams) (createResult, error) {
 			east := time.FixedZone("UTC+2", 2*60*60)
-			return session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
+			return createResult{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -380,9 +380,9 @@ func TestHandler_VerifyError(t *testing.T) {
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
 		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, verifyErr }
-		m.store.createFn = func(context.Context, newSession) (session, error) {
+		m.store.createFn = func(context.Context, createParams) (createResult, error) {
 			t.Fatal("unexpected call to createFn")
-			return session{}, nil
+			return createResult{}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != verifyErr { //nolint:errorlint // The error must be returned as is.
@@ -398,9 +398,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var found, verified string
 	h := NewHandler(
-		&mockStore{findFn: func(_ context.Context, email string) (user, error) {
+		&mockStore{findFn: func(_ context.Context, email string) (findResult, error) {
 			found = email
-			return user{ID: userID, Email: email, PasswordHash: storedHash}, nil
+			return findResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
 		}},
 		&mockHasher{verifyFn: func(_ context.Context, pw, _ string) (bool, error) {
 			verified = pw

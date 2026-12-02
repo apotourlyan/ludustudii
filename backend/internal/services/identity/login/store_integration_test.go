@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 
 const hash = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
 
-func TestStore_FindByEmail(t *testing.T) {
+func TestStore_FindUser(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
@@ -36,28 +36,28 @@ func TestStore_FindByEmail(t *testing.T) {
 	}
 	s := NewStore(db)
 
-	got, err := s.FindByEmail(t.Context(), "rené@example.com")
+	got, err := s.FindUser(t.Context(), "rené@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (user{ID: id, Email: "rené@example.com", PasswordHash: hash}); got != want {
+	if want := (findResult{ID: id, Email: "rené@example.com", PasswordHash: hash}); got != want {
 		t.Errorf("user: got %+v, want %+v", got, want)
 	}
 
 	// The email is compared exactly: callers pass it canonical.
 	for _, other := range []string{"RENÉ@example.com", "rené@example.com", " rené@example.com", "other@example.com"} {
-		if _, err := s.FindByEmail(t.Context(), other); !errors.Is(err, kit.ErrNotFound) {
+		if _, err := s.FindUser(t.Context(), other); !errors.Is(err, kit.ErrNotFound) {
 			t.Errorf("%q: got %v, want kit.ErrNotFound", other, err)
 		}
 	}
 }
 
-func TestStore_FindByEmail_CanceledContext(t *testing.T) {
+func TestStore_FindUser_CanceledContext(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := NewStore(testkit.NewDB(t)).FindByEmail(ctx, "user@example.com")
+	_, err := NewStore(testkit.NewDB(t)).FindUser(ctx, "user@example.com")
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}
@@ -91,7 +91,7 @@ func TestStore_CreateSession(t *testing.T) {
 	db := testkit.NewDB(t)
 	uid := insertUser(t, db)
 
-	created, err := NewStore(db).CreateSession(t.Context(), newSession{
+	created, err := NewStore(db).CreateSession(t.Context(), createParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	})
 	if err != nil {
@@ -129,7 +129,7 @@ func TestStore_CreateSession_Constraints(t *testing.T) {
 
 	db := testkit.NewDB(t)
 	store := NewStore(db)
-	valid := newSession{UserID: insertUser(t, db), TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}
+	valid := createParams{UserID: insertUser(t, db), TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}
 	if _, err := store.CreateSession(t.Context(), valid); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestStore_CreateSession_CanceledContext(t *testing.T) {
 	uid := insertUser(t, db)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := NewStore(db).CreateSession(ctx, newSession{
+	_, err := NewStore(db).CreateSession(ctx, createParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -184,7 +184,7 @@ func TestStore_CreateSession_UserDeletionCascades(t *testing.T) {
 
 	db := testkit.NewDB(t)
 	uid := insertUser(t, db)
-	if _, err := NewStore(db).CreateSession(t.Context(), newSession{
+	if _, err := NewStore(db).CreateSession(t.Context(), createParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	}); err != nil {
 		t.Fatal(err)

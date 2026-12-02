@@ -32,8 +32,8 @@ type response struct {
 }
 
 type store interface {
-	FindByEmail(ctx context.Context, email string) (user, error)
-	CreateSession(ctx context.Context, n newSession) (session, error)
+	FindUser(ctx context.Context, email string) (findResult, error)
+	CreateSession(ctx context.Context, p createParams) (createResult, error)
 }
 
 type verifier interface {
@@ -87,7 +87,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	u, err := h.store.FindByEmail(ctx, req.Email)
+	u, err := h.store.FindUser(ctx, req.Email)
 	if errors.Is(err, kit.ErrNotFound) {
 		return httpkit.ErrInvalidCredentials
 	}
@@ -105,7 +105,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	tok, hash := token.New()
 	now := h.now()
-	s, err := h.store.CreateSession(ctx, newSession{
+	s, err := h.store.CreateSession(ctx, createParams{
 		UserID:     u.ID,
 		TokenHash:  hash,
 		LastSeenAt: now,
