@@ -285,8 +285,12 @@ learning cards don't require an account.
   against its dummy hash, the hash of a random password that
   `password.NewHasher` makes with the configured parameters. Verifying a
   password, the dummy hash included, takes a hashing slot, as hashing one
-  does. Every login creates a new session and answers with it (`id`,
-  `expires_at` and `user`) and `Location: /api/sessions/current`
+  does. A successful login whose stored hash was made with parameters other
+  than the configured ones hashes the password again and stores the new
+  hash, so changing the parameters is safe; if that fails, it logs a
+  warning, the login goes on and the next one tries again. Every login
+  creates a new session and answers with it (`id`, `expires_at` and
+  `user`) and `Location: /api/sessions/current`
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
@@ -376,10 +380,13 @@ required ones.
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
-The `AUTH_ARGON2_` defaults are production values; the devcontainer, the
-end-to-end tests (`frontend/playwright.e2e.config.ts`) and
-`identitytest.New` set cheap hashing. The connection string is logged at startup with its
-password redacted.
+Changing the `AUTH_ARGON2_` parameters is safe: a hash records the parameters
+it was made with, so existing hashes keep verifying, and each is rehashed
+under the new parameters at its user's next login. The `AUTH_ARGON2_`
+defaults are production values; the devcontainer, the end-to-end tests
+(`frontend/playwright.e2e.config.ts`) and `identitytest.New` set cheap
+hashing. The connection string is logged at startup with its password
+redacted.
 
 ## Client app
 
