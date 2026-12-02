@@ -130,6 +130,16 @@ func (h *Hasher) Verify(ctx context.Context, password, encoded string) (bool, er
 	return subtle.ConstantTimeCompare(key, stored.key) == 1, nil
 }
 
+// NeedsRehash reports whether encoded was made with parameters other than
+// the Hasher's (memory, iterations, parallelism, salt or key length), so a
+// caller that has just verified a password against it should store a new
+// hash. A hash this package doesn't accept needs a rehash too. NeedsRehash
+// only parses encoded, which is cheap, so it takes no slot.
+func (h *Hasher) NeedsRehash(encoded string) bool {
+	stored, err := parse(encoded)
+	return err != nil || stored.params != h.params
+}
+
 // VerifyDummy verifies password against the Hasher's dummy hash, for a
 // caller with no stored hash to check, such as a login for an unknown email,
 // so that it takes as long as one with a stored hash. It goes through Verify,

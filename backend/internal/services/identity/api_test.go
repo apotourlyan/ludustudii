@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 func TestMain(m *testing.M) {
@@ -258,6 +260,60 @@ func TestLogin_NewSessionEachTime(t *testing.T) {
 	if userID, _ := storedSession(t, db, second); userID != u.ID {
 		t.Errorf("new session's user: got %s, want %s", userID, u.ID)
 	}
+}
+
+// A user whose stored hash has parameters other than the service's logs in,
+// and the login stores a new hash under the current parameters, which the
+// next login verifies.
+func TestLogin_RehashesOutdatedHash(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	older := identitytest.Argon2
+	older.Iterations, older.KeyLength = 2, 16
+	outdated := hashWith(t, older, u.Password)
+	if _, err := db.ExecContext(t.Context(), `UPDATE users SET password_hash = $1 WHERE id = $2`, outdated, u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+
+	current, err := password.NewHasher(identitytest.Argon2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := storedHash(t, db, u.ID)
+	if stored == outdated || current.NeedsRehash(stored) {
+		t.Errorf("stored hash %q after login: want a new one under %+v", stored, identitytest.Argon2)
+	}
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	if again := storedHash(t, db, u.ID); again != stored {
+		t.Errorf("stored hash after a login with a current hash: got %q, want it unchanged at %q", again, stored)
+	}
+}
+
+// hashWith returns the hash of pw under p.
+func hashWith(t *testing.T, p password.Params, pw string) string {
+	t.Helper()
+	h, err := password.NewHasher(p, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := h.Hash(t.Context(), pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func storedHash(t *testing.T, db *sql.DB, userID string) string {
+	t.Helper()
+	var encoded string
+	if err := db.QueryRowContext(t.Context(), `SELECT password_hash FROM users WHERE id = $1`, userID).Scan(&encoded); err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }
 
 // A failed login doesn't say why, sets no cookie and stores no session.

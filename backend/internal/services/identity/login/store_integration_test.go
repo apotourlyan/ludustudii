@@ -200,3 +200,67 @@ func TestStore_CreateSession_UserDeletionCascades(t *testing.T) {
 		t.Errorf("sessions of a deleted user: got %d, want 0", n)
 	}
 }
+
+// UpdatePasswordHash replaces the user's hash and moves updated_at, leaving
+// created_at alone.
+func TestStore_UpdatePasswordHash(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+	// Backdate both timestamps, so the update visibly moves updated_at.
+	if _, err := db.ExecContext(t.Context(),
+		`UPDATE users SET created_at = now() - interval '1 hour', updated_at = now() - interval '1 hour' WHERE id = $1`, uid,
+	); err != nil {
+		t.Fatal(err)
+	}
+	var createdBefore, updatedBefore time.Time
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT created_at, updated_at FROM users WHERE id = $1`, uid,
+	).Scan(&createdBefore, &updatedBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	const newHash = "$argon2id$v=19$m=128,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+	if err := NewStore(db).UpdatePasswordHash(t.Context(), uid, newHash); err != nil {
+		t.Fatal(err)
+	}
+
+	var got string
+	var createdAt, updatedAt time.Time
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT password_hash, created_at, updated_at FROM users WHERE id = $1`, uid,
+	).Scan(&got, &createdAt, &updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if got != newHash {
+		t.Errorf("password_hash: got %q, want %q", got, newHash)
+	}
+	if !createdAt.Equal(createdBefore) {
+		t.Errorf("created_at: got %v, want it unchanged at %v", createdAt, createdBefore)
+	}
+	if !updatedAt.After(updatedBefore) {
+		t.Errorf("updated_at: got %v, want after %v", updatedAt, updatedBefore)
+	}
+}
+
+func TestStore_UpdatePasswordHash_UnknownUser(t *testing.T) {
+	t.Parallel()
+
+	err := NewStore(testkit.NewDB(t)).UpdatePasswordHash(t.Context(), "019a0000-0000-7000-8000-000000000001", hash)
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want kit.ErrNotFound", err)
+	}
+}
+
+func TestStore_UpdatePasswordHash_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := NewStore(db).UpdatePasswordHash(ctx, uid, hash); !errors.Is(err, context.Canceled) {
+		t.Errorf("err: got %v, want %v", err, context.Canceled)
+	}
+}
