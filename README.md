@@ -287,10 +287,10 @@ learning cards don't require an account.
   password, the dummy hash included, takes a hashing slot, as hashing one
   does. A successful login whose stored hash was made with parameters other
   than the configured ones hashes the password again and stores the new
-  hash, so changing the parameters is safe; if that fails, it logs a
-  warning, the login goes on and the next one tries again. Every login
-  creates a new session and answers with it (`id`, `expires_at` and
-  `user`) and `Location: /api/sessions/current`
+  hash before the session starts, so changing the parameters is safe. A
+  failure to rehash fails the login like any other error, and no session
+  is created. Every login creates a new session and answers with it (`id`,
+  `expires_at` and `user`) and `Location: /api/sessions/current`
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,

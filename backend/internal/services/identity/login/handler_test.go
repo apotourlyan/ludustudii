@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,7 +110,7 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 
 // testHandler returns a Handler on the fixed clock and policy whose binding
 // and validation succeed without effects, whose store and hasher fail the
-// test unless setup replaces them, and whose log is discarded.
+// test unless setup replaces them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
@@ -153,7 +152,6 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
 		now:      func() time.Time { return start },
-		log:      slog.New(slog.DiscardHandler),
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
 	}
@@ -482,13 +480,13 @@ func TestHandler_Rehash(t *testing.T) {
 	}
 }
 
-// A failure to hash or to store the new hash only logs a warning with the
-// error: the login still stores its session, sets the cookie and responds
-// 201.
+// A failure to hash or to store the new hash, such as the request ending
+// while it waits for a hashing slot, is returned as is: no session is
+// created and no cookie is set.
 func TestHandler_RehashError(t *testing.T) {
 	t.Parallel()
 
-	rehashErr := errors.New("boom")
+	rehashErr := fmt.Errorf("wait for a hashing slot: %w", context.Canceled)
 	for _, tt := range []struct {
 		name  string
 		setup func(*mocks)
@@ -505,33 +503,20 @@ func TestHandler_RehashError(t *testing.T) {
 			t.Parallel()
 
 			r, rec := testContext(t, `{}`)
-			var logged bytes.Buffer
-			var sessions int
-			h := testHandler(t, func(h *Handler, m *mocks) {
+			h := testHandler(t, func(_ *Handler, m *mocks) {
 				succeed(m)
-				h.log = slog.New(slog.NewJSONHandler(&logged, nil))
 				m.hasher.needsRehashFn = func(string) bool { return true }
 				tt.setup(m)
-				create := m.store.createFn
-				m.store.createFn = func(ctx context.Context, n createSessionParams) (createSessionResult, error) {
-					sessions++
-					return create(ctx, n)
+				m.store.createFn = func(context.Context, createSessionParams) (createSessionResult, error) {
+					t.Fatal("unexpected call to createFn")
+					return createSessionResult{}, nil
 				}
 			})
-			if err := h.Handle(rec, r); err != nil {
-				t.Fatalf("returned error: got %v, want none", err)
+			if err := h.Handle(rec, r); err != rehashErr { //nolint:errorlint // The error must be returned as is.
+				t.Fatalf("returned error: got %v, want %v", err, rehashErr)
 			}
-			if rec.Code != http.StatusCreated || sessions != 1 || len(rec.Result().Cookies()) != 1 {
-				t.Errorf("got status %d, %d sessions, cookies %q; want 201, 1 session and the cookie",
-					rec.Code, sessions, rec.Header().Values("Set-Cookie"))
-			}
-
-			var entry struct{ Level, Msg, Error string }
-			if err := json.Unmarshal(logged.Bytes(), &entry); err != nil {
-				t.Fatalf("log %q: want one JSON entry: %v", logged.String(), err)
-			}
-			if want := (struct{ Level, Msg, Error string }{"WARN", "Rehashing a password failed", "boom"}); entry != want {
-				t.Errorf("log entry: got %+v, want %+v", entry, want)
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
 			}
 		})
 	}
