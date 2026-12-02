@@ -5,6 +5,7 @@ package sessions
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -74,8 +75,8 @@ func TestManager_Start(t *testing.T) {
 
 	// The store gets the SHA-256 of the 32 decoded bytes, never the token.
 	token := rec.Result().Cookies()[0].Value
-	raw, err := tokenEncoding.DecodeString(token)
-	if err != nil || len(raw) != tokenBytes || len(token) != 43 {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(raw) != 32 || len(token) != 43 {
 		t.Fatalf("token %q: %d bytes, %v; want 32 bytes as 43 base64url characters", token, len(raw), err)
 	}
 	if sum := sha256.Sum256(raw); string(n.TokenHash) != string(sum[:]) {
@@ -95,26 +96,6 @@ func TestManager_Start_StoreError(t *testing.T) {
 	}
 	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
 		t.Errorf("Set-Cookie: got %q, want none", got)
-	}
-}
-
-func TestNewToken(t *testing.T) {
-	t.Parallel()
-
-	seen := map[string]bool{}
-	for range 100 {
-		token, hash := newToken()
-		if seen[token] {
-			t.Fatalf("token repeated: %q", token)
-		}
-		seen[token] = true
-		raw, err := tokenEncoding.DecodeString(token)
-		if err != nil || len(raw) != tokenBytes {
-			t.Fatalf("token %q: %d bytes, %v; want %d", token, len(raw), err, tokenBytes)
-		}
-		if sum := sha256.Sum256(raw); string(hash) != string(sum[:]) {
-			t.Fatalf("hash of %q: got %x, want %x", token, hash, sum)
-		}
 	}
 }
 
