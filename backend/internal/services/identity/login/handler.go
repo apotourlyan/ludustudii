@@ -109,7 +109,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		UserID:     u.ID,
 		TokenHash:  tok.Hash,
 		LastSeenAt: now,
-		ExpiresAt:  h.policy.ExpiresAt(now, now),
+		// A new session is created and last used now; the times differ once a used session is extended.
+		ExpiresAt: h.policy.ExpiresAt(now, now),
 	})
 	if err != nil {
 		return err
