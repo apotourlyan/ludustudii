@@ -71,16 +71,19 @@ func (p Params) Validate() error {
 
 // Hasher hashes passwords under configured parameters and verifies them
 // against stored hashes, with at most a fixed number of either running at
-// once. A caller past the cap waits for a slot or for its context to end. A
-// Hasher is safe for concurrent use.
+// once. A caller past the cap waits for a slot or for its context to end. It
+// also holds a dummy hash, which VerifyDummy verifies against for a caller
+// with no stored hash. A Hasher is safe for concurrent use.
 type Hasher struct {
 	params Params
 	slots  chan struct{}
+	dummy  string
 }
 
 // NewHasher returns a Hasher for p that runs at most concurrency hashes at
 // once. It reports the error of p.Validate and a concurrency below 1, joined
-// when both fail.
+// when both fail. Once they pass, it makes the Hasher's dummy hash: the PHC
+// string of a random password nobody knows, under p with a random salt.
 func NewHasher(p Params, concurrency int) (*Hasher, error) {
 	var errs []error
 	if err := p.Validate(); err != nil {
@@ -92,7 +95,7 @@ func NewHasher(p Params, concurrency int) (*Hasher, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Hasher{params: p, slots: make(chan struct{}, concurrency)}, nil
+	return &Hasher{params: p, slots: make(chan struct{}, concurrency), dummy: compute(p, rand.Text())}, nil
 }
 
 // Hash returns the PHC string of password under the Hasher's parameters,
@@ -104,11 +107,7 @@ func (h *Hasher) Hash(ctx context.Context, password string) (string, error) {
 	}
 	defer h.release()
 
-	p := h.params
-	salt := make([]byte, p.SaltLength)
-	_, _ = rand.Read(salt) // Never fails; see crypto/rand.Read.
-	key := argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
-	return encode(p, salt, key), nil
+	return compute(h.params, password), nil
 }
 
 // Verify reports whether password matches the PHC string encoded, under the
@@ -129,6 +128,17 @@ func (h *Hasher) Verify(ctx context.Context, password, encoded string) (bool, er
 	p := stored.params
 	key := argon2.IDKey([]byte(password), stored.salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
 	return subtle.ConstantTimeCompare(key, stored.key) == 1, nil
+}
+
+// VerifyDummy verifies password against the Hasher's dummy hash, for a
+// caller with no stored hash to check, such as a login for an unknown email,
+// so that it takes as long as one with a stored hash. It goes through Verify,
+// taking a slot and doing the same parsing and argon2id work, and returns
+// only Verify's error: in practice, one wrapping ctx.Err() if ctx ends
+// before a slot frees.
+func (h *Hasher) VerifyDummy(ctx context.Context, password string) error {
+	_, err := h.Verify(ctx, password, h.dummy)
+	return err
 }
 
 // acquire takes a slot, or returns an error wrapping ctx.Err() if ctx ends
@@ -156,6 +166,15 @@ type parsedHash struct {
 	params Params
 	salt   []byte
 	key    []byte
+}
+
+// compute returns the PHC string of password under p, with a new random salt,
+// without taking a slot.
+func compute(p Params, password string) string {
+	salt := make([]byte, p.SaltLength)
+	_, _ = rand.Read(salt) // Never fails; see crypto/rand.Read.
+	key := argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
+	return encode(p, salt, key)
 }
 
 func encode(p Params, salt, key []byte) string {

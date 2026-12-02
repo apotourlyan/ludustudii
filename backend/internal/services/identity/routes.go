@@ -13,7 +13,7 @@ import (
 //	POST /api/sessions  log in (login)
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	r := register.NewHandler(register.NewStore(s.db), s.hasher)
-	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.dummyHash, s.policy)
+	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy)
 
 	api.HandleFunc("POST "+domain.UsersPath, r.Handle)
 	api.HandleFunc("POST "+domain.SessionsPath, l.Handle)

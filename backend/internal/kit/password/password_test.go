@@ -238,6 +238,63 @@ func TestHasher_Verify_WaitsForASlot(t *testing.T) {
 	}
 }
 
+// NewHasher makes a dummy hash that parses with the Hasher's parameters, from
+// a random password and salt, so each Hasher's differs.
+func TestNewHasher_DummyHash(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	got, err := parse(h.dummy)
+	if err != nil {
+		t.Fatalf("parse the dummy hash %q: %v", h.dummy, err)
+	}
+	if got.params != cheap {
+		t.Errorf("params: got %+v, want %+v", got.params, cheap)
+	}
+	if other := newHasher(t, cheap, 1).dummy; other == h.dummy {
+		t.Errorf("two Hashers made the same dummy hash %q", other)
+	}
+}
+
+// VerifyDummy succeeds for any password and releases its slot.
+func TestHasher_VerifyDummy(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	for _, pw := range []string{"correct horse battery staple", "  spaces around  ", "Café \U0001F600", ""} {
+		if err := h.VerifyDummy(t.Context(), pw); err != nil {
+			t.Errorf("verify %q against the dummy hash: %v", pw, err)
+		}
+		if n := len(h.slots); n != 0 {
+			t.Errorf("slots taken after verifying %q: got %d, want 0", pw, n)
+		}
+	}
+}
+
+// VerifyDummy takes a slot like Verify: with every slot taken, a caller
+// whose context ends gets its error, and a caller succeeds once a slot
+// frees.
+func TestHasher_VerifyDummy_WaitsForASlot(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	h.slots <- struct{}{}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := h.VerifyDummy(ctx, "password"); !errors.Is(err, context.Canceled) {
+		t.Errorf("verify the dummy hash with every slot taken: got %v, want context.Canceled", err)
+	}
+	if n := len(h.slots); n != 1 {
+		t.Errorf("slots taken after a cancelled verify: got %d, want 1", n)
+	}
+
+	<-h.slots
+	if err := h.VerifyDummy(t.Context(), "password"); err != nil {
+		t.Errorf("verify the dummy hash after a slot freed: %v", err)
+	}
+}
+
 // What Hash writes, parse reads back with the Hasher's parameters, and
 // encoding the parsed hash gives the same string.
 func TestParse_RoundTrip(t *testing.T) {

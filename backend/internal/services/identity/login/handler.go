@@ -38,43 +38,41 @@ type store interface {
 
 type verifier interface {
 	Verify(ctx context.Context, password, encoded string) (bool, error)
+	VerifyDummy(ctx context.Context, password string) error
 }
 
 // Handler serves the POST /api/sessions endpoint.
 type Handler struct {
-	store     store
-	hasher    verifier
-	dummyHash string
-	policy    domain.SessionPolicy
-	now       func() time.Time
-	bind      func(r *http.Request, i any) error
-	validate  func(req request) error
+	store    store
+	hasher   verifier
+	policy   domain.SessionPolicy
+	now      func() time.Time
+	bind     func(r *http.Request, i any) error
+	validate func(req request) error
 }
 
 // NewHandler returns a Handler that finds users and stores their sessions in
 // s, verifies their passwords with h, and expires sessions by p on the system
-// clock. dummyHash is h's hash of a password nobody knows, which a login for
-// an unknown email verifies.
-func NewHandler(s store, h verifier, dummyHash string, p domain.SessionPolicy) *Handler {
+// clock.
+func NewHandler(s store, h verifier, p domain.SessionPolicy) *Handler {
 	return &Handler{
-		store:     s,
-		hasher:    h,
-		dummyHash: dummyHash,
-		policy:    p,
-		now:       time.Now,
-		bind:      bind,
-		validate:  validate,
+		store:    s,
+		hasher:   h,
+		policy:   p,
+		now:      time.Now,
+		bind:     bind,
+		validate: validate,
 	}
 }
 
 // Handle logs a user in: it canonicalizes the JSON email and password and
 // checks only that both are present and not too long (400). An unknown
 // email and a wrong password both return 401 invalid_credentials, and take
-// as long: an unknown email verifies the password against the dummy hash,
-// whatever the result. Otherwise it stores a new session, last used now,
-// with the hash of a new token, sets the session cookie carrying the token,
-// and responds 201 with the session in the body and the current session's
-// URL in the Location header. When storing fails, it sets no cookie. An
+// as long: for an unknown email, the hasher verifies the password against
+// its dummy hash. Otherwise it stores a new session, last used now, with
+// the hash of a new token, sets the session cookie carrying the token, and
+// responds 201 with the session in the body and the current session's URL
+// in the Location header. When storing fails, it sets no cookie. An
 // oversized body (413) or an unsupported Content-Type (415) is returned for
 // the router's error handler to report, as are store, verification and
 // session errors, such as the request ending while it waits for a hashing
@@ -95,7 +93,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	u, err := h.store.FindUser(ctx, req.Email)
 	if errors.Is(err, kit.ErrNotFound) {
-		if _, err := h.hasher.Verify(ctx, req.Password, h.dummyHash); err != nil {
+		if err := h.hasher.VerifyDummy(ctx, req.Password); err != nil {
 			return err
 		}
 		return httpkit.ErrInvalidCredentials
