@@ -48,7 +48,7 @@ backend/
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   └── login/     # handler.go + store.go
-    │   └── lcards/        # learning cards: one subpackage per endpoint
+    │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
     │       ├── get/
@@ -56,6 +56,7 @@ backend/
     │       ├── update/
     │       └── remove/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
+        ├── apitest/       # the API surface with every service, for service API tests
         └── identitytest/  # the identity service with cheap hashing
 ```
 
@@ -78,7 +79,7 @@ by `depguard`:
   any surface (`health`, `spa`, `apidocs`) or `rdb`, including from their tests.
 - The surfaces (`app/api`, `health`, `spa`, `apidocs`) must not import the rest
   of `app`, each other, `env` or `rdb`, including from their tests.
-- `testkit` may only be imported from test files.
+- `testkit` may only be imported from test files and from its own packages.
 
 #### Surfaces and startup
 
@@ -88,7 +89,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, identity service |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | built services |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -100,11 +101,13 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database. It maps the `AUTH_` variables to an
-`identity.Config` and passes it to `identity.New`, which builds the password
-hasher and the session policy (`password.NewHasher` and `domain.NewSessionPolicy`
-check their bounds). The API surface takes the built `*identity.Service`, so
-the composition root never reaches into the service's internals.
+reference and the database, and builds every service with its `New`. It maps
+the `AUTH_` variables to an `identity.Config` and passes it to `identity.New`,
+which builds the password hasher and the session policy (`password.NewHasher`
+and `domain.NewSessionPolicy` check their bounds); `lcards.New` needs only the
+database. The API surface takes the built services and only calls their
+`RegisterRoutes`, so neither it nor the composition root reaches into a
+service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
 shutdown. Tests compose only the surfaces they need. Service API tests mount
@@ -119,8 +122,9 @@ mux for the API routes. Both muxes serve requests themselves, so they set
 `Request.Pattern` and wildcard path values (`r.PathValue("id")`).
 
 - **API endpoints** register with `api.HandleFunc`, one call per method and
-  path, in each service's `routes.go`. Each service's `RegisterRoutes` is
-  called from `api.New`:
+  path, in each service's `routes.go`. Each service's `RegisterRoutes`
+  method builds the handlers from the service's dependencies and is called
+  from `api.New`:
 
   ```go
   api.HandleFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
@@ -1328,9 +1332,11 @@ Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
 can't drift apart unnoticed. `identitytest.New(t, db)`
 (`internal/testkit/identitytest`) builds the identity service for tests, with
-cheap hashing and the default session timeouts. It is its own package because
-the identity store tests import `testkit`. A test in
-`internal/app/handler_integration_test.go` reads the operations from the spec
+cheap hashing and the default session timeouts, and `apitest.New(t, db,
+onError)` (`internal/testkit/apitest`) builds the API surface with every
+service on `db`, so a service's API test never imports another service. They
+are their own packages because the services' store tests import `testkit`. A
+test in `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
 and DELETE answers `403 cross_origin_request` to a cross-site request.
 

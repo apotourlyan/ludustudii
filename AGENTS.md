@@ -109,18 +109,21 @@ the reference slice.
    binds, sanitizes, validates, then calls the store through a small interface.
    Each store query lives in `<slice>/<name>.sql` with a placeholder header comment
    and is embedded with `//go:embed`; no inline SQL strings in stores.
-5. Register each route in `<svc>/routes.go` with
-   `api.HandleFunc("METHOD path", h.Handle)` on the `*httpkit.API` it receives,
-   one call per method and path. Always include the method; GET also serves
-   HEAD. The API turns the mux's 404 and 405 (with its `Allow`) into the JSON
-   error shape. A new service registers in `internal/app/api/api.go`.
+5. Register each route in the service's `RegisterRoutes` method in
+   `<svc>/routes.go`: build the handler from the service's dependencies and
+   call `api.HandleFunc("METHOD path", h.Handle)` on the `*httpkit.API` it
+   receives, one call per method and path. Always include the method; GET
+   also serves HEAD. The API turns the mux's 404 and 405 (with its `Allow`)
+   into the JSON error shape. A new endpoint dependency goes in the service's
+   `Service` and `New` (see "Service structure"), not in `RegisterRoutes`'
+   signature.
 6. Test each layer using the existing patterns:
    - `handler_test.go` (`//go:build unit`): isolate binding, validation and store
      behavior using the existing function fields and interfaces.
    - `store_integration_test.go` (`//go:build integration`): real SQL against a `testkit`
      database. No store mocks or store unit tests.
    - `api_test.go` in the service package (`//go:build integration`): mount the
-     API surface alone (`router.New(log, onError, api.New(db, onError))`) and
+     API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`) and
      drive it through `testkit.Do`, which validates every response against the spec.
    - A package with integration tests needs `TestMain` calling `testkit.Run`.
    - When changing validation or normalization rules, extend the domain unit
@@ -132,6 +135,25 @@ the reference slice.
    follow step 1, so UI work can start before the server side exists.
    `make fe-typecheck` fails when a fake handler no longer matches
    the spec; behavior mismatches need checking by hand.
+
+## Service structure
+
+Every service package has two files besides its subpackages; `identity` and
+`lcards` both follow it:
+
+- `service.go`: the package doc, `Service` holding the service's built
+  dependencies (the database, a hasher, a policy) in unexported fields, and
+  `New` building them. Use `New(db *sql.DB, cfg Config) (*Service, error)`
+  with a `Config` when the service has configuration or construction can
+  fail, and `New(db *sql.DB) *Service` otherwise.
+- `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
+  with the endpoint list in its doc comment.
+
+`app.Run` builds each service, mapping env values into its `Config`, and
+passes the built services to `api.New` in `internal/app/api/api.go`, which
+only calls their `RegisterRoutes`. A new service adds a parameter there and a
+field in `parts` (`internal/app/handler.go`), and builds in
+`internal/testkit/apitest` so the service API tests mount it.
 
 Where a service's code goes:
 

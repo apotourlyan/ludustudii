@@ -13,14 +13,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 	"github.com/getkin/kin-openapi/openapi3"
 )
@@ -31,10 +32,13 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// newIntegrationHandler builds the handler with the test identity service.
+// newIntegrationHandler builds the handler with the test services on no
+// database, so only tests that never reach a store use it. Tests that do
+// mount the API surface on a database instead (newAPIServer).
 func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.identity = identitytest.New(t, p.db)
+	p.identity = identitytest.New(t, nil)
+	p.lcards = lcards.New(nil)
 	return newHandler(log, p)
 }
 
@@ -254,7 +258,7 @@ func TestHandler_HealthEndpoints(t *testing.T) {
 			}
 			log := discardLogger()
 			state := health.NewState(log, db)
-			srv := httptest.NewServer(newIntegrationHandler(t, log, parts{db: db, readiness: state, clientApp: clientApp}))
+			srv := httptest.NewServer(newIntegrationHandler(t, log, parts{readiness: state, clientApp: clientApp}))
 			t.Cleanup(srv.Close)
 			probe := func(path string, status int, body string) {
 				t.Helper()
@@ -446,7 +450,7 @@ func newAPIServer(t *testing.T) *httptest.Server {
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
 	db := testkit.NewDB(t)
-	srv := httptest.NewServer(router.New(log, onError, api.New(db, identitytest.New(t, db), onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }

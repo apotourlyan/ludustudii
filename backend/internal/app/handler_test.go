@@ -19,13 +19,16 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
-// newTestHandler builds the handler with the test identity service.
+// newTestHandler builds the handler with the test services on no database,
+// so the tests that use it never reach a store.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.identity = identitytest.New(t, p.db)
+	p.identity = identitytest.New(t, nil)
+	p.lcards = lcards.New(nil)
 	return newHandler(log, p)
 }
 
