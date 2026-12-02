@@ -1,10 +1,6 @@
-// Package lcards provides the learning cards API. Each endpoint lives in its
-// own subpackage with a Handler and a Store; shared rules are in domain.
 package lcards
 
 import (
-	"database/sql"
-
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/create"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
@@ -14,7 +10,8 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/update"
 )
 
-// RegisterRoutes registers the learning card endpoints under domain.CardsPath:
+// RegisterRoutes registers the learning card endpoints on api, under
+// domain.CardsPath:
 //
 //	GET    /api/lcards       list cards, newest first (list)
 //	POST   /api/lcards       create a card (create)
@@ -24,12 +21,12 @@ import (
 //
 // GET also serves HEAD. The API answers other methods on these paths with 405
 // and an Allow header, and deeper paths with 404.
-func RegisterRoutes(api *httpkit.API, db *sql.DB) {
-	l := list.NewHandler(list.NewStore(db))
-	g := get.NewHandler(get.NewStore(db))
-	c := create.NewHandler(create.NewStore(db))
-	u := update.NewHandler(update.NewStore(db))
-	d := remove.NewHandler(remove.NewStore(db))
+func (s *Service) RegisterRoutes(api *httpkit.API) {
+	l := list.NewHandler(list.NewStore(s.db))
+	g := get.NewHandler(get.NewStore(s.db))
+	c := create.NewHandler(create.NewStore(s.db))
+	u := update.NewHandler(update.NewStore(s.db))
+	d := remove.NewHandler(remove.NewStore(s.db))
 
 	api.HandleFunc("GET "+domain.CardsPath, l.Handle)
 	api.HandleFunc("POST "+domain.CardsPath, c.Handle)

@@ -14,10 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
-	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/google/uuid"
 )
 
@@ -30,7 +29,7 @@ func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(db, identitytest.New(t, db), onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }

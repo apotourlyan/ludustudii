@@ -24,6 +24,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 )
 
 // Run loads the environment and sets the default logger, loads the client app
@@ -102,8 +103,8 @@ func Run() (err error) {
 
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
-		db:        db,
 		identity:  id,
+		lcards:    lcards.New(db),
 		readiness: readiness,
 		clientApp: clientApp,
 		docs:      docs,

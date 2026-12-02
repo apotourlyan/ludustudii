@@ -1,7 +1,6 @@
 package app
 
 import (
-	"database/sql"
 	"log/slog"
 	"net/http"
 
@@ -11,13 +10,14 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 )
 
 // parts are what this binary serves. Run loads them from the environment;
 // tests build them directly.
 type parts struct {
-	db        *sql.DB
 	identity  *identity.Service
+	lcards    *lcards.Service
 	readiness *health.State
 	clientApp *spa.ClientApp
 	docs      *apidocs.Docs // nil when the API reference is disabled
@@ -27,7 +27,7 @@ type parts struct {
 // surface owns its patterns and depends only on its own parts:
 //
 //	/livez, /readyz   probes (health), readiness state only
-//	/api, /api/...    JSON API (api), database and identity service
+//	/api, /api/...    JSON API (api), built services only
 //	GET /docs/...     API reference (apidocs), only when enabled
 //	/                 client app catch-all (spa), embedded files only
 //
@@ -36,7 +36,7 @@ func newHandler(log *slog.Logger, p parts) http.Handler {
 	onError := router.ErrorHandler(log)
 	surfaces := []router.Surface{
 		health.NewProbes(p.readiness, onError),
-		api.New(p.db, p.identity, onError),
+		api.New(p.identity, p.lcards, onError),
 	}
 	if p.docs != nil {
 		surfaces = append(surfaces, apidocs.NewHandler(p.docs))

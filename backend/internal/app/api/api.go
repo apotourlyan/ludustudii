@@ -1,12 +1,11 @@
 // Package api is the JSON API surface: every service's routes under Prefix,
 // served by one httpkit.API that answers unknown paths and methods with the
-// shared error shape. It needs only the database and the built identity
-// service. It serves no probes and no client app, so it can be mounted
-// alone. A new service registers in New.
+// shared error shape. It needs only the built services, each of which
+// registers its own routes. It serves no probes and no client app, so it can
+// be mounted alone. A new service registers in New.
 package api
 
 import (
-	"database/sql"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -22,14 +21,13 @@ type Surface struct {
 	handler http.Handler
 }
 
-// New registers every service's routes on one API, reporting handler errors
-// to onError: the identity service id registers its own, and lcards keeps
-// its data in db. Every response is Cache-Control: no-store,
-// and unsafe requests from other origins get 403 cross_origin_request.
-func New(db *sql.DB, id *identity.Service, onError httpkit.ErrorHandler) *Surface {
+// New has each built service register its routes on one API, reporting
+// handler errors to onError. Every response is Cache-Control: no-store, and
+// unsafe requests from other origins get 403 cross_origin_request.
+func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandler) *Surface {
 	api := httpkit.NewAPI(onError)
 	id.RegisterRoutes(api)
-	lcards.RegisterRoutes(api, db)
+	cards.RegisterRoutes(api)
 	return &Surface{
 		handler: httpkit.Chain(
 			httpkit.NoStore(),
