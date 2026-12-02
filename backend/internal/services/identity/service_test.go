@@ -4,6 +4,7 @@ package identity
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,13 +36,13 @@ func TestNew_Errors(t *testing.T) {
 			name:   "invalid argon2id params",
 			modify: func(c *Config) { c.Argon2.Iterations = 0 },
 			want:   []string{"create password hasher: validate argon2id params:"},
-			absent: []string{"create session policy"},
+			absent: []string{"create session policy", "create dummy hash"},
 		},
 		{
 			name:   "invalid concurrency",
 			modify: func(c *Config) { c.HashConcurrency = 0 },
 			want:   []string{"create password hasher: validate concurrency:"},
-			absent: []string{"create session policy"},
+			absent: []string{"create session policy", "create dummy hash"},
 		},
 		{
 			name:   "zero idle timeout",
@@ -65,6 +66,7 @@ func TestNew_Errors(t *testing.T) {
 				"create password hasher: validate argon2id params:",
 				"create session policy: validate idle timeout:",
 			},
+			absent: []string{"create dummy hash"},
 		},
 	}
 	for _, tt := range tests {
@@ -115,5 +117,29 @@ func TestNew_RegistersRoutes(t *testing.T) {
 		if allow := rec.Header().Get("Allow"); allow != "POST" {
 			t.Errorf("GET %s: Allow %q, want %q", path, allow, "POST")
 		}
+	}
+}
+
+// A valid configuration builds a dummy hash that the hasher accepts: a PHC
+// string under the configured parameters, which a different password
+// doesn't match.
+func TestNew_DummyHash(t *testing.T) {
+	t.Parallel()
+	cfg := validConfig()
+	s, err := New(nil, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Argon2
+	prefix := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$", p.Memory, p.Iterations, p.Parallelism)
+	if !strings.HasPrefix(s.dummyHash, prefix) {
+		t.Errorf("dummy hash %q doesn't start with %q", s.dummyHash, prefix)
+	}
+	ok, err := s.hasher.Verify(t.Context(), "correct horse battery staple", s.dummyHash)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if ok {
+		t.Error("Verify: a different password matched the dummy hash")
 	}
 }

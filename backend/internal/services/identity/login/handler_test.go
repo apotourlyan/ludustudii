@@ -27,6 +27,7 @@ const (
 	userID     = "019a0000-0000-7000-8000-000000000001"
 	sessionID  = "019a0000-0000-7000-8000-000000000002"
 	storedHash = "$argon2id$stored"
+	dummyHash  = "$argon2id$dummy"
 )
 
 // The fixed clock of the test Handler. Under its policy (newPolicy with the
@@ -110,17 +111,25 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		}},
 	}
 	h := &Handler{
-		store:    m.store,
-		hasher:   m.hasher,
-		policy:   defaultPolicy(t),
-		now:      func() time.Time { return start },
-		bind:     func(*http.Request, any) error { return nil },
-		validate: func(request) error { return nil },
+		store:     m.store,
+		hasher:    m.hasher,
+		dummyHash: dummyHash,
+		policy:    defaultPolicy(t),
+		now:       func() time.Time { return start },
+		bind:      func(*http.Request, any) error { return nil },
+		validate:  func(request) error { return nil },
 	}
 	if setup != nil {
 		setup(h, m)
 	}
 	return h
+}
+
+// unknown makes the email unknown, with the password not matching the dummy
+// hash.
+func unknown(m *mocks) {
+	m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
+	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
 }
 
 // succeed makes every step succeed: the user exists, the password matches
@@ -161,10 +170,8 @@ func TestHandler_Handle(t *testing.T) {
 			wantErrCode: erresp.CodeValidation,
 		},
 		{
-			name: "unknown email",
-			setup: func(_ *Handler, m *mocks) {
-				m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
-			},
+			name:        "unknown email",
+			setup:       func(_ *Handler, m *mocks) { unknown(m) },
 			wantCode:    http.StatusUnauthorized,
 			wantErrCode: erresp.CodeInvalidCredentials,
 		},
@@ -225,18 +232,70 @@ func TestHandler_Handle(t *testing.T) {
 func TestHandler_SameFailure(t *testing.T) {
 	t.Parallel()
 
-	unknown := testHandler(t, func(_ *Handler, m *mocks) {
-		m.store.findFn = func(context.Context, string) (findUserResult, error) { return findUserResult{}, kit.ErrNotFound }
-	})
+	unknownEmail := testHandler(t, func(_ *Handler, m *mocks) { unknown(m) })
 	wrong := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
 		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
 	})
 	r1, rec1 := testContext(t, `{}`)
 	r2, rec2 := testContext(t, `{}`)
-	err1, err2 := unknown.Handle(rec1, r1), wrong.Handle(rec2, r2)
+	err1, err2 := unknownEmail.Handle(rec1, r1), wrong.Handle(rec2, r2)
 	if err1 != httpkit.ErrInvalidCredentials || err2 != httpkit.ErrInvalidCredentials { //nolint:errorlint // Both must be the sentinel itself, not merely wrap it.
 		t.Errorf("unknown email %v, wrong password %v; want httpkit.ErrInvalidCredentials for both", err1, err2)
+	}
+}
+
+// An unknown email verifies the request's password against the dummy hash,
+// with the request's context, so it takes as long as a wrong password, and
+// fails with invalid_credentials whatever the result, without storing a
+// session.
+func TestHandler_UnknownEmail(t *testing.T) {
+	t.Parallel()
+
+	for _, match := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dummy hash matches %t", match), func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, `{}`)
+			var verified []string
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				unknown(m)
+				h.bind = func(_ *http.Request, i any) error {
+					*i.(*request) = request{Email: "nobody@example.com", Password: "correct horse battery staple"}
+					return nil
+				}
+				m.hasher.verifyFn = func(ctx context.Context, pw, encoded string) (bool, error) {
+					if ctx != r.Context() {
+						t.Error("verify: got a context other than the request's")
+					}
+					verified = append(verified, pw+" against "+encoded)
+					return match, nil
+				}
+			})
+			if err := h.Handle(rec, r); err != httpkit.ErrInvalidCredentials { //nolint:errorlint // The error must be the sentinel itself.
+				t.Fatalf("returned error: got %v, want httpkit.ErrInvalidCredentials", err)
+			}
+			want := "correct horse battery staple against " + dummyHash
+			if len(verified) != 1 || verified[0] != want {
+				t.Errorf("verified %q, want one verification, %q", verified, want)
+			}
+		})
+	}
+}
+
+// When verifying the dummy hash fails, such as the request ending while it
+// waits for a hashing slot, the hasher's error is returned as is.
+func TestHandler_UnknownEmail_VerifyError(t *testing.T) {
+	t.Parallel()
+
+	verifyErr := fmt.Errorf("wait for a hashing slot: %w", context.Canceled)
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		unknown(m)
+		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, verifyErr }
+	})
+	if err := h.Handle(rec, r); err != verifyErr { //nolint:errorlint // The error must be returned as is.
+		t.Fatalf("returned error: got %v, want %v", err, verifyErr)
 	}
 }
 
@@ -416,9 +475,10 @@ func TestHandler_VerifyError(t *testing.T) {
 	}
 }
 
-// NewHandler wires the real binding, canonicalization and validation: the
-// lookup takes the canonical email, and the password is verified as typed
-// apart from NFC.
+// NewHandler wires the real binding, canonicalization and validation, and
+// the dummy hash: the lookup takes the canonical email, and for an unknown
+// email the password, verified as typed apart from NFC, is checked against
+// the dummy hash given.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -426,12 +486,13 @@ func TestHandler_Wiring(t *testing.T) {
 	h := NewHandler(
 		&mockStore{findFn: func(_ context.Context, email string) (findUserResult, error) {
 			found = email
-			return findUserResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
+			return findUserResult{}, kit.ErrNotFound
 		}},
-		&mockHasher{verifyFn: func(_ context.Context, pw, _ string) (bool, error) {
-			verified = pw
+		&mockHasher{verifyFn: func(_ context.Context, pw, encoded string) (bool, error) {
+			verified = pw + " against " + encoded
 			return false, nil
 		}},
+		dummyHash,
 		defaultPolicy(t),
 	)
 
@@ -446,7 +507,7 @@ func TestHandler_Wiring(t *testing.T) {
 	if want := "rené@example.com"; found != want {
 		t.Errorf("lookup: got %q, want %q", found, want)
 	}
-	if want := "  Café au lait  "; verified != want {
+	if want := "  Café au lait   against " + dummyHash; verified != want {
 		t.Errorf("verified password: got %q, want %q", verified, want)
 	}
 }
