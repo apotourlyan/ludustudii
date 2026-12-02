@@ -42,11 +42,10 @@ backend/
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
-    │                      # httpkit, password (argon2id)
+    │                      # httpkit, password (argon2id), token (opaque bearer tokens)
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
-    │   │   ├── domain/    # shared rules, limits and constants
-    │   │   ├── sessions/  # session policy, tokens, cookie and store, shared by the endpoints
+    │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   └── login/     # handler.go + store.go
     │   └── lcards/        # learning cards: one subpackage per endpoint
@@ -64,7 +63,11 @@ Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
 binds, sanitizes and validates the request, then calls its store through a
 small interface. Each store query lives in its own `.sql` file beside `store.go`,
 with a header comment listing its placeholders, and is embedded with `//go:embed`.
-Stores contain no inline SQL strings. Package boundaries are enforced by `depguard`:
+Stores contain no inline SQL strings, and an endpoint's SQL stays in its own
+store even when another endpoint writes the same table. Rules and limits the
+endpoints share live in the service's `domain`, its only shared package, and
+code with no service knowledge lives in `kit`. Package boundaries are enforced
+by `depguard`:
 
 - `kit` must not import `infra`, `services` or `app`.
 - `services` must not import `infra` or `app`.
@@ -99,7 +102,7 @@ Every surface reports errors to the same `router.ErrorHandler`.
 surface. `app.Run` loads the configuration, the client app, the optional
 reference and the database. It maps the `AUTH_` variables to an
 `identity.Config` and passes it to `identity.New`, which builds the password
-hasher and the session policy (`password.NewHasher` and `sessions.NewPolicy`
+hasher and the session policy (`password.NewHasher` and `domain.NewSessionPolicy`
 check their bounds). The API surface takes the built `*identity.Service`, so
 the composition root never reaches into the service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
@@ -277,9 +280,10 @@ learning cards don't require an account.
   password takes a hashing slot, as hashing one does. Every login creates a
   new session and answers with it (`id`, `expires_at` and `user`)
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
-- **The session cookie** `__Host-session` carries the token, 32 random bytes
-  in base64url, with `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax` and
-  `Max-Age` set to the absolute timeout. The token appears in no response
+- **The session cookie** `__Host-session` carries the token (`kit/token`), 32
+  random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
+  `SameSite=Lax` and `Max-Age` set to the absolute timeout.
+  `domain.SessionCookie` is the one place these attributes are set. The token appears in no response
   body, and the `sessions` table keeps only its SHA-256. A session expires
   `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
   `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. No route requires a

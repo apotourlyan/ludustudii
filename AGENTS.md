@@ -133,6 +133,16 @@ the reference slice.
    `make fe-typecheck` fails when a fake handler no longer matches
    the spec; behavior mismatches need checking by hand.
 
+Where a service's code goes:
+
+- Business rules and limits go in `<svc>/domain/`.
+- SQL goes only in the endpoint's store (`<slice>/` with embedded `.sql`
+  files), even when two endpoints write the same table.
+- Generic code with no service knowledge goes in `kit/`.
+- Orchestration (calling the store, the hasher and the domain rules in
+  order) goes in the handler.
+- A service has no shared package besides `domain`.
+
 ## Composing the server
 
 `internal/app` is the composition root. HTTP surfaces (probes, API, API
