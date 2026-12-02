@@ -32,8 +32,8 @@ type response struct {
 }
 
 type store interface {
-	FindUser(ctx context.Context, email string) (findResult, error)
-	CreateSession(ctx context.Context, p createParams) (createResult, error)
+	FindUser(ctx context.Context, email string) (findUserResult, error)
+	CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error)
 }
 
 type verifier interface {
@@ -105,7 +105,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	tok := token.New()
 	now := h.now()
-	s, err := h.store.CreateSession(ctx, createParams{
+	s, err := h.store.CreateSession(ctx, createSessionParams{
 		UserID:     u.ID,
 		TokenHash:  tok.Hash,
 		LastSeenAt: now,

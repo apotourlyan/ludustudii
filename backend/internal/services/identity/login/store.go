@@ -17,24 +17,24 @@ var findUserSQL string
 //go:embed create_session.sql
 var createSessionSQL string
 
-// findResult is the user FindUser finds.
-type findResult struct {
+// findUserResult is the user FindUser finds.
+type findUserResult struct {
 	ID           string
 	Email        string
 	PasswordHash string
 }
 
-// createParams is what CreateSession stores. The token isn't part of it: only
-// its hash is stored.
-type createParams struct {
+// createSessionParams is what CreateSession stores. The token isn't part of
+// it: only its hash is stored.
+type createSessionParams struct {
 	UserID     string
 	TokenHash  []byte
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
 }
 
-// createResult is the stored session, as the response needs it.
-type createResult struct {
+// createSessionResult is the stored session, as the response needs it.
+type createSessionResult struct {
 	ID        string
 	ExpiresAt time.Time
 }
@@ -50,27 +50,27 @@ func NewStore(db *sql.DB) *Store {
 }
 
 // FindUser returns the user with the canonical email, or kit.ErrNotFound.
-func (s *Store) FindUser(ctx context.Context, email string) (findResult, error) {
-	var u findResult
+func (s *Store) FindUser(ctx context.Context, email string) (findUserResult, error) {
+	var u findUserResult
 	err := s.db.QueryRowContext(ctx, findUserSQL, email).Scan(&u.ID, &u.Email, &u.PasswordHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return findResult{}, kit.ErrNotFound
+		return findUserResult{}, kit.ErrNotFound
 	}
 	if err != nil {
-		return findResult{}, fmt.Errorf("find user: %w", err)
+		return findUserResult{}, fmt.Errorf("find user: %w", err)
 	}
 	return u, nil
 }
 
 // CreateSession inserts a session; the database generates its ID and
 // creation time. The expiry it returns is the stored one, to the microsecond.
-func (s *Store) CreateSession(ctx context.Context, p createParams) (createResult, error) {
-	var out createResult
+func (s *Store) CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error) {
+	var out createSessionResult
 	err := s.db.
 		QueryRowContext(ctx, createSessionSQL, p.UserID, p.TokenHash, p.LastSeenAt, p.ExpiresAt).
 		Scan(&out.ID, &out.ExpiresAt)
 	if err != nil {
-		return createResult{}, fmt.Errorf("create session: %w", err)
+		return createSessionResult{}, fmt.Errorf("create session: %w", err)
 	}
 	return out, nil
 }

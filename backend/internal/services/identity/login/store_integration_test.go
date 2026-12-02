@@ -40,7 +40,7 @@ func TestStore_FindUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (findResult{ID: id, Email: "rené@example.com", PasswordHash: hash}); got != want {
+	if want := (findUserResult{ID: id, Email: "rené@example.com", PasswordHash: hash}); got != want {
 		t.Errorf("user: got %+v, want %+v", got, want)
 	}
 
@@ -91,7 +91,7 @@ func TestStore_CreateSession(t *testing.T) {
 	db := testkit.NewDB(t)
 	uid := insertUser(t, db)
 
-	created, err := NewStore(db).CreateSession(t.Context(), createParams{
+	created, err := NewStore(db).CreateSession(t.Context(), createSessionParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	})
 	if err != nil {
@@ -129,7 +129,7 @@ func TestStore_CreateSession_Constraints(t *testing.T) {
 
 	db := testkit.NewDB(t)
 	store := NewStore(db)
-	valid := createParams{UserID: insertUser(t, db), TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}
+	valid := createSessionParams{UserID: insertUser(t, db), TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}
 	if _, err := store.CreateSession(t.Context(), valid); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestStore_CreateSession_CanceledContext(t *testing.T) {
 	uid := insertUser(t, db)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := NewStore(db).CreateSession(ctx, createParams{
+	_, err := NewStore(db).CreateSession(ctx, createSessionParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -184,7 +184,7 @@ func TestStore_CreateSession_UserDeletionCascades(t *testing.T) {
 
 	db := testkit.NewDB(t)
 	uid := insertUser(t, db)
-	if _, err := NewStore(db).CreateSession(t.Context(), createParams{
+	if _, err := NewStore(db).CreateSession(t.Context(), createSessionParams{
 		UserID: uid, TokenHash: hashOf("token"), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
 	}); err != nil {
 		t.Fatal(err)
