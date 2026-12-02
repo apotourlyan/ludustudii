@@ -44,9 +44,11 @@ backend/
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
     │                      # httpkit, password (argon2id)
     ├── services/
-    │   ├── identity/      # accounts: one subpackage per endpoint
-    │   │   ├── domain/    # shared rules and limits
-    │   │   └── register/  # handler.go + store.go
+    │   ├── identity/      # accounts and sessions: one subpackage per endpoint
+    │   │   ├── domain/    # shared rules, limits and constants
+    │   │   ├── sessions/  # session policy, tokens, cookie and store, shared by the endpoints
+    │   │   ├── register/  # handler.go + store.go
+    │   │   └── login/     # handler.go + store.go
     │   └── lcards/        # learning cards: one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -82,7 +84,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, password hasher |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, password hasher, session policy |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -94,8 +96,9 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds the password hasher for the API surface
-from the `AUTH_` variables, whose bounds `password.NewHasher` checks.
+reference and the database, and builds the password hasher and the session
+policy for the API surface from the `AUTH_` variables, whose bounds
+`password.NewHasher` and `sessions.NewPolicy` check.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
 shutdown. Tests compose only the surfaces they need. Service API tests mount
@@ -162,6 +165,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/api/users` | Register | `201` + `Location` header |
+| `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` header |
 | `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/lcards/{id}` | Get a card | `200` |
@@ -219,6 +223,7 @@ is the source of truth; the notes below summarize it.
   | --- | --- | --- |
   | `bind_error` | 400 | Body could not be decoded |
   | `validation_error` | 400 | A body field, path parameter or query parameter failed validation |
+  | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
   | `not_found` | 404 | Unknown card or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
@@ -261,6 +266,21 @@ learning cards don't require an account.
   format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
+- **Logging in** (`POST /api/sessions`) canonicalizes the email and the
+  password as registration does, and checks only that both are present and
+  within their maximum lengths, so tightening the password rules never locks
+  out an account. An unknown email and a wrong password both get
+  `401 invalid_credentials`, without `WWW-Authenticate`. Verifying a
+  password takes a hashing slot, as hashing one does. Every login creates a
+  new session and answers with it (`id`, `expires_at` and `user`)
+  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+- **The session cookie** `__Host-session` carries the token, 32 random bytes
+  in base64url, with `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax` and
+  `Max-Age` set to the absolute timeout. The token appears in no response
+  body, and the `sessions` table keeps only its SHA-256. A session expires
+  `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
+  `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. No route requires a
+  session yet.
 
 ### Probes
 
@@ -335,13 +355,15 @@ required ones.
 | `AUTH_ARGON2_PARALLELISM` | `1` | argon2id lanes, 1–255 |
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
-| `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes running at once, at least 1 |
+| `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
+| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
+| `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, positive; the cookie's `Max-Age` |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
-Durations use Go's `time.ParseDuration` syntax. The `AUTH_ARGON2_` defaults
-are production values; the devcontainer, the end-to-end tests
-(`frontend/playwright.e2e.config.ts`) and `testkit` (`testkit.Hasher`)
-set cheap hashing. The connection string is logged at startup with its
+Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
+The `AUTH_ARGON2_` defaults are production values; the devcontainer, the
+end-to-end tests (`frontend/playwright.e2e.config.ts`) and `testkit`
+(`testkit.Hasher`) set cheap hashing. The connection string is logged at startup with its
 password redacted.
 
 ## Client app
