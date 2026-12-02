@@ -280,8 +280,11 @@ learning cards don't require an account.
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
   out an account. An unknown email and a wrong password both get
-  `401 invalid_credentials`, without `WWW-Authenticate`. Verifying a
-  password takes a hashing slot, as hashing one does. Every login creates a
+  `401 invalid_credentials`, without `WWW-Authenticate`, and take the same
+  time: an unknown email's password is verified against a dummy hash, the
+  hash of a random password made at startup with the configured
+  parameters. Verifying a password takes a hashing slot, as hashing one
+  does. Every login creates a
   new session and answers with it (`id`, `expires_at` and `user`) and
   `Location: /api/sessions/current`
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
