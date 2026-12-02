@@ -1,0 +1,119 @@
+//go:build unit
+
+package identity
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
+)
+
+func validConfig() Config {
+	return Config{
+		Argon2:                 password.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32},
+		HashConcurrency:        1,
+		SessionIdleTimeout:     time.Hour,
+		SessionAbsoluteTimeout: 2 * time.Hour,
+	}
+}
+
+func TestNew_Errors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		modify func(*Config)
+		want   []string
+		absent []string
+	}{
+		{
+			name:   "invalid argon2id params",
+			modify: func(c *Config) { c.Argon2.Iterations = 0 },
+			want:   []string{"create password hasher: validate argon2id params:"},
+			absent: []string{"create session policy"},
+		},
+		{
+			name:   "invalid concurrency",
+			modify: func(c *Config) { c.HashConcurrency = 0 },
+			want:   []string{"create password hasher: validate concurrency:"},
+			absent: []string{"create session policy"},
+		},
+		{
+			name:   "zero idle timeout",
+			modify: func(c *Config) { c.SessionIdleTimeout = 0 },
+			want:   []string{"create session policy: validate idle timeout: must be positive, got 0s"},
+			absent: []string{"create password hasher"},
+		},
+		{
+			name:   "negative absolute timeout",
+			modify: func(c *Config) { c.SessionAbsoluteTimeout = -time.Hour },
+			want:   []string{"create session policy: validate absolute timeout: must be at least 1s, got -1h0m0s"},
+			absent: []string{"create password hasher"},
+		},
+		{
+			name: "both",
+			modify: func(c *Config) {
+				c.Argon2.Iterations = 0
+				c.SessionIdleTimeout = 0
+			},
+			want: []string{
+				"create password hasher: validate argon2id params:",
+				"create session policy: validate idle timeout:",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := validConfig()
+			tt.modify(&cfg)
+			s, err := New(nil, cfg)
+			if err == nil {
+				t.Fatal("got nil error")
+			}
+			if s != nil {
+				t.Errorf("service: got %v, want nil", s)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q doesn't contain %q", err, w)
+				}
+			}
+			for _, a := range tt.absent {
+				if strings.Contains(err.Error(), a) {
+					t.Errorf("error %q contains %q", err, a)
+				}
+			}
+		})
+	}
+}
+
+// A valid configuration builds a service whose routes register: a GET on
+// each path is method-not-allowed with Allow: POST, without reaching a handler.
+func TestNew_RegistersRoutes(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got error
+	api := httpkit.NewAPI(func(_ http.ResponseWriter, _ *http.Request, err error) { got = err })
+	s.RegisterRoutes(api)
+
+	for _, path := range []string{"/api/users", "/api/sessions"} {
+		got = nil
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		if !errors.Is(got, httpkit.ErrMethodNotAllowed) {
+			t.Errorf("GET %s: error %v, want %v", path, got, httpkit.ErrMethodNotAllowed)
+		}
+		if allow := rec.Header().Get("Allow"); allow != "POST" {
+			t.Errorf("GET %s: Allow %q, want %q", path, allow, "POST")
+		}
+	}
+}

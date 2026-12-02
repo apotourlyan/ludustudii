@@ -6,11 +6,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 var authNames = []string{
 	EnvAuthArgon2Memory, EnvAuthArgon2Iterations, EnvAuthArgon2Parallelism,
 	EnvAuthArgon2SaltLength, EnvAuthArgon2KeyLength, EnvAuthHashConcurrency,
+	EnvAuthSessionIdleTimeout, EnvAuthSessionAbsoluteTimeout,
 }
 
 // clearAuth unsets the AUTH_ variables, which the devcontainer sets to cheap
@@ -54,18 +56,29 @@ func TestLoad_AuthDefaults(t *testing.T) {
 	if got, want := v.AuthHashConcurrency, runtime.NumCPU(); got != want {
 		t.Errorf("hash concurrency: got %d, want %d", got, want)
 	}
+	assertSessionTimeouts(t, v, 7*24*time.Hour, 30*24*time.Hour)
+}
+
+func assertSessionTimeouts(t *testing.T, v *Vars, idle, absolute time.Duration) {
+	t.Helper()
+	if v.AuthSessionIdleTimeout != idle || v.AuthSessionAbsoluteTimeout != absolute {
+		t.Errorf("session timeouts: got idle %v, absolute %v; want %v, %v",
+			v.AuthSessionIdleTimeout, v.AuthSessionAbsoluteTimeout, idle, absolute)
+	}
 }
 
 func TestLoad_Auth(t *testing.T) {
 	setRequired(t)
 	clearAuth(t)
 	for name, value := range map[string]string{
-		EnvAuthArgon2Memory:      "64",
-		EnvAuthArgon2Iterations:  "1",
-		EnvAuthArgon2Parallelism: "2",
-		EnvAuthArgon2SaltLength:  "32",
-		EnvAuthArgon2KeyLength:   "64",
-		EnvAuthHashConcurrency:   "3",
+		EnvAuthArgon2Memory:           "64",
+		EnvAuthArgon2Iterations:       "1",
+		EnvAuthArgon2Parallelism:      "2",
+		EnvAuthArgon2SaltLength:       "32",
+		EnvAuthArgon2KeyLength:        "64",
+		EnvAuthHashConcurrency:        "3",
+		EnvAuthSessionIdleTimeout:     "1h",
+		EnvAuthSessionAbsoluteTimeout: "0s",
 	} {
 		t.Setenv(name, value)
 	}
@@ -78,12 +91,17 @@ func TestLoad_Auth(t *testing.T) {
 	if got := v.AuthHashConcurrency; got != 3 {
 		t.Errorf("hash concurrency: got %d, want 3", got)
 	}
+	// A zero timeout loads: domain.NewSessionPolicy rejects it at startup.
+	assertSessionTimeouts(t, v, time.Hour, 0)
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
 		attrs[a.Key] = a.Value.String()
 	}
-	for name, want := range map[string]string{EnvAuthArgon2Memory: "64", EnvAuthArgon2KeyLength: "64", EnvAuthHashConcurrency: "3"} {
+	for name, want := range map[string]string{
+		EnvAuthArgon2Memory: "64", EnvAuthArgon2KeyLength: "64", EnvAuthHashConcurrency: "3",
+		EnvAuthSessionIdleTimeout: "1h0m0s", EnvAuthSessionAbsoluteTimeout: "0s",
+	} {
 		if attrs[name] != want {
 			t.Errorf("log attr %s: got %q, want %q", name, attrs[name], want)
 		}
@@ -97,6 +115,8 @@ func TestLoad_AuthErrors(t *testing.T) {
 		{EnvAuthArgon2Parallelism, "256", EnvAuthArgon2Parallelism},
 		{EnvAuthArgon2SaltLength, "-1", EnvAuthArgon2SaltLength},
 		{EnvAuthHashConcurrency, "many", EnvAuthHashConcurrency},
+		{EnvAuthSessionIdleTimeout, "7d", EnvAuthSessionIdleTimeout},
+		{EnvAuthSessionAbsoluteTimeout, "30", EnvAuthSessionAbsoluteTimeout},
 	} {
 		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
 			setRequired(t)

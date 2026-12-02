@@ -42,11 +42,12 @@ backend/
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
-    │                      # httpkit, password (argon2id)
+    │                      # httpkit, password (argon2id), token (opaque bearer tokens)
     ├── services/
-    │   ├── identity/      # accounts: one subpackage per endpoint
-    │   │   ├── domain/    # shared rules and limits
-    │   │   └── register/  # handler.go + store.go
+    │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
+    │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
+    │   │   ├── register/  # handler.go + store.go
+    │   │   └── login/     # handler.go + store.go
     │   └── lcards/        # learning cards: one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -55,13 +56,18 @@ backend/
     │       ├── update/
     │       └── remove/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
+        └── identitytest/  # the identity service with cheap hashing
 ```
 
 Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
 binds, sanitizes and validates the request, then calls its store through a
 small interface. Each store query lives in its own `.sql` file beside `store.go`,
 with a header comment listing its placeholders, and is embedded with `//go:embed`.
-Stores contain no inline SQL strings. Package boundaries are enforced by `depguard`:
+Stores contain no inline SQL strings, and an endpoint's SQL stays in its own
+store even when another endpoint writes the same table. Rules and limits the
+endpoints share live in the service's `domain`, its only shared package, and
+code with no service knowledge lives in `kit`. Package boundaries are enforced
+by `depguard`:
 
 - `kit` must not import `infra`, `services` or `app`.
 - `services` must not import `infra` or `app`.
@@ -82,7 +88,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, password hasher |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, identity service |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -94,8 +100,11 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds the password hasher for the API surface
-from the `AUTH_` variables, whose bounds `password.NewHasher` checks.
+reference and the database. It maps the `AUTH_` variables to an
+`identity.Config` and passes it to `identity.New`, which builds the password
+hasher and the session policy (`password.NewHasher` and `domain.NewSessionPolicy`
+check their bounds). The API surface takes the built `*identity.Service`, so
+the composition root never reaches into the service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
 shutdown. Tests compose only the surfaces they need. Service API tests mount
@@ -162,6 +171,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/api/users` | Register | `201` + `Location` header |
+| `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/lcards/{id}` | Get a card | `200` |
@@ -219,6 +229,7 @@ is the source of truth; the notes below summarize it.
   | --- | --- | --- |
   | `bind_error` | 400 | Body could not be decoded |
   | `validation_error` | 400 | A body field, path parameter or query parameter failed validation |
+  | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
   | `not_found` | 404 | Unknown card or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
@@ -261,6 +272,23 @@ learning cards don't require an account.
   format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
+- **Logging in** (`POST /api/sessions`) canonicalizes the email and the
+  password as registration does, and checks only that both are present and
+  within their maximum lengths, so tightening the password rules never locks
+  out an account. An unknown email and a wrong password both get
+  `401 invalid_credentials`, without `WWW-Authenticate`. Verifying a
+  password takes a hashing slot, as hashing one does. Every login creates a
+  new session and answers with it (`id`, `expires_at` and `user`) and
+  `Location: /api/sessions/current`
+  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+- **The session cookie** `__Host-session` carries the token (`kit/token`), 32
+  random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
+  `SameSite=Lax` and `Max-Age` set to the absolute timeout.
+  `domain.SessionCookie` is the one place these attributes are set. The token appears in no response
+  body, and the `sessions` table keeps only its SHA-256. A session expires
+  `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
+  `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. No route requires a
+  session yet.
 
 ### Probes
 
@@ -335,13 +363,15 @@ required ones.
 | `AUTH_ARGON2_PARALLELISM` | `1` | argon2id lanes, 1–255 |
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
-| `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes running at once, at least 1 |
+| `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
+| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
+| `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
-Durations use Go's `time.ParseDuration` syntax. The `AUTH_ARGON2_` defaults
-are production values; the devcontainer, the end-to-end tests
-(`frontend/playwright.e2e.config.ts`) and `testkit` (`testkit.Hasher`)
-set cheap hashing. The connection string is logged at startup with its
+Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
+The `AUTH_ARGON2_` defaults are production values; the devcontainer, the
+end-to-end tests (`frontend/playwright.e2e.config.ts`) and
+`identitytest.New` set cheap hashing. The connection string is logged at startup with its
 password redacted.
 
 ## Client app
@@ -1296,8 +1326,10 @@ func TestMain(m *testing.M) {
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed. `testkit.Hasher` is the password hasher for
-tests, with cheap parameters. A test in
+can't drift apart unnoticed. `identitytest.New(t, db)`
+(`internal/testkit/identitytest`) builds the identity service for tests, with
+cheap hashing and the default session timeouts. It is its own package because
+the identity store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
 and DELETE answers `403 cross_origin_request` to a cross-site request.

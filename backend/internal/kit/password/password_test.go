@@ -115,6 +115,174 @@ func TestHasher_Hash_ReleasesTheSlot(t *testing.T) {
 	}
 }
 
+// A known vector pins the format Verify reads: the same password, salt and
+// parameters always give this key.
+const (
+	knownSalt = "c29tZXNhbHRzb21lc2FsdA"                      // "somesaltsomesalt"
+	knownKey  = "55PWTvddWPUD1GMbKxSff4ASfF85k9ibHJt4HlHQtBM" // 32 bytes
+	known     = "$argon2id$v=19$m=64,t=1,p=1$" + knownSalt + "$" + knownKey
+)
+
+func TestHasher_Verify(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	for _, pw := range []string{"correct horse battery staple", "  spaces around  ", "Café \U0001F600", ""} {
+		encoded := hash(t, h, pw)
+		if ok := verify(t, h, pw, encoded); !ok {
+			t.Errorf("verify %q against its own hash: got false, want true", pw)
+		}
+	}
+
+	encoded := hash(t, h, "the right password")
+	for _, pw := range []string{"the wrong password", "the right password ", "The right password", ""} {
+		if ok := verify(t, h, pw, encoded); ok {
+			t.Errorf("verify %q against another password's hash: got true, want false", pw)
+		}
+	}
+}
+
+// Verify reads the parameters from the stored hash, not the Hasher's, so
+// hashes made under earlier parameters keep working.
+func TestHasher_Verify_StoredParameters(t *testing.T) {
+	t.Parallel()
+
+	stronger := cheap
+	stronger.Iterations, stronger.KeyLength = 2, 64
+	h := newHasher(t, stronger, 1)
+	if ok := verify(t, h, "password", known); !ok {
+		t.Errorf("verify the known vector: got false, want true")
+	}
+	if ok := verify(t, h, "Password", known); ok {
+		t.Errorf("verify a wrong password against the known vector: got true, want false")
+	}
+}
+
+func TestHasher_Verify_Malformed(t *testing.T) {
+	t.Parallel()
+
+	const salt, key = knownSalt, knownKey
+	for _, tt := range []struct{ name, encoded string }{
+		{"empty", ""},
+		{"no leading dollar", "argon2id$v=19$m=64,t=1,p=1$" + salt + "$" + key},
+		{"too few fields", "$argon2id$v=19$m=64,t=1,p=1$" + salt},
+		{"too many fields", known + "$extra"},
+		{"trailing dollar", known + "$"},
+		{"argon2i", "$argon2i$v=19$m=64,t=1,p=1$" + salt + "$" + key},
+		{"argon2d", "$argon2d$v=19$m=64,t=1,p=1$" + salt + "$" + key},
+		{"bcrypt", "$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"},
+		{"version 16", "$argon2id$v=16$m=64,t=1,p=1$" + salt + "$" + key},
+		{"no version", "$argon2id$m=64,t=1,p=1$" + salt + "$" + key + "$x"},
+		{"parameters out of order", "$argon2id$v=19$t=1,m=64,p=1$" + salt + "$" + key},
+		{"missing parameter", "$argon2id$v=19$m=64,t=1$" + salt + "$" + key},
+		{"extra parameter", "$argon2id$v=19$m=64,t=1,p=1,k=1$" + salt + "$" + key},
+		{"spaces in parameters", "$argon2id$v=19$m=64, t=1, p=1$" + salt + "$" + key},
+		{"leading zero", "$argon2id$v=19$m=064,t=1,p=1$" + salt + "$" + key},
+		{"plus sign", "$argon2id$v=19$m=+64,t=1,p=1$" + salt + "$" + key},
+		{"negative", "$argon2id$v=19$m=64,t=-1,p=1$" + salt + "$" + key},
+		{"empty value", "$argon2id$v=19$m=,t=1,p=1$" + salt + "$" + key},
+		{"not a number", "$argon2id$v=19$m=lots,t=1,p=1$" + salt + "$" + key},
+		{"memory overflows uint32", "$argon2id$v=19$m=4294967296,t=1,p=1$" + salt + "$" + key},
+		{"parallelism overflows uint8", "$argon2id$v=19$m=4096,t=1,p=256$" + salt + "$" + key},
+		{"zero iterations", "$argon2id$v=19$m=64,t=0,p=1$" + salt + "$" + key},
+		{"zero parallelism", "$argon2id$v=19$m=64,t=1,p=0$" + salt + "$" + key},
+		{"memory below the minimum per lane", "$argon2id$v=19$m=15,t=1,p=2$" + salt + "$" + key},
+		{"memory over the maximum", "$argon2id$v=19$m=4194305,t=1,p=1$" + salt + "$" + key},
+		{"iterations over the maximum", "$argon2id$v=19$m=64,t=1025,p=1$" + salt + "$" + key},
+		{"salt with padding", "$argon2id$v=19$m=64,t=1,p=1$" + salt + "==$" + key},
+		{"key in base64url", "$argon2id$v=19$m=64,t=1,p=1$" + salt + "$-_" + key[2:]},
+		{"salt not base64", "$argon2id$v=19$m=64,t=1,p=1$not*base64$" + key},
+		{"salt too short", "$argon2id$v=19$m=64,t=1,p=1$c2FsdA$" + key},
+		{"empty salt", "$argon2id$v=19$m=64,t=1,p=1$$" + key},
+		{"key too short", "$argon2id$v=19$m=64,t=1,p=1$" + salt + "$a2V5"},
+		{"empty key", "$argon2id$v=19$m=64,t=1,p=1$" + salt + "$"},
+		{"line break in key", "$argon2id$v=19$m=64,t=1,p=1$" + salt + "$" + key[:20] + "\n" + key[20:]},
+		{"line break in salt", "$argon2id$v=19$m=64,t=1,p=1$" + salt[:10] + "\r\n" + salt[10:] + "$" + key},
+		{"nonzero trailing bits", "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHRzb21lc2FsdB$" + key},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ok, err := newHasher(t, cheap, 1).Verify(t.Context(), "password", tt.encoded)
+			if ok || !errors.Is(err, ErrMalformedHash) {
+				t.Errorf("verify %q: got %v, %v; want false, ErrMalformedHash", tt.encoded, ok, err)
+			}
+		})
+	}
+}
+
+// Verify takes a slot like Hash: with every slot taken, a caller whose
+// context ends gets its error without verifying, and a caller succeeds once
+// a slot frees.
+func TestHasher_Verify_WaitsForASlot(t *testing.T) {
+	t.Parallel()
+
+	h := newHasher(t, cheap, 1)
+	h.slots <- struct{}{}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if ok, err := h.Verify(ctx, "password", known); ok || !errors.Is(err, context.Canceled) {
+		t.Errorf("verify with every slot taken: got %v, %v; want false, context.Canceled", ok, err)
+	}
+	if n := len(h.slots); n != 1 {
+		t.Errorf("slots taken after a cancelled verify: got %d, want 1", n)
+	}
+
+	<-h.slots
+	if ok := verify(t, h, "password", known); !ok {
+		t.Error("verify after a slot freed: got false, want true")
+	}
+	if n := len(h.slots); n != 0 {
+		t.Errorf("slots taken after verify: got %d, want 0", n)
+	}
+}
+
+// What Hash writes, parse reads back with the Hasher's parameters, and
+// encoding the parsed hash gives the same string.
+func TestParse_RoundTrip(t *testing.T) {
+	t.Parallel()
+
+	encoded := hash(t, newHasher(t, cheap, 1), "correct horse battery staple")
+	got, err := parse(encoded)
+	if err != nil {
+		t.Fatalf("parse %q: %v", encoded, err)
+	}
+	if got.params != cheap {
+		t.Errorf("params: got %+v, want %+v", got.params, cheap)
+	}
+	if again := encode(got.params, got.salt, got.key); again != encoded {
+		t.Errorf("encode the parsed hash: got %q, want %q", again, encoded)
+	}
+}
+
+// FuzzParse checks that parse never panics, that every error wraps
+// ErrMalformedHash, and that whatever it accepts is within bounds and
+// canonical: encoding the parsed hash gives back the input.
+func FuzzParse(f *testing.F) {
+	f.Add(known)
+	f.Add("$argon2id$v=19$m=19456,t=2,p=1$" + knownSalt + "$" + knownKey)
+	f.Add("$argon2id$v=19$m=064,t=1,p=1$" + knownSalt + "$" + knownKey)
+	f.Add("$argon2i$v=19$m=64,t=1,p=1$$")
+	f.Add("$$$$$")
+	f.Add("")
+	f.Fuzz(func(t *testing.T, encoded string) {
+		h, err := parse(encoded)
+		if err != nil {
+			if !errors.Is(err, ErrMalformedHash) {
+				t.Fatalf("parse %q: error does not wrap ErrMalformedHash: %v", encoded, err)
+			}
+			return
+		}
+		if err := h.params.Validate(); err != nil {
+			t.Fatalf("parse %q: accepted parameters out of bounds %+v: %v", encoded, h.params, err)
+		}
+		if got := encode(h.params, h.salt, h.key); got != encoded {
+			t.Fatalf("parse %q: not canonical, encodes back as %q", encoded, got)
+		}
+	})
+}
+
 func TestParams_Validate(t *testing.T) {
 	t.Parallel()
 
@@ -176,6 +344,17 @@ func newHasher(t *testing.T, p Params, concurrency int) *Hasher {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// verify reports whether password matches encoded under h, failing the test
+// on an error.
+func verify(t *testing.T, h *Hasher, password, encoded string) bool {
+	t.Helper()
+	ok, err := h.Verify(t.Context(), password, encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
 }
 
 // hash returns h's hash of password, failing the test on an error.

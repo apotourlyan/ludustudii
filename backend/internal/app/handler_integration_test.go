@@ -21,6 +21,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -30,10 +31,10 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// newIntegrationHandler builds the handler with the test password hasher.
+// newIntegrationHandler builds the handler with the test identity service.
 func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.hasher = testkit.Hasher(t)
+	p.identity = identitytest.New(t, p.db)
 	return newHandler(log, p)
 }
 
@@ -444,7 +445,8 @@ func newAPIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), onError)))
+	db := testkit.NewDB(t)
+	srv := httptest.NewServer(router.New(log, onError, api.New(db, identitytest.New(t, db), onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }

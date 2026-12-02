@@ -1,24 +1,20 @@
-// Package identity provides accounts (ADR 0046). Each endpoint lives in its
-// own subpackage with a Handler and a Store; shared rules are in domain.
-//
-// Other services never import this package.
 package identity
 
 import (
-	"database/sql"
-
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/login"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/register"
 )
 
-// RegisterRoutes registers the identity endpoints, hashing new passwords with
-// hasher:
+// RegisterRoutes registers the identity endpoints on api:
 //
-//	POST /api/users  register (register)
-func RegisterRoutes(api *httpkit.API, db *sql.DB, hasher *password.Hasher) {
-	r := register.NewHandler(register.NewStore(db), hasher)
+//	POST /api/users     register (register)
+//	POST /api/sessions  log in (login)
+func (s *Service) RegisterRoutes(api *httpkit.API) {
+	r := register.NewHandler(register.NewStore(s.db), s.hasher)
+	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy)
 
 	api.HandleFunc("POST "+domain.UsersPath, r.Handle)
+	api.HandleFunc("POST "+domain.SessionsPath, l.Handle)
 }
