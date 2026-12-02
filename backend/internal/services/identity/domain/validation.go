@@ -67,3 +67,27 @@ func ValidatePassword(val string) error {
 	}
 	return nil
 }
+
+// ValidateLoginEmail checks the email of a login only for being present and
+// at most EmailMaxLength code points. An email that couldn't belong to an
+// account fails as invalid credentials instead. It returns the first failed
+// check as a *validator.FieldError for the "email" field.
+func ValidateLoginEmail(val string) error {
+	const field = "email"
+	if err := validator.Required(field, val); err != nil {
+		return err
+	}
+	return validator.MaxLength(field, val, EmailMaxLength)
+}
+
+// ValidateLoginPassword checks the password of a login only for being present
+// and at most PasswordMaxLength code points, so rules tightened later never
+// lock out an account with an older password (ADR 0046). It returns the
+// first failed check as a *validator.FieldError for the "password" field.
+func ValidateLoginPassword(val string) error {
+	const field = "password"
+	if err := validator.Required(field, val); err != nil {
+		return err
+	}
+	return validator.MaxLength(field, val, PasswordMaxLength)
+}

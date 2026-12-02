@@ -3,6 +3,10 @@
 package identity_test
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -11,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
@@ -21,15 +26,18 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
+const cookieName = "__Host-session"
+
 // newServer serves the API surface alone on a new database, with the test
-// password hasher.
-func newServer(t *testing.T) *httptest.Server {
+// password hasher and session policy, and returns the database too.
+func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), onError)))
+	srv := httptest.NewServer(router.New(log, onError, api.New(db, testkit.Hasher(t), testkit.SessionPolicy(t), onError)))
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, db
 }
 
 func credentials(email, password string) string {
@@ -42,6 +50,13 @@ func register(t *testing.T, srv *httptest.Server, body string) testkit.Response 
 	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: body})
 }
 
+func login(t *testing.T, srv *httptest.Server, body string, cookies ...*http.Cookie) testkit.Response {
+	t.Helper()
+	return testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/sessions", ContentType: "application/json", Body: body, Cookies: cookies,
+	})
+}
+
 func assertCode(t *testing.T, resp testkit.Response, status int, body string) {
 	t.Helper()
 	testkit.AssertStatus(t, resp, status)
@@ -50,7 +65,7 @@ func assertCode(t *testing.T, resp testkit.Response, status int, body string) {
 
 func TestRegister(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t)
+	srv, _ := newServer(t)
 
 	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
@@ -71,7 +86,7 @@ func TestRegister(t *testing.T) {
 
 func TestRegister_FieldErrors(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t)
+	srv, _ := newServer(t)
 	const pw = "correct horse battery staple"
 
 	for _, tt := range []struct {
@@ -121,11 +136,175 @@ func TestRegister_FieldErrors(t *testing.T) {
 // canonical.
 func TestRegister_Taken(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t)
+	srv, _ := newServer(t)
 
 	testkit.AssertStatus(t, register(t, srv, credentials("rené@example.com", "correct horse battery staple")), http.StatusCreated)
 	for _, email := range []string{"rené@example.com", " RENÉ@Example.com", "Rene\u0301@EXAMPLE.COM"} {
 		resp := register(t, srv, credentials(email, "another long password"))
 		assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
+	}
+}
+
+// account is a user registered through the API.
+type account struct {
+	ID, Email, Password string
+}
+
+// newAccount registers a user with a unique email and returns it.
+func newAccount(t *testing.T, srv *httptest.Server) account {
+	t.Helper()
+	email := "user-" + strings.ToLower(rand.Text()) + "@example.com"
+	const pw = "correct horse battery staple"
+	resp := register(t, srv, credentials(email, pw))
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	var created struct{ ID string }
+	if err := json.Unmarshal(resp.Body, &created); err != nil {
+		t.Fatal(err)
+	}
+	return account{ID: created.ID, Email: email, Password: pw}
+}
+
+// assertSessionCookie checks the attributes of the session cookie resp set
+// and returns it.
+func assertSessionCookie(t *testing.T, resp testkit.Response) *http.Cookie {
+	t.Helper()
+	c := resp.Cookie(cookieName)
+	if c == nil {
+		t.Fatalf("no %s cookie in %q", cookieName, resp.Header.Values("Set-Cookie"))
+	}
+	if len(c.Value) != 43 || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode ||
+		c.Path != "/" || c.Domain != "" || c.MaxAge != 30*24*60*60 {
+		t.Errorf("session cookie: %q", resp.Header.Get("Set-Cookie"))
+	}
+	return c
+}
+
+// storedSession returns the user and expiry of the session stored for the
+// token in c, failing the test if there is none.
+func storedSession(t *testing.T, db *sql.DB, c *http.Cookie) (userID string, expiresAt time.Time) {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		t.Fatalf("session cookie %q: %v", c.Value, err)
+	}
+	sum := sha256.Sum256(raw)
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT user_id, expires_at FROM sessions WHERE token_hash = $1`, sum[:],
+	).Scan(&userID, &expiresAt); err != nil {
+		t.Fatalf("session for cookie %q: %v", c.Value, err)
+	}
+	return userID, expiresAt
+}
+
+func countSessions(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestLogin(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	before := time.Now()
+	resp := login(t, srv, credentials(" "+strings.ToUpper(u.Email)+" ", u.Password))
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	var s struct {
+		ID        string    `json:"id"`
+		ExpiresAt time.Time `json:"expires_at"`
+		User      struct{ ID, Email string }
+	}
+	if err := json.Unmarshal(resp.Body, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.User.ID != u.ID || s.User.Email != u.Email {
+		t.Errorf("user: got %+v, want %s %s", s.User, u.ID, u.Email)
+	}
+	if want := before.Add(7 * 24 * time.Hour); s.ExpiresAt.Before(want.Add(-time.Minute)) || s.ExpiresAt.After(want.Add(time.Minute)) {
+		t.Errorf("expires_at: got %v, want about %v", s.ExpiresAt, want)
+	}
+
+	// The cookie's token is stored only as its hash, for the user, with the
+	// expiry the body reports, and appears nowhere in the body.
+	c := assertSessionCookie(t, resp)
+	userID, expiresAt := storedSession(t, db, c)
+	if userID != u.ID || !expiresAt.Equal(s.ExpiresAt) {
+		t.Errorf("stored session: user %s, expires %v; want %s, %v", userID, expiresAt, u.ID, s.ExpiresAt)
+	}
+	if strings.Contains(string(resp.Body), c.Value) {
+		t.Errorf("body %s contains the token", resp.Body)
+	}
+}
+
+// Every login creates a new session with a new token, even when the request
+// carries one.
+func TestLogin_NewSessionEachTime(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	first := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password)))
+	second := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password), first))
+	if second.Value == first.Value {
+		t.Fatal("login reused the carried token")
+	}
+	if userID, _ := storedSession(t, db, second); userID != u.ID {
+		t.Errorf("new session's user: got %s, want %s", userID, u.ID)
+	}
+}
+
+// A failed login doesn't say why, sets no cookie and stores no session.
+func TestLogin_InvalidCredentials(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	for _, tt := range []struct{ name, email, password string }{
+		{"unknown email", "nobody@example.com", u.Password},
+		{"wrong password", u.Email, "the wrong password"},
+		// Login checks only presence and maximum length, so what registration
+		// rejects is a failed login, not a validation error.
+		{"password too short for registration", u.Email, "short"},
+		{"not an email", "not an email", u.Password},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			resp := login(t, srv, credentials(tt.email, tt.password))
+			assertCode(t, resp, http.StatusUnauthorized, `{"code":"invalid_credentials"}`)
+			if got := resp.Header.Values("Set-Cookie"); len(got) != 0 {
+				t.Errorf("Set-Cookie: got %q, want none", got)
+			}
+			if got := resp.Header.Get("WWW-Authenticate"); got != "" {
+				t.Errorf("WWW-Authenticate: got %q, want none", got)
+			}
+			// Every login on this database fails, so none ever stores a session.
+			if n := countSessions(t, db); n != 0 {
+				t.Errorf("sessions: got %d, want 0", n)
+			}
+		})
+	}
+}
+
+func TestLogin_FieldErrors(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	const pw = "correct horse battery staple"
+
+	for _, tt := range []struct{ name, body, want string }{
+		{"empty body", ``, `{"code":"validation_error","errors":[{"field":"email","code":"required"},{"field":"password","code":"required"}]}`},
+		{"email required", credentials("   ", pw), `{"code":"validation_error","errors":[{"field":"email","code":"required"}]}`},
+		{"email too long", credentials(strings.Repeat("a", 253)+"@b", pw), `{"code":"validation_error","errors":[{"field":"email","code":"max_length"}]}`},
+		{"password required", credentials("user@example.com", ""), `{"code":"validation_error","errors":[{"field":"password","code":"required"}]}`},
+		{"password too long", credentials("user@example.com", strings.Repeat("a", 129)), `{"code":"validation_error","errors":[{"field":"password","code":"max_length"}]}`},
+		{"unknown field", `{"email":"user@example.com","password":"` + pw + `","remember":true}`, `{"code":"bind_error"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCode(t, login(t, srv, tt.body), http.StatusBadRequest, tt.want)
+		})
 	}
 }

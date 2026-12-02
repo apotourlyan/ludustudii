@@ -4,16 +4,19 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
+	"time"
 )
 
 // Names of the AUTH_ environment variables.
 const (
-	EnvAuthArgon2Memory      = "AUTH_ARGON2_MEMORY"
-	EnvAuthArgon2Iterations  = "AUTH_ARGON2_ITERATIONS"
-	EnvAuthArgon2Parallelism = "AUTH_ARGON2_PARALLELISM"
-	EnvAuthArgon2SaltLength  = "AUTH_ARGON2_SALT_LENGTH"
-	EnvAuthArgon2KeyLength   = "AUTH_ARGON2_KEY_LENGTH"
-	EnvAuthHashConcurrency   = "AUTH_HASH_CONCURRENCY"
+	EnvAuthArgon2Memory           = "AUTH_ARGON2_MEMORY"
+	EnvAuthArgon2Iterations       = "AUTH_ARGON2_ITERATIONS"
+	EnvAuthArgon2Parallelism      = "AUTH_ARGON2_PARALLELISM"
+	EnvAuthArgon2SaltLength       = "AUTH_ARGON2_SALT_LENGTH"
+	EnvAuthArgon2KeyLength        = "AUTH_ARGON2_KEY_LENGTH"
+	EnvAuthHashConcurrency        = "AUTH_HASH_CONCURRENCY"
+	EnvAuthSessionIdleTimeout     = "AUTH_SESSION_IDLE_TIMEOUT"
+	EnvAuthSessionAbsoluteTimeout = "AUTH_SESSION_ABSOLUTE_TIMEOUT"
 )
 
 // Values Load uses for optional AUTH_ variables that are unset or empty.
@@ -24,6 +27,10 @@ const (
 	DefaultAuthArgon2Parallelism = 1
 	DefaultAuthArgon2SaltLength  = 16
 	DefaultAuthArgon2KeyLength   = 32
+
+	// A session lasts a week unused and a month at most.
+	DefaultAuthSessionIdleTimeout     = 7 * 24 * time.Hour
+	DefaultAuthSessionAbsoluteTimeout = 30 * 24 * time.Hour
 )
 
 // DefaultAuthHashConcurrency is the value Load uses for AUTH_HASH_CONCURRENCY
@@ -35,14 +42,19 @@ var DefaultAuthHashConcurrency = runtime.NumCPU()
 // variables are decimal integers within their field's type; Load doesn't
 // check them against argon2id's bounds. AUTH_HASH_CONCURRENCY, the cap on
 // concurrent password hashes, is a decimal integer; Load doesn't check that
-// it is at least 1.
+// it is at least 1. AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts
+// unused, and AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after
+// its creation, use time.ParseDuration syntax; Load doesn't check that they
+// are positive.
 type AuthVars struct {
-	AuthArgon2Memory      uint32
-	AuthArgon2Iterations  uint32
-	AuthArgon2Parallelism uint8
-	AuthArgon2SaltLength  uint32
-	AuthArgon2KeyLength   uint32
-	AuthHashConcurrency   int
+	AuthArgon2Memory           uint32
+	AuthArgon2Iterations       uint32
+	AuthArgon2Parallelism      uint8
+	AuthArgon2SaltLength       uint32
+	AuthArgon2KeyLength        uint32
+	AuthHashConcurrency        int
+	AuthSessionIdleTimeout     time.Duration
+	AuthSessionAbsoluteTimeout time.Duration
 }
 
 // loadAuth reads the AUTH_ variables and reports every invalid one, joined
@@ -70,6 +82,12 @@ func loadAuth() (AuthVars, error) {
 	v.AuthHashConcurrency, err = getEnvInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
 	errs = append(errs, err)
 
+	v.AuthSessionIdleTimeout, err = getEnvDuration(EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout)
+	errs = append(errs, err)
+
+	v.AuthSessionAbsoluteTimeout, err = getEnvDuration(EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout)
+	errs = append(errs, err)
+
 	return v, errors.Join(errs...)
 }
 
@@ -84,5 +102,7 @@ func (v *AuthVars) logAttrs() []slog.Attr {
 		slog.Uint64(EnvAuthArgon2SaltLength, uint64(v.AuthArgon2SaltLength)),
 		slog.Uint64(EnvAuthArgon2KeyLength, uint64(v.AuthArgon2KeyLength)),
 		slog.Int(EnvAuthHashConcurrency, v.AuthHashConcurrency),
+		slog.Duration(EnvAuthSessionIdleTimeout, v.AuthSessionIdleTimeout),
+		slog.Duration(EnvAuthSessionAbsoluteTimeout, v.AuthSessionAbsoluteTimeout),
 	}
 }

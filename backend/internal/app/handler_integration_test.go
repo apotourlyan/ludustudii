@@ -30,10 +30,12 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// newIntegrationHandler builds the handler with the test password hasher.
+// newIntegrationHandler builds the handler with the test password hasher and
+// session policy.
 func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
 	p.hasher = testkit.Hasher(t)
+	p.sessions = testkit.SessionPolicy(t)
 	return newHandler(log, p)
 }
 
@@ -444,7 +446,7 @@ func newAPIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), onError)))
+	srv := httptest.NewServer(router.New(log, onError, api.New(testkit.NewDB(t), testkit.Hasher(t), testkit.SessionPolicy(t), onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }

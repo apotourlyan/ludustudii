@@ -22,10 +22,12 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
 
-// newTestHandler builds the handler with the test password hasher.
+// newTestHandler builds the handler with the test password hasher and
+// session policy.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
 	p.hasher = testkit.Hasher(t)
+	p.sessions = testkit.SessionPolicy(t)
 	return newHandler(log, p)
 }
 

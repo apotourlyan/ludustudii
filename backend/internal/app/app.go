@@ -23,10 +23,11 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/sessions"
 )
 
-// Run loads the environment, builds the password hasher from it and sets the
-// default logger, loads the client app and, when APP_API_DOCS is set, the API
+// Run loads the environment, builds the password hasher and the session
+// policy from it and sets the default logger, loads the client app and, when APP_API_DOCS is set, the API
 // reference, connects to the database and serves HTTP until the server fails
 // or the process receives SIGINT or SIGTERM (see server.Run). The database is
 // closed before Run returns.
@@ -44,6 +45,10 @@ func Run() (err error) {
 	}, ev.AuthHashConcurrency)
 	if err != nil {
 		return fmt.Errorf("create password hasher: %w", err)
+	}
+	policy, err := sessions.NewPolicy(ev.AuthSessionIdleTimeout, ev.AuthSessionAbsoluteTimeout)
+	if err != nil {
+		return fmt.Errorf("create session policy: %w", err)
 	}
 	log, err := logging.New(logging.Options{
 		Level:  ev.LogLevel,
@@ -97,6 +102,7 @@ func Run() (err error) {
 	handler := newHandler(log, parts{
 		db:        db,
 		hasher:    hasher,
+		sessions:  policy,
 		readiness: readiness,
 		clientApp: clientApp,
 		docs:      docs,

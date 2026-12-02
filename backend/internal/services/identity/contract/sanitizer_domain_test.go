@@ -2,7 +2,8 @@
 
 // Package contract checks that the identity sanitizers and validators agree:
 // whatever the sanitizers produce fails validation only for the reasons the
-// client can fix, never for not being canonical.
+// client can fix, never for not being canonical, and a login fails only for
+// a missing or overlong field.
 package contract
 
 import (
@@ -51,6 +52,7 @@ func FuzzValidateSanitizedEmail(f *testing.F) {
 			wantCode = validator.CodeInvalidFormat
 		}
 		checkCode(t, "email", domain.ValidateEmail(out), wantCode, in, out)
+		checkCode(t, "email", domain.ValidateLoginEmail(out), loginCode(out, domain.EmailMaxLength), in, out)
 	})
 }
 
@@ -84,7 +86,20 @@ func FuzzValidateSanitizedPassword(f *testing.F) {
 			wantCode = validator.CodeMaxLength
 		}
 		checkCode(t, "password", domain.ValidatePassword(out), wantCode, in, out)
+		checkCode(t, "password", domain.ValidateLoginPassword(out), loginCode(out, domain.PasswordMaxLength), in, out)
 	})
+}
+
+// loginCode is the code a login reports for a sanitized field: only a
+// missing or overlong value fails, whatever else registration rejects.
+func loginCode(out string, maxLength int) string {
+	switch {
+	case out == "":
+		return validator.CodeRequired
+	case utf8.RuneCountInString(out) > maxLength:
+		return validator.CodeMaxLength
+	}
+	return ""
 }
 
 func checkCode(t *testing.T, field string, err error, wantCode, in, out string) {

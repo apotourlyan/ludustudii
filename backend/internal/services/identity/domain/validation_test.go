@@ -87,3 +87,27 @@ func TestValidatePassword(t *testing.T) {
 		{name: "NFC checked before characters", val: "e\u0301\x00", wantCode: validator.CodeNormalized},
 	})
 }
+
+func TestValidateLoginEmail(t *testing.T) {
+	t.Parallel()
+
+	checkValidation(t, "email", ValidateLoginEmail, []validation{
+		{name: "valid", val: "user@example.com"},
+		{name: "not an email is left to the lookup", val: "user"},
+		{name: "at max length in runes", val: strings.Repeat("é", EmailMaxLength)},
+		{name: "empty", val: "", wantCode: validator.CodeRequired, wantErr: validator.ErrRequired},
+		{name: "over max length", val: strings.Repeat("a", EmailMaxLength+1), wantCode: validator.CodeMaxLength, wantErr: validator.ErrMaxLength},
+	})
+}
+
+func TestValidateLoginPassword(t *testing.T) {
+	t.Parallel()
+
+	checkValidation(t, "password", ValidateLoginPassword, []validation{
+		{name: "under the min length for new passwords", val: "short"},
+		{name: "control character", val: "correct\thorse"},
+		{name: "at max length in runes", val: strings.Repeat("\U0001F600", PasswordMaxLength)},
+		{name: "empty", val: "", wantCode: validator.CodeRequired, wantErr: validator.ErrRequired},
+		{name: "over max length", val: strings.Repeat("a", PasswordMaxLength+1), wantCode: validator.CodeMaxLength, wantErr: validator.ErrMaxLength},
+	})
+}

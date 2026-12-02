@@ -39,6 +39,27 @@ RegisterRequest:
       maxLength: 128
       description: Any characters except control characters (Unicode category Cc) and U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
       example: correct horse battery staple
+LoginRequest:
+  type: object
+  additionalProperties: false
+  description: |
+    Length constraints apply to the canonical form of each field, counted in
+    Unicode code points, as in RegisterRequest. Field errors: email and
+    password report required or max_length.
+  required: [email, password]
+  properties:
+    email:
+      type: string
+      minLength: 1
+      maxLength: 254
+      example: user@example.com
+    password:
+      type: string
+      format: password
+      minLength: 1
+      maxLength: 128
+      description: Checked only for being present and at most 128 code points, so a stricter rule for new passwords never locks out an account.
+      example: correct horse battery staple
 User:
   type: object
   additionalProperties: false

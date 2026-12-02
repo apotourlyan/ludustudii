@@ -27,3 +27,19 @@ RegisterRequest:
       example:
         email: user@example.com
         password: correct horse battery staple
+LoginRequest:
+  required: true
+  description: |
+    The account's email and password, canonicalized as at registration: the
+    email is normalized to NFC, trimmed and lowercased; the password is
+    normalized to NFC but never trimmed. Only their presence and maximum
+    lengths are validated; anything else that doesn't match an account is
+    invalid_credentials. Omitted or null fields are treated as empty and fail
+    validation. Unknown JSON properties are rejected with bind_error.
+  content:
+    application/json:
+      schema:
+        $ref: 'schemas/user.yml#/LoginRequest'
+      example:
+        email: user@example.com
+        password: correct horse battery staple

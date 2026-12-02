@@ -1,0 +1,416 @@
+//go:build unit
+
+package login
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit"
+	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
+	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/sessions"
+)
+
+const (
+	userID     = "019a0000-0000-7000-8000-000000000001"
+	sessionID  = "019a0000-0000-7000-8000-000000000002"
+	storedHash = "$argon2id$stored"
+)
+
+type mockStore struct {
+	findFn func(ctx context.Context, email string) (user, error)
+}
+
+func (m *mockStore) FindByEmail(ctx context.Context, email string) (user, error) {
+	return m.findFn(ctx, email)
+}
+
+type mockHasher struct {
+	verifyFn func(ctx context.Context, password, encoded string) (bool, error)
+}
+
+func (m *mockHasher) Verify(ctx context.Context, password, encoded string) (bool, error) {
+	return m.verifyFn(ctx, password, encoded)
+}
+
+type mockSessions struct {
+	startFn func(ctx context.Context, w http.ResponseWriter, userID string) (sessions.Session, error)
+}
+
+func (m *mockSessions) Start(ctx context.Context, w http.ResponseWriter, userID string) (sessions.Session, error) {
+	return m.startFn(ctx, w, userID)
+}
+
+type mocks struct {
+	store    *mockStore
+	hasher   *mockHasher
+	sessions *mockSessions
+}
+
+func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sessions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req, httptest.NewRecorder()
+}
+
+// testHandler returns a Handler whose binding and validation succeed without
+// effects and whose store, hasher and sessions fail the test unless setup
+// replaces them.
+func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
+	t.Helper()
+	m := &mocks{
+		store: &mockStore{findFn: func(context.Context, string) (user, error) {
+			t.Fatal("unexpected call to findFn")
+			return user{}, nil
+		}},
+		hasher: &mockHasher{verifyFn: func(context.Context, string, string) (bool, error) {
+			t.Fatal("unexpected call to verifyFn")
+			return false, nil
+		}},
+		sessions: &mockSessions{startFn: func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
+			t.Fatal("unexpected call to startFn")
+			return sessions.Session{}, nil
+		}},
+	}
+	h := &Handler{
+		store:    m.store,
+		hasher:   m.hasher,
+		sessions: m.sessions,
+		bind:     func(*http.Request, any) error { return nil },
+		validate: func(request) error { return nil },
+	}
+	if setup != nil {
+		setup(h, m)
+	}
+	return h
+}
+
+// succeed makes every step succeed: the user exists, the password matches
+// and the session starts, setting a cookie.
+func succeed(m *mocks) {
+	m.store.findFn = func(_ context.Context, email string) (user, error) {
+		return user{ID: userID, Email: email, PasswordHash: storedHash}, nil
+	}
+	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
+	m.sessions.startFn = func(_ context.Context, w http.ResponseWriter, _ string) (sessions.Session, error) {
+		w.Header().Set("Set-Cookie", "__Host-session=token")
+		return sessions.Session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}, nil
+	}
+}
+
+func TestHandler_Handle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		setup       func(*Handler, *mocks)
+		wantCode    int
+		wantErrCode string
+	}{
+		{
+			name: "binding error",
+			setup: func(h *Handler, _ *mocks) {
+				h.bind = func(*http.Request, any) error {
+					return &httpkit.StatusError{Code: http.StatusBadRequest, Response: erresp.Binding()}
+				}
+			},
+			wantCode:    http.StatusBadRequest,
+			wantErrCode: erresp.CodeBinding,
+		},
+		{
+			name:        "validation error",
+			setup:       func(h *Handler, _ *mocks) { h.validate = func(request) error { return errors.New("") } },
+			wantCode:    http.StatusBadRequest,
+			wantErrCode: erresp.CodeValidation,
+		},
+		{
+			name: "unknown email",
+			setup: func(_ *Handler, m *mocks) {
+				m.store.findFn = func(context.Context, string) (user, error) { return user{}, kit.ErrNotFound }
+			},
+			wantCode:    http.StatusUnauthorized,
+			wantErrCode: erresp.CodeInvalidCredentials,
+		},
+		{
+			name: "store error",
+			setup: func(_ *Handler, m *mocks) {
+				m.store.findFn = func(context.Context, string) (user, error) { return user{}, errors.New("") }
+			},
+			wantCode: http.StatusInternalServerError,
+		},
+		{
+			name: "wrong password",
+			setup: func(_ *Handler, m *mocks) {
+				succeed(m)
+				m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
+			},
+			wantCode:    http.StatusUnauthorized,
+			wantErrCode: erresp.CodeInvalidCredentials,
+		},
+		{
+			name: "verify error",
+			setup: func(_ *Handler, m *mocks) {
+				succeed(m)
+				m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, errors.New("") }
+			},
+			wantCode: http.StatusInternalServerError,
+		},
+		{
+			name: "session error",
+			setup: func(_ *Handler, m *mocks) {
+				succeed(m)
+				m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
+					return sessions.Session{}, errors.New("")
+				}
+			},
+			wantCode: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, `{}`)
+			err := testHandler(t, tt.setup).Handle(rec, r)
+			if err == nil {
+				t.Fatal("expected returned error")
+			}
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Fatalf("response written: %v %s", rec.Header(), rec.Body.String())
+			}
+			if tt.wantCode == http.StatusInternalServerError {
+				if httpkit.StatusCode(err) != 0 {
+					t.Fatalf("expected untyped error, got %v", err)
+				}
+				return
+			}
+			se, ok := errors.AsType[*httpkit.StatusError](err)
+			if !ok || se.Code != tt.wantCode || se.Response.Code != tt.wantErrCode {
+				t.Fatalf("returned error: got %#v, want %d %s", err, tt.wantCode, tt.wantErrCode)
+			}
+		})
+	}
+}
+
+// An unknown email and a wrong password return the very same error, so the
+// response doesn't say which.
+func TestHandler_SameFailure(t *testing.T) {
+	t.Parallel()
+
+	unknown := testHandler(t, func(_ *Handler, m *mocks) {
+		m.store.findFn = func(context.Context, string) (user, error) { return user{}, kit.ErrNotFound }
+	})
+	wrong := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
+	})
+	r1, rec1 := testContext(t, `{}`)
+	r2, rec2 := testContext(t, `{}`)
+	err1, err2 := unknown.Handle(rec1, r1), wrong.Handle(rec2, r2)
+	if err1 != httpkit.ErrInvalidCredentials || err2 != httpkit.ErrInvalidCredentials { //nolint:errorlint // Both must be the sentinel itself, not merely wrap it.
+		t.Errorf("unknown email %v, wrong password %v; want httpkit.ErrInvalidCredentials for both", err1, err2)
+	}
+}
+
+// The request's context reaches every step, the stored hash is verified and
+// the session starts for the user found.
+func TestHandler_Success(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	var verified, startedFor string
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		succeed(m)
+		h.bind = func(_ *http.Request, i any) error {
+			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
+			return nil
+		}
+		find, start := m.store.findFn, m.sessions.startFn
+		m.store.findFn = func(ctx context.Context, email string) (user, error) {
+			if ctx != r.Context() {
+				t.Error("find: got a context other than the request's")
+			}
+			return find(ctx, email)
+		}
+		m.hasher.verifyFn = func(ctx context.Context, pw, encoded string) (bool, error) {
+			if ctx != r.Context() {
+				t.Error("verify: got a context other than the request's")
+			}
+			verified = pw + " against " + encoded
+			return true, nil
+		}
+		m.sessions.startFn = func(ctx context.Context, w http.ResponseWriter, id string) (sessions.Session, error) {
+			if ctx != r.Context() {
+				t.Error("start: got a context other than the request's")
+			}
+			startedFor = id
+			return start(ctx, w, id)
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status: got %d, want 201", rec.Code)
+	}
+	if want := "correct horse battery staple against " + storedHash; verified != want {
+		t.Errorf("verified %q, want %q", verified, want)
+	}
+	if startedFor != userID {
+		t.Errorf("session started for %q, want %q", startedFor, userID)
+	}
+	if got := rec.Header().Get("Set-Cookie"); got != "__Host-session=token" {
+		t.Errorf("Set-Cookie: got %q, want the session's", got)
+	}
+	assertJSON(t, rec.Body.Bytes(),
+		`{"id":"`+sessionID+`","expires_at":"2026-12-05T09:00:00Z","user":{"id":"`+userID+`","email":"user@example.com"}}`)
+}
+
+// The response's expires_at is in UTC, whatever the store's time zone.
+func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
+			east := time.FixedZone("UTC+2", 2*60*60)
+			return sessions.Session{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "2026-12-05T09:00:00.123456Z"; got.ExpiresAt != want {
+		t.Errorf("expires_at: got %q, want %q", got.ExpiresAt, want)
+	}
+}
+
+// The hasher's error, such as the request ending while it waits for a
+// hashing slot, is returned as is without starting a session.
+func TestHandler_VerifyError(t *testing.T) {
+	t.Parallel()
+
+	verifyErr := fmt.Errorf("wait for a hashing slot: %w", context.Canceled)
+	r, rec := testContext(t, `{}`)
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, verifyErr }
+		m.sessions.startFn = func(context.Context, http.ResponseWriter, string) (sessions.Session, error) {
+			t.Fatal("unexpected call to startFn")
+			return sessions.Session{}, nil
+		}
+	})
+	if err := h.Handle(rec, r); err != verifyErr { //nolint:errorlint // The error must be returned as is.
+		t.Fatalf("returned error: got %v, want %v", err, verifyErr)
+	}
+}
+
+// NewHandler wires the real binding, canonicalization and validation: the
+// lookup takes the canonical email, and the password is verified as typed
+// apart from NFC.
+func TestHandler_Wiring(t *testing.T) {
+	t.Parallel()
+
+	var found, verified string
+	h := NewHandler(
+		&mockStore{findFn: func(_ context.Context, email string) (user, error) {
+			found = email
+			return user{ID: userID, Email: email, PasswordHash: storedHash}, nil
+		}},
+		&mockHasher{verifyFn: func(_ context.Context, pw, _ string) (bool, error) {
+			verified = pw
+			return false, nil
+		}},
+		&mockSessions{},
+	)
+
+	body, _ := json.Marshal(request{
+		Email:    "  René@Example.COM ",
+		Password: "  Café au lait  ",
+	})
+	r, rec := testContext(t, string(body))
+	if err := h.Handle(rec, r); !errors.Is(err, httpkit.ErrInvalidCredentials) {
+		t.Fatalf("returned error: got %v, want httpkit.ErrInvalidCredentials", err)
+	}
+	if want := "rené@example.com"; found != want {
+		t.Errorf("lookup: got %q, want %q", found, want)
+	}
+	if want := "  Café au lait  "; verified != want {
+		t.Errorf("verified password: got %q, want %q", verified, want)
+	}
+}
+
+func assertJSON(t *testing.T, got []byte, want string) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatalf("response is not JSON: %v\n%s", err, got)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatalf("bad want literal: %v", err)
+	}
+	if gj, wj := mustMarshal(t, g), mustMarshal(t, w); gj != wj {
+		t.Errorf("body:\n got %s\nwant %s", gj, wj)
+	}
+}
+
+func mustMarshal(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestValidate(t *testing.T) {
+	t.Parallel()
+
+	type fieldErr struct{ field, code string }
+	tests := []struct {
+		name     string
+		req      request
+		wantErrs []fieldErr
+	}{
+		{name: "registration rules don't apply", req: request{Email: "not an email", Password: "short"}},
+		{name: "empty", req: request{}, wantErrs: []fieldErr{{"email", validator.CodeRequired}, {"password", validator.CodeRequired}}},
+		{
+			name:     "both too long",
+			req:      request{Email: strings.Repeat("a", 255), Password: strings.Repeat("a", 129)},
+			wantErrs: []fieldErr{{"email", validator.CodeMaxLength}, {"password", validator.CodeMaxLength}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := erresp.Validation(validate(tt.req)).Errors
+			if len(got) != len(tt.wantErrs) {
+				t.Fatalf("errors: got %v, want %v", got, tt.wantErrs)
+			}
+			for i, want := range tt.wantErrs {
+				if got[i].Field != want.field || got[i].Code != want.code {
+					t.Errorf("errors[%d]: got %s/%s, want %s/%s", i, got[i].Field, got[i].Code, want.field, want.code)
+				}
+			}
+		})
+	}
+}
