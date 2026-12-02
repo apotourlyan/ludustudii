@@ -19,15 +19,13 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
-	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
-// newTestHandler builds the handler with the test password hasher and
-// session policy.
+// newTestHandler builds the handler with the test identity service.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.hasher = testkit.Hasher(t)
-	p.sessions = testkit.SessionPolicy(t)
+	p.identity = identitytest.New(t, p.db)
 	return newHandler(log, p)
 }
 

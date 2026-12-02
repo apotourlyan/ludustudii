@@ -20,6 +20,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 func TestMain(m *testing.M) {
@@ -29,13 +30,13 @@ func TestMain(m *testing.M) {
 const cookieName = "__Host-session"
 
 // newServer serves the API surface alone on a new database, with the test
-// password hasher and session policy, and returns the database too.
+// identity service, and returns the database too.
 func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, api.New(db, testkit.Hasher(t), testkit.SessionPolicy(t), onError)))
+	srv := httptest.NewServer(router.New(log, onError, api.New(db, identitytest.New(t, db), onError)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }

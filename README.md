@@ -44,7 +44,7 @@ backend/
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
     │                      # httpkit, password (argon2id)
     ├── services/
-    │   ├── identity/      # accounts and sessions: one subpackage per endpoint
+    │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # shared rules, limits and constants
     │   │   ├── sessions/  # session policy, tokens, cookie and store, shared by the endpoints
     │   │   ├── register/  # handler.go + store.go
@@ -57,6 +57,7 @@ backend/
     │       ├── update/
     │       └── remove/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
+        └── identitytest/  # the identity service with cheap hashing
 ```
 
 Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
@@ -84,7 +85,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, password hasher, session policy |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | database, identity service |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -96,9 +97,11 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds the password hasher and the session
-policy for the API surface from the `AUTH_` variables, whose bounds
-`password.NewHasher` and `sessions.NewPolicy` check.
+reference and the database. It maps the `AUTH_` variables to an
+`identity.Config` and passes it to `identity.New`, which builds the password
+hasher and the session policy (`password.NewHasher` and `sessions.NewPolicy`
+check their bounds). The API surface takes the built `*identity.Service`, so
+the composition root never reaches into the service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
 shutdown. Tests compose only the surfaces they need. Service API tests mount
@@ -362,8 +365,8 @@ required ones.
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
 The `AUTH_ARGON2_` defaults are production values; the devcontainer, the
-end-to-end tests (`frontend/playwright.e2e.config.ts`) and `testkit`
-(`testkit.Hasher`) set cheap hashing. The connection string is logged at startup with its
+end-to-end tests (`frontend/playwright.e2e.config.ts`) and
+`identitytest.New` set cheap hashing. The connection string is logged at startup with its
 password redacted.
 
 ## Client app
@@ -1318,8 +1321,10 @@ func TestMain(m *testing.M) {
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed. `testkit.Hasher` is the password hasher for
-tests, with cheap parameters. A test in
+can't drift apart unnoticed. `identitytest.New(t, db)`
+(`internal/testkit/identitytest`) builds the identity service for tests, with
+cheap hashing and the default session timeouts. It is its own package because
+the identity store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
 and DELETE answers `403 cross_origin_request` to a cross-site request.
