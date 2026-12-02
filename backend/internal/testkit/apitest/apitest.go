@@ -11,7 +11,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
-	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest" //nolint:depguard // testkit packages build on each other; apitest is itself only for tests
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 // New returns the API surface with every service built on db, the identity
