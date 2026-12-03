@@ -27,7 +27,7 @@ func (m *mockStore) Update(ctx context.Context, p updateParams) error {
 
 func testContext(t *testing.T, id string, body []byte) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/lcards/"+id, bytes.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/library/cards/"+id, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	req.SetPathValue("id", id)

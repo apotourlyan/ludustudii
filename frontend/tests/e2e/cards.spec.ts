@@ -71,10 +71,10 @@ test("a card is created, edited and deleted through the UI", async ({ page }) =>
 test("a card's URL opens its page, and its editor's URL the form", async ({ page, request }) => {
   const title = uniqueTitle("Direct");
   const description = "Opened by its URL.";
-  const created = await request.post("/api/lcards", { data: { title, description } });
+  const created = await request.post("/api/library/cards", { data: { title, description } });
   expect(created.status()).toBe(201);
   const location = created.headers()["location"] ?? "";
-  const id = location.match(/^\/api\/lcards\/([^/]+)$/)?.[1];
+  const id = location.match(/^\/api\/library\/cards\/([^/]+)$/)?.[1];
   expect(id, `the Location header ${JSON.stringify(location)}`).toBeTruthy();
 
   await page.goto(`/library/cards/${id}`);
@@ -124,7 +124,7 @@ test("the overview marks a card created and edited through the UI", async ({ pag
   await editCardThroughUi(page, created, title);
   await expectMark(await findCard(page, title), "New", title);
 
-  const response = await request.get(`/api/lcards/${id}`);
+  const response = await request.get(`/api/library/cards/${id}`);
   expect(response.status()).toBe(200);
   const { createdAt, updatedAt } = cardTimes(await response.json());
   expect(updatedAt, "updated_at after the edit").toBeGreaterThan(createdAt);
@@ -133,7 +133,7 @@ test("the overview marks a card created and edited through the UI", async ({ pag
   await page.reload();
   await expectMark(await findCard(page, title), "Updated", title);
 
-  const deleted = await request.delete(`/api/lcards/${id}`);
+  const deleted = await request.delete(`/api/library/cards/${id}`);
   expect(deleted.status()).toBe(204);
 });
 

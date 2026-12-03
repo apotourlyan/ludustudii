@@ -35,7 +35,7 @@ type lister interface {
 	List(ctx context.Context, p listParams) (page, error)
 }
 
-// Handler serves the GET /api/lcards endpoint.
+// Handler serves the GET /api/library/cards endpoint.
 type Handler struct {
 	store    lister
 	parse    func(r *http.Request) (request, error)

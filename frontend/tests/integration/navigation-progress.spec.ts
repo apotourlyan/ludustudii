@@ -20,7 +20,7 @@ function animations(bar: Locator): Promise<number> {
 // Opens the newest card's page from the list, holding the card's request
 // until releaseRequests, and checks the bar while the page loads.
 async function openCardSlowly(page: Page): Promise<Locator> {
-  await holdRequests(page, "GET", /^\/api\/lcards\/[^/]+$/);
+  await holdRequests(page, "GET", /^\/api\/library\/cards\/[^/]+$/);
   await page.goto("/library/cards");
   await expect(cardItems(page)).toHaveCount(8);
   await expect(progressBar(page)).toHaveCount(0);

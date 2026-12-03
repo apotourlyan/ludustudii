@@ -81,7 +81,7 @@ declare global {
   }
 }
 
-// Counts the requests for the list of cards (GET /api/lcards) from inside
+// Counts the requests for the list of cards (GET /api/library/cards) from inside
 // the page, and fails them as a network failure would once
 // failListRequests is called (see support/fetch.ts). Call it before
 // page.goto.
@@ -91,7 +91,7 @@ export async function watchListRequests(page: Page): Promise<void> {
     const state = { count: 0, fail: false };
     window.listRequestsWatch = state;
     window.fetchInterceptors!.push(({ url, method }) => {
-      if (method !== "GET" || url.pathname !== "/api/lcards") {
+      if (method !== "GET" || url.pathname !== "/api/library/cards") {
         return undefined;
       }
       state.count += 1;

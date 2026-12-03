@@ -17,7 +17,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	for _, p := range []string{"/api/lcards", "/api/lcards/{id}", "/api/users", "/api/users/me", "/api/sessions", "/livez", "/readyz"} {
+	for _, p := range []string{"/api/library/cards", "/api/library/cards/{id}", "/api/users", "/api/users/me", "/api/sessions", "/livez", "/readyz"} {
 		if doc.Paths.Value(p) == nil {
 			t.Errorf("path %s not documented", p)
 		}
@@ -110,7 +110,7 @@ func TestPaginationCursorsAreOpaque(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := doc.Paths.Value("/api/lcards").Get
+	list := doc.Paths.Value("/api/library/cards").Get
 	page := list.Responses.Value("200").Value.Content["application/json"].Schema.Value
 	schemas := map[string]*openapi3.Schema{
 		"next_cursor": page.Properties["next_cursor"].Value,

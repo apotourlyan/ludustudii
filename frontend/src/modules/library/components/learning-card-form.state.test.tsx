@@ -54,7 +54,7 @@ async function submit({ act, result }: Rendered) {
 
 // Answers every create with the given status and body.
 function answerCreate(status: number, body: object) {
-  fakeBackend.use(http.post("/api/lcards", () => HttpResponse.json(body, { status })));
+  fakeBackend.use(http.post("/api/library/cards", () => HttpResponse.json(body, { status })));
 }
 
 describe("a save that succeeds", () => {
@@ -152,7 +152,7 @@ describe("a save the API rejects", () => {
 });
 
 test("a network failure notifies, without logging", async () => {
-  fakeBackend.use(http.post("/api/lcards", () => HttpResponse.error()));
+  fakeBackend.use(http.post("/api/library/cards", () => HttpResponse.error()));
   const form = await renderForm();
   await fill(form, "A title", "A description");
 
@@ -170,7 +170,7 @@ function holdSaves() {
   const wait = async () => {
     await held;
   };
-  fakeBackend.use(http.post("/api/lcards", wait), http.put("/api/lcards/:id", wait));
+  fakeBackend.use(http.post("/api/library/cards", wait), http.put("/api/library/cards/:id", wait));
   return release;
 }
 

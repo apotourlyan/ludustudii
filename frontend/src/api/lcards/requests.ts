@@ -15,7 +15,7 @@ const client = createApiClient<paths>(apiBaseUrls.lcards);
 export function createLearningCard(
   body: CreateLearningCardRequest,
 ): Promise<CreateLearningCardResponse> {
-  return unwrap(client.POST("/api/lcards", { body }));
+  return unwrap(client.POST("/api/library/cards", { body }));
 }
 
 export async function updateLearningCard({
@@ -24,7 +24,7 @@ export async function updateLearningCard({
   description,
 }: UpdateLearningCardRequest): Promise<void> {
   await unwrap(
-    client.PUT("/api/lcards/{id}", {
+    client.PUT("/api/library/cards/{id}", {
       params: { path: { id } },
       body: { title, description },
     }),
@@ -32,11 +32,11 @@ export async function updateLearningCard({
 }
 
 export async function deleteLearningCard({ id }: Pick<LearningCard, "id">): Promise<void> {
-  await unwrap(client.DELETE("/api/lcards/{id}", { params: { path: { id } } }));
+  await unwrap(client.DELETE("/api/library/cards/{id}", { params: { path: { id } } }));
 }
 
 export function getLearningCard(id: string, signal?: AbortSignal): Promise<LearningCard> {
-  return unwrap(client.GET("/api/lcards/{id}", { params: { path: { id } }, signal }));
+  return unwrap(client.GET("/api/library/cards/{id}", { params: { path: { id } }, signal }));
 }
 
 // The largest page the API serves (its limit's maximum).
@@ -46,7 +46,7 @@ const LIST_PAGE_SIZE = 100;
 // is not followed yet.
 export async function getLearningCards(signal?: AbortSignal): Promise<LearningCard[]> {
   const page = await unwrap(
-    client.GET("/api/lcards", { params: { query: { limit: LIST_PAGE_SIZE } }, signal }),
+    client.GET("/api/library/cards", { params: { query: { limit: LIST_PAGE_SIZE } }, signal }),
   );
   return page.items;
 }

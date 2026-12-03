@@ -103,11 +103,14 @@ test("a card deleted on its page isn't fetched again while the list loads", asyn
   const id = await openNewestCard(page);
   const fetched: string[] = [];
   page.on("request", (request) => {
-    if (request.method() === "GET" && new URL(request.url()).pathname === `/api/lcards/${id}`) {
+    if (
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === `/api/library/cards/${id}`
+    ) {
       fetched.push(request.url());
     }
   });
-  await holdRequests(page, "GET", /^\/api\/lcards$/);
+  await holdRequests(page, "GET", /^\/api\/library\/cards$/);
 
   await deleteCard(page, page.getByRole("main"));
 

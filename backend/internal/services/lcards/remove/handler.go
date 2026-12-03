@@ -14,7 +14,7 @@ type deleter interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// Handler serves the DELETE /api/lcards/{id} endpoint.
+// Handler serves the DELETE /api/library/cards/{id} endpoint.
 type Handler struct {
 	store           deleter
 	validateParamID func(id string) error

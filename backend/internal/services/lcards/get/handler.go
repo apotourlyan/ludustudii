@@ -23,7 +23,7 @@ type getter interface {
 	Get(ctx context.Context, id string) (row, error)
 }
 
-// Handler serves the GET /api/lcards/{id} endpoint.
+// Handler serves the GET /api/library/cards/{id} endpoint.
 type Handler struct {
 	store           getter
 	validateParamID func(id string) error

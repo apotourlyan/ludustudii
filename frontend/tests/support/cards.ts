@@ -45,7 +45,7 @@ export async function deleteCard(page: Page, scope: Locator): Promise<Locator> {
 // the only way to reach its state. The page still shows the card.
 export async function deleteCardElsewhere(page: Page, id: string): Promise<void> {
   const status = await page.evaluate(async (cardId) => {
-    const response = await fetch(`/api/lcards/${cardId}`, { method: "DELETE" });
+    const response = await fetch(`/api/library/cards/${cardId}`, { method: "DELETE" });
     return response.status;
   }, id);
   expect(status, "the delete from inside the page").toBe(204);

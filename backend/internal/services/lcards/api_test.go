@@ -92,19 +92,19 @@ func TestRouting(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards/01a1730e-199d-7f9f-b59d-3bcd6f84066c/extra",
+			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c/extra",
 		})
 		testkit.AssertStatus(t, resp, http.StatusNotFound)
 		testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
 	})
 
-	t.Run("HEAD /api/lcards returns 200 with JSON content-type", func(t *testing.T) {
+	t.Run("HEAD /api/library/cards returns 200 with JSON content-type", func(t *testing.T) {
 		t.Parallel()
 		srv, _ := newServer(t)
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodHead,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
@@ -115,14 +115,14 @@ func TestRouting(t *testing.T) {
 	// AutoHandleHEAD runs the GET handler and suppresses its body for both
 	// successful lookups and errors. Both API paths document HEAD explicitly.
 	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
-		t.Run(fmt.Sprintf("HEAD /api/lcards/{id} returns %d", status), func(t *testing.T) {
+		t.Run(fmt.Sprintf("HEAD /api/library/cards/{id} returns %d", status), func(t *testing.T) {
 			t.Parallel()
 			srv, db := newServer(t)
 			const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 			if status == http.StatusOK {
 				insertCard(t, db, id, "Title", "Description")
 			}
-			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/lcards/" + id})
+			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/library/cards/" + id})
 			testkit.AssertStatus(t, resp, status)
 			if len(resp.Body) != 0 {
 				t.Errorf("body: got %q, want empty", resp.Body)
@@ -133,13 +133,13 @@ func TestRouting(t *testing.T) {
 		})
 	}
 
-	t.Run("PATCH /api/lcards returns 405 with Allow header", func(t *testing.T) {
+	t.Run("PATCH /api/library/cards returns 405 with Allow header", func(t *testing.T) {
 		t.Parallel()
 		srv, _ := newServer(t)
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodPatch,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 		})
 		testkit.AssertStatus(t, resp, http.StatusMethodNotAllowed)
 		if got := resp.Header.Get("Allow"); got != "GET, HEAD, POST" {
@@ -148,13 +148,13 @@ func TestRouting(t *testing.T) {
 		testkit.AssertJSON(t, resp.Body, `{"code":"method_not_allowed"}`)
 	})
 
-	t.Run("PATCH /api/lcards/{id} returns 405 with Allow header", func(t *testing.T) {
+	t.Run("PATCH /api/library/cards/{id} returns 405 with Allow header", func(t *testing.T) {
 		t.Parallel()
 		srv, _ := newServer(t)
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodPatch,
-			Path:   "/api/lcards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
 		testkit.AssertStatus(t, resp, http.StatusMethodNotAllowed)
 		if got := resp.Header.Get("Allow"); got != "DELETE, GET, HEAD, PUT" {
@@ -173,7 +173,7 @@ func TestList(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{"items":[],"next_cursor":null}`)
@@ -192,7 +192,7 @@ func TestList(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
@@ -226,7 +226,7 @@ func TestList(t *testing.T) {
 				"next_cursor":null}`,
 		}
 
-		path := "/api/lcards?limit=1"
+		path := "/api/library/cards?limit=1"
 		var pages int
 		for {
 			if pages == len(wantPages) {
@@ -250,7 +250,7 @@ func TestList(t *testing.T) {
 			if got.NextCursor == nil {
 				break
 			}
-			path = "/api/lcards?limit=1&cursor=" + *got.NextCursor
+			path = "/api/library/cards?limit=1&cursor=" + *got.NextCursor
 		}
 		if pages != len(wantPages) {
 			t.Errorf("pages: got %v, want %v", pages, len(wantPages))
@@ -270,7 +270,7 @@ func TestList(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards?cursor=" + strings.ToUpper(idB),
+			Path:   "/api/library/cards?cursor=" + strings.ToUpper(idB),
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
@@ -289,7 +289,7 @@ func TestList(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 
@@ -365,7 +365,7 @@ func TestList(t *testing.T) {
 
 			resp := testkit.Do(t, srv, testkit.DoOpts{
 				Method: http.MethodGet,
-				Path:   "/api/lcards" + tt.query,
+				Path:   "/api/library/cards" + tt.query,
 			})
 			testkit.AssertStatus(t, resp, http.StatusBadRequest)
 			testkit.AssertJSON(t, resp.Body, tt.want)
@@ -385,7 +385,7 @@ func TestGet(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards/" + id,
+			Path:   "/api/library/cards/" + id,
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
@@ -409,7 +409,7 @@ func TestGet(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards/" + upperID,
+			Path:   "/api/library/cards/" + upperID,
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
@@ -427,7 +427,7 @@ func TestGet(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
 		testkit.AssertStatus(t, resp, http.StatusNotFound)
 		testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
@@ -439,7 +439,7 @@ func TestGet(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodGet,
-			Path:   "/api/lcards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:   "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
 		testkit.AssertStatus(t, resp, http.StatusBadRequest)
 		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"id","code":"invalid_uuid7"}]}`)
@@ -455,7 +455,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/json",
 			Body:        `{"title":"\t Cafe\u0301 Title \n","description":"\t Cafe\u0301 Description \n"}`,
 		})
@@ -469,7 +469,7 @@ func TestCreate(t *testing.T) {
 		}
 		testkit.AssertJSON(t, resp.Body, fmt.Sprintf(`{"id":%q}`, got.ID))
 
-		wantLocation := "/api/lcards/" + got.ID
+		wantLocation := "/api/library/cards/" + got.ID
 		if location := resp.Header.Get("Location"); location != wantLocation {
 			t.Errorf("location: got %q, want %q", location, wantLocation)
 		}
@@ -497,7 +497,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "Application/JSON; Charset=UTF-8",
 			Body:        `{"title":"Title","description":"Description"}`,
 		})
@@ -510,7 +510,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodPost,
-			Path:   "/api/lcards",
+			Path:   "/api/library/cards",
 			Body:   `{"title":"Title","description":"Description"}`,
 		})
 		testkit.AssertStatus(t, resp, http.StatusUnsupportedMediaType)
@@ -523,7 +523,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/json",
 			Body:        `{"title":`,
 		})
@@ -539,7 +539,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/json",
 			Body:        "",
 		})
@@ -559,7 +559,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/xml",
 			Body:        `<request><Title>Title</Title><Description>Description</Description></request>`,
 		})
@@ -573,7 +573,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/json",
 			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
 		})
@@ -589,7 +589,7 @@ func TestCreate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPost,
-			Path:        "/api/lcards",
+			Path:        "/api/library/cards",
 			ContentType: "application/json",
 			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
 			Chunked:     true,
@@ -611,7 +611,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/" + id,
+			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
 			Body:        `{"title":"\t Cafe\u0301 New Title \n","description":"\t Cafe\u0301 New Description \n"}`,
 		})
@@ -635,7 +635,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:        "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 			ContentType: "application/json",
 			Body:        `{"title":"Title","description":"Description"}`,
 		})
@@ -649,7 +649,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:        "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 			ContentType: "application/json",
 			Body:        `{"title":"Title","description":"Description"}`,
 		})
@@ -670,7 +670,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/" + id,
+			Path:        "/api/library/cards/" + id,
 			ContentType: "application/xml",
 			Body:        `<request><Title>New Title</Title><Description>New Description</Description></request>`,
 		})
@@ -695,7 +695,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/" + id,
+			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
 			Body:        `{"title":"","description":"New Description"}`,
 		})
@@ -725,7 +725,7 @@ func TestUpdate(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/" + id,
+			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
 			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
 			Chunked:     true,
@@ -751,7 +751,7 @@ func TestDelete(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodDelete,
-			Path:   "/api/lcards/" + id,
+			Path:   "/api/library/cards/" + id,
 		})
 		testkit.AssertStatus(t, resp, http.StatusNoContent)
 		if len(resp.Body) != 0 {
@@ -763,7 +763,7 @@ func TestDelete(t *testing.T) {
 
 		resp = testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodDelete,
-			Path:   "/api/lcards/" + id,
+			Path:   "/api/library/cards/" + id,
 		})
 		testkit.AssertStatus(t, resp, http.StatusNotFound)
 		testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
@@ -775,7 +775,7 @@ func TestDelete(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method: http.MethodDelete,
-			Path:   "/api/lcards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			Path:   "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
 		testkit.AssertStatus(t, resp, http.StatusBadRequest)
 		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"id","code":"invalid_uuid7"}]}`)
@@ -789,7 +789,7 @@ func TestLifecycle(t *testing.T) {
 	// 1. POST
 	resp := testkit.Do(t, srv, testkit.DoOpts{
 		Method:      http.MethodPost,
-		Path:        "/api/lcards",
+		Path:        "/api/library/cards",
 		ContentType: "application/json",
 		Body:        `{"title":"Initial Title","description":"Initial Description"}`,
 	})
@@ -806,7 +806,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal("POST response: missing Location header")
 	}
 
-	path := "/api/lcards/" + created.ID
+	path := "/api/library/cards/" + created.ID
 
 	// 2. GET after create, following the Location header
 	resp = testkit.Do(t, srv, testkit.DoOpts{
@@ -875,7 +875,7 @@ func TestUnknownRequestFields(t *testing.T) {
 				const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 				original := cardRow{Title: "Original", Description: "Original description"}
 				insertCard(t, db, id, original.Title, original.Description)
-				path := "/api/lcards"
+				path := "/api/library/cards"
 				if method == http.MethodPut {
 					path += "/" + id
 				}
@@ -926,7 +926,7 @@ func TestTimestamps(t *testing.T) {
 
 		resp := testkit.Do(t, srv, testkit.DoOpts{
 			Method:      http.MethodPut,
-			Path:        "/api/lcards/" + id,
+			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
 			Body:        `{"title":"New Title","description":"New Description"}`,
 		})
@@ -941,7 +941,7 @@ func TestTimestamps(t *testing.T) {
 		}
 
 		// The list gives the same timestamps as the card's own response.
-		resp = testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/lcards"})
+		resp = testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		var page struct {
 			Items []json.RawMessage `json:"items"`
@@ -1016,7 +1016,7 @@ func createCard(t *testing.T, srv *httptest.Server, body string) string {
 	t.Helper()
 	resp := testkit.Do(t, srv, testkit.DoOpts{
 		Method:      http.MethodPost,
-		Path:        "/api/lcards",
+		Path:        "/api/library/cards",
 		ContentType: "application/json",
 		Body:        body,
 	})
@@ -1033,7 +1033,7 @@ func createCard(t *testing.T, srv *httptest.Server, body string) string {
 // getCardBody returns the body of the card's GET response.
 func getCardBody(t *testing.T, srv *httptest.Server, id string) []byte {
 	t.Helper()
-	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/lcards/" + id})
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + id})
 	testkit.AssertStatus(t, resp, http.StatusOK)
 	return resp.Body
 }

@@ -35,8 +35,8 @@ func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 func TestHandler_PathNormalization(t *testing.T) {
 	t.Parallel()
 	testHandlerResponses(t, []handlerResponseCase{
-		{"GET", "/api/lcards/.", 307, "<a href=\"/api/lcards\">Temporary Redirect</a>.\n\n", "", "/api/lcards"},
-		{"GET", "/api/lcards/..", 307, "<a href=\"/api\">Temporary Redirect</a>.\n\n", "", "/api"},
+		{"GET", "/api/library/cards/.", 307, "<a href=\"/api/library/cards\">Temporary Redirect</a>.\n\n", "", "/api/library/cards"},
+		{"GET", "/api/library/cards/..", 307, "<a href=\"/api/library\">Temporary Redirect</a>.\n\n", "", "/api/library"},
 		{"GET", "/api//unknown", 307, "<a href=\"/api/unknown\">Temporary Redirect</a>.\n\n", "", "/api/unknown"},
 		{"GET", "/docs//", 307, "<a href=\"/docs/\">Temporary Redirect</a>.\n\n", "", "/docs/"},
 		{"GET", "/client//x", 307, "<a href=\"/client/x\">Temporary Redirect</a>.\n\n", "", "/client/x"},
@@ -47,7 +47,7 @@ func TestHandler_PathNormalization(t *testing.T) {
 func TestHandler_EscapedPaths(t *testing.T) {
 	t.Parallel()
 	testHandlerResponses(t, []handlerResponseCase{
-		{"GET", "/api/lcards/bad%2fx", 400, "{\"code\":\"validation_error\",\"errors\":[{\"field\":\"id\",\"code\":\"invalid_uuid7\"}]}\n", "", ""},
+		{"GET", "/api/library/cards/bad%2fx", 400, "{\"code\":\"validation_error\",\"errors\":[{\"field\":\"id\",\"code\":\"invalid_uuid7\"}]}\n", "", ""},
 		{"GET", "/%61pi/nope", 404, "{\"code\":\"not_found\"}\n", "", ""},
 	})
 }
@@ -72,8 +72,8 @@ func TestHandler_MethodNotAllowed(t *testing.T) {
 		{"POST", "/docs/", 405, "method not allowed\n", "GET, HEAD", ""},
 		{"POST", "/docs/openapi.json", 405, "method not allowed\n", "GET, HEAD", ""},
 		{"POST", "/docs/scalar.js", 405, "method not allowed\n", "GET, HEAD", ""},
-		{"OPTIONS", "/api/lcards", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD, POST", ""},
-		{"PATCH", "/api/lcards/id", 405, "{\"code\":\"method_not_allowed\"}\n", "DELETE, GET, HEAD, PUT", ""},
+		{"OPTIONS", "/api/library/cards", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD, POST", ""},
+		{"PATCH", "/api/library/cards/id", 405, "{\"code\":\"method_not_allowed\"}\n", "DELETE, GET, HEAD, PUT", ""},
 	})
 }
 
@@ -311,9 +311,9 @@ func TestHandler_LoggedRouteIsMatchedPattern(t *testing.T) {
 		route        string
 	}{
 		// The ID is invalid, so the handler responds without the database.
-		{http.MethodGet, "/api/lcards/not-an-id", 400, "GET /api/lcards/{id}"},
-		{http.MethodPatch, "/api/lcards/not-an-id", 405, "/api/"},
-		{http.MethodGet, "/api/lcards/not-an-id/x", 404, "/api/"},
+		{http.MethodGet, "/api/library/cards/not-an-id", 400, "GET /api/library/cards/{id}"},
+		{http.MethodPatch, "/api/library/cards/not-an-id", 405, "/api/"},
+		{http.MethodGet, "/api/library/cards/not-an-id/x", 404, "/api/"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			t.Parallel()

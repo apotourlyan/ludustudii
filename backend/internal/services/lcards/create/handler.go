@@ -24,7 +24,7 @@ type creator interface {
 	Create(ctx context.Context, p createParams) (row, error)
 }
 
-// Handler serves the POST /api/lcards endpoint.
+// Handler serves the POST /api/library/cards endpoint.
 type Handler struct {
 	store    creator
 	bind     func(r *http.Request, i any) error

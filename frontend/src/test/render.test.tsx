@@ -65,7 +65,7 @@ test("a hook reads the fake's cards", async () => {
 
 test("a test changes what the fake answers", async () => {
   fakeBackend.use(
-    http.get("/api/lcards", () =>
+    http.get("/api/library/cards", () =>
       HttpResponse.json({ items: [], next_cursor: null }, { status: 200 }),
     ),
   );

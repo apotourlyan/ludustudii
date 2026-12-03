@@ -3,7 +3,7 @@
 package domain
 
 // CardsPath is the base URL path of the learning cards resource.
-const CardsPath = "/api/lcards"
+const CardsPath = "/api/library/cards"
 
 // Page size limits for listing learning cards. ListDefaultLimit applies when
 // the request gives no limit.

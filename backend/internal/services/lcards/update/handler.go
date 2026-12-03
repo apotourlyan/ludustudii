@@ -22,7 +22,7 @@ type updater interface {
 	Update(ctx context.Context, p updateParams) error
 }
 
-// Handler serves the PUT /api/lcards/{id} endpoint.
+// Handler serves the PUT /api/library/cards/{id} endpoint.
 type Handler struct {
 	store           updater
 	bind            func(r *http.Request, i any) error

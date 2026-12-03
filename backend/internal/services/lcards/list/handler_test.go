@@ -147,7 +147,7 @@ func TestHandler_Handle(t *testing.T) {
 			t.Parallel()
 
 			// Setup request and request/response recorder
-			c, rec := testContext(t, "/api/lcards")
+			c, rec := testContext(t, "/api/library/cards")
 
 			// Setup handler with mock store
 			h := testHandler(t, tt.store, tt.setup)
@@ -208,17 +208,17 @@ func TestHandler_Wiring(t *testing.T) {
 	}{
 		{
 			name:       "query params",
-			target:     "/api/lcards?limit=5&cursor=" + id,
+			target:     "/api/library/cards?limit=5&cursor=" + id,
 			wantParams: listParams{Limit: 5, Cursor: id},
 		},
 		{
 			name:       "uppercase cursor",
-			target:     "/api/lcards?cursor=" + strings.ToUpper(id),
+			target:     "/api/library/cards?cursor=" + strings.ToUpper(id),
 			wantParams: listParams{Limit: domain.ListDefaultLimit, Cursor: id},
 		},
 		{
 			name:       "no query",
-			target:     "/api/lcards",
+			target:     "/api/library/cards",
 			wantParams: listParams{Limit: domain.ListDefaultLimit, Cursor: ""},
 		},
 	}
@@ -277,7 +277,7 @@ func TestParse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r, _ := testContext(t, "/api/lcards"+tt.query)
+			r, _ := testContext(t, "/api/library/cards"+tt.query)
 			got, err := parse(r)
 			if tt.wantErr {
 				typed, ok := errors.AsType[*httpkit.StatusError](err)

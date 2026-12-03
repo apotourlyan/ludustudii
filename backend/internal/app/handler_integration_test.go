@@ -130,7 +130,7 @@ func TestHandler_UnknownAPIPaths(t *testing.T) {
 	t.Parallel()
 	srv := newHandlerServer(t)
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
-		for _, path := range []string{"/api", "/api/", "/api/nope", "/api/unknown", "/api/lcards/one/x"} {
+		for _, path := range []string{"/api", "/api/", "/api/nope", "/api/unknown", "/api/library", "/api/library/", "/api/library/cards/one/x"} {
 			t.Run(method+" "+path, func(t *testing.T) {
 				t.Parallel()
 				resp := testkit.Do(t, srv, testkit.DoOpts{Method: method, Path: path})
@@ -532,11 +532,11 @@ func TestHandler_EverySessionAPIOperationAnswersUnauthenticated(t *testing.T) {
 	}
 }
 
-// Every API route resolves the session cookie. GET /api/lcards stands in for
+// Every API route resolves the session cookie. GET /api/library/cards stands in for
 // the routes that don't need a session.
 const (
 	sessionCookieName = "__Host-session"
-	sessionlessPath   = "/api/lcards"
+	sessionlessPath   = "/api/library/cards"
 )
 
 // An unknown or malformed session cookie leaves the request anonymous

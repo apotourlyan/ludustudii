@@ -214,7 +214,7 @@ func TestHTTPErrorHandler_ClientWentAway(t *testing.T) {
 
 func bindingError(t *testing.T) error {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/lcards", strings.NewReader("{"))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/library/cards", strings.NewReader("{"))
 	req.Header.Set("Content-Type", "application/json")
 	var target any
 	return httpkit.BindJSON(req, &target)
@@ -222,7 +222,7 @@ func bindingError(t *testing.T) error {
 
 func bodyLimitError(t *testing.T) error {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/lcards", strings.NewReader(`{"title":"too long"}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/library/cards", strings.NewReader(`{"title":"too long"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Body = http.MaxBytesReader(nil, req.Body, 8)
 	var target any
