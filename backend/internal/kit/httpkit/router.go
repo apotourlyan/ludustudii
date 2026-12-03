@@ -10,17 +10,25 @@ import "net/http"
 type API struct {
 	mux     *http.ServeMux
 	onError ErrorHandler
+	route   Middleware
 }
 
 // NewAPI returns an API with an empty mux that reports errors to onError.
-func NewAPI(onError ErrorHandler) *API {
-	return &API{mux: http.NewServeMux(), onError: onError}
+// Every route runs behind routeMiddleware, in order, after the mux has
+// matched it. A middleware that passes on a new request, such as one with a
+// richer context (r.WithContext), would otherwise hide the route's pattern,
+// which the mux sets on the request, from request logging, which reads it
+// from the request it passed in. Unmatched requests (404 and 405) don't run
+// routeMiddleware.
+func NewAPI(onError ErrorHandler, routeMiddleware ...Middleware) *API {
+	return &API{mux: http.NewServeMux(), onError: onError, route: Chain(routeMiddleware...)}
 }
 
 // HandleFunc registers h for an http.ServeMux pattern, routing its errors to
-// the API's ErrorHandler. A GET pattern also serves HEAD.
+// the API's ErrorHandler, behind the API's route middleware. A GET pattern
+// also serves HEAD.
 func (a *API) HandleFunc(pattern string, h HandlerFunc) {
-	a.mux.Handle(pattern, Adapt(h, a.onError))
+	a.mux.Handle(pattern, a.route(Adapt(h, a.onError)))
 }
 
 // ServeHTTP dispatches the request through the mux, which sets the matched

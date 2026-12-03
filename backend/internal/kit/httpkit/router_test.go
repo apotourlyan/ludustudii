@@ -3,6 +3,7 @@
 package httpkit
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,54 @@ func TestAPI_PathValues(t *testing.T) {
 	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/decks/d%2F1/cards/c2", nil))
 	if rec.Code != http.StatusNoContent || deckID != "d/1" || cardID != "c2" {
 		t.Fatalf("got %d deckId=%q cardId=%q, want 204 deckId=%q cardId=%q", rec.Code, deckID, cardID, "d/1", "c2")
+	}
+}
+
+// Route middleware runs in order after the mux has matched, so a middleware
+// that passes on a new request leaves the pattern on the request the caller
+// passed in, and unmatched requests skip it.
+func TestAPI_RouteMiddleware(t *testing.T) {
+	t.Parallel()
+
+	type key struct{}
+	var order []string
+	mark := func(name string) Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				order = append(order, name)
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
+			})
+		}
+	}
+	var seen any
+	api := NewAPI(func(w http.ResponseWriter, _ *http.Request, err error) {
+		w.WriteHeader(StatusCode(err))
+	}, mark("outer"), mark("inner"))
+	api.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		seen = r.Context().Value(key{})
+		return NoContent(w, http.StatusNoContent)
+	})
+
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/1", nil)
+	api.ServeHTTP(rec, r)
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("status: got %d, want %d", rec.Code, http.StatusNoContent)
+	}
+	if r.Pattern != "GET /items/{id}" {
+		t.Errorf("pattern on the caller's request: got %q", r.Pattern)
+	}
+	if len(order) != 2 || order[0] != "outer" || order[1] != "inner" {
+		t.Errorf("middleware order: got %v, want [outer inner]", order)
+	}
+	if seen != "inner" {
+		t.Errorf("handler context: got %v, want the innermost middleware's", seen)
+	}
+
+	order = nil
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nope", nil))
+	if rec.Code != http.StatusNotFound || len(order) != 0 {
+		t.Errorf("unmatched request: status %d, middleware %v", rec.Code, order)
 	}
 }

@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -12,13 +13,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
+	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
@@ -445,14 +449,16 @@ func TestHandler_RequestLogging(t *testing.T) {
 // operations from the spec rather than list routes, so a new operation is
 // covered without editing them.
 
-func newAPIServer(t *testing.T) *httptest.Server {
+// newAPIServer serves the API surface alone on a new test database, which
+// it returns too.
+func newAPIServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
 	db := testkit.NewDB(t)
 	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, db
 }
 
 func requestBody(op *openapi3.Operation) (contentType, body string) {
@@ -465,7 +471,7 @@ func requestBody(op *openapi3.Operation) (contentType, body string) {
 func TestHandler_EveryUnsafeAPIOperationRejectsCrossOrigin(t *testing.T) {
 	t.Parallel()
 	ops := testkit.UnsafeOperations(t)
-	srv := newAPIServer(t)
+	srv, _ := newAPIServer(t)
 
 	for _, o := range ops {
 		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
@@ -488,7 +494,7 @@ func TestHandler_EveryUnsafeAPIOperationRejectsCrossOrigin(t *testing.T) {
 func TestHandler_EveryUnsafeAPIOperationAllowsSameOrigin(t *testing.T) {
 	t.Parallel()
 	ops := testkit.UnsafeOperations(t)
-	srv := newAPIServer(t)
+	srv, _ := newAPIServer(t)
 
 	for _, o := range ops {
 		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
@@ -501,6 +507,79 @@ func TestHandler_EveryUnsafeAPIOperationAllowsSameOrigin(t *testing.T) {
 			if resp.StatusCode == http.StatusForbidden {
 				t.Errorf("same-origin request rejected: %s", resp.Body)
 			}
+		})
+	}
+}
+
+// Every API route resolves the session cookie. GET /api/lcards stands in for
+// them because it neither needs nor replaces a session.
+const (
+	sessionCookieName = "__Host-session"
+	sessionlessPath   = "/api/lcards"
+)
+
+// A session's use, recorded at most once a minute, moves its last use
+// forward and its idle expiry with it.
+func TestHandler_APIExtendsSessionWhileUsed(t *testing.T) {
+	t.Parallel()
+	srv, db := newAPIServer(t)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json",
+		Body: `{"email":"user@example.com","password":"correct horse battery staple"}`,
+	})
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	cookie := resp.Cookie(sessionCookieName)
+	if cookie == nil {
+		t.Fatal("registration set no session cookie")
+	}
+
+	// Last used two minutes ago, so this use is recorded. The expiry stays,
+	// still after the last use.
+	var id string
+	var lastSeenAt time.Time
+	if err := db.QueryRowContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'
+		RETURNING id, last_seen_at`,
+	).Scan(&id, &lastSeenAt); err != nil {
+		t.Fatal(err)
+	}
+
+	resp = testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: sessionlessPath, Cookies: []*http.Cookie{cookie}})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+
+	var touchedAt, expiresAt time.Time
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT last_seen_at, expires_at FROM sessions WHERE id = $1`, id,
+	).Scan(&touchedAt, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if !touchedAt.After(lastSeenAt.Add(time.Minute)) {
+		t.Errorf("last_seen_at: got %v, want it moved forward from %v", touchedAt, lastSeenAt)
+	}
+	if want := touchedAt.Add(env.DefaultAuthSessionIdleTimeout); !expiresAt.Equal(want) {
+		t.Errorf("expires_at: got %v, want %v, the idle timeout after the use", expiresAt, want)
+	}
+}
+
+// An unknown or malformed session cookie leaves the request anonymous
+// rather than failing it.
+func TestHandler_APIIgnoresInvalidSessionCookie(t *testing.T) {
+	t.Parallel()
+	srv, _ := newAPIServer(t)
+
+	for name, value := range map[string]string{
+		"unknown":   token.New().Value,
+		"malformed": "not-a-token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: http.MethodGet, Path: sessionlessPath,
+				Cookies: []*http.Cookie{{Name: sessionCookieName, Value: value}},
+			})
+			testkit.AssertStatus(t, resp, http.StatusOK)
 		})
 	}
 }

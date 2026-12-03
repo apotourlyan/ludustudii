@@ -86,6 +86,27 @@ func TestSessionPolicy_ExpiresAt(t *testing.T) {
 
 // The session cookie is one a browser accepts under the __Host- prefix, with
 // the absolute timeout as its lifetime.
+func TestSessionPolicy_NeedsTouch(t *testing.T) {
+	t.Parallel()
+
+	p := SessionPolicy{idleTimeout: 7 * day, absoluteTimeout: 30 * day}
+	lastSeen := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		since time.Duration
+		want  bool
+	}{
+		{0, false},
+		{59 * time.Second, false},
+		{time.Minute, true},
+		{time.Hour, true},
+		{-time.Second, false}, // a clock that went back
+	} {
+		if got := p.NeedsTouch(lastSeen, lastSeen.Add(tt.since)); got != tt.want {
+			t.Errorf("%v after the last use: got %v, want %v", tt.since, got, tt.want)
+		}
+	}
+}
+
 func TestSessionCookie(t *testing.T) {
 	t.Parallel()
 

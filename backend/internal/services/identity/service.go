@@ -1,10 +1,13 @@
 // Package identity provides accounts and sessions (ADRs 0046 and 0047).
 // app.Run builds the service with New from its Config, and routes.go
-// registers its endpoints. Each endpoint lives in its own subpackage with a
-// Handler and a Store, which holds the endpoint's SQL; the rules the
-// endpoints share, such as the session policy and cookie, are in domain.
+// registers its endpoints and builds the middleware that authenticates API
+// requests. Each endpoint lives in its own subpackage with a Handler and a
+// Store, which holds the endpoint's SQL, and the middleware in authenticate
+// with its own Store; the rules they share, such as the session policy and
+// cookie, are in domain.
 //
-// Other services never import this package.
+// Other services never import this package: they read the authenticated user
+// through kit/authn, which the middleware from Authenticate fills in.
 package identity
 
 import (
