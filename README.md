@@ -290,12 +290,18 @@ learning cards don't require an account.
   hash before the session starts, so changing the parameters is safe. A
   failure to rehash fails the login like any other error, and no session
   is created. Every login creates a new session and answers with it (`id`,
-  `expires_at` and `user`) and `Location: /api/sessions/current`
+  `expires_at` and `user`) and `Location: /api/sessions/current`. Before
+  creating it, a successful login deletes the session its request carried,
+  whoever it belongs to, and so replaces it: a token planted before the
+  login is worthless after it. A failure to delete fails the login, and a
+  failed login leaves the carried session alone
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
-  `domain.SessionCookie` is the one place these attributes are set. The token appears in no response
+  `domain.SessionCookie` is the one place these attributes are set, and
+  `domain.SessionToken` reads the token back, ignoring a value that
+  `token.Parse` rejects. The token appears in no response
   body, and the `sessions` table keeps only its SHA-256. A session expires
   `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
   `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. No route requires a

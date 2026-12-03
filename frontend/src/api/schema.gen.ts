@@ -100,7 +100,9 @@ export interface paths {
         /**
          * Log in
          * @description Creates a session for the email and password and sets its cookie.
-         *     Every login creates a new session. An unknown email and a wrong
+         *     Every login creates a new session, replacing the one the request's
+         *     cookie carried, if any: that session is deleted, whoever it belongs
+         *     to. A failed login leaves it alone. An unknown email and a wrong
          *     password get the same 401 invalid_credentials.
          */
         post: operations["createSession"];
