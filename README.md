@@ -42,12 +42,14 @@ backend/
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
-    │                      # httpkit, password (argon2id), token (opaque bearer tokens)
+    │                      # httpkit, password (argon2id), token (opaque bearer tokens),
+    │                      # authn (the authenticated user in a request's context)
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
-    │   │   └── login/     # handler.go + store.go
+    │   │   ├── login/     # handler.go + store.go
+    │   │   └── authenticate/ # middleware.go + store.go: resolves the session cookie
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -134,6 +136,12 @@ mux for the API routes. Both muxes serve requests themselves, so they set
 
   Patterns always include the method, and GET also serves HEAD. Literal
   segments such as `/api/lcards/due` can sit next to `/api/lcards/{id}`.
+- **Route middleware** wraps every route `httpkit.API` registers:
+  `httpkit.NewAPI(onError, routeMiddleware...)` runs it in order, after the
+  API mux has matched the route. A middleware that passes on a new request
+  (`r.WithContext`) then leaves the matched pattern on the request the
+  request log reads. Unmatched requests (404 and 405) skip it. `api.New`
+  passes the identity service's authentication (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `httpkit.API`
   runs the mux's own 404 or 405 handler against a probe and reports
   `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
@@ -312,7 +320,19 @@ don't require an account.
   `token.Parse` rejects. The token appears in no response
   body, and the `sessions` table keeps only its SHA-256. A session expires
   `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
-  `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. No route requires a
+  `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation.
+- **Every API route resolves the session cookie**: the identity service's
+  middleware (`Service.Authenticate`, in `identity/authenticate`) runs as
+  route middleware and looks up the unexpired session whose token the
+  cookie carries. A session's use is recorded at most once a minute
+  (`domain.SessionTouchInterval`, fixed by ADR 0047): a request whose
+  session was last recorded a minute ago or more records its use, which
+  extends its idle expiry up to the absolute limit, and a session at its
+  absolute limit counts as expired. A missing, malformed, unknown or expired
+  cookie leaves the request anonymous rather than failing it, and the
+  middleware never sets or clears the cookie. The user reaches other
+  services only through `kit/authn` (`authn.UserID`), never through
+  identity, and authorization stays in each service. No route requires a
   session yet.
 
 ### Probes
