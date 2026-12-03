@@ -23,10 +23,10 @@ const (
 	day       = 24 * time.Hour
 )
 
-// The fixed clock of the test Middleware.
+// The fixed clock of the test Handler.
 var now = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 
-// testPolicy returns the policy of the test Middleware: 7 days idle and 30
+// testPolicy returns the policy of the test Handler: 7 days idle and 30
 // days in all.
 func testPolicy(t *testing.T) domain.SessionPolicy {
 	t.Helper()
@@ -50,10 +50,9 @@ func (m *mockStore) TouchSession(ctx context.Context, id string, lastSeenAt, exp
 	return m.touchFn(ctx, id, lastSeenAt, expiresAt)
 }
 
-// testMiddleware returns a Middleware on the fixed clock and policy whose
-// store fails the test unless setup replaces it, and whose onError records
-// the error it gets and answers 500.
-func testMiddleware(t *testing.T, setup func(*mockStore)) (*Middleware, *error) {
+// testHandler returns a Handler on the fixed clock and policy whose store
+// fails the test unless setup replaces it.
+func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 	t.Helper()
 	s := &mockStore{
 		findFn: func(context.Context, []byte, time.Time) (findSessionResult, error) {
@@ -68,36 +67,38 @@ func testMiddleware(t *testing.T, setup func(*mockStore)) (*Middleware, *error) 
 	if setup != nil {
 		setup(s)
 	}
-	var reported error
-	m := &Middleware{
+	return &Handler{
 		store:  s,
 		policy: testPolicy(t),
-		onError: func(w http.ResponseWriter, _ *http.Request, err error) {
-			reported = err
-			w.WriteHeader(http.StatusInternalServerError)
-		},
-		now: func() time.Time { return now },
+		now:    func() time.Time { return now },
 	}
-	return m, &reported
 }
 
-// result is what a request through the middleware led to.
-type result struct {
-	ran  bool   // whether next ran
-	user string // the user next found, "" for anonymous
-	err  error  // the error onError got
-}
-
-// serve sends r through m to a handler that records the user it finds.
-func serve(t *testing.T, m *Middleware, reported *error, r *http.Request) result {
+// assertAnonymous fails the test unless Handle returned r itself, without a
+// user, and no error.
+func assertAnonymous(t *testing.T, r, got *http.Request, err error) {
 	t.Helper()
-	var res result
-	m.Wrap(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		res.ran = true
-		res.user, _ = authn.UserID(r.Context())
-	})).ServeHTTP(httptest.NewRecorder(), r)
-	res.err = *reported
-	return res
+	if err != nil {
+		t.Fatalf("got error %v; want none", err)
+	}
+	if got != r {
+		t.Error("got a request other than the original; want it unchanged")
+	}
+	if user, ok := authn.UserID(got.Context()); ok {
+		t.Errorf("got user %q; want anonymous", user)
+	}
+}
+
+// assertUser fails the test unless Handle returned a request carrying user,
+// and no error.
+func assertUser(t *testing.T, got *http.Request, err error, user string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("got error %v; want none", err)
+	}
+	if u, ok := authn.UserID(got.Context()); !ok || u != user {
+		t.Errorf("got user %q (%t); want %q", u, ok, user)
+	}
 }
 
 // newRequest returns a request carrying cookie, when not nil.
@@ -119,7 +120,7 @@ func sessionCookie() (*http.Cookie, token.Token) {
 
 // Without a session cookie whose value is a token, the request stays
 // anonymous and the store isn't asked.
-func TestMiddleware_NoToken(t *testing.T) {
+func TestHandler_NoToken(t *testing.T) {
 	t.Parallel()
 
 	tok := token.New()
@@ -130,39 +131,36 @@ func TestMiddleware_NoToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			m, reported := testMiddleware(t, nil)
-			res := serve(t, m, reported, newRequest(t, cookie))
-			if !res.ran || res.user != "" || res.err != nil {
-				t.Errorf("got %+v; want anonymous", res)
-			}
+			r := newRequest(t, cookie)
+			got, err := testHandler(t, nil).Handle(r)
+			assertAnonymous(t, r, got, err)
 		})
 	}
 }
 
-func TestMiddleware_NotFound(t *testing.T) {
+func TestHandler_NotFound(t *testing.T) {
 	t.Parallel()
 
-	m, reported := testMiddleware(t, func(s *mockStore) {
+	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
 			return findSessionResult{}, kit.ErrNotFound
 		}
 	})
 	cookie, _ := sessionCookie()
-	res := serve(t, m, reported, newRequest(t, cookie))
-	if !res.ran || res.user != "" || res.err != nil {
-		t.Errorf("got %+v; want anonymous", res)
-	}
+	r := newRequest(t, cookie)
+	got, err := h.Handle(r)
+	assertAnonymous(t, r, got, err)
 }
 
 // A session used within the touch interval carries its user without a
 // touch. The store gets the hash of the cookie's token, the clock's time and
 // the request's context.
-func TestMiddleware_Recent(t *testing.T) {
+func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
 	cookie, tok := sessionCookie()
 	r := newRequest(t, cookie)
-	m, reported := testMiddleware(t, func(s *mockStore) {
+	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(ctx context.Context, tokenHash []byte, at time.Time) (findSessionResult, error) {
 			if ctx != r.Context() {
 				t.Error("find: got a context other than the request's")
@@ -179,22 +177,20 @@ func TestMiddleware_Recent(t *testing.T) {
 			}, nil
 		}
 	})
-	res := serve(t, m, reported, r)
-	if !res.ran || res.user != userID || res.err != nil {
-		t.Errorf("got %+v; want user %q", res, userID)
-	}
+	got, err := h.Handle(r)
+	assertUser(t, got, err, userID)
 }
 
 // A session last used a touch interval ago or more records this use, with
 // its expiry recomputed from its creation and now, and carries its user.
-func TestMiddleware_Stale(t *testing.T) {
+func TestHandler_Stale(t *testing.T) {
 	t.Parallel()
 
 	createdAt := now.Add(-2 * day)
 	cookie, _ := sessionCookie()
 	r := newRequest(t, cookie)
 	var touched bool
-	m, reported := testMiddleware(t, func(s *mockStore) {
+	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
 			return findSessionResult{
 				ID: sessionID, UserID: userID,
@@ -213,21 +209,19 @@ func TestMiddleware_Stale(t *testing.T) {
 			return nil
 		}
 	})
-	res := serve(t, m, reported, r)
+	got, err := h.Handle(r)
 	if !touched {
 		t.Error("the stale session wasn't touched")
 	}
-	if !res.ran || res.user != userID || res.err != nil {
-		t.Errorf("got %+v; want user %q", res, userID)
-	}
+	assertUser(t, got, err, userID)
 }
 
 // A session that needs a touch at its absolute limit counts as expired,
 // whatever its stored expiry says, and isn't touched.
-func TestMiddleware_AbsoluteLimit(t *testing.T) {
+func TestHandler_AbsoluteLimit(t *testing.T) {
 	t.Parallel()
 
-	m, reported := testMiddleware(t, func(s *mockStore) {
+	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
 			return findSessionResult{
 				ID: sessionID, UserID: userID,
@@ -236,14 +230,13 @@ func TestMiddleware_AbsoluteLimit(t *testing.T) {
 		}
 	})
 	cookie, _ := sessionCookie()
-	res := serve(t, m, reported, newRequest(t, cookie))
-	if !res.ran || res.user != "" || res.err != nil {
-		t.Errorf("got %+v; want anonymous", res)
-	}
+	r := newRequest(t, cookie)
+	got, err := h.Handle(r)
+	assertAnonymous(t, r, got, err)
 }
 
-// A store error goes to onError as is, and next doesn't run.
-func TestMiddleware_StoreErrors(t *testing.T) {
+// A store error is returned as is, along with a nil request.
+func TestHandler_StoreErrors(t *testing.T) {
 	t.Parallel()
 
 	stale := findSessionResult{
@@ -264,14 +257,14 @@ func TestMiddleware_StoreErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			storeErr := errors.New(name + " failed")
-			m, reported := testMiddleware(t, func(s *mockStore) { setup(s, storeErr) })
+			h := testHandler(t, func(s *mockStore) { setup(s, storeErr) })
 			cookie, _ := sessionCookie()
-			res := serve(t, m, reported, newRequest(t, cookie))
-			if res.ran {
-				t.Error("next ran after a store error")
+			got, err := h.Handle(newRequest(t, cookie))
+			if got != nil {
+				t.Error("got a request along with the error; want nil")
 			}
-			if res.err != storeErr { //nolint:errorlint // onError must get the store's error as is.
-				t.Errorf("onError: got %v, want %v", res.err, storeErr)
+			if err != storeErr { //nolint:errorlint // Handle must return the store's error as is.
+				t.Errorf("got error %v, want %v", err, storeErr)
 			}
 		})
 	}
