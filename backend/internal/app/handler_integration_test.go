@@ -532,6 +532,37 @@ func TestHandler_EverySessionAPIOperationAnswersUnauthenticated(t *testing.T) {
 	}
 }
 
+// Every /api operation the spec leaves open (security: []) serves a request
+// without a session: the answer may be 400, 404 or 201, but never 401
+// unauthenticated. With the session test above, the spec and the routes
+// agree in both directions.
+func TestHandler_EveryOpenAPIOperationAllowsAnonymous(t *testing.T) {
+	t.Parallel()
+	ops := testkit.OpenOperations(t)
+	srv := newAPIServer(t)
+
+	for _, o := range ops {
+		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
+			t.Parallel()
+			contentType, body := requestBody(o.Operation)
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: o.Method, Path: testkit.ConcretePath(o.Path), ContentType: contentType, Body: body,
+			})
+			if resp.StatusCode != http.StatusUnauthorized {
+				return
+			}
+			// A HEAD 401 has no body to tell its code, and no open HEAD
+			// operation answers 401 for another reason.
+			var got struct {
+				Code string `json:"code"`
+			}
+			if o.Method == http.MethodHead || json.Unmarshal(resp.Body, &got) != nil || got.Code == "unauthenticated" {
+				t.Errorf("anonymous request rejected: %d %s", resp.StatusCode, resp.Body)
+			}
+		})
+	}
+}
+
 // Every API route resolves the session cookie. GET /api/library/cards stands in for
 // the routes that don't need a session.
 const (

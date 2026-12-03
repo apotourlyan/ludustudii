@@ -10,6 +10,7 @@ get:
   operationId: getLiveness
   summary: Liveness probe
   description: Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining.
+  security: []
   responses:
     '200':
       $ref: '../components/responses/probes.yml#/ProbeOK'
@@ -20,6 +21,7 @@ head:
   operationId: headLiveness
   summary: Liveness probe
   description: Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining. HEAD sends no body.
+  security: []
   responses:
     '200':
       $ref: '../components/responses/probes.yml#/HeadProbeOK'
