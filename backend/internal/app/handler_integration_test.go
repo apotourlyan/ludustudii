@@ -507,6 +507,31 @@ func TestHandler_EveryUnsafeAPIOperationAllowsSameOrigin(t *testing.T) {
 	}
 }
 
+// Every operation the spec marks sessionCookie answers a request without a
+// session with 401 unauthenticated, and without WWW-Authenticate.
+func TestHandler_EverySessionAPIOperationAnswersUnauthenticated(t *testing.T) {
+	t.Parallel()
+	ops := testkit.SessionOperations(t)
+	srv := newAPIServer(t)
+
+	for _, o := range ops {
+		t.Run(o.Method+" "+o.Path, func(t *testing.T) {
+			t.Parallel()
+			contentType, body := requestBody(o.Operation)
+			resp := testkit.Do(t, srv, testkit.DoOpts{
+				Method: o.Method, Path: testkit.ConcretePath(o.Path), ContentType: contentType, Body: body,
+			})
+			testkit.AssertStatus(t, resp, http.StatusUnauthorized)
+			if o.Method != http.MethodHead {
+				testkit.AssertJSON(t, resp.Body, `{"code":"unauthenticated"}`)
+			}
+			if got := resp.Header.Get("WWW-Authenticate"); got != "" {
+				t.Errorf("WWW-Authenticate: got %q, want none", got)
+			}
+		})
+	}
+}
+
 // Every API route resolves the session cookie. GET /api/lcards stands in for
 // the routes that don't need a session.
 const (
