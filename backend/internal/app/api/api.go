@@ -22,10 +22,15 @@ type Surface struct {
 }
 
 // New has each built service register its routes on one API, reporting
-// handler errors to onError. Every response is Cache-Control: no-store, and
-// unsafe requests from other origins get 403 cross_origin_request.
+// handler errors to onError. Every response is Cache-Control: no-store,
+// unsafe requests from other origins get 403 cross_origin_request, and each
+// route runs behind the identity service's authentication, so a handler
+// finds the session's user through authn.UserID.
 func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandler) *Surface {
-	api := httpkit.NewAPI(onError)
+	// Authentication passes on a request with a new context, so it runs per
+	// route, after the API's mux has set the route's pattern for the request
+	// log (see httpkit.NewAPI).
+	api := httpkit.NewAPI(onError, id.Authenticate(onError))
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
 	return &Surface{

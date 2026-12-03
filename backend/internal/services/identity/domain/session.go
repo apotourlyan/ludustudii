@@ -14,6 +14,11 @@ import (
 // Domain, so no subdomain can set it.
 const SessionCookieName = "__Host-session"
 
+// SessionTouchInterval is how often a session's use is recorded at most: a
+// request records it, extending the idle expiry, only when the last recorded
+// use is at least this long ago. ADR 0047 sets it to a minute.
+const SessionTouchInterval = time.Minute
+
 // SessionPolicy decides when a session expires: the idle timeout after its
 // last use, and no later than the absolute timeout after its creation. Its
 // fields are unexported, so only NewSessionPolicy builds one, and a zero or
@@ -51,6 +56,13 @@ func (p SessionPolicy) ExpiresAt(createdAt, lastSeenAt time.Time) time.Time {
 		return idle
 	}
 	return absolute
+}
+
+// NeedsTouch reports whether a session last used at lastSeenAt should record
+// a use at now: when now is at least SessionTouchInterval after lastSeenAt.
+// A clock that went back records none.
+func (p SessionPolicy) NeedsTouch(lastSeenAt, now time.Time) bool {
+	return now.Sub(lastSeenAt) >= SessionTouchInterval
 }
 
 // SessionCookie returns the session cookie carrying value, a token's Value.
