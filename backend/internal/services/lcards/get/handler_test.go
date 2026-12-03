@@ -26,7 +26,7 @@ func (m *mockStore) Get(ctx context.Context, id string) (row, error) {
 
 func testContext(t *testing.T, id string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/lcards/"+id, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/library/cards/"+id, nil)
 	rec := httptest.NewRecorder()
 	req.SetPathValue("id", id)
 	return req, rec

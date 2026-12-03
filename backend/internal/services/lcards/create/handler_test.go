@@ -26,7 +26,7 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 
 func testContext(t *testing.T, body []byte) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/lcards", bytes.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/library/cards", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	return req, rec
@@ -108,7 +108,7 @@ func TestHandler_Handle(t *testing.T) {
 			},
 			wantCode:     http.StatusCreated,
 			wantResp:     &response{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"},
-			wantLocation: "/api/lcards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+			wantLocation: "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		},
 	}
 
@@ -252,7 +252,7 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Errorf("resp: got %+v, want %+v", gotResp, wantResp)
 	}
 
-	wantLocation := "/api/lcards/" + "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	wantLocation := "/api/library/cards/" + "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 	if gotLocation := rec.Header().Get("Location"); gotLocation != wantLocation {
 		t.Errorf("location: got %q, want %q", gotLocation, wantLocation)
 	}

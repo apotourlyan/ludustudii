@@ -4,8 +4,8 @@
 // flows depend on; a test that needs any other response overrides a
 // handler.
 //
-// Operations: GET and POST /api/lcards, and GET, PUT and DELETE
-// /api/lcards/{id}.
+// Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
+// /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -13,7 +13,7 @@ import { isUuid7, requestIdHeader, validationError, type FieldError } from "../.
 import type { paths } from "../../schema.gen";
 import { cardStore, type CardContent, type CardStore } from "./store";
 
-const CARDS_PATH = "/api/lcards";
+const CARDS_PATH = "/api/library/cards";
 const TITLE_MAX_LENGTH = 200;
 const DESCRIPTION_MAX_LENGTH = 2000;
 const LIST_DEFAULT_LIMIT = 20;
@@ -27,7 +27,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
   const http = createOpenApiHttp<paths>({ baseUrl });
 
   return [
-    http.get("/api/lcards", ({ request, response }) => {
+    http.get("/api/library/cards", ({ request, response }) => {
       const headers = requestIdHeader();
       const query = new URL(request.url).searchParams;
       const limit = Number(query.get("limit") || LIST_DEFAULT_LIMIT);
@@ -48,7 +48,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
       return response(200).json({ items: page.items, next_cursor: page.nextCursor }, { headers });
     }),
 
-    http.post("/api/lcards", async ({ request, response }) => {
+    http.post("/api/library/cards", async ({ request, response }) => {
       const headers = requestIdHeader();
 
       const content = trimmed(await request.json());
@@ -64,7 +64,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
       );
     }),
 
-    http.get("/api/lcards/{id}", ({ params, response }) => {
+    http.get("/api/library/cards/{id}", ({ params, response }) => {
       const headers = requestIdHeader();
 
       const id = params.id.toLowerCase();
@@ -79,7 +79,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
       return response(200).json(card, { headers });
     }),
 
-    http.put("/api/lcards/{id}", async ({ params, request, response }) => {
+    http.put("/api/library/cards/{id}", async ({ params, request, response }) => {
       const headers = requestIdHeader();
 
       const id = params.id.toLowerCase();
@@ -102,7 +102,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
       }
     }),
 
-    http.delete("/api/lcards/{id}", ({ params, response }) => {
+    http.delete("/api/library/cards/{id}", ({ params, response }) => {
       const headers = requestIdHeader();
 
       const id = params.id.toLowerCase();

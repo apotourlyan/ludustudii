@@ -50,7 +50,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid GET card",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    cardBody,
@@ -58,7 +58,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undeclared field in response fails additionalProperties",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","extra":true}`,
@@ -67,7 +67,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "card without its timestamps fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test"}`,
@@ -76,7 +76,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "card timestamp not a date-time fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18","updated_at":"2026-11-18T09:30:00Z"}`,
@@ -85,7 +85,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undeclared field in error response fails additionalProperties",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusNotFound,
 			headers: jsonHeaders(),
 			body:    `{"code":"not_found","message":"nope"}`,
@@ -94,7 +94,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "missing X-Request-Id header fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: http.Header{"Cache-Control": {"no-store"}, "Content-Type": {"application/json"}},
 			body:    cardBody,
@@ -103,7 +103,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "wrong Content-Type fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders("Content-Type", "text/plain"),
 			body:    cardBody,
@@ -112,7 +112,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "missing Content-Type fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
@@ -121,7 +121,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented status code fails",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"id":"` + validID + `"}`,
@@ -130,15 +130,15 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid 201 POST with Location",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusCreated,
-			headers: jsonHeaders("Location", "/api/lcards/"+validID),
+			headers: jsonHeaders("Location", "/api/library/cards/"+validID),
 			body:    `{"id":"` + validID + `"}`,
 		},
 		{
 			name:    "201 POST missing Location header fails",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusCreated,
 			headers: jsonHeaders(),
 			body:    `{"id":"` + validID + `"}`,
@@ -147,7 +147,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "non-empty body on 204 fails",
 			method:  http.MethodDelete,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusNoContent,
 			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `{}`,
@@ -156,14 +156,14 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid HEAD",
 			method:  http.MethodHead,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 		},
 		{
 			name:    "API response missing Cache-Control fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
@@ -172,7 +172,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "HEAD missing X-Request-Id fails",
 			method:  http.MethodHead,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: http.Header{"Cache-Control": {"no-store"}},
 			wantErr: `header "X-Request-Id" missing`,
@@ -180,7 +180,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "HEAD with body fails",
 			method:  http.MethodHead,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `x`,
@@ -292,7 +292,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid 405 with Allow",
 			method:  http.MethodPatch,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusMethodNotAllowed,
 			headers: jsonHeaders("Allow", "GET, HEAD, POST"),
 			body:    `{"code":"method_not_allowed"}`,
@@ -300,7 +300,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "405 missing Allow header fails",
 			method:  http.MethodPatch,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusMethodNotAllowed,
 			headers: jsonHeaders(),
 			body:    `{"code":"method_not_allowed"}`,
@@ -309,7 +309,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented method not returning 405 fails",
 			method:  http.MethodPatch,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{}`,
@@ -318,7 +318,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "405 with undeclared field fails",
 			method:  http.MethodPatch,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusMethodNotAllowed,
 			headers: jsonHeaders("Allow", "GET, HEAD, POST"),
 			body:    `{"code":"method_not_allowed","extra":true}`,
@@ -327,7 +327,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented 301 fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusMovedPermanently,
 			headers: http.Header{},
 			body:    `not json`,
@@ -336,7 +336,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented 304 fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusNotModified,
 			headers: http.Header{},
 			wantErr: "status 304 is not documented",
@@ -344,7 +344,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented 307 fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusTemporaryRedirect,
 			headers: http.Header{},
 			body:    `not json`,
@@ -353,7 +353,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "undocumented 308 fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusPermanentRedirect,
 			headers: http.Header{},
 			body:    `not json`,
@@ -362,7 +362,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "HEAD undocumented 304 fails",
 			method:  http.MethodHead,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusNotModified,
 			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			wantErr: "status 304 is not documented",
@@ -370,7 +370,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "trailing newline after JSON passes",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    cardBody + "\n",
@@ -378,7 +378,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "trailing garbage after JSON fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    cardBody + "GARBAGE",
@@ -387,7 +387,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "concatenated JSON objects fail",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    cardBody + cardBody,
@@ -413,7 +413,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid page with null cursor",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[` + cardBody + `],"next_cursor":null}`,
@@ -421,7 +421,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid page with UUIDv7 cursor",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[` + cardBody + `],"next_cursor":"019a0000-0000-7000-8000-000000000001"}`,
@@ -429,7 +429,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "valid page with opaque cursor",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[],"next_cursor":"opaque:page-token"}`,
@@ -437,7 +437,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "page rejects extra property",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[],"next_cursor":null,"extra":true}`,
@@ -446,16 +446,16 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "created card rejects extra property",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusCreated,
-			headers: jsonHeaders("Location", "/api/lcards/"+validID),
+			headers: jsonHeaders("Location", "/api/library/cards/"+validID),
 			body:    `{"id":"` + validID + `","extra":true}`,
 			wantErr: `property "extra" is unsupported`,
 		},
 		{
 			name:    "valid field error",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusBadRequest,
 			headers: jsonHeaders(),
 			body:    `{"code":"validation_error","errors":[{"field":"title","code":"required"}]}`,
@@ -463,7 +463,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "field error rejects extra property",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusBadRequest,
 			headers: jsonHeaders(),
 			body:    `{"code":"validation_error","errors":[{"field":"title","code":"required","extra":true}]}`,
@@ -472,7 +472,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "empty field errors fail minItems",
 			method:  http.MethodPost,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusBadRequest,
 			headers: jsonHeaders(),
 			body:    `{"code":"validation_error","errors":[]}`,
@@ -481,7 +481,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "page accepts uppercase UUIDv7 cursor",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[],"next_cursor":"019A0000-0000-7000-8000-000000000001"}`,
@@ -489,7 +489,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "page rejects uppercase UUIDv7 card ID",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[{"id":"019A0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}],"next_cursor":null}`,
@@ -498,7 +498,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "page accepts UUIDv4 cursor",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[],"next_cursor":"019a0000-0000-4000-8000-000000000001"}`,
@@ -506,7 +506,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "page rejects UUIDv4 card ID",
 			method:  http.MethodGet,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{"items":[{"id":"019a0000-0000-4000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}],"next_cursor":null}`,
@@ -515,7 +515,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "empty JSON body fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    "",
@@ -524,7 +524,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "whitespace JSON body fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID,
+			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    "   ",
@@ -533,7 +533,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "405 missing X-Request-Id fails",
 			method:  http.MethodPatch,
-			path:    "/api/lcards",
+			path:    "/api/library/cards",
 			status:  http.StatusMethodNotAllowed,
 			headers: http.Header{"Cache-Control": {"no-store"}, "Content-Type": {"application/json"}, "Allow": {"GET, HEAD, POST"}},
 			body:    `{"code":"method_not_allowed"}`,
@@ -559,7 +559,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "path below a card returning 404 passes",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID + "/deeper",
+			path:    "/api/library/cards/" + validID + "/deeper",
 			status:  http.StatusNotFound,
 			headers: jsonHeaders(),
 			body:    `{"code":"not_found"}`,
@@ -567,7 +567,7 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "path below a card returning 200 fails",
 			method:  http.MethodGet,
-			path:    "/api/lcards/" + validID + "/deeper",
+			path:    "/api/library/cards/" + validID + "/deeper",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
 			body:    `{}`,
@@ -605,12 +605,12 @@ func TestCheckUnmatchedRouteHEADMethodNotAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc.Paths.Value("/api/lcards").Head = nil
+	doc.Paths.Value("/api/library/cards").Head = nil
 	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "http://example.com/api/lcards", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "http://example.com/api/library/cards", nil)
 	_, _, routeErr := router.FindRoute(req)
 	if !errors.Is(routeErr, routers.ErrMethodNotAllowed) {
 		t.Fatalf("FindRoute() = %v, want ErrMethodNotAllowed", routeErr)
@@ -694,7 +694,7 @@ func TestDoDoesNotFollowRedirects(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/lcards" {
+		if r.URL.Path == "/api/library/cards" {
 			http.Redirect(w, r, "/other", http.StatusMovedPermanently)
 			return
 		}
@@ -705,7 +705,7 @@ func TestDoDoesNotFollowRedirects(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	rec := &errorRecorder{TB: t}
-	resp := Do(rec, srv, DoOpts{Method: http.MethodGet, Path: "/api/lcards"})
+	resp := Do(rec, srv, DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 	if resp.StatusCode != http.StatusMovedPermanently {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusMovedPermanently)
 	}

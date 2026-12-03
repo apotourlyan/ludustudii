@@ -37,11 +37,12 @@ info:
     Content-Length or only discovered while reading a chunked body.
 
     Every response includes X-Request-Id, reusing the incoming header when
-    provided or generating an ID otherwise. /api and unknown /api/* paths return 404
-    with code not_found. Unsupported methods on the collection return 405
-    with code method_not_allowed and Allow: GET, HEAD, POST; unsupported methods
-    on an individual card return 405 with Allow: DELETE, GET, HEAD, PUT.
-    Deeper paths below a card return 404.
+    provided or generating an ID otherwise. /api, /api/library and unknown
+    /api/* paths return 404 with code not_found. Unsupported methods on
+    /api/library/cards return 405 with code method_not_allowed and
+    Allow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}
+    return 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below
+    /api/library/cards/{id} return 404.
 servers:
   - url: /
     description: Current backend origin
@@ -64,9 +65,9 @@ paths:
     $ref: './paths/users.yml#/me'
   /api/sessions:
     $ref: './paths/sessions.yml#/sessions'
-  /api/lcards:
+  /api/library/cards:
     $ref: './paths/lcards.yml'
-  /api/lcards/{id}:
+  /api/library/cards/{id}:
     $ref: './paths/lcard_by_id.yml'
 components:
   securitySchemes:

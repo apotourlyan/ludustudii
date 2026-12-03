@@ -13,7 +13,7 @@ import (
 // SpecOperation is one operation of the OpenAPI spec in backend/apispec.
 type SpecOperation struct {
 	Method    string // upper case, such as "POST"
-	Path      string // as the spec writes it, such as "/api/lcards/{id}"
+	Path      string // as the spec writes it, such as "/api/library/cards/{id}"
 	Operation *openapi3.Operation
 }
 

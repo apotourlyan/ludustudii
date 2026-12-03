@@ -13,11 +13,11 @@ import (
 // RegisterRoutes registers the learning card endpoints on api, under
 // domain.CardsPath:
 //
-//	GET    /api/lcards       list cards, newest first (list)
-//	POST   /api/lcards       create a card (create)
-//	GET    /api/lcards/{id}  get a card (get)
-//	PUT    /api/lcards/{id}  replace a card's title and description (update)
-//	DELETE /api/lcards/{id}  delete a card (remove)
+//	GET    /api/library/cards       list cards, newest first (list)
+//	POST   /api/library/cards       create a card (create)
+//	GET    /api/library/cards/{id}  get a card (get)
+//	PUT    /api/library/cards/{id}  replace a card's title and description (update)
+//	DELETE /api/library/cards/{id}  delete a card (remove)
 //
 // GET also serves HEAD. The API answers other methods on these paths with 405
 // and an Allow header, and deeper paths with 404.

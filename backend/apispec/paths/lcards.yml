@@ -74,7 +74,7 @@ post:
           required: true
           schema:
             type: string
-            example: /api/lcards/019a0000-0000-7000-8000-000000000001
+            example: /api/library/cards/019a0000-0000-7000-8000-000000000001
       content:
         application/json:
           schema:

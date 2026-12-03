@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/api/lcards": {
+    "/api/library/cards": {
         parameters: {
             query?: never;
             header?: {
@@ -41,7 +41,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/lcards/{id}": {
+    "/api/library/cards/{id}": {
         parameters: {
             query?: never;
             header?: {

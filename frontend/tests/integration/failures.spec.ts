@@ -28,7 +28,7 @@ test("a slow server shows the pending page first", async ({ page }) => {
   // The pending page shows from the router's pendingMs (1 second) after
   // the loader starts until the list's response arrives, which waits for
   // the test to release it.
-  await holdRequests(page, "GET", /^\/api\/lcards$/);
+  await holdRequests(page, "GET", /^\/api\/library\/cards$/);
   await page.clock.install();
   await page.goto("/library/cards");
 

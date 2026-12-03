@@ -81,7 +81,10 @@ function rejectSaves(errors: FieldError[]): void {
       { code: "validation_error", errors },
       { status: 400, headers: { "X-Request-Id": REQUEST_ID } },
     );
-  fakeBackend.use(http.post("/api/lcards", reject), http.put("/api/lcards/:id", reject));
+  fakeBackend.use(
+    http.post("/api/library/cards", reject),
+    http.put("/api/library/cards/:id", reject),
+  );
 }
 
 // Fails the next `times` updates with 500 unexpected_error, and counts
@@ -89,7 +92,7 @@ function rejectSaves(errors: FieldError[]): void {
 function failUpdates(times = Infinity): { failed: number } {
   const count = { failed: 0 };
   fakeBackend.use(
-    http.put("/api/lcards/:id", () => {
+    http.put("/api/library/cards/:id", () => {
       if (count.failed >= times) {
         return undefined;
       }
@@ -304,7 +307,7 @@ describe("a save that fails", () => {
   // a save offline fails as any network failure does, at once.
   test("while offline reports the network failure", async () => {
     const { submit } = await openForm("edit");
-    fakeBackend.use(http.put("/api/lcards/:id", () => HttpResponse.error()));
+    fakeBackend.use(http.put("/api/library/cards/:id", () => HttpResponse.error()));
     goOffline();
 
     await submit.click();
