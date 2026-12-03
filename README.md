@@ -43,7 +43,7 @@ backend/
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
     │                      # httpkit, password (argon2id), token (opaque bearer tokens),
-    │                      # authn (the authenticated user in a request's context)
+    │                      # authn (the authenticated user in a request's context, Require)
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
@@ -124,29 +124,38 @@ The root mux sends `/api` and `/api/` to an `httpkit.API`, which has its own
 mux for the API routes. Both muxes serve requests themselves, so they set
 `Request.Pattern` and wildcard path values (`r.PathValue("id")`).
 
-- **API endpoints** register with `api.HandleFunc`, one call per method and
-  path, in each service's `routes.go`. Each service's `RegisterRoutes`
-  method builds the handlers from the service's dependencies and is called
-  from `api.New`:
+- **API endpoints** register with `api.HandleFunc` or
+  `api.HandlePublicFunc`, one call per method and path, in each service's
+  `routes.go`. Each service's `RegisterRoutes` method builds the handlers
+  from the service's dependencies and is called from `api.New`:
 
   ```go
-  api.HandleFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
-  api.HandleFunc("PUT "+domain.CardsPath+"/{id}", u.Handle)
-  api.HandleFunc("DELETE "+domain.CardsPath+"/{id}", d.Handle)
+  api.HandleFunc("GET "+domain.CurrentUserPath, m.Handle)
+  api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
   ```
 
-  Patterns always include the method, and GET also serves HEAD. Literal
-  segments such as `/api/library/cards/due` can sit next to `/api/library/cards/{id}`.
-- **Route middleware** wraps every route `httpkit.API` registers:
-  `httpkit.NewAPI(onError, routeMiddleware...)` runs it in order, after the
-  API mux has matched the route. A middleware that passes on a new request
-  (`r.WithContext`) then leaves the matched pattern on the request the
-  request log reads. Unmatched requests (404 and 405) skip it.
-  `httpkit.Before(f, onError)` builds route middleware from a function that
+  `HandleFunc` registers a route that requires a session, and
+  `HandlePublicFunc` one that's open to anonymous requests, so the decision
+  sits next to the route. Patterns always include the method, and GET also
+  serves HEAD. Literal segments such as `/api/library/cards/due` can sit
+  next to `/api/library/cards/{id}`.
+- **Route middleware** is configured in the `httpkit.APIConfig` that
+  `httpkit.NewAPI` takes, next to `OnError`, which reports handler errors.
+  `Route` wraps every route, in order, after the API mux has matched it. A middleware that passes on a
+  new request (`r.WithContext`) then leaves the matched pattern on the
+  request the request log reads. `Protected` wraps every route registered
+  with `HandleFunc`, in order, inside `Route`; routes registered with
+  `HandlePublicFunc` skip it. Unmatched requests (404 and 405) run neither.
+  `NewAPI` panics without `OnError` or with an empty `Protected`, so an API
+  can't leave every route open by accident: a route that forgets
+  `HandlePublicFunc` fails closed, with a 401.
+  `httpkit.Before(f, onError)` builds middleware from a function that
   returns the request to serve or an error: the next handler gets the
   request `f` returns, and an error goes to `onError` with the original
-  request instead. `api.New` passes the identity service's authentication,
-  built with `httpkit.Before` from `authenticate.Handler` (see Accounts).
+  request instead. In `api.New`, `Route` holds the identity service's
+  authentication, built with `httpkit.Before` from `authenticate.Handler`,
+  and `Protected` holds `httpkit.Before(authn.Require, onError)` (see
+  Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `httpkit.API`
   runs the mux's own 404 or 405 handler against a probe and reports
   `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
@@ -197,10 +206,11 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
 
 `HEAD` is supported wherever `GET` is. The OpenAPI spec in `backend/apispec`
-is the source of truth; the notes below summarize it. An operation that
-requires a session lists the `sessionCookie` security scheme (the
-`__Host-session` cookie) in its `security`; the others keep the document's
-empty default.
+is the source of truth; the notes below summarize it. The document's
+default `security` is the `sessionCookie` scheme (the `__Host-session`
+cookie), so every operation requires a session unless it declares
+`security: []`, as the open ones do: registration, login, the learning cards
+for now (see Accounts), and the probes, which are outside `/api`.
 
 - **Paths**: learning material lives under `/api/library/`, mirroring the
   client app's `/library` routes. Identity stays at the top level
@@ -284,8 +294,16 @@ empty default.
 #### Accounts
 
 The `identity` service owns accounts
-([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). The learning cards
-don't require an account.
+([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). Every API route
+requires a session unless its service registers it as public (see
+Routing). The public routes are:
+
+- `POST /api/users` (register) and `POST /api/sessions` (log in);
+- every learning card route, temporarily: the cards have no owner yet, so
+  they stay open until they do
+  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+
+Logout will register as public when it arrives.
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
   unique constraint, at most 254 code points. It must be a bare address in
@@ -351,13 +369,20 @@ don't require an account.
   rather than failing it, and the handler never sets or clears the cookie.
   The user reaches other services only through `kit/authn` (`authn.UserID`),
   never through identity, and authorization stays in each service.
+- **A route that requires a session rejects a request without one**: the
+  API's `Protected` middleware runs `authn.Require` through
+  `httpkit.Before`, which answers `401 unauthenticated`, without
+  `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
+  and rejection are separate steps: the first resolves the cookie on every
+  route and never rejects, and the second runs only on the routes
+  registered with `HandleFunc`.
 - **Reading the current user** (`GET /api/users/me`) answers `200` with the
   user (`id` and `email`) whose session the request carries, or
   `401 unauthenticated`, without `WWW-Authenticate`, without a valid
   session, as for a user deleted after the session was resolved. It is the
-  only route that requires a session. The API still lets every request
-  through, so until it gains a step that rejects anonymous requests to the
-  routes that need a session, the `me` handler rejects them itself.
+  only route that requires a session so far. The API rejects an anonymous
+  request before the handler runs; the handler's own `authn.UserID` check
+  is a safeguard, so it never reads the store with an empty ID.
 
 ### Probes
 
@@ -1407,8 +1432,12 @@ are their own packages because the services' store tests import `testkit`. A
 test in `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
 (`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a
-cross-site request, and every operation that requires `sessionCookie`
-(`testkit.SessionOperations`) answers `401 unauthenticated` without one.
+cross-site request, every operation that requires `sessionCookie`
+(`testkit.SessionOperations`) answers `401 unauthenticated` without one, and
+every open `/api/` operation (`testkit.OpenOperations`, the ones that declare
+`security: []`) answers a request without a session with anything but
+`401 unauthenticated`. Together the last two check that the spec and the
+routes agree on which routes require a session, in both directions.
 
 #### Frontend unit tests
 

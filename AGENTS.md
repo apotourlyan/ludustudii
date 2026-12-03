@@ -103,7 +103,8 @@ the reference slice.
 1. Spec first: add or extend a file in `backend/apispec/paths/`, reusing
    `components/` for schemas, parameters and responses. Run `make be-api-bundle`.
    Learning material's paths live under `/api/library/`, mirroring the client
-   app's `/library` routes; identity's stay at the top level.
+   app's `/library` routes; identity's stay at the top level. Operations
+   require a session by default; one that doesn't declares `security: []`.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
 3. Shared rules, limits and constants go in `<svc>/domain/`.
@@ -113,10 +114,11 @@ the reference slice.
    and is embedded with `//go:embed`; no inline SQL strings in stores.
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and
-   call `api.HandleFunc("METHOD path", h.Handle)` on the `*httpkit.API` it
-   receives, one call per method and path. Always include the method; GET
-   also serves HEAD. The API turns the mux's 404 and 405 (with its `Allow`)
-   into the JSON error shape. A new endpoint dependency goes in the service's
+   call `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
+   `api.HandlePublicFunc` (open, matching `security: []` in the spec) on the
+   `*httpkit.API` it receives, one call per method and path. Always include
+   the method; GET also serves HEAD. The API turns the mux's 404 and 405
+   (with its `Allow`) into the JSON error shape. A new endpoint dependency goes in the service's
    `Service` and `New` (see "Service structure"), not in `RegisterRoutes`'
    signature.
 6. Test each layer using the existing patterns:
