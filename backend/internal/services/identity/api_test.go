@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
@@ -471,5 +472,154 @@ func TestLogin_FieldErrors(t *testing.T) {
 			t.Parallel()
 			assertCode(t, login(t, srv, tt.body), http.StatusBadRequest, tt.want)
 		})
+	}
+}
+
+func me(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
+	t.Helper()
+	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/users/me", Cookies: cookies})
+}
+
+// assertUnauthenticated checks that resp is a 401 unauthenticated without
+// WWW-Authenticate, since cookie sessions have no registered scheme.
+func assertUnauthenticated(t *testing.T, resp testkit.Response) {
+	t.Helper()
+	assertCode(t, resp, http.StatusUnauthorized, `{"code":"unauthenticated"}`)
+	if got := resp.Header.Get("WWW-Authenticate"); got != "" {
+		t.Errorf("WWW-Authenticate: got %q, want none", got)
+	}
+}
+
+// The session a registration starts reads the registered user, with the
+// email as registration stored it.
+func TestMe(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+
+	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	var registered struct{ ID, Email string }
+	if err := json.Unmarshal(resp.Body, &registered); err != nil {
+		t.Fatal(err)
+	}
+
+	resp = me(t, srv, assertSessionCookie(t, resp))
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	var user struct{ ID, Email string }
+	if err := json.Unmarshal(resp.Body, &user); err != nil {
+		t.Fatal(err)
+	}
+	if user != registered || user.Email != "user@example.com" {
+		t.Errorf("user: got %+v, want %+v with the canonical email", user, registered)
+	}
+}
+
+func TestMe_WithoutValidSession(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+
+	for name, cookies := range map[string][]*http.Cookie{
+		"no cookie":        nil,
+		"unknown cookie":   {{Name: cookieName, Value: token.New().Value}},
+		"malformed cookie": {{Name: cookieName, Value: "not-a-token"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assertUnauthenticated(t, me(t, srv, cookies...))
+		})
+	}
+}
+
+func TestMe_ExpiredSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	if _, err := db.ExecContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'
+		WHERE token_hash = $1`, cookieTokenHash(t, u.Session),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	assertUnauthenticated(t, me(t, srv, u.Session))
+}
+
+// A login replaces the session its request carried: the old cookie no
+// longer reads the user, and the new one does.
+func TestMe_AfterLogin(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	resp := login(t, srv, credentials(u.Email, u.Password), u.Session)
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	fresh := assertSessionCookie(t, resp)
+
+	assertUnauthenticated(t, me(t, srv, u.Session))
+	testkit.AssertStatus(t, me(t, srv, fresh), http.StatusOK)
+}
+
+func TestMe_Head(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	for _, tt := range []struct {
+		name    string
+		cookies []*http.Cookie
+		status  int
+	}{
+		{"with a session", []*http.Cookie{u.Session}, http.StatusOK},
+		{"without a session", nil, http.StatusUnauthorized},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/users/me", Cookies: tt.cookies})
+			testkit.AssertStatus(t, resp, tt.status)
+			if len(resp.Body) != 0 {
+				t.Errorf("body: got %q, want none", resp.Body)
+			}
+			if got := resp.Header.Get("WWW-Authenticate"); got != "" {
+				t.Errorf("WWW-Authenticate: got %q, want none", got)
+			}
+		})
+	}
+}
+
+// A session's use, recorded at most once a minute, moves its last use
+// forward and its idle expiry with it.
+func TestMe_ExtendsSessionWhileUsed(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	// Last used two minutes ago, so this use is recorded. The expiry stays,
+	// still after the last use.
+	var id string
+	var lastSeenAt time.Time
+	if err := db.QueryRowContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'
+		WHERE token_hash = $1
+		RETURNING id, last_seen_at`, cookieTokenHash(t, u.Session),
+	).Scan(&id, &lastSeenAt); err != nil {
+		t.Fatal(err)
+	}
+
+	testkit.AssertStatus(t, me(t, srv, u.Session), http.StatusOK)
+
+	var touchedAt, expiresAt time.Time
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT last_seen_at, expires_at FROM sessions WHERE id = $1`, id,
+	).Scan(&touchedAt, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if !touchedAt.After(lastSeenAt.Add(time.Minute)) {
+		t.Errorf("last_seen_at: got %v, want it moved forward from %v", touchedAt, lastSeenAt)
+	}
+	if want := touchedAt.Add(env.DefaultAuthSessionIdleTimeout); !expiresAt.Equal(want) {
+		t.Errorf("expires_at: got %v, want %v, the idle timeout after the use", expiresAt, want)
 	}
 }

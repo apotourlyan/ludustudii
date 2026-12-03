@@ -245,6 +245,7 @@ is the source of truth; the notes below summarize it.
   | --- | --- | --- |
   | `bind_error` | 400 | Body could not be decoded |
   | `validation_error` | 400 | A body field, path parameter or query parameter failed validation |
+  | `unauthenticated` | 401 | The request carries no valid session: no session cookie, or one whose session is unknown, ended or expired |
   | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
   | `not_found` | 404 | Unknown card or unknown `/api` path |
