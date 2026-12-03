@@ -59,13 +59,16 @@ func NewHandler(s creator, h hasher, p domain.SessionPolicy) *Handler {
 // Handle registers a user and logs it in: it canonicalizes and validates the
 // JSON email and password (400 for invalid ones, including an email that has
 // an account), and stores the user with its password hash and a new session,
-// last used now, with the hash of a new token. Only once both are stored
-// does it set the session cookie carrying the token, and respond 201 with the
-// user in the body and the current user's URL in the Location header. An
-// oversized body (413) or an unsupported Content-Type (415) is returned for
-// the router's error handler to report, as are hashing and store errors, such
-// as the request ending while it waits for a hashing slot. A taken email or
-// a store error sets no cookie.
+// last used now, with the hash of a new token. If the request carries a
+// session cookie whose value is a token, the store deletes that token's
+// session, whoever it belongs to, so a token planted before the registration
+// is worthless after it. Only once all of this is stored does it set the
+// session cookie carrying the new token, and respond 201 with the user in
+// the body and the current user's URL in the Location header. An oversized
+// body (413) or an unsupported Content-Type (415) is returned for the
+// router's error handler to report, as are hashing and store errors, such as
+// the request ending while it waits for a hashing slot. A taken email or a
+// store error sets no cookie and leaves the carried session alone.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -85,16 +88,22 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
+	var carried []byte
+	if c, ok := domain.SessionToken(r); ok {
+		carried = c.Hash
+	}
+
 	tok := token.New()
 	// A new session is created and last used now; the times differ once a
 	// used session is extended.
 	now := h.now()
 	data, err := h.store.Create(ctx, createParams{
-		Email:        req.Email,
-		PasswordHash: hash,
-		TokenHash:    tok.Hash,
-		LastSeenAt:   now,
-		ExpiresAt:    h.policy.ExpiresAt(now, now),
+		Email:            req.Email,
+		PasswordHash:     hash,
+		TokenHash:        tok.Hash,
+		LastSeenAt:       now,
+		ExpiresAt:        h.policy.ExpiresAt(now, now),
+		CarriedTokenHash: carried,
 	})
 	if errors.Is(err, domain.ErrEmailTaken) {
 		return httpkit.Validation(validator.NewFieldError("email", domain.CodeTaken, err))

@@ -266,6 +266,75 @@ func TestHandler_HashError(t *testing.T) {
 	}
 }
 
+// A carried session cookie whose value is a token has the store delete that
+// token's session: Create gets its hash, and the new cookie carries a new
+// token.
+func TestHandler_CarriedSession(t *testing.T) {
+	t.Parallel()
+
+	carried := token.New()
+	r, rec := testContext(t, `{}`)
+	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: carried.Value})
+	var got []byte
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		create := m.store.createFn
+		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+			got = p.CarriedTokenHash
+			return create(ctx, p)
+		}
+	})
+	if err := h.Handle(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, carried.Hash) {
+		t.Errorf("carried hash: got %x, want the carried token's %x", got, carried.Hash)
+	}
+	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Value == carried.Value {
+		t.Errorf("cookies: got %v, want one with a new token", c)
+	}
+}
+
+// Without a session cookie, or with one whose value isn't a token, there is
+// nothing to delete: Create gets no carried hash.
+func TestHandler_NoCarriedSession(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{
+		{"no cookie", nil},
+		{"another cookie", &http.Cookie{Name: "session", Value: token.New().Value}},
+		{"malformed", &http.Cookie{Name: domain.SessionCookieName, Value: "not-a-token"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, `{}`)
+			if tt.cookie != nil {
+				r.AddCookie(tt.cookie)
+			}
+			h := testHandler(t, func(_ *Handler, m *mocks) {
+				succeed(m)
+				create := m.store.createFn
+				m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+					if p.CarriedTokenHash != nil {
+						t.Errorf("carried hash: got %x, want nil", p.CarriedTokenHash)
+					}
+					return create(ctx, p)
+				}
+			})
+			if err := h.Handle(rec, r); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != http.StatusCreated {
+				t.Errorf("status: got %d, want 201", rec.Code)
+			}
+		})
+	}
+}
+
 // NewHandler wires the real binding, canonicalization and validation, and
 // the policy: the email is stored canonical, the password hashed as typed
 // apart from NFC, and the cookie lasts the policy's absolute timeout.

@@ -1288,7 +1288,7 @@
         }
       ],
       "post": {
-        "description": "Creates an account and logs it in: the response sets the new\nsession's cookie, as POST /api/sessions does. The response reveals\nwhether an email has an account (taken).\n",
+        "description": "Creates an account and logs it in: the response sets the new\nsession's cookie, as POST /api/sessions does. Registration replaces\nthe session the request's cookie carried, if any: that session is\ndeleted, whoever it belongs to. A failed registration leaves it alone.\nThe response reveals whether an email has an account (taken).\n",
         "operationId": "registerUser",
         "requestBody": {
           "$ref": "#/components/requestBodies/RegisterRequest"

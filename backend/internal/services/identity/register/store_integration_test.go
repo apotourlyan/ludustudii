@@ -131,6 +131,101 @@ func TestStore_Create_RollsBack(t *testing.T) {
 	}
 }
 
+// Create deletes the carried session, whoever it belongs to, and leaves
+// that user's other sessions alone.
+func TestStore_Create_DeletesCarriedSession(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	owner := newParams("owner@example.com", hash)
+	data, err := s.Create(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := token.New().Hash
+	insertSession(t, db, data.ID, kept)
+
+	p := newParams("new@example.com", hash)
+	p.CarriedTokenHash = owner.TokenHash
+	if _, err := s.Create(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if hasSession(t, db, owner.TokenHash) {
+		t.Error("the carried session survived")
+	}
+	if !hasSession(t, db, kept) {
+		t.Error("another session of the carried session's user was deleted")
+	}
+	if !hasSession(t, db, p.TokenHash) {
+		t.Error("the new user's session wasn't stored")
+	}
+}
+
+// A carried hash that matches no session, such as one already deleted, isn't
+// an error.
+func TestStore_Create_CarriedSessionUnknown(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	p := newParams("new@example.com", hash)
+	p.CarriedTokenHash = token.New().Hash
+	if _, err := NewStore(db).Create(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if !hasSession(t, db, p.TokenHash) {
+		t.Error("the new user's session wasn't stored")
+	}
+}
+
+// A taken email leaves the carried session alone.
+func TestStore_Create_Taken_KeepsCarriedSession(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	owner := newParams("a@example.com", hash)
+	if _, err := s.Create(t.Context(), owner); err != nil {
+		t.Fatal(err)
+	}
+
+	p := newParams("a@example.com", hash)
+	p.CarriedTokenHash = owner.TokenHash
+	if _, err := s.Create(t.Context(), p); !errors.Is(err, domain.ErrEmailTaken) {
+		t.Fatalf("err: got %v, want domain.ErrEmailTaken", err)
+	}
+	if !hasSession(t, db, owner.TokenHash) {
+		t.Error("a taken email deleted the carried session")
+	}
+}
+
+// When the session insert fails after the carried session is deleted, the
+// deletion is rolled back with the user insert: the carried session remains.
+func TestStore_Create_RollsBack_KeepsCarriedSession(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	owner, other := newParams("owner@example.com", hash), newParams("other@example.com", hash)
+	for _, p := range []createParams{owner, other} {
+		if _, err := s.Create(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := newParams("new@example.com", hash)
+	p.CarriedTokenHash = owner.TokenHash
+	p.TokenHash = other.TokenHash
+	_, err := s.Create(t.Context(), p)
+	testkit.AssertPgCode(t, err, testkit.PgCodeUniqueViolation)
+	if !hasSession(t, db, owner.TokenHash) {
+		t.Error("the carried session was deleted although the registration failed")
+	}
+	if hasUser(t, db, p.Email) {
+		t.Error("the user was stored although its session wasn't")
+	}
+}
+
 func TestStore_Create_MaxLength(t *testing.T) {
 	t.Parallel()
 
@@ -245,4 +340,17 @@ func hasUser(t *testing.T, db *sql.DB, email string) bool {
 		t.Fatal(err)
 	}
 	return ok
+}
+
+// insertSession adds a session for the user with userID directly, so a user
+// can have more than the one session registration stores.
+func insertSession(t *testing.T, db *sql.DB, userID string, tokenHash []byte) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(),
+		`INSERT INTO sessions (user_id, token_hash, last_seen_at, expires_at, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, now(), now())`,
+		userID, tokenHash, lastSeen, lastSeen.Add(time.Hour),
+	); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
 }

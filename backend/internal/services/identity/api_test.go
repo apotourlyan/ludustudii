@@ -46,9 +46,11 @@ func credentials(email, password string) string {
 	return string(b)
 }
 
-func register(t *testing.T, srv *httptest.Server, body string) testkit.Response {
+func register(t *testing.T, srv *httptest.Server, body string, cookies ...*http.Cookie) testkit.Response {
 	t.Helper()
-	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: body})
+	return testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: body, Cookies: cookies,
+	})
 }
 
 func login(t *testing.T, srv *httptest.Server, body string, cookies ...*http.Cookie) testkit.Response {
@@ -242,6 +244,40 @@ func countSessions(t *testing.T, db *sql.DB) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// A registration deletes the session its request carried, whoever it belongs
+// to, and leaves that user's other sessions alone. A failed registration
+// leaves the carried session alone.
+func TestRegister_ReplacesCarriedSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	owner := newAccount(t, srv)
+	kept := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
+
+	resp := register(t, srv, credentials("new@example.com", "correct horse battery staple"), owner.Session)
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	fresh := assertSessionCookie(t, resp)
+	if hasSession(t, db, owner.Session) {
+		t.Errorf("the carried session of %s survived the registration", owner.Email)
+	}
+	if !hasSession(t, db, kept) {
+		t.Errorf("another session of %s was deleted", owner.Email)
+	}
+	var user struct{ ID string }
+	if err := json.Unmarshal(resp.Body, &user); err != nil {
+		t.Fatal(err)
+	}
+	if userID, _ := storedSession(t, db, fresh); userID != user.ID {
+		t.Errorf("new session's user: got %s, want %s", userID, user.ID)
+	}
+
+	resp = register(t, srv, credentials(owner.Email, "another long password"), kept)
+	assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
+	assertNoCookie(t, resp)
+	if !hasSession(t, db, kept) {
+		t.Error("a taken registration deleted the carried session")
+	}
 }
 
 func TestLogin(t *testing.T) {

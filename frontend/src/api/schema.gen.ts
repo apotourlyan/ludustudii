@@ -133,8 +133,10 @@ export interface paths {
         /**
          * Register a user
          * @description Creates an account and logs it in: the response sets the new
-         *     session's cookie, as POST /api/sessions does. The response reveals
-         *     whether an email has an account (taken).
+         *     session's cookie, as POST /api/sessions does. Registration replaces
+         *     the session the request's cookie carried, if any: that session is
+         *     deleted, whoever it belongs to. A failed registration leaves it alone.
+         *     The response reveals whether an email has an account (taken).
          */
         post: operations["registerUser"];
         delete?: never;

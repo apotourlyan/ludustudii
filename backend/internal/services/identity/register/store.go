@@ -15,6 +15,9 @@ import (
 //go:embed create_user.sql
 var createUserSQL string
 
+//go:embed delete_session.sql
+var deleteSessionSQL string
+
 //go:embed create_session.sql
 var createSessionSQL string
 
@@ -25,13 +28,15 @@ const (
 )
 
 // createParams is what Create stores: the user, and the session it starts
-// with. The token isn't part of it: only its hash is stored.
+// with, which replaces the session with CarriedTokenHash, if any. The token
+// isn't part of it: only its hash is stored.
 type createParams struct {
-	Email        string
-	PasswordHash string
-	TokenHash    []byte
-	LastSeenAt   time.Time
-	ExpiresAt    time.Time
+	Email            string
+	PasswordHash     string
+	TokenHash        []byte
+	LastSeenAt       time.Time
+	ExpiresAt        time.Time
+	CarriedTokenHash []byte // nil when the request carried no session
 }
 
 type row struct {
@@ -39,7 +44,8 @@ type row struct {
 	Email string
 }
 
-// Store inserts users and their first sessions into the database.
+// Store inserts users and their first sessions into the database, deleting
+// the sessions they replace.
 type Store struct {
 	db *sql.DB
 }
@@ -49,10 +55,12 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Create inserts a user and its first session in one transaction, and
-// returns the user with its database-generated ID, or an error wrapping
-// domain.ErrEmailTaken when the email has an account. Nothing is stored
-// unless both inserts succeed.
+// Create inserts a user, deletes the session with p.CarriedTokenHash unless
+// it is nil, and inserts the user's first session, all in one transaction.
+// Deleting a session that doesn't exist isn't an error. It returns the user
+// with its database-generated ID, or an error wrapping domain.ErrEmailTaken
+// when the email has an account. Nothing is stored or deleted unless every
+// step succeeds.
 func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -71,6 +79,12 @@ func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	}
 	if err != nil {
 		return row{}, fmt.Errorf("create user: %w", err)
+	}
+
+	if p.CarriedTokenHash != nil {
+		if _, err := tx.ExecContext(ctx, deleteSessionSQL, p.CarriedTokenHash); err != nil {
+			return row{}, fmt.Errorf("delete session: %w", err)
+		}
 	}
 
 	if _, err := tx.ExecContext(ctx, createSessionSQL, data.ID, p.TokenHash, p.LastSeenAt, p.ExpiresAt); err != nil {
