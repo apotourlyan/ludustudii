@@ -34,6 +34,7 @@ type response struct {
 type store interface {
 	FindUser(ctx context.Context, email string) (findUserResult, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
+	DeleteSession(ctx context.Context, tokenHash []byte) error
 	CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error)
 }
 
@@ -55,8 +56,9 @@ type Handler struct {
 }
 
 // NewHandler returns a Handler that finds users, stores their rehashed
-// passwords and their sessions in s, verifies and rehashes their passwords
-// with h, and expires sessions by p on the system clock.
+// passwords, and deletes and stores their sessions in s, verifies and
+// rehashes their passwords with h, and expires sessions by p on the system
+// clock.
 func NewHandler(s store, h hasher, p domain.SessionPolicy) *Handler {
 	return &Handler{
 		store:    s,
@@ -74,14 +76,17 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy) *Handler {
 // as long: for an unknown email, the hasher verifies the password against
 // its dummy hash. After a correct password whose stored hash has parameters
 // other than the hasher's, it hashes the password again and stores the new
-// hash before the session starts. It then stores a new session, last used
-// now, with the hash of a new token, sets the session cookie carrying the
-// token, and responds 201 with the session in the body and the current
-// session's URL in the Location header. An oversized body (413) or an
-// unsupported Content-Type (415) is returned for the router's error handler
-// to report, as are store, verification, rehashing and session errors, such
-// as the request ending while it waits for a hashing slot. A failed rehash
-// is returned like any other error, so no session is created, and when
+// hash before the session starts. If the request carries a session cookie
+// whose value is a token, it deletes that token's session, whoever it
+// belongs to, so a token planted before the login is worthless after it.
+// It then stores a new session, last used now, with the hash of a new
+// token, sets the session cookie carrying the token, and responds 201 with
+// the session in the body and the current session's URL in the Location
+// header. An oversized body (413) or an unsupported Content-Type (415) is
+// returned for the router's error handler to report, as are store,
+// verification, rehashing and session errors, such as the request ending
+// while it waits for a hashing slot. A failed rehash or deletion is
+// returned like any other error, so no session is created, and when
 // storing the session fails, it sets no cookie.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
@@ -122,6 +127,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if err := h.store.UpdatePasswordHash(ctx, u.ID, encoded); err != nil {
+			return err
+		}
+	}
+
+	if carried, ok := domain.SessionToken(r); ok {
+		if err := h.store.DeleteSession(ctx, carried.Hash); err != nil {
 			return err
 		}
 	}

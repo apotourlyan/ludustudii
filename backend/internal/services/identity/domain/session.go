@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 )
 
 // SessionCookieName is the cookie that carries the session token. The
@@ -65,4 +67,14 @@ func SessionCookie(token string, p SessionPolicy) *http.Cookie {
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	}
+}
+
+// SessionToken returns the token in r's session cookie, and false when r has
+// no session cookie or its value isn't a token (see token.Parse).
+func SessionToken(r *http.Request) (token.Token, bool) {
+	c, err := r.Cookie(SessionCookieName)
+	if err != nil {
+		return token.Token{}, false
+	}
+	return token.Parse(c.Value)
 }

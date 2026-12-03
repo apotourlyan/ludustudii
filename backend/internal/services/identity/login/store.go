@@ -20,6 +20,9 @@ var createSessionSQL string
 //go:embed update_password_hash.sql
 var updatePasswordHashSQL string
 
+//go:embed delete_session.sql
+var deleteSessionSQL string
+
 // findUserResult is the user FindUser finds.
 type findUserResult struct {
 	ID           string
@@ -42,8 +45,8 @@ type createSessionResult struct {
 	ExpiresAt time.Time
 }
 
-// Store reads users, updates their password hashes and creates sessions in
-// the database.
+// Store reads users, updates their password hashes, and deletes and creates
+// sessions in the database.
 type Store struct {
 	db *sql.DB
 }
@@ -92,6 +95,15 @@ func (s *Store) UpdatePasswordHash(ctx context.Context, userID, hash string) err
 	}
 	if n == 0 {
 		return kit.ErrNotFound
+	}
+	return nil
+}
+
+// DeleteSession deletes the session with tokenHash; deleting none isn't an
+// error.
+func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
+	if _, err := s.db.ExecContext(ctx, deleteSessionSQL, tokenHash); err != nil {
+		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
 }

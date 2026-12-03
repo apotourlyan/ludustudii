@@ -264,3 +264,68 @@ func TestStore_UpdatePasswordHash_CanceledContext(t *testing.T) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}
 }
+
+// DeleteSession deletes the session with the hash and leaves the others; a
+// hash that matches none, such as one already deleted, isn't an error.
+func TestStore_DeleteSession(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	uid := insertUser(t, db)
+	store := NewStore(db)
+	for _, tok := range []string{"one", "two"} {
+		if _, err := store.CreateSession(t.Context(), createSessionParams{
+			UserID: uid, TokenHash: hashOf(tok), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.DeleteSession(t.Context(), hashOf("one")); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionHashes(t, db); len(got) != 1 || !bytes.Equal(got[0], hashOf("two")) {
+		t.Errorf("sessions left: got %x, want only %x", got, hashOf("two"))
+	}
+
+	for _, tok := range []string{"one", "none"} {
+		if err := store.DeleteSession(t.Context(), hashOf(tok)); err != nil {
+			t.Errorf("deleting %q, which matches none: %v", tok, err)
+		}
+	}
+	if got := sessionHashes(t, db); len(got) != 1 {
+		t.Errorf("sessions left: got %d, want 1", len(got))
+	}
+}
+
+func TestStore_DeleteSession_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token")); !errors.Is(err, context.Canceled) {
+		t.Errorf("err: got %v, want %v", err, context.Canceled)
+	}
+}
+
+// sessionHashes returns the token hashes of every stored session.
+func sessionHashes(t *testing.T, db *sql.DB) [][]byte {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), `SELECT token_hash FROM sessions`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var hashes [][]byte
+	for rows.Next() {
+		var h []byte
+		if err := rows.Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		hashes = append(hashes, h)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return hashes
+}
