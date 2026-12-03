@@ -49,6 +49,7 @@ backend/
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   ├── login/     # handler.go + store.go
+    │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
     │   │   ├── me/        # handler.go + store.go: reads the current user
     │   │   └── authenticate/ # handler.go + store.go: resolves the session cookie
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
@@ -199,6 +200,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `POST` | `/api/users` | Register | `201` + `Location` header |
 | `GET` | `/api/users/me` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
+| `DELETE` | `/api/sessions/current` | Log out | `204` + `Set-Cookie` header |
 | `GET` | `/api/library/cards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/library/cards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/library/cards/{id}` | Get a card | `200` |
@@ -210,7 +212,9 @@ is the source of truth; the notes below summarize it. The document's
 default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
 `security: []`, as the open ones do: registration, login, the learning cards
-for now (see Accounts), and the probes, which are outside `/api`.
+for now (see Accounts), and the probes, which are outside `/api`. An
+operation that uses a session when one is present but doesn't need it
+declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
 
 - **Paths**: learning material lives under `/api/library/`, mirroring the
   client app's `/library` routes. Identity stays at the top level
@@ -298,12 +302,11 @@ The `identity` service owns accounts
 requires a session unless its service registers it as public (see
 Routing). The public routes are:
 
-- `POST /api/users` (register) and `POST /api/sessions` (log in);
+- `POST /api/users` (register), `POST /api/sessions` (log in) and
+  `DELETE /api/sessions/current` (log out);
 - every learning card route, temporarily: the cards have no owner yet, so
   they stay open until they do
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
-
-Logout will register as public when it arrives.
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
   unique constraint, at most 254 code points. It must be a bare address in
@@ -342,6 +345,14 @@ Logout will register as public when it arrives.
   deletes the session its request carried, whoever it belongs to. A failure
   to delete fails the login, and a failed login leaves the carried session
   alone.
+- **Logging out** (`DELETE /api/sessions/current`) is public. It deletes
+  the session the request's cookie carries, whether or not that session is
+  still valid, so it also ends one that authentication already treated as
+  expired; a cookie whose session doesn't exist isn't an error. It then
+  expires the session cookie and answers `204`, with or without a session.
+  The deletion comes first: a failed delete answers `500` without touching
+  the cookie, so the client keeps the token and can retry, rather than
+  losing it while the session stays valid on the server.
 - **A response that sets a session cookie deletes the session its request
   carried**, at registration and at login alike, so the new session
   replaces it: a token planted before the request is worthless after it
@@ -349,12 +360,13 @@ Logout will register as public when it arrives.
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
-  `domain.SessionCookie` is the one place these attributes are set, and
-  `domain.SessionToken` reads the token back, ignoring a value that
-  `token.Parse` rejects. The token appears in no response
-  body, and the `sessions` table keeps only its SHA-256. A session expires
-  `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
-  `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation.
+  `domain.SessionCookie` and `domain.ExpiredSessionCookie`, which logout
+  sends with an empty value and `Max-Age=0`, are together the one place
+  these attributes are set, and `domain.SessionToken` reads the token back,
+  ignoring a value that `token.Parse` rejects. The token appears in no
+  response body, and the `sessions` table keeps only its SHA-256. A
+  session expires `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no
+  later than `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation.
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
   with `httpkit.Before` from `authenticate.Handler`. The handler looks up
@@ -1435,8 +1447,8 @@ instead of listing routes: every POST, PUT, PATCH and DELETE
 cross-site request, every operation that requires `sessionCookie`
 (`testkit.SessionOperations`) answers `401 unauthenticated` without one, and
 every open `/api/` operation (`testkit.OpenOperations`, the ones that declare
-`security: []`) answers a request without a session with anything but
-`401 unauthenticated`. Together the last two check that the spec and the
+`security: []` or `security: [{}, {sessionCookie: []}]`) answers a request
+without a session with anything but `401 unauthenticated`. Together the last two check that the spec and the
 routes agree on which routes require a session, in both directions.
 
 #### Frontend unit tests
