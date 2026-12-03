@@ -102,6 +102,8 @@ the reference slice.
 
 1. Spec first: add or extend a file in `backend/apispec/paths/`, reusing
    `components/` for schemas, parameters and responses. Run `make be-api-bundle`.
+   Learning material's paths live under `/api/library/`, mirroring the client
+   app's `/library` routes; identity's stay at the top level.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
 3. Shared rules, limits and constants go in `<svc>/domain/`.

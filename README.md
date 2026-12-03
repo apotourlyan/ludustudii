@@ -136,7 +136,7 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   ```
 
   Patterns always include the method, and GET also serves HEAD. Literal
-  segments such as `/api/lcards/due` can sit next to `/api/lcards/{id}`.
+  segments such as `/api/library/cards/due` can sit next to `/api/library/cards/{id}`.
 - **Route middleware** wraps every route `httpkit.API` registers:
   `httpkit.NewAPI(onError, routeMiddleware...)` runs it in order, after the
   API mux has matched the route. A middleware that passes on a new request
@@ -164,7 +164,7 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   cleaned path.
 
 The request log's `route` is the matched mux pattern, for example
-`GET /api/lcards/{id}`, `/api/` for an unknown API path or method (`/api` for
+`GET /api/library/cards/{id}`, `/api/` for an unknown API path or method (`/api` for
 the bare path), or `/` for the SPA. It is empty when middleware rejects a request
 before routing, such as a `413` for a declared body over the limit.
 
@@ -190,11 +190,11 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `POST` | `/api/users` | Register | `201` + `Location` header |
 | `GET` | `/api/users/me` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
-| `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
-| `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
-| `GET` | `/api/lcards/{id}` | Get a card | `200` |
-| `PUT` | `/api/lcards/{id}` | Replace a card's title and description | `204` |
-| `DELETE` | `/api/lcards/{id}` | Delete a card | `204` |
+| `GET` | `/api/library/cards` | List cards, newest first, keyset-paginated | `200` |
+| `POST` | `/api/library/cards` | Create a card | `201` + `Location` header |
+| `GET` | `/api/library/cards/{id}` | Get a card | `200` |
+| `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `204` |
+| `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
 
 `HEAD` is supported wherever `GET` is. The OpenAPI spec in `backend/apispec`
 is the source of truth; the notes below summarize it. An operation that
@@ -202,6 +202,12 @@ requires a session lists the `sessionCookie` security scheme (the
 `__Host-session` cookie) in its `security`; the others keep the document's
 empty default.
 
+- **Paths**: learning material lives under `/api/library/`, mirroring the
+  client app's `/library` routes. Identity stays at the top level
+  (`/api/users`, `/api/sessions`). `/api/library` is a URL namespace, not a
+  service boundary: future resources such as decks and courses live under
+  it, whichever service owns them. `/api/library` itself isn't a resource
+  and answers `404 not_found`.
 - **Requests** with a body must use `Content-Type: application/json` (otherwise
   `415`). Bodies are limited to 1 MiB (`413`). Unknown JSON fields are rejected
   with `400 bind_error`.
@@ -1176,8 +1182,8 @@ browser console, then save: the form's values replace the change.
 
 ```js
 const id = location.pathname.split('/').at(-2) // /library/cards/<id>/edit
-const card = await (await fetch(`/api/lcards/${id}`)).json()
-await fetch(`/api/lcards/${id}`, {
+const card = await (await fetch(`/api/library/cards/${id}`)).json()
+await fetch(`/api/library/cards/${id}`, {
   method: 'PUT',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: 'Changed elsewhere', description: card.description }),
