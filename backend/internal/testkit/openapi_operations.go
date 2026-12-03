@@ -76,6 +76,28 @@ func SessionOperations(tb testing.TB) []SpecOperation {
 	return ops
 }
 
+// OpenOperations returns the /api/ operations whose effective security
+// doesn't require sessionCookie, such as those that declare security: [].
+// It fails the test when there are none, so a test can't pass by covering
+// nothing.
+func OpenOperations(tb testing.TB) []SpecOperation {
+	tb.Helper()
+	spec, err := loadOpenAPI()
+	if err != nil {
+		tb.Fatalf("load spec: %v", err)
+	}
+	var ops []SpecOperation
+	for _, o := range SpecOperations(tb) {
+		if strings.HasPrefix(o.Path, "/api/") && !requiresSession(spec.doc.Security, o.Operation) {
+			ops = append(ops, o)
+		}
+	}
+	if len(ops) == 0 {
+		tb.Fatal("no /api/ operation in the spec is open")
+	}
+	return ops
+}
+
 // requiresSession reports whether op's effective security, its own or else
 // the document's default, lists sessionCookie in every alternative, so a
 // request without the cookie can't satisfy any of them.

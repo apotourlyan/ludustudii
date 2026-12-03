@@ -14,6 +14,7 @@ sessions:
       password get the same 401 invalid_credentials.
     requestBody:
       $ref: '../components/requestBodies.yml#/LoginRequest'
+    security: []
     responses:
       '201':
         description: Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL.

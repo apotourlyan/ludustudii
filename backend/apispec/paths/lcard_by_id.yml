@@ -5,6 +5,7 @@ get:
   tags: [Learning cards]
   operationId: getLearningCard
   summary: Get a learning card
+  security: []
   responses:
     '200':
       description: The requested card.
@@ -30,6 +31,7 @@ head:
   operationId: headLearningCard
   summary: Get card response headers
   description: Executes the get operation with the same ID validation, without a response body.
+  security: []
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
@@ -48,6 +50,7 @@ put:
   description: Both fields must be supplied. This operation does not create a missing card. The last write wins, whatever the client read before.
   requestBody:
     $ref: '../components/requestBodies.yml#/LearningCardInput'
+  security: []
   responses:
     '204':
       description: Card updated successfully. No response body.
@@ -72,6 +75,7 @@ delete:
   tags: [Learning cards]
   operationId: deleteLearningCard
   summary: Delete a learning card
+  security: []
   responses:
     '204':
       description: Card deleted successfully. No response body.

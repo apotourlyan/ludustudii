@@ -20,7 +20,8 @@ import (
 //	DELETE /api/library/cards/{id}  delete a card (remove)
 //
 // GET also serves HEAD. The API answers other methods on these paths with 405
-// and an Allow header, and deeper paths with 404.
+// and an Allow header, and deeper paths with 404. Every route is public for
+// now.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	l := list.NewHandler(list.NewStore(s.db))
 	g := get.NewHandler(get.NewStore(s.db))
@@ -28,9 +29,11 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 	u := update.NewHandler(update.NewStore(s.db))
 	d := remove.NewHandler(remove.NewStore(s.db))
 
-	api.HandleFunc("GET "+domain.CardsPath, l.Handle)
-	api.HandleFunc("POST "+domain.CardsPath, c.Handle)
-	api.HandleFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
-	api.HandleFunc("PUT "+domain.CardsPath+"/{id}", u.Handle)
-	api.HandleFunc("DELETE "+domain.CardsPath+"/{id}", d.Handle)
+	// The cards have no owner yet, so they stay open to anonymous requests
+	// until ownership arrives (ADR 0047); then they move to HandleFunc.
+	api.HandlePublicFunc("GET "+domain.CardsPath, l.Handle)
+	api.HandlePublicFunc("POST "+domain.CardsPath, c.Handle)
+	api.HandlePublicFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
+	api.HandlePublicFunc("PUT "+domain.CardsPath+"/{id}", u.Handle)
+	api.HandlePublicFunc("DELETE "+domain.CardsPath+"/{id}", d.Handle)
 }

@@ -11,12 +11,15 @@ info:
     Sessions are carried in the __Host-session cookie (HttpOnly, Secure,
     SameSite=Lax, Path=/), which registration (POST /api/users) and login
     (POST /api/sessions) set. The token never appears in a response body.
-    An operation whose security lists sessionCookie needs a valid session
-    and answers 401 with code unauthenticated without one; a failed login
-    answers 401 with code invalid_credentials. Neither sends
-    WWW-Authenticate, since cookie sessions have no registered scheme.
-    GET /api/users/me (and HEAD on it) is the only operation that requires
-    a session so far.
+    Every operation requires a valid session unless it declares
+    security: [], and answers 401 with code unauthenticated without one; a
+    failed login answers 401 with code invalid_credentials. Neither sends
+    WWW-Authenticate, since cookie sessions have no registered scheme. The
+    open operations are registration (POST /api/users), login
+    (POST /api/sessions), the probes (/livez and /readyz) and, for now,
+    every learning card operation: the cards stay open until they have an
+    owner. Unknown paths and methods answer 404 and 405 whether or not the
+    request carries a session.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
@@ -46,7 +49,8 @@ info:
 servers:
   - url: /
     description: Current backend origin
-security: []
+security:
+  - sessionCookie: []
 tags:
   - name: Identity
     description: Register, log in, and read the current user.

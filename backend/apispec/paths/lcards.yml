@@ -12,6 +12,7 @@ get:
   parameters:
     - $ref: '../components/parameters.yml#/Limit'
     - $ref: '../components/parameters.yml#/Cursor'
+  security: []
   responses:
     '200':
       description: A page of cards; items is an empty array when no cards match.
@@ -46,6 +47,7 @@ head:
   parameters:
     - $ref: '../components/parameters.yml#/Limit'
     - $ref: '../components/parameters.yml#/Cursor'
+  security: []
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
@@ -61,6 +63,7 @@ post:
   summary: Create a learning card
   requestBody:
     $ref: '../components/requestBodies.yml#/LearningCardInput'
+  security: []
   responses:
     '201':
       description: Card created. The body contains its ID and Location contains its relative URL.

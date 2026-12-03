@@ -32,10 +32,11 @@ func NewHandler(s store) *Handler {
 }
 
 // Handle responds 200 with the user that authn.UserID reports for the
-// request. Until the API rejects anonymous requests to the routes that need
-// a session, the handler rejects them itself: an anonymous request returns
-// 401 unauthenticated without reading the store. So does a user deleted
-// after the session was resolved, a race the API answers the same way.
+// request. The API rejects anonymous requests before Handle runs; the
+// handler still checks UserID's ok as a safeguard, so it never reads the
+// store with an empty ID, and returns 401 unauthenticated without one. A
+// user deleted after the session was resolved also gets 401
+// unauthenticated, as if the session were gone.
 // Store errors are returned for the router's error handler to report.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
