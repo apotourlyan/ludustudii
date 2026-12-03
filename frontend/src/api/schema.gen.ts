@@ -132,8 +132,9 @@ export interface paths {
         put?: never;
         /**
          * Register a user
-         * @description Creates an account. The response reveals whether an email has an
-         *     account (taken).
+         * @description Creates an account and logs it in: the response sets the new
+         *     session's cookie, as POST /api/sessions does. The response reveals
+         *     whether an email has an account (taken).
          */
         post: operations["registerUser"];
         delete?: never;
@@ -1087,12 +1088,13 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["RegisterRequest"];
         responses: {
-            /** @description User created. The body is the user; Location is the current user's URL. */
+            /** @description User created and logged in. The body is the user; the token is only in the cookie; Location is the current user's URL. */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     /** @description URL of the current user. */
                     Location: "/api/users/me";
+                    "Set-Cookie": components["headers"]["SetSessionCookie"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };

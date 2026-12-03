@@ -3,6 +3,7 @@
 package register
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,14 +12,30 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
 const userID = "019a0000-0000-7000-8000-000000000001"
+
+// start is the fixed clock of the test Handler.
+var start = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+
+// testPolicy returns the policy of the test Handler: 7 days idle and 30 days
+// in all.
+func testPolicy(t *testing.T) domain.SessionPolicy {
+	t.Helper()
+	p, err := domain.NewSessionPolicy(7*24*time.Hour, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
 
 type mockStore struct {
 	createFn func(ctx context.Context, p createParams) (row, error)
@@ -48,8 +65,9 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 	return req, httptest.NewRecorder()
 }
 
-// testHandler returns a Handler whose every step succeeds without effects
-// and whose store and hasher fail the test unless setup replaces them.
+// testHandler returns a Handler on the fixed clock and policy whose binding
+// and validation succeed without effects, and whose store and hasher fail the
+// test unless setup replaces them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
@@ -65,6 +83,8 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
+		policy:   testPolicy(t),
+		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
 	}
@@ -138,7 +158,8 @@ func TestHandler_Handle(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected returned error")
 			}
-			if rec.Body.Len() != 0 || rec.Header().Get("Location") != "" {
+			// A failed registration sets no cookie, as it writes nothing.
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
 				t.Fatalf("response written: %v %s", rec.Header(), rec.Body.String())
 			}
 			if tt.wantCode == http.StatusInternalServerError {
@@ -161,11 +182,21 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
+// The user is stored with a session last used now, expiring by the policy
+// and holding the hash of the token that the session cookie carries.
 func TestHandler_Success(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, `{}`)
-	h := testHandler(t, func(_ *Handler, m *mocks) { succeed(m) })
+	var stored []createParams
+	h := testHandler(t, func(_ *Handler, m *mocks) {
+		succeed(m)
+		create := m.store.createFn
+		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+			stored = append(stored, p)
+			return create(ctx, p)
+		}
+	})
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
@@ -175,8 +206,32 @@ func TestHandler_Success(t *testing.T) {
 	if got := rec.Header().Get("Location"); got != "/api/users/me" {
 		t.Errorf("Location: got %q, want /api/users/me", got)
 	}
-	if got := rec.Header().Get("Set-Cookie"); got != "" {
-		t.Errorf("Set-Cookie: got %q, want none", got)
+
+	if len(stored) != 1 {
+		t.Fatalf("creates: got %d, want 1", len(stored))
+	}
+	p := stored[0]
+	policy := testPolicy(t)
+	if len(p.TokenHash) != 32 || !p.LastSeenAt.Equal(start) || !p.ExpiresAt.Equal(policy.ExpiresAt(start, start)) {
+		t.Errorf("session: got %d-byte hash, last seen %v, expiring %v; want 32 bytes, %v, %v",
+			len(p.TokenHash), p.LastSeenAt, p.ExpiresAt, start, policy.ExpiresAt(start, start))
+	}
+
+	// The cookie is the domain's session cookie, and the store gets the hash
+	// of its token, never the token.
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != domain.SessionCookieName {
+		t.Fatalf("cookies: got %v, want one %s", cookies, domain.SessionCookieName)
+	}
+	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(cookies[0].Value, policy).String(); got != want {
+		t.Errorf("Set-Cookie: got %q, want %q", got, want)
+	}
+	tok, ok := token.Parse(cookies[0].Value)
+	if !ok {
+		t.Fatalf("cookie value %q: not a token", cookies[0].Value)
+	}
+	if !bytes.Equal(tok.Hash, p.TokenHash) {
+		t.Errorf("stored hash %x, want the cookie token's %x", p.TokenHash, tok.Hash)
 	}
 	var got response
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -211,8 +266,9 @@ func TestHandler_HashError(t *testing.T) {
 	}
 }
 
-// NewHandler wires the real binding, canonicalization and validation: the
-// email is stored canonical and the password hashed as typed apart from NFC.
+// NewHandler wires the real binding, canonicalization and validation, and
+// the policy: the email is stored canonical, the password hashed as typed
+// apart from NFC, and the cookie lasts the policy's absolute timeout.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -227,6 +283,7 @@ func TestHandler_Wiring(t *testing.T) {
 			hashed = pw
 			return "$argon2id$hash", nil
 		}},
+		testPolicy(t),
 	)
 
 	body, _ := json.Marshal(request{
@@ -241,8 +298,11 @@ func TestHandler_Wiring(t *testing.T) {
 	if want := "  Café au lait, no sugar  "; hashed != want {
 		t.Errorf("hashed password: got %q, want %q", hashed, want)
 	}
-	if want := (createParams{Email: "rené@example.com", PasswordHash: "$argon2id$hash"}); stored != want {
-		t.Errorf("stored: got %+q, want %+q", stored, want)
+	if stored.Email != "rené@example.com" || stored.PasswordHash != "$argon2id$hash" {
+		t.Errorf("stored: got %+q, want email rené@example.com and hash $argon2id$hash", stored)
+	}
+	if c := rec.Result().Cookies(); len(c) != 1 || c[0].MaxAge != 30*24*60*60 {
+		t.Errorf("cookies: got %v, want one with Max-Age %d", c, 30*24*60*60)
 	}
 	assertResponse(t, rec.Body.Bytes(), response{ID: userID, Email: "rené@example.com"})
 }

@@ -64,17 +64,16 @@ func assertCode(t *testing.T, resp testkit.Response, status int, body string) {
 	testkit.AssertJSON(t, resp.Body, body)
 }
 
+// Registration logs the new user in: its cookie carries a session of that
+// user, stored only as the token's hash.
 func TestRegister(t *testing.T) {
 	t.Parallel()
-	srv, _ := newServer(t)
+	srv, db := newServer(t)
 
 	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
 	if got := resp.Header.Get("Location"); got != "/api/users/me" {
 		t.Errorf("Location: got %q, want /api/users/me", got)
-	}
-	if got := resp.Header.Values("Set-Cookie"); len(got) != 0 {
-		t.Errorf("Set-Cookie: got %q, want none", got)
 	}
 	var user struct{ ID, Email string }
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
@@ -82,6 +81,22 @@ func TestRegister(t *testing.T) {
 	}
 	if user.Email != "user@example.com" {
 		t.Errorf("email: got %q, want it canonical", user.Email)
+	}
+
+	c := assertSessionCookie(t, resp)
+	if userID, _ := storedSession(t, db, c); userID != user.ID {
+		t.Errorf("session's user: got %s, want %s", userID, user.ID)
+	}
+	if strings.Contains(string(resp.Body), c.Value) {
+		t.Errorf("body %s contains the token", resp.Body)
+	}
+}
+
+// assertNoCookie fails the test if resp sets a cookie.
+func assertNoCookie(t *testing.T, resp testkit.Response) {
+	t.Helper()
+	if got := resp.Header.Values("Set-Cookie"); len(got) != 0 {
+		t.Errorf("Set-Cookie: got %q, want none", got)
 	}
 }
 
@@ -109,6 +124,7 @@ func TestRegister_FieldErrors(t *testing.T) {
 			t.Parallel()
 			resp := register(t, srv, tt.body)
 			assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":`+tt.want+`}`)
+			assertNoCookie(t, resp)
 		})
 	}
 
@@ -134,7 +150,7 @@ func TestRegister_FieldErrors(t *testing.T) {
 }
 
 // An email is taken whatever its case or Unicode form, since it is stored
-// canonical.
+// canonical. A taken email sets no cookie.
 func TestRegister_Taken(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -143,12 +159,15 @@ func TestRegister_Taken(t *testing.T) {
 	for _, email := range []string{"rené@example.com", " RENÉ@Example.com", "Rene\u0301@EXAMPLE.COM"} {
 		resp := register(t, srv, credentials(email, "another long password"))
 		assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
+		assertNoCookie(t, resp)
 	}
 }
 
-// account is a user registered through the API.
+// account is a user registered through the API, with the session cookie its
+// registration set.
 type account struct {
 	ID, Email, Password string
+	Session             *http.Cookie
 }
 
 // newAccount registers a user with a unique email and returns it.
@@ -162,7 +181,7 @@ func newAccount(t *testing.T, srv *httptest.Server) account {
 	if err := json.Unmarshal(resp.Body, &created); err != nil {
 		t.Fatal(err)
 	}
-	return account{ID: created.ID, Email: email, Password: pw}
+	return account{ID: created.ID, Email: email, Password: pw, Session: assertSessionCookie(t, resp)}
 }
 
 // assertSessionCookie checks the attributes of the session cookie resp set
@@ -271,7 +290,7 @@ func TestLogin_ReplacesCarriedSession(t *testing.T) {
 	srv, db := newServer(t)
 	u := newAccount(t, srv)
 
-	first := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password)))
+	first := u.Session
 	resp := login(t, srv, credentials(u.Email, u.Password), first)
 	testkit.AssertStatus(t, resp, http.StatusCreated)
 	second := assertSessionCookie(t, resp)
@@ -298,7 +317,7 @@ func TestLogin_ReplacesAnotherUsersSession(t *testing.T) {
 	srv, db := newServer(t)
 	owner, other := newAccount(t, srv), newAccount(t, srv)
 
-	carried := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
+	carried := owner.Session
 	kept := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
 	fresh := assertSessionCookie(t, login(t, srv, credentials(other.Email, other.Password), carried))
 	if hasSession(t, db, carried) {
@@ -390,9 +409,10 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 			if got := resp.Header.Get("WWW-Authenticate"); got != "" {
 				t.Errorf("WWW-Authenticate: got %q, want none", got)
 			}
-			// Every login on this database fails, so none ever stores a session.
-			if n := countSessions(t, db); n != 0 {
-				t.Errorf("sessions: got %d, want 0", n)
+			// Every login on this database fails, so the only session is the
+			// one the registration stored.
+			if n := countSessions(t, db); n != 1 {
+				t.Errorf("sessions: got %d, want 1", n)
 			}
 		})
 	}
