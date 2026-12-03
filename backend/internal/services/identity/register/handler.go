@@ -88,11 +88,6 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	var carried []byte
-	if c, ok := domain.SessionToken(r); ok {
-		carried = c.Hash
-	}
-
 	tok := token.New()
 	// A new session is created and last used now; the times differ once a
 	// used session is extended.
@@ -103,7 +98,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		TokenHash:        tok.Hash,
 		LastSeenAt:       now,
 		ExpiresAt:        h.policy.ExpiresAt(now, now),
-		CarriedTokenHash: carried,
+		CarriedTokenHash: domain.SessionTokenHash(r),
 	})
 	if errors.Is(err, domain.ErrEmailTaken) {
 		return httpkit.Validation(validator.NewFieldError("email", domain.CodeTaken, err))

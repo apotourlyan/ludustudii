@@ -105,7 +105,8 @@ func TestSessionCookie(t *testing.T) {
 	}
 }
 
-// SessionToken finds the token in the session cookie, with its hash.
+// SessionToken finds the token in the session cookie, with its hash, and
+// SessionTokenHash finds that hash.
 func TestSessionToken(t *testing.T) {
 	t.Parallel()
 
@@ -120,10 +121,13 @@ func TestSessionToken(t *testing.T) {
 	if got.Value != want.Value || !bytes.Equal(got.Hash, want.Hash) {
 		t.Errorf("session token: got hash %x, want %x", got.Hash, want.Hash)
 	}
+	if got := SessionTokenHash(r); !bytes.Equal(got, want.Hash) {
+		t.Errorf("session token hash: got %x, want %x", got, want.Hash)
+	}
 }
 
-// SessionToken reports false without a session cookie, or when the cookie's
-// value isn't a token.
+// SessionToken reports false, and SessionTokenHash returns nil, without a
+// session cookie, or when the cookie's value isn't a token.
 func TestSessionToken_None(t *testing.T) {
 	t.Parallel()
 
@@ -145,6 +149,9 @@ func TestSessionToken_None(t *testing.T) {
 			}
 			if got, ok := SessionToken(r); ok || got.Hash != nil {
 				t.Errorf("session token: got %v, %x; want none", ok, got.Hash)
+			}
+			if got := SessionTokenHash(r); got != nil {
+				t.Errorf("session token hash: got %x, want nil", got)
 			}
 		})
 	}
