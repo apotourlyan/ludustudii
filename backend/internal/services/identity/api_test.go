@@ -623,3 +623,90 @@ func TestMe_ExtendsSessionWhileUsed(t *testing.T) {
 		t.Errorf("expires_at: got %v, want %v, the idle timeout after the use", expiresAt, want)
 	}
 }
+
+func logout(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
+	t.Helper()
+	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/sessions/current", Cookies: cookies})
+}
+
+// assertLoggedOut checks that resp is a 204 whose only Set-Cookie expires
+// the session cookie, with the attributes the cookie was set with.
+func assertLoggedOut(t *testing.T, resp testkit.Response) {
+	t.Helper()
+	testkit.AssertStatus(t, resp, http.StatusNoContent)
+	if len(resp.Body) != 0 {
+		t.Errorf("body: got %q, want none", resp.Body)
+	}
+	got := resp.Header.Values("Set-Cookie")
+	const want = "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("Set-Cookie: got %q, want only %q", got, want)
+	}
+}
+
+// Logging out after registration deletes the session, which then no longer
+// reads the user, and expires the cookie.
+func TestLogout(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	assertLoggedOut(t, logout(t, srv, u.Session))
+	if hasSession(t, db, u.Session) {
+		t.Error("the session survived the logout")
+	}
+	assertUnauthenticated(t, me(t, srv, u.Session))
+}
+
+func TestLogout_WithoutCookie(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+
+	assertLoggedOut(t, logout(t, srv))
+}
+
+// Logging out again with the same cookie, whose session is gone, succeeds.
+func TestLogout_Twice(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	assertLoggedOut(t, logout(t, srv, u.Session))
+	assertLoggedOut(t, logout(t, srv, u.Session))
+}
+
+// A session that already expired, which authentication treats as none, is
+// still deleted.
+func TestLogout_ExpiredSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+
+	if _, err := db.ExecContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'
+		WHERE token_hash = $1`, cookieTokenHash(t, u.Session),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	assertLoggedOut(t, logout(t, srv, u.Session))
+	if hasSession(t, db, u.Session) {
+		t.Error("the expired session survived the logout")
+	}
+}
+
+// Logging out ends only the session the request carries: the user's other
+// sessions still read the user.
+func TestLogout_KeepsOtherSessions(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	u := newAccount(t, srv)
+	other := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password)))
+
+	assertLoggedOut(t, logout(t, srv, u.Session))
+	if !hasSession(t, db, other) {
+		t.Error("another session of the user was deleted")
+	}
+	testkit.AssertStatus(t, me(t, srv, other), http.StatusOK)
+}

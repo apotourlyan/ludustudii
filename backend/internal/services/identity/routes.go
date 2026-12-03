@@ -5,26 +5,30 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/authenticate"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/login"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/logout"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/me"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/register"
 )
 
 // RegisterRoutes registers the identity endpoints on api:
 //
-//	POST /api/users     register and log in (register), public
-//	GET  /api/users/me  the current user (me)
-//	POST /api/sessions  log in (login), public
+//	POST   /api/users             register and log in (register), public
+//	GET    /api/users/me          the current user (me)
+//	POST   /api/sessions          log in (login), public
+//	DELETE /api/sessions/current  log out (logout), public
 //
 // GET also serves HEAD. Public routes are open to anonymous requests; the
 // others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy)
 	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy)
+	lo := logout.NewHandler(logout.NewStore(s.db))
 	m := me.NewHandler(me.NewStore(s.db))
 
 	api.HandlePublicFunc("POST "+domain.UsersPath, r.Handle)
 	api.HandleFunc("GET "+domain.CurrentUserPath, m.Handle)
 	api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
+	api.HandlePublicFunc("DELETE "+domain.CurrentSessionPath, lo.Handle)
 }
 
 // Authenticate returns the route middleware that resolves every API
