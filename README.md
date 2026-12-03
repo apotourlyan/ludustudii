@@ -49,6 +49,7 @@ backend/
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   ├── login/     # handler.go + store.go
+    │   │   ├── me/        # handler.go + store.go: reads the current user
     │   │   └── authenticate/ # handler.go + store.go: resolves the session cookie
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
@@ -187,6 +188,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/api/users` | Register | `201` + `Location` header |
+| `GET` | `/api/users/me` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/lcards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/lcards` | Create a card | `201` + `Location` header |
@@ -195,7 +197,10 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `DELETE` | `/api/lcards/{id}` | Delete a card | `204` |
 
 `HEAD` is supported wherever `GET` is. The OpenAPI spec in `backend/apispec`
-is the source of truth; the notes below summarize it.
+is the source of truth; the notes below summarize it. An operation that
+requires a session lists the `sessionCookie` security scheme (the
+`__Host-session` cookie) in its `security`; the others keep the document's
+empty default.
 
 - **Requests** with a body must use `Content-Type: application/json` (otherwise
   `415`). Bodies are limited to 1 MiB (`413`). Unknown JSON fields are rejected
@@ -339,8 +344,14 @@ don't require an account.
   missing, malformed, unknown or expired cookie leaves the request anonymous
   rather than failing it, and the handler never sets or clears the cookie.
   The user reaches other services only through `kit/authn` (`authn.UserID`),
-  never through identity, and authorization stays in each service. No route
-  requires a session yet.
+  never through identity, and authorization stays in each service.
+- **Reading the current user** (`GET /api/users/me`) answers `200` with the
+  user (`id` and `email`) whose session the request carries, or
+  `401 unauthenticated`, without `WWW-Authenticate`, without a valid
+  session, as for a user deleted after the session was resolved. It is the
+  only route that requires a session. The API still lets every request
+  through, so until it gains a step that rejects anonymous requests to the
+  routes that need a session, the `me` handler rejects them itself.
 
 ### Probes
 
@@ -1388,8 +1399,10 @@ onError)` (`internal/testkit/apitest`) builds the API surface with every
 service on `db`, so a service's API test never imports another service. They
 are their own packages because the services' store tests import `testkit`. A
 test in `internal/app/handler_integration_test.go` reads the operations from the spec
-instead of listing routes (`testkit.UnsafeOperations`): every POST, PUT, PATCH
-and DELETE answers `403 cross_origin_request` to a cross-site request.
+instead of listing routes: every POST, PUT, PATCH and DELETE
+(`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a
+cross-site request, and every operation that requires `sessionCookie`
+(`testkit.SessionOperations`) answers `401 unauthenticated` without one.
 
 #### Frontend unit tests
 
