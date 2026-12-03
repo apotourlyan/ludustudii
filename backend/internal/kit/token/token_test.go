@@ -64,3 +64,50 @@ func TestToken_Redacted(t *testing.T) {
 		})
 	}
 }
+
+// Parse accepts a value New made and finds the same Hash.
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	for range 100 {
+		want := New()
+		got, ok := Parse(want.Value)
+		if !ok {
+			t.Fatalf("Parse(%q): rejected a value from New", want.Value)
+		}
+		if got.Value != want.Value || !bytes.Equal(got.Hash, want.Hash) {
+			t.Fatalf("Parse(%q): got hash %x, want %x", want.Value, got.Hash, want.Hash)
+		}
+	}
+}
+
+// Parse rejects any value New couldn't have made.
+func TestParse_Malformed(t *testing.T) {
+	t.Parallel()
+
+	value := New().Value
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	// The last of 43 characters carries 4 of the 256 bits and 2 unused ones:
+	// flipping an unused bit decodes to the same bytes, but doesn't encode
+	// back to the value.
+	last := alphabet[strings.IndexByte(alphabet, value[42])^1]
+	for _, tt := range []struct{ name, value string }{
+		{"empty", ""},
+		{"too short", value[:42]},
+		{"too long", value + "A"},
+		{"padding", value + "="},
+		{"padding in place of the last character", value[:42] + "="},
+		{"standard base64 +", "+" + value[1:]},
+		{"standard base64 /", "/" + value[1:]},
+		{"line break inside", value[:20] + "\n" + value[20:]},
+		{"carriage return inside", value[:20] + "\r" + value[20:]},
+		{"non-canonical last character", value[:42] + string(last)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, ok := Parse(tt.value); ok || got.Value != "" || got.Hash != nil {
+				t.Errorf("Parse(%q): got %v, %x; want rejected", tt.value, ok, got.Hash)
+			}
+		})
+	}
+}

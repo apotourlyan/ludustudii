@@ -181,21 +181,40 @@ func assertSessionCookie(t *testing.T, resp testkit.Response) *http.Cookie {
 	return c
 }
 
-// storedSession returns the user and expiry of the session stored for the
-// token in c, failing the test if there is none.
-func storedSession(t *testing.T, db *sql.DB, c *http.Cookie) (userID string, expiresAt time.Time) {
+// cookieTokenHash returns the SHA-256 of the token in c, which the sessions
+// table keeps in its place.
+func cookieTokenHash(t *testing.T, c *http.Cookie) []byte {
 	t.Helper()
 	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
 	if err != nil {
 		t.Fatalf("session cookie %q: %v", c.Value, err)
 	}
 	sum := sha256.Sum256(raw)
+	return sum[:]
+}
+
+// storedSession returns the user and expiry of the session stored for the
+// token in c, failing the test if there is none.
+func storedSession(t *testing.T, db *sql.DB, c *http.Cookie) (userID string, expiresAt time.Time) {
+	t.Helper()
 	if err := db.QueryRowContext(t.Context(),
-		`SELECT user_id, expires_at FROM sessions WHERE token_hash = $1`, sum[:],
+		`SELECT user_id, expires_at FROM sessions WHERE token_hash = $1`, cookieTokenHash(t, c),
 	).Scan(&userID, &expiresAt); err != nil {
 		t.Fatalf("session for cookie %q: %v", c.Value, err)
 	}
 	return userID, expiresAt
+}
+
+// hasSession reports whether a session is stored for the token in c.
+func hasSession(t *testing.T, db *sql.DB, c *http.Cookie) bool {
+	t.Helper()
+	var ok bool
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = $1)`, cookieTokenHash(t, c),
+	).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	return ok
 }
 
 func countSessions(t *testing.T, db *sql.DB) int {
@@ -245,20 +264,52 @@ func TestLogin(t *testing.T) {
 	}
 }
 
-// Every login creates a new session with a new token, even when the request
-// carries one.
-func TestLogin_NewSessionEachTime(t *testing.T) {
+// Every login creates a new session with a new token, and deletes the
+// session its request carried, so a token planted before it is worthless
+// after it. A failed login leaves the carried session alone.
+func TestLogin_ReplacesCarriedSession(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
 	u := newAccount(t, srv)
 
 	first := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password)))
-	second := assertSessionCookie(t, login(t, srv, credentials(u.Email, u.Password), first))
+	resp := login(t, srv, credentials(u.Email, u.Password), first)
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	second := assertSessionCookie(t, resp)
 	if second.Value == first.Value {
 		t.Fatal("login reused the carried token")
 	}
+	if hasSession(t, db, first) {
+		t.Error("the carried session survived the login")
+	}
 	if userID, _ := storedSession(t, db, second); userID != u.ID {
 		t.Errorf("new session's user: got %s, want %s", userID, u.ID)
+	}
+
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password"), second), http.StatusUnauthorized)
+	if !hasSession(t, db, second) {
+		t.Error("a failed login deleted the carried session")
+	}
+}
+
+// A login deletes the session its request carried even when it belongs to
+// another user, and leaves that user's other sessions alone.
+func TestLogin_ReplacesAnotherUsersSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	owner, other := newAccount(t, srv), newAccount(t, srv)
+
+	carried := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
+	kept := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
+	fresh := assertSessionCookie(t, login(t, srv, credentials(other.Email, other.Password), carried))
+	if hasSession(t, db, carried) {
+		t.Errorf("the carried session of %s survived a login as %s", owner.Email, other.Email)
+	}
+	if !hasSession(t, db, kept) {
+		t.Errorf("another session of %s was deleted", owner.Email)
+	}
+	if userID, _ := storedSession(t, db, fresh); userID != other.ID {
+		t.Errorf("new session's user: got %s, want %s", userID, other.ID)
 	}
 }
 

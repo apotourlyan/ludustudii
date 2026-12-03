@@ -3,10 +3,14 @@
 package domain
 
 import (
+	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 )
 
 const day = 24 * time.Hour
@@ -98,5 +102,50 @@ func TestSessionCookie(t *testing.T) {
 	}
 	if c.Domain != "" {
 		t.Errorf("cookie has Domain %q, which __Host- forbids", c.Domain)
+	}
+}
+
+// SessionToken finds the token in the session cookie, with its hash.
+func TestSessionToken(t *testing.T) {
+	t.Parallel()
+
+	want := token.New()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sessions", nil)
+	r.AddCookie(&http.Cookie{Name: "other", Value: token.New().Value})
+	r.AddCookie(&http.Cookie{Name: SessionCookieName, Value: want.Value})
+	got, ok := SessionToken(r)
+	if !ok {
+		t.Fatal("session token: not found")
+	}
+	if got.Value != want.Value || !bytes.Equal(got.Hash, want.Hash) {
+		t.Errorf("session token: got hash %x, want %x", got.Hash, want.Hash)
+	}
+}
+
+// SessionToken reports false without a session cookie, or when the cookie's
+// value isn't a token.
+func TestSessionToken_None(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{
+		{"no cookie", nil},
+		{"another cookie", &http.Cookie{Name: "session", Value: token.New().Value}},
+		{"not a token", &http.Cookie{Name: SessionCookieName, Value: "not-a-token"}},
+		{"empty", &http.Cookie{Name: SessionCookieName, Value: ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sessions", nil)
+			if tt.cookie != nil {
+				r.AddCookie(tt.cookie)
+			}
+			if got, ok := SessionToken(r); ok || got.Hash != nil {
+				t.Errorf("session token: got %v, %x; want none", ok, got.Hash)
+			}
+		})
 	}
 }

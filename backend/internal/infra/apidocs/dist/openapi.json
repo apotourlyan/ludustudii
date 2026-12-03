@@ -1219,7 +1219,7 @@
         }
       ],
       "post": {
-        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session. An unknown email and a wrong\npassword get the same 401 invalid_credentials.\n",
+        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session, replacing the one the request's\ncookie carried, if any: that session is deleted, whoever it belongs\nto. A failed login leaves it alone. An unknown email and a wrong\npassword get the same 401 invalid_credentials.\n",
         "operationId": "createSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/LoginRequest"
