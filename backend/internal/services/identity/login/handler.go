@@ -153,11 +153,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
 	w.Header().Set("Location", domain.CurrentSessionPath)
 
-	return httpkit.JSON(w, http.StatusCreated, response{
-		ID:        s.ID,
-		ExpiresAt: s.ExpiresAt.UTC(),
-		User:      userResponse{ID: u.ID, Email: u.Email},
-	})
+	return httpkit.JSON(w, http.StatusCreated, toResp(u, s))
 }
 
 func bind(r *http.Request, i any) error {
@@ -177,4 +173,14 @@ func sanitize(req *request) {
 	req.Email = sanitizer.Email(req.Email)
 	// A password is verified as typed, so it is normalized but never trimmed.
 	req.Password = sanitizer.Normalize(req.Password)
+}
+
+// toResp returns the session with its user, with the expiry in UTC, which
+// JSON encodes as RFC 3339.
+func toResp(u findUserResult, s createSessionResult) response {
+	return response{
+		ID:        s.ID,
+		ExpiresAt: s.ExpiresAt.UTC(),
+		User:      userResponse{ID: u.ID, Email: u.Email},
+	}
 }

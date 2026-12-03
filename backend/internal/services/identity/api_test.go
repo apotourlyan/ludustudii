@@ -4,9 +4,7 @@ package identity_test
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -19,6 +17,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
@@ -181,16 +180,16 @@ func assertSessionCookie(t *testing.T, resp testkit.Response) *http.Cookie {
 	return c
 }
 
-// cookieTokenHash returns the SHA-256 of the token in c, which the sessions
-// table keeps in its place.
+// cookieTokenHash returns the hash of the token in c, which the sessions
+// table keeps in its place, failing the test if c's value isn't a
+// well-formed token.
 func cookieTokenHash(t *testing.T, c *http.Cookie) []byte {
 	t.Helper()
-	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
-	if err != nil {
-		t.Fatalf("session cookie %q: %v", c.Value, err)
+	tok, ok := token.Parse(c.Value)
+	if !ok {
+		t.Fatalf("session cookie %q: not a token", c.Value)
 	}
-	sum := sha256.Sum256(raw)
-	return sum[:]
+	return tok.Hash
 }
 
 // storedSession returns the user and expiry of the session stored for the

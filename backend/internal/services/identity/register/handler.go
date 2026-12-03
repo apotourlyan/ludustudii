@@ -84,7 +84,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	w.Header().Set("Location", domain.CurrentUserPath)
-	return httpkit.JSON(w, http.StatusCreated, response(data))
+	return httpkit.JSON(w, http.StatusCreated, toResp(data))
 }
 
 func bind(r *http.Request, i any) error {
@@ -102,4 +102,8 @@ func sanitize(req *request) {
 	req.Email = sanitizer.Email(req.Email)
 	// A password is hashed as typed, so it is normalized but never trimmed.
 	req.Password = sanitizer.Normalize(req.Password)
+}
+
+func toResp(data row) response {
+	return response(data)
 }
