@@ -260,9 +260,8 @@ is the source of truth; the notes below summarize it.
 #### Accounts
 
 The `identity` service owns accounts
-([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). Registration answers
-with the user and `Location: /api/users/me`; it sets no cookie yet, and the
-learning cards don't require an account.
+([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). The learning cards
+don't require an account.
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
   unique constraint, at most 254 code points. It must be a bare address in
@@ -276,6 +275,12 @@ learning cards don't require an account.
   format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
+- **Registering** (`POST /api/users`) logs the new user in. It creates the
+  user and their first session in one transaction, sets the session cookie,
+  and answers with the user and `Location: /api/users/me`. In the same
+  transaction, it deletes the session its request carried, whoever it
+  belongs to. A failed registration, a taken email included, stores nothing
+  and leaves the carried session alone.
 - **Logging in** (`POST /api/sessions`) canonicalizes the email and the
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
@@ -289,12 +294,15 @@ learning cards don't require an account.
   than the configured ones hashes the password again and stores the new
   hash before the session starts, so changing the parameters is safe. A
   failure to rehash fails the login like any other error, and no session
-  is created. Every login creates a new session and answers with it (`id`,
-  `expires_at` and `user`) and `Location: /api/sessions/current`. Before
-  creating it, a successful login deletes the session its request carried,
-  whoever it belongs to, and so replaces it: a token planted before the
-  login is worthless after it. A failure to delete fails the login, and a
-  failed login leaves the carried session alone
+  is created. Every login creates a new session, sets the session cookie,
+  and answers with the session (`id`, `expires_at` and `user`) and
+  `Location: /api/sessions/current`. Before creating it, a successful login
+  deletes the session its request carried, whoever it belongs to. A failure
+  to delete fails the login, and a failed login leaves the carried session
+  alone.
+- **A response that sets a session cookie deletes the session its request
+  carried**, at registration and at login alike, so the new session
+  replaces it: a token planted before the request is worthless after it
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,

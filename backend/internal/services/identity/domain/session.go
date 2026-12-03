@@ -78,3 +78,13 @@ func SessionToken(r *http.Request) (token.Token, bool) {
 	}
 	return token.Parse(c.Value)
 }
+
+// SessionTokenHash returns the hash of the token in r's session cookie, and
+// nil when SessionToken finds none.
+func SessionTokenHash(r *http.Request) []byte {
+	tok, ok := SessionToken(r)
+	if !ok {
+		return nil
+	}
+	return tok.Hash
+}
