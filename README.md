@@ -49,7 +49,7 @@ backend/
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   ├── login/     # handler.go + store.go
-    │   │   └── authenticate/ # middleware.go + store.go: resolves the session cookie
+    │   │   └── authenticate/ # handler.go + store.go: resolves the session cookie
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -140,8 +140,12 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `httpkit.NewAPI(onError, routeMiddleware...)` runs it in order, after the
   API mux has matched the route. A middleware that passes on a new request
   (`r.WithContext`) then leaves the matched pattern on the request the
-  request log reads. Unmatched requests (404 and 405) skip it. `api.New`
-  passes the identity service's authentication (see Accounts).
+  request log reads. Unmatched requests (404 and 405) skip it.
+  `httpkit.Before(f, onError)` builds route middleware from a function that
+  returns the request to serve or an error: the next handler gets the
+  request `f` returns, and an error goes to `onError` with the original
+  request instead. `api.New` passes the identity service's authentication,
+  built with `httpkit.Before` from `authenticate.Handler` (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `httpkit.API`
   runs the mux's own 404 or 405 handler against a probe and reports
   `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
@@ -322,15 +326,17 @@ don't require an account.
   `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no later than
   `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation.
 - **Every API route resolves the session cookie**: the identity service's
-  middleware (`Service.Authenticate`, in `identity/authenticate`) runs as
-  route middleware and looks up the unexpired session whose token the
-  cookie carries. A session's use is recorded at most once a minute
+  authentication (`Service.Authenticate`) runs as route middleware, built
+  with `httpkit.Before` from `authenticate.Handler`. The handler looks up
+  the unexpired session whose token the cookie carries and returns the
+  request with the session's user; it never writes a response. A store
+  error goes to the shared error handler, and the route doesn't run. A session's use is recorded at most once a minute
   (`domain.SessionTouchInterval`, fixed by ADR 0047): a request whose
   session was last recorded a minute ago or more records its use, which
   extends its idle expiry up to the absolute limit, and a session at its
   absolute limit counts as expired. A missing, malformed, unknown or expired
   cookie leaves the request anonymous rather than failing it, and the
-  middleware never sets or clears the cookie. The user reaches other
+  handler never sets or clears the cookie. The user reaches other
   services only through `kit/authn` (`authn.UserID`), never through
   identity, and authorization stays in each service. No route requires a
   session yet.
