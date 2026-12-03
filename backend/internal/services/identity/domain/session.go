@@ -53,14 +53,14 @@ func (p SessionPolicy) ExpiresAt(createdAt, lastSeenAt time.Time) time.Time {
 	return absolute
 }
 
-// SessionCookie returns the session cookie carrying token. It is the one
-// place the cookie's attributes are set, so every endpoint that sets the
-// cookie sets the same one. Max-Age is p's absolute timeout: no session
-// outlives it, and the server decides earlier expiry.
-func SessionCookie(token string, p SessionPolicy) *http.Cookie {
+// SessionCookie returns the session cookie carrying value, a token's Value.
+// It is the one place the cookie's attributes are set, so every endpoint
+// that sets the cookie sets the same one. Max-Age is p's absolute timeout:
+// no session outlives it, and the server decides earlier expiry.
+func SessionCookie(value string, p SessionPolicy) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
-		Value:    token,
+		Value:    value,
 		Path:     "/",
 		MaxAge:   int(p.absoluteTimeout / time.Second),
 		HttpOnly: true,
