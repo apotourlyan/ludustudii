@@ -329,17 +329,17 @@ don't require an account.
   authentication (`Service.Authenticate`) runs as route middleware, built
   with `httpkit.Before` from `authenticate.Handler`. The handler looks up
   the unexpired session whose token the cookie carries and returns the
-  request with the session's user; it never writes a response. A store
-  error goes to the shared error handler, and the route doesn't run. A session's use is recorded at most once a minute
-  (`domain.SessionTouchInterval`, fixed by ADR 0047): a request whose
-  session was last recorded a minute ago or more records its use, which
-  extends its idle expiry up to the absolute limit, and a session at its
-  absolute limit counts as expired. A missing, malformed, unknown or expired
-  cookie leaves the request anonymous rather than failing it, and the
-  handler never sets or clears the cookie. The user reaches other
-  services only through `kit/authn` (`authn.UserID`), never through
-  identity, and authorization stays in each service. No route requires a
-  session yet.
+  request with the session's user; it never writes a response. A store error
+  goes to the shared error handler, and the route doesn't run. A session's
+  use is recorded at most once per `domain.SessionTouchInterval`, which ADR
+  0047 sets to a minute: a request whose session was last recorded that long
+  ago or more records its use, which extends its idle expiry up to the
+  absolute limit, and a session at its absolute limit counts as expired. A
+  missing, malformed, unknown or expired cookie leaves the request anonymous
+  rather than failing it, and the handler never sets or clears the cookie.
+  The user reaches other services only through `kit/authn` (`authn.UserID`),
+  never through identity, and authorization stays in each service. No route
+  requires a session yet.
 
 ### Probes
 

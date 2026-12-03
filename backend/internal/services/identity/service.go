@@ -2,12 +2,12 @@
 // app.Run builds the service with New from its Config, and routes.go
 // registers its endpoints and builds the middleware that authenticates API
 // requests. Each endpoint lives in its own subpackage with a Handler and a
-// Store, which holds the endpoint's SQL, and the middleware in authenticate
-// with its own Store; the rules they share, such as the session policy and
-// cookie, are in domain.
+// Store, which holds the endpoint's SQL. So does the session lookup in
+// authenticate, whose Handler Authenticate adapts into route middleware. The
+// rules they share, such as the session policy and cookie, are in domain.
 //
 // Other services never import this package: they read the authenticated user
-// through kit/authn, which the middleware from Authenticate fills in.
+// through kit/authn, which the authenticate handler fills in.
 package identity
 
 import (

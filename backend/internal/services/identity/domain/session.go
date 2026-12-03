@@ -14,10 +14,9 @@ import (
 // Domain, so no subdomain can set it.
 const SessionCookieName = "__Host-session"
 
-// SessionTouchInterval is how often a session's use is recorded at most
-// (ADR 0047): a request records it, extending the idle expiry, only when the
-// last recorded use is at least this long ago. The ADR fixes it, so it isn't
-// configurable.
+// SessionTouchInterval is how often a session's use is recorded at most: a
+// request records it, extending the idle expiry, only when the last recorded
+// use is at least this long ago. ADR 0047 sets it to a minute.
 const SessionTouchInterval = time.Minute
 
 // SessionPolicy decides when a session expires: the idle timeout after its

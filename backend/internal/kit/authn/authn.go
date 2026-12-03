@@ -1,7 +1,7 @@
 // Package authn carries the authenticated user through a request. The
-// identity service's middleware resolves the session and calls WithUserID;
-// other services read the user with UserID, never through identity, and pass
-// it on explicitly. It answers who the user is, never what they may do:
+// identity service's authenticate handler resolves the session and calls
+// WithUserID; other services read the user with UserID, never through
+// identity, and pass it on explicitly. It answers who the user is, never what they may do:
 // authorization stays in each service.
 package authn
 
