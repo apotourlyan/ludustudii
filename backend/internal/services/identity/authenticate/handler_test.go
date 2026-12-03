@@ -38,16 +38,16 @@ func testPolicy(t *testing.T) domain.SessionPolicy {
 }
 
 type mockStore struct {
-	findFn  func(ctx context.Context, tokenHash []byte, now time.Time) (findSessionResult, error)
-	touchFn func(ctx context.Context, id string, lastSeenAt, expiresAt time.Time) error
+	findFn  func(ctx context.Context, p findSessionParams) (findSessionResult, error)
+	touchFn func(ctx context.Context, p touchSessionParams) error
 }
 
-func (m *mockStore) FindSession(ctx context.Context, tokenHash []byte, now time.Time) (findSessionResult, error) {
-	return m.findFn(ctx, tokenHash, now)
+func (m *mockStore) FindSession(ctx context.Context, p findSessionParams) (findSessionResult, error) {
+	return m.findFn(ctx, p)
 }
 
-func (m *mockStore) TouchSession(ctx context.Context, id string, lastSeenAt, expiresAt time.Time) error {
-	return m.touchFn(ctx, id, lastSeenAt, expiresAt)
+func (m *mockStore) TouchSession(ctx context.Context, p touchSessionParams) error {
+	return m.touchFn(ctx, p)
 }
 
 // testHandler returns a Handler on the fixed clock and policy whose store
@@ -55,11 +55,11 @@ func (m *mockStore) TouchSession(ctx context.Context, id string, lastSeenAt, exp
 func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 	t.Helper()
 	s := &mockStore{
-		findFn: func(context.Context, []byte, time.Time) (findSessionResult, error) {
+		findFn: func(context.Context, findSessionParams) (findSessionResult, error) {
 			t.Fatal("unexpected call to findFn")
 			return findSessionResult{}, nil
 		},
-		touchFn: func(context.Context, string, time.Time, time.Time) error {
+		touchFn: func(context.Context, touchSessionParams) error {
 			t.Fatal("unexpected call to touchFn")
 			return nil
 		},
@@ -142,7 +142,7 @@ func TestHandler_NotFound(t *testing.T) {
 	t.Parallel()
 
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
+		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 			return findSessionResult{}, kit.ErrNotFound
 		}
 	})
@@ -161,15 +161,15 @@ func TestHandler_Recent(t *testing.T) {
 	cookie, tok := sessionCookie()
 	r := newRequest(t, cookie)
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(ctx context.Context, tokenHash []byte, at time.Time) (findSessionResult, error) {
+		s.findFn = func(ctx context.Context, p findSessionParams) (findSessionResult, error) {
 			if ctx != r.Context() {
 				t.Error("find: got a context other than the request's")
 			}
-			if !bytes.Equal(tokenHash, tok.Hash) {
-				t.Errorf("find: got hash %x, want the cookie token's %x", tokenHash, tok.Hash)
+			if !bytes.Equal(p.TokenHash, tok.Hash) {
+				t.Errorf("find: got hash %x, want the cookie token's %x", p.TokenHash, tok.Hash)
 			}
-			if !at.Equal(now) {
-				t.Errorf("find: got now %v, want %v", at, now)
+			if !p.Now.Equal(now) {
+				t.Errorf("find: got now %v, want %v", p.Now, now)
 			}
 			return findSessionResult{
 				ID: sessionID, UserID: userID,
@@ -191,20 +191,20 @@ func TestHandler_Stale(t *testing.T) {
 	r := newRequest(t, cookie)
 	var touched bool
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
+		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 			return findSessionResult{
 				ID: sessionID, UserID: userID,
 				LastSeenAt: now.Add(-domain.SessionTouchInterval), CreatedAt: createdAt,
 			}, nil
 		}
-		s.touchFn = func(ctx context.Context, id string, lastSeenAt, expiresAt time.Time) error {
+		s.touchFn = func(ctx context.Context, p touchSessionParams) error {
 			touched = true
 			if ctx != r.Context() {
 				t.Error("touch: got a context other than the request's")
 			}
 			want := testPolicy(t).ExpiresAt(createdAt, now)
-			if id != sessionID || !lastSeenAt.Equal(now) || !expiresAt.Equal(want) {
-				t.Errorf("touch: got (%s, %v, %v), want (%s, %v, %v)", id, lastSeenAt, expiresAt, sessionID, now, want)
+			if p.ID != sessionID || !p.LastSeenAt.Equal(now) || !p.ExpiresAt.Equal(want) {
+				t.Errorf("touch: got %+v, want {ID:%s LastSeenAt:%v ExpiresAt:%v}", p, sessionID, now, want)
 			}
 			return nil
 		}
@@ -222,7 +222,7 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	t.Parallel()
 
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
+		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 			return findSessionResult{
 				ID: sessionID, UserID: userID,
 				LastSeenAt: now.Add(-day), CreatedAt: now.Add(-30 * day),
@@ -245,13 +245,13 @@ func TestHandler_StoreErrors(t *testing.T) {
 	}
 	for name, setup := range map[string]func(*mockStore, error){
 		"find": func(s *mockStore, err error) {
-			s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) {
+			s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 				return findSessionResult{}, err
 			}
 		},
 		"touch": func(s *mockStore, err error) {
-			s.findFn = func(context.Context, []byte, time.Time) (findSessionResult, error) { return stale, nil }
-			s.touchFn = func(context.Context, string, time.Time, time.Time) error { return err }
+			s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) { return stale, nil }
+			s.touchFn = func(context.Context, touchSessionParams) error { return err }
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

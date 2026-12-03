@@ -16,8 +16,8 @@ import (
 )
 
 type store interface {
-	FindSession(ctx context.Context, tokenHash []byte, now time.Time) (findSessionResult, error)
-	TouchSession(ctx context.Context, id string, lastSeenAt, expiresAt time.Time) error
+	FindSession(ctx context.Context, p findSessionParams) (findSessionResult, error)
+	TouchSession(ctx context.Context, p touchSessionParams) error
 }
 
 // Handler resolves the session cookie of each request it handles.
@@ -55,7 +55,7 @@ func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 
 	ctx := r.Context()
 	now := h.now()
-	s, err := h.store.FindSession(ctx, tok.Hash, now)
+	s, err := h.store.FindSession(ctx, findSessionParams{TokenHash: tok.Hash, Now: now})
 	if errors.Is(err, kit.ErrNotFound) {
 		return r, nil
 	}
@@ -69,7 +69,9 @@ func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 			// At its absolute limit: expired, whatever the stored expiry says.
 			return r, nil
 		}
-		if err := h.store.TouchSession(ctx, s.ID, now, expiresAt); err != nil {
+		if err := h.store.TouchSession(ctx, touchSessionParams{
+			ID: s.ID, LastSeenAt: now, ExpiresAt: expiresAt,
+		}); err != nil {
 			return nil, err
 		}
 	}

@@ -82,7 +82,7 @@ func TestStore_FindSession(t *testing.T) {
 	s := insertSession(t, db, "token", expiresAt)
 	store := NewStore(db)
 
-	got, err := store.FindSession(t.Context(), hashOf("token"), lastSeen)
+	got, err := store.FindSession(t.Context(), findSessionParams{TokenHash: hashOf("token"), Now: lastSeen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +95,11 @@ func TestStore_FindSession(t *testing.T) {
 	// hash.
 	for name, find := range map[string]func() error{
 		"expires at now": func() error {
-			_, err := store.FindSession(t.Context(), hashOf("token"), expiresAt)
+			_, err := store.FindSession(t.Context(), findSessionParams{TokenHash: hashOf("token"), Now: expiresAt})
 			return err
 		},
 		"unknown hash": func() error {
-			_, err := store.FindSession(t.Context(), hashOf("other"), lastSeen)
+			_, err := store.FindSession(t.Context(), findSessionParams{TokenHash: hashOf("other"), Now: lastSeen})
 			return err
 		},
 	} {
@@ -118,7 +118,7 @@ func TestStore_TouchSession(t *testing.T) {
 	before := readRow(t, db, s.id)
 
 	later := lastSeen.Add(30 * time.Minute)
-	if err := store.TouchSession(t.Context(), s.id, later, later.Add(time.Hour)); err != nil {
+	if err := store.TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: later, ExpiresAt: later.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	after := readRow(t, db, s.id)
@@ -134,7 +134,7 @@ func TestStore_TouchSession(t *testing.T) {
 
 	// A slower request with an earlier use doesn't move the last use back.
 	for _, earlier := range []time.Time{later, lastSeen.Add(10 * time.Minute)} {
-		if err := store.TouchSession(t.Context(), s.id, earlier, earlier.Add(time.Hour)); err != nil {
+		if err := store.TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: earlier, ExpiresAt: earlier.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if got := readRow(t, db, s.id); got != after {
@@ -153,7 +153,7 @@ func TestStore_TouchSession_Deleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := lastSeen.Add(time.Minute)
-	if err := NewStore(db).TouchSession(t.Context(), s.id, later, later.Add(time.Hour)); err != nil {
+	if err := NewStore(db).TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: later, ExpiresAt: later.Add(time.Hour)}); err != nil {
 		t.Errorf("touch a deleted session: %v", err)
 	}
 }
@@ -165,10 +165,10 @@ func TestStore_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := store.FindSession(ctx, hashOf("token"), lastSeen); !errors.Is(err, context.Canceled) {
+	if _, err := store.FindSession(ctx, findSessionParams{TokenHash: hashOf("token"), Now: lastSeen}); !errors.Is(err, context.Canceled) {
 		t.Errorf("find: got %v, want %v", err, context.Canceled)
 	}
-	if err := store.TouchSession(ctx, "019a0000-0000-7000-8000-000000000001", lastSeen, lastSeen.Add(time.Hour)); !errors.Is(err, context.Canceled) {
+	if err := store.TouchSession(ctx, touchSessionParams{ID: "019a0000-0000-7000-8000-000000000001", LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}); !errors.Is(err, context.Canceled) {
 		t.Errorf("touch: got %v, want %v", err, context.Canceled)
 	}
 }
