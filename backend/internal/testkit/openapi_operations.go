@@ -55,6 +55,46 @@ func UnsafeOperations(tb testing.TB) []SpecOperation {
 	return ops
 }
 
+// SessionOperations returns the spec operations that require the
+// sessionCookie security scheme. It fails the test when there are none, so a
+// test can't pass by covering nothing.
+func SessionOperations(tb testing.TB) []SpecOperation {
+	tb.Helper()
+	spec, err := loadOpenAPI()
+	if err != nil {
+		tb.Fatalf("load spec: %v", err)
+	}
+	var ops []SpecOperation
+	for _, o := range SpecOperations(tb) {
+		if requiresSession(spec.doc.Security, o.Operation) {
+			ops = append(ops, o)
+		}
+	}
+	if len(ops) == 0 {
+		tb.Fatal("no operation in the spec requires sessionCookie")
+	}
+	return ops
+}
+
+// requiresSession reports whether op's effective security, its own or else
+// the document's default, lists sessionCookie in every alternative, so a
+// request without the cookie can't satisfy any of them.
+func requiresSession(defaults openapi3.SecurityRequirements, op *openapi3.Operation) bool {
+	reqs := defaults
+	if op.Security != nil {
+		reqs = *op.Security
+	}
+	if len(reqs) == 0 {
+		return false
+	}
+	for _, alternative := range reqs {
+		if _, ok := alternative["sessionCookie"]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 
 // ConcretePath fills every parameter of a spec path with a valid UUIDv7, the

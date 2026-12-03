@@ -713,3 +713,34 @@ func TestDoDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("errors = %v, want 1 error containing %q", rec.errors, "status 301 is not documented")
 	}
 }
+
+func TestRequiresSession(t *testing.T) {
+	t.Parallel()
+
+	session := openapi3.SecurityRequirement{"sessionCookie": {}}
+	other := openapi3.SecurityRequirement{"apiKey": {}}
+	both := openapi3.SecurityRequirement{"sessionCookie": {}, "apiKey": {}}
+	for _, tt := range []struct {
+		name     string
+		defaults openapi3.SecurityRequirements
+		own      *openapi3.SecurityRequirements
+		want     bool
+	}{
+		{"no security", nil, nil, false},
+		{"empty default", openapi3.SecurityRequirements{}, nil, false},
+		{"session by default", openapi3.SecurityRequirements{session}, nil, true},
+		{"own session", openapi3.SecurityRequirements{}, &openapi3.SecurityRequirements{session}, true},
+		{"own empty overrides the default", openapi3.SecurityRequirements{session}, &openapi3.SecurityRequirements{}, false},
+		{"session with another scheme", nil, &openapi3.SecurityRequirements{both}, true},
+		{"session in every alternative", nil, &openapi3.SecurityRequirements{session, both}, true},
+		{"an alternative without session", nil, &openapi3.SecurityRequirements{session, other}, false},
+		{"anonymous alternative", nil, &openapi3.SecurityRequirements{session, {}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := requiresSession(tt.defaults, &openapi3.Operation{Security: tt.own}); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

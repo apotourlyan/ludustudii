@@ -56,6 +56,10 @@ var (
 	ErrPayloadTooLarge      = &StatusError{Code: http.StatusRequestEntityTooLarge, Response: erresp.PayloadTooLarge()}
 	ErrUnsupportedMediaType = &StatusError{Code: http.StatusUnsupportedMediaType, Response: erresp.UnsupportedMediaType()}
 	ErrUnexpected           = &StatusError{Code: http.StatusInternalServerError, Response: erresp.Unexpected()}
+
+	// ErrUnauthenticated is sent without WWW-Authenticate, because cookie
+	// sessions have no registered scheme (ADR 0047).
+	ErrUnauthenticated = &StatusError{Code: http.StatusUnauthorized, Response: erresp.Unauthenticated()}
 )
 
 // StatusCode returns the status carried by err, or zero for an untyped error.
