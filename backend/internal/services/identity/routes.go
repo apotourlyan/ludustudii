@@ -11,19 +11,20 @@ import (
 
 // RegisterRoutes registers the identity endpoints on api:
 //
-//	POST /api/users     register and log in (register)
+//	POST /api/users     register and log in (register), public
 //	GET  /api/users/me  the current user (me)
-//	POST /api/sessions  log in (login)
+//	POST /api/sessions  log in (login), public
 //
-// GET also serves HEAD.
+// GET also serves HEAD. Public routes are open to anonymous requests; the
+// others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy)
 	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy)
 	m := me.NewHandler(me.NewStore(s.db))
 
-	api.HandleFunc("POST "+domain.UsersPath, r.Handle)
+	api.HandlePublicFunc("POST "+domain.UsersPath, r.Handle)
 	api.HandleFunc("GET "+domain.CurrentUserPath, m.Handle)
-	api.HandleFunc("POST "+domain.SessionsPath, l.Handle)
+	api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
 }
 
 // Authenticate returns the route middleware that resolves every API

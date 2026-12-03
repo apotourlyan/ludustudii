@@ -23,7 +23,10 @@ func TestMiddleware_PanicResponse(t *testing.T) {
 	t.Parallel()
 	log := discardLogger()
 	onError := ErrorHandler(log)
-	api := httpkit.NewAPI(onError)
+	api := httpkit.NewAPI(httpkit.APIConfig{
+		OnError:   onError,
+		Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+	})
 	api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 	// Like the API surface, the stand-in sets Cache-Control before its
 	// handlers run; the recovered 500 keeps it.

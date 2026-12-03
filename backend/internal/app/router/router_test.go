@@ -122,7 +122,10 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 				t.Fatal(err)
 			}
 			onError := ErrorHandler(log)
-			api := httpkit.NewAPI(onError)
+			api := httpkit.NewAPI(httpkit.APIConfig{
+				OnError:   onError,
+				Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+			})
 			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 			api.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusAccepted)

@@ -8,27 +8,65 @@ import "net/http"
 // Allow header lists the methods the mux knows for the path; API only replaces
 // the mux's plain-text bodies with ErrNotFound and ErrMethodNotAllowed.
 type API struct {
-	mux     *http.ServeMux
-	onError ErrorHandler
-	route   Middleware
+	mux       *http.ServeMux
+	onError   ErrorHandler
+	public    Middleware
+	protected Middleware
 }
 
-// NewAPI returns an API with an empty mux that reports errors to onError.
-// Every route runs behind routeMiddleware, in order, after the mux has
-// matched it. A middleware that passes on a new request, such as one with a
-// richer context (r.WithContext), would otherwise hide the route's pattern,
-// which the mux sets on the request, from request logging, which reads it
-// from the request it passed in. Unmatched requests (404 and 405) don't run
-// routeMiddleware.
-func NewAPI(onError ErrorHandler, routeMiddleware ...Middleware) *API {
-	return &API{mux: http.NewServeMux(), onError: onError, route: Chain(routeMiddleware...)}
+// APIConfig configures an API.
+type APIConfig struct {
+	// OnError reports handler errors, and the API's own 404 and 405.
+	OnError ErrorHandler
+	// Route wraps every matched route, in order, after the mux has matched
+	// it (see NewAPI for why).
+	Route []Middleware
+	// Protected wraps every route registered with HandleFunc, in order,
+	// inside Route; routes registered with HandlePublicFunc skip it. It must
+	// not be empty: an API without it would leave every route open.
+	Protected []Middleware
+}
+
+// NewAPI returns an API with an empty mux, configured by cfg. Route
+// middleware runs after the mux has matched the route. A middleware that
+// passes on a new request, such as one with a richer context
+// (r.WithContext), would otherwise hide the route's pattern, which the mux
+// sets on the request, from request logging, which reads it from the
+// request it passed in. Unmatched requests (404 and 405) run neither Route
+// nor Protected.
+//
+// NewAPI panics when cfg.OnError is nil or cfg.Protected is empty: both are
+// wiring errors, and an API without protection would fail open.
+func NewAPI(cfg APIConfig) *API {
+	if cfg.OnError == nil {
+		panic("httpkit.NewAPI: APIConfig.OnError is nil")
+	}
+	if len(cfg.Protected) == 0 {
+		panic("httpkit.NewAPI: APIConfig.Protected is empty, which would leave every route open")
+	}
+	route := Chain(cfg.Route...)
+	protected := Chain(cfg.Protected...)
+	return &API{
+		mux:       http.NewServeMux(),
+		onError:   cfg.OnError,
+		public:    route,
+		protected: func(next http.Handler) http.Handler { return route(protected(next)) },
+	}
 }
 
 // HandleFunc registers h for an http.ServeMux pattern, routing its errors to
-// the API's ErrorHandler, behind the API's route middleware. A GET pattern
-// also serves HEAD.
+// the API's ErrorHandler, behind the API's Route and then Protected
+// middleware. A GET pattern also serves HEAD. Use HandlePublicFunc for a
+// route that's open to anonymous requests.
 func (a *API) HandleFunc(pattern string, h HandlerFunc) {
-	a.mux.Handle(pattern, a.route(Adapt(h, a.onError)))
+	a.mux.Handle(pattern, a.protected(Adapt(h, a.onError)))
+}
+
+// HandlePublicFunc registers h like HandleFunc, behind the API's Route
+// middleware only: the route skips Protected, so it's open to anonymous
+// requests. Use HandleFunc for every other route.
+func (a *API) HandlePublicFunc(pattern string, h HandlerFunc) {
+	a.mux.Handle(pattern, a.public(Adapt(h, a.onError)))
 }
 
 // ServeHTTP dispatches the request through the mux, which sets the matched

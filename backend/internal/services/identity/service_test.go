@@ -102,7 +102,10 @@ func TestNew_RegistersRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got error
-	api := httpkit.NewAPI(func(_ http.ResponseWriter, _ *http.Request, err error) { got = err })
+	api := httpkit.NewAPI(httpkit.APIConfig{
+		OnError:   func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
+		Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+	})
 	s.RegisterRoutes(api)
 
 	for _, path := range []string{"/api/users", "/api/sessions"} {
