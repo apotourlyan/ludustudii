@@ -92,6 +92,8 @@ linters:
               desc: kit must remain independent of services
             - pkg: github.com/apotourlyan/ludustudii/internal/app
               desc: kit must remain independent of application wiring
+            - pkg: github.com/apotourlyan/ludustudii/internal/jobs
+              desc: kit must remain independent of the jobs subsystem
         services:
           files: ["**/internal/services/*.go", "**/internal/services/**/*.go", "!$test"]
           deny:
@@ -154,6 +156,20 @@ linters:
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/lcards
               desc: services don't import each other
+        # Services declare jobs through the kit/jobs contract, and only the
+        # composition root wires in the subsystem, which knows no service
+        # (ADR 0051). Service tests may build a runner to check their
+        # declarations; the subsystem's tests use fake jobs.
+        jobs:
+          files: ["**/internal/services/*.go", "**/internal/services/**/*.go", "!$test"]
+          deny:
+            - pkg: github.com/apotourlyan/ludustudii/internal/jobs
+              desc: declare jobs through kit/jobs; the subsystem is wired in internal/app
+        jobs-subsystem:
+          files: ["**/internal/jobs/*.go", "**/internal/jobs/**/*.go"]
+          deny:
+            - pkg: github.com/apotourlyan/ludustudii/internal/services
+              desc: the jobs subsystem knows no service
         # golang.org/x/crypto, which ADR 0046 approves, stays behind one kit
         # package.
         crypto:

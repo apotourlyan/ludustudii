@@ -4,12 +4,14 @@ package identity
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
@@ -118,5 +120,33 @@ func TestNew_RegistersRoutes(t *testing.T) {
 		if allow := rec.Header().Get("Allow"); allow != "POST" {
 			t.Errorf("GET %s: Allow %q, want %q", path, allow, "POST")
 		}
+	}
+}
+
+// The service declares its expired-session cleanup as an hourly job, which
+// the jobs runner accepts.
+func TestService_PeriodicJobs(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	periodic := s.PeriodicJobs()
+	if len(periodic) != 1 {
+		t.Fatalf("jobs: got %d, want 1", len(periodic))
+	}
+	p := periodic[0]
+	if p.Name != "identity.delete_expired_sessions" {
+		t.Errorf("name: got %q, want %q", p.Name, "identity.delete_expired_sessions")
+	}
+	if p.Interval != time.Hour {
+		t.Errorf("interval: got %v, want %v", p.Interval, time.Hour)
+	}
+	if p.Handle == nil {
+		t.Error("handle: got nil")
+	}
+	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic); err != nil {
+		t.Errorf("new runner: %v", err)
 	}
 }

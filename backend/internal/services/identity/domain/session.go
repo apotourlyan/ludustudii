@@ -19,6 +19,12 @@ const SessionCookieName = "__Host-session"
 // use is at least this long ago. ADR 0047 sets it to a minute.
 const SessionTouchInterval = time.Minute
 
+// SessionCleanupInterval is how often expired sessions are deleted.
+// Authentication already rejects a session once it expires, so deleting it
+// only keeps the sessions table small, and hourly is often enough. Like
+// SessionTouchInterval, it is a constant rather than configuration.
+const SessionCleanupInterval = time.Hour
+
 // SessionPolicy decides when a session expires: the idle timeout after its
 // last use, and no later than the absolute timeout after its creation. Its
 // fields are unexported, so only NewSessionPolicy builds one, and a zero or
