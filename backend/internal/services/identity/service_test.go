@@ -14,6 +14,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 )
 
 func validConfig() Config {
@@ -22,6 +23,7 @@ func validConfig() Config {
 		HashConcurrency:        1,
 		SessionIdleTimeout:     time.Hour,
 		SessionAbsoluteTimeout: 2 * time.Hour,
+		LoginIPLimit:           ratelimit.Limit{Count: 10, Per: time.Minute},
 	}
 }
 
@@ -58,6 +60,21 @@ func TestNew_Errors(t *testing.T) {
 			absent: []string{"create password hasher"},
 		},
 		{
+			name:   "invalid login IP limit",
+			modify: func(c *Config) { c.LoginIPLimit.Count = 0 },
+			want:   []string{"create login IP limiter: validate limit: count must be at least 1, got 0"},
+			absent: []string{"create password hasher", "create session policy"},
+		},
+		{
+			name:   "zero login IP limit",
+			modify: func(c *Config) { c.LoginIPLimit = ratelimit.Limit{} },
+			want: []string{
+				"create login IP limiter: validate limit: count must be at least 1, got 0",
+				"validate limit: period must be positive, got 0s",
+			},
+			absent: []string{"create password hasher", "create session policy"},
+		},
+		{
 			name: "both",
 			modify: func(c *Config) {
 				c.Argon2.Iterations = 0
@@ -66,6 +83,19 @@ func TestNew_Errors(t *testing.T) {
 			want: []string{
 				"create password hasher: validate argon2id params:",
 				"create session policy: validate idle timeout:",
+			},
+		},
+		{
+			name: "every part",
+			modify: func(c *Config) {
+				c.Argon2.Iterations = 0
+				c.SessionIdleTimeout = 0
+				c.LoginIPLimit.Per = 0
+			},
+			want: []string{
+				"create password hasher: validate argon2id params:",
+				"create session policy: validate idle timeout:",
+				"create login IP limiter: validate limit: period must be positive, got 0s",
 			},
 		},
 	}

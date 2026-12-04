@@ -102,9 +102,28 @@ func (m *mockHasher) NeedsRehash(encoded string) bool {
 	return m.needsRehashFn(encoded)
 }
 
+// fakeLimiter answers with allow and wait, and records the keys and times
+// it was asked about.
+type fakeLimiter struct {
+	allow bool
+	wait  time.Duration
+	keys  []string
+	times []time.Time
+}
+
+func (f *fakeLimiter) Allow(key string, now time.Time) (bool, time.Duration) {
+	f.keys = append(f.keys, key)
+	f.times = append(f.times, now)
+	if f.allow {
+		return true, 0
+	}
+	return false, f.wait
+}
+
 type mocks struct {
-	store  *mockStore
-	hasher *mockHasher
+	store   *mockStore
+	hasher  *mockHasher
+	ipLimit *fakeLimiter
 }
 
 func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
@@ -115,8 +134,8 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 }
 
 // testHandler returns a Handler on the fixed clock and policy whose binding
-// and validation succeed without effects, whose store and hasher fail the
-// test unless setup replaces them.
+// and validation succeed without effects, whose limits allow every login,
+// and whose store and hasher fail the test unless setup replaces them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
@@ -156,11 +175,13 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				return false
 			},
 		},
+		ipLimit: &fakeLimiter{allow: true},
 	}
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
+		limits:   Limits{PerIP: m.ipLimit},
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -275,6 +296,45 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
+// Over the per-IP limit, a login is refused with 429 and the wait in
+// Retry-After before its body is read: the store and hasher aren't called,
+// even for a body that wouldn't bind or validate.
+func TestHandler_OverIPLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, body string }{
+		{"valid body", `{"email":"user@example.com","password":"correct horse battery staple"}`},
+		{"malformed body", `{"email":`},
+		{"invalid body", `{"email":"","password":""}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, tt.body)
+			var limit *fakeLimiter
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				m.ipLimit.allow, m.ipLimit.wait = false, 6500*time.Millisecond
+				limit = m.ipLimit
+				h.bind, h.validate = bind, validate
+			})
+			err := h.Handle(rec, r)
+			se, ok := errors.AsType[*httpkit.StatusError](err)
+			if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
+				t.Fatalf("returned error: got %#v, want 429 %s", err, erresp.CodeTooManyRequests)
+			}
+			if got := se.Header.Get("Retry-After"); got != "7" {
+				t.Errorf("Retry-After: got %q, want 7", got)
+			}
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+			}
+			if len(limit.times) != 1 || !limit.times[0].Equal(start) {
+				t.Errorf("limit asked at %v, want once at the handler's clock, %v", limit.times, start)
+			}
+		})
+	}
+}
+
 // An unknown email and a wrong password return the very same error, so the
 // response doesn't say which.
 func TestHandler_SameFailure(t *testing.T) {
@@ -348,8 +408,10 @@ func TestHandler_Success(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	var verified string
 	var stored []createSessionParams
+	var limit *fakeLimiter
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
+		limit = m.ipLimit
 		h.bind = func(_ *http.Request, i any) error {
 			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
 			return nil
@@ -381,6 +443,9 @@ func TestHandler_Success(t *testing.T) {
 	}
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status: got %d, want 201", rec.Code)
+	}
+	if len(limit.times) != 1 || !limit.times[0].Equal(start) {
+		t.Errorf("limit asked at %v, want once at the handler's clock, %v", limit.times, start)
 	}
 	if want := "correct horse battery staple against " + storedHash; verified != want {
 		t.Errorf("verified %q, want %q", verified, want)
@@ -772,13 +837,15 @@ func TestHandler_VerifyError(t *testing.T) {
 	}
 }
 
-// NewHandler wires the real binding, canonicalization and validation: the
-// lookup takes the canonical email, and for an unknown email the hasher
-// verifies the password as typed apart from NFC against its dummy hash.
+// NewHandler wires the limits and the real binding, canonicalization and
+// validation: the per-IP limit takes the client's network, the lookup takes
+// the canonical email, and for an unknown email the hasher verifies the
+// password as typed apart from NFC against its dummy hash.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
 	var found, verified string
+	ipLimit := &fakeLimiter{allow: true}
 	h := NewHandler(
 		&mockStore{findFn: func(_ context.Context, email string) (findUserResult, error) {
 			found = email
@@ -789,6 +856,7 @@ func TestHandler_Wiring(t *testing.T) {
 			return nil
 		}},
 		defaultPolicy(t),
+		Limits{PerIP: ipLimit},
 	)
 
 	body, _ := json.Marshal(request{
@@ -796,8 +864,12 @@ func TestHandler_Wiring(t *testing.T) {
 		Password: "  Café au lait  ",
 	})
 	r, rec := testContext(t, string(body))
+	r.RemoteAddr = "[2001:db8:1:2::7]:443"
 	if err := h.Handle(rec, r); !errors.Is(err, httpkit.ErrInvalidCredentials) {
 		t.Fatalf("returned error: got %v, want httpkit.ErrInvalidCredentials", err)
+	}
+	if want := httpkit.ClientNetwork(r); want != "2001:db8:1:2::/64" || len(ipLimit.keys) != 1 || ipLimit.keys[0] != want {
+		t.Errorf("IP limit keys: got %q, want only the client's /64, %q", ipLimit.keys, want)
 	}
 	if want := "rené@example.com"; found != want {
 		t.Errorf("lookup: got %q, want %q", found, want)

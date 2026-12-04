@@ -45,11 +45,21 @@ type hasher interface {
 	NeedsRehash(encoded string) bool
 }
 
+type limiter interface {
+	Allow(key string, now time.Time) (bool, time.Duration)
+}
+
+// Limits are the login limits (ADR 0048).
+type Limits struct {
+	PerIP limiter // login attempts per client IP
+}
+
 // Handler serves the POST /api/sessions endpoint.
 type Handler struct {
 	store    store
 	hasher   hasher
 	policy   domain.SessionPolicy
+	limits   Limits
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
@@ -57,39 +67,48 @@ type Handler struct {
 
 // NewHandler returns a Handler that finds users, stores their rehashed
 // passwords, and deletes and stores their sessions in s, verifies and
-// rehashes their passwords with h, and expires sessions by p on the system
-// clock.
-func NewHandler(s store, h hasher, p domain.SessionPolicy) *Handler {
+// rehashes their passwords with h, expires sessions by p and limits logins
+// by l, on the system clock.
+func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
+		limits:   l,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
 	}
 }
 
-// Handle logs a user in: it canonicalizes the JSON email and password and
-// checks only that both are present and not too long (400). An unknown
-// email and a wrong password both return 401 invalid_credentials, and take
-// as long: for an unknown email, the hasher verifies the password against
-// its dummy hash. After a correct password whose stored hash has parameters
-// other than the hasher's, it hashes the password again and stores the new
-// hash before the session starts. If the request carries a session cookie
-// whose value is a token, it deletes that token's session, whoever it
-// belongs to, so a token planted before the login is worthless after it.
-// It then stores a new session, last used now, with the hash of a new
-// token, sets the session cookie carrying the token, and responds 201 with
-// the session in the body and the current session's URL in the Location
-// header. An oversized body (413) or an unsupported Content-Type (415) is
-// returned for the router's error handler to report, as are store,
-// verification, rehashing and session errors, such as the request ending
-// while it waits for a hashing slot. A failed rehash or deletion is
-// returned like any other error, so no session is created, and when
-// storing the session fails, it sets no cookie.
+// Handle logs a user in. First, before reading the body, it counts the
+// attempt against the client's per-IP limit, keyed by httpkit.ClientNetwork,
+// and past the limit returns 429 too_many_requests with Retry-After. Every
+// attempt counts, malformed ones too, because the limit bounds load as much
+// as guessing. It then canonicalizes the JSON email and password and checks
+// only that both are present and not too long (400). An unknown email and a
+// wrong password both return 401 invalid_credentials, and take as long: for
+// an unknown email, the hasher verifies the password against its dummy hash.
+// After a correct password whose stored hash has parameters other than the
+// hasher's, it hashes the password again and stores the new hash before the
+// session starts. If the request carries a session cookie whose value is a
+// token, it deletes that token's session, whoever it belongs to, so a token
+// planted before the login is worthless after it. It then stores a new
+// session, last used now, with the hash of a new token, sets the session
+// cookie carrying the token, and responds 201 with the session in the body
+// and the current session's URL in the Location header. An oversized body
+// (413) or an unsupported Content-Type (415) is returned for the router's
+// error handler to report, as are store, verification, rehashing and session
+// errors, such as the request ending while it waits for a hashing slot. A
+// failed rehash or deletion is returned like any other error, so no session
+// is created, and when storing the session fails, it sets no cookie.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	now := h.now()
+
+	if ok, wait := h.limits.PerIP.Allow(httpkit.ClientNetwork(r), now); !ok {
+		return httpkit.TooManyRequests(wait)
+	}
 
 	var req request
 	if err := h.bind(r, &req); err != nil {
@@ -138,9 +157,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	tok := token.New()
-	// A new session is created and last used now; the times differ once a
-	// used session is extended.
-	now := h.now()
+	// A new session is created and last used now, when the login started;
+	// the times differ once a used session is extended.
 	s, err := h.store.CreateSession(ctx, createSessionParams{
 		UserID:     u.ID,
 		TokenHash:  tok.Hash,

@@ -17,6 +17,8 @@ const (
 	EnvAuthHashConcurrency        = "AUTH_HASH_CONCURRENCY"
 	EnvAuthSessionIdleTimeout     = "AUTH_SESSION_IDLE_TIMEOUT"
 	EnvAuthSessionAbsoluteTimeout = "AUTH_SESSION_ABSOLUTE_TIMEOUT"
+	EnvAuthLoginIPLimitCount      = "AUTH_LOGIN_IP_LIMIT_COUNT"
+	EnvAuthLoginIPLimitPeriod     = "AUTH_LOGIN_IP_LIMIT_PERIOD"
 )
 
 // Values Load uses for optional AUTH_ variables that are unset or empty.
@@ -31,6 +33,10 @@ const (
 	// A session lasts a week unused and a month at most.
 	DefaultAuthSessionIdleTimeout     = 7 * 24 * time.Hour
 	DefaultAuthSessionAbsoluteTimeout = 30 * 24 * time.Hour
+
+	// A client IP may try 10 logins a minute (ADR 0048).
+	DefaultAuthLoginIPLimitCount  = 10
+	DefaultAuthLoginIPLimitPeriod = time.Minute
 )
 
 // DefaultAuthHashConcurrency is the value Load uses for AUTH_HASH_CONCURRENCY
@@ -45,7 +51,10 @@ var DefaultAuthHashConcurrency = runtime.NumCPU()
 // it is at least 1. AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts
 // unused, and AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after
 // its creation, use time.ParseDuration syntax; Load doesn't check that they
-// are positive.
+// are positive. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are allowed per
+// client IP every AUTH_LOGIN_IP_LIMIT_PERIOD (ADR 0048); the count is a
+// decimal integer and the period uses time.ParseDuration syntax, and Load
+// doesn't check that they are positive.
 type AuthVars struct {
 	AuthArgon2Memory           uint32
 	AuthArgon2Iterations       uint32
@@ -55,6 +64,8 @@ type AuthVars struct {
 	AuthHashConcurrency        int
 	AuthSessionIdleTimeout     time.Duration
 	AuthSessionAbsoluteTimeout time.Duration
+	AuthLoginIPLimitCount      int
+	AuthLoginIPLimitPeriod     time.Duration
 }
 
 // loadAuth reads the AUTH_ variables and reports every invalid one, joined
@@ -88,6 +99,12 @@ func loadAuth() (AuthVars, error) {
 	v.AuthSessionAbsoluteTimeout, err = getEnvDuration(EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout)
 	errs = append(errs, err)
 
+	v.AuthLoginIPLimitCount, err = getEnvInt(EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount)
+	errs = append(errs, err)
+
+	v.AuthLoginIPLimitPeriod, err = getEnvDuration(EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod)
+	errs = append(errs, err)
+
 	return v, errors.Join(errs...)
 }
 
@@ -104,5 +121,7 @@ func (v *AuthVars) logAttrs() []slog.Attr {
 		slog.Int(EnvAuthHashConcurrency, v.AuthHashConcurrency),
 		slog.Duration(EnvAuthSessionIdleTimeout, v.AuthSessionIdleTimeout),
 		slog.Duration(EnvAuthSessionAbsoluteTimeout, v.AuthSessionAbsoluteTimeout),
+		slog.Int(EnvAuthLoginIPLimitCount, v.AuthLoginIPLimitCount),
+		slog.Duration(EnvAuthLoginIPLimitPeriod, v.AuthLoginIPLimitPeriod),
 	}
 }

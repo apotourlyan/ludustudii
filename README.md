@@ -289,6 +289,7 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB |
   | `unsupported_media_type` | 415 | Body is not `application/json` |
+  | `too_many_requests` | 429 | A login over a rate limit, with a `Retry-After` header in whole seconds |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
 
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
@@ -524,15 +525,17 @@ required ones.
 | `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
 | `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
 | `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
+| `AUTH_LOGIN_IP_LIMIT_COUNT` | `10` | Login attempts allowed per client IP each `AUTH_LOGIN_IP_LIMIT_PERIOD`, at least 1 |
+| `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
 Changing the `AUTH_ARGON2_` parameters is safe: a hash records the parameters
 it was made with, so existing hashes keep verifying, and each is rehashed
-under the new parameters at its user's next login. The `AUTH_ARGON2_`
-defaults are production values; the devcontainer, the end-to-end tests
-(`frontend/playwright.e2e.config.ts`) and `identitytest.New` set cheap
-hashing. The connection string is logged at startup with its password
+under the new parameters at its user's next login. The `AUTH_ARGON2_` and
+`AUTH_LOGIN_` defaults are production values; the devcontainer, the
+end-to-end tests (`frontend/playwright.e2e.config.ts`) and
+`identitytest.Config` set cheap hashing and generous login limits. The connection string is logged at startup with its password
 redacted.
 
 ## Client app
@@ -1488,10 +1491,13 @@ func TestMain(m *testing.M) {
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
 can't drift apart unnoticed. `identitytest.New(t, db)`
-(`internal/testkit/identitytest`) builds the identity service for tests, with
-cheap hashing and the default session timeouts, and `apitest.New(t, db,
-onError)` (`internal/testkit/apitest`) builds the API surface with every
-service on `db`, so a service's API test never imports another service. They
+(`internal/testkit/identitytest`) builds the identity service for tests from
+`identitytest.Config()`: cheap hashing, the default session timeouts and
+login limits no test reaches. `apitest.New(t, db, onError)`
+(`internal/testkit/apitest`) builds the API surface with every service on
+`db`, so a service's API test never imports another service; the identity
+API tests build their service from a changed `identitytest.Config()`, such as
+one with a low limit, and mount it with `apitest.NewWithIdentity`. They
 are their own packages because the services' store tests import `testkit`. A
 test in `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE

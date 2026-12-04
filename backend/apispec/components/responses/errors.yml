@@ -247,3 +247,20 @@ CrossOriginRequest:
         $ref: '../schemas/errors.yml#/ErrorResponse'
       example:
         code: cross_origin_request
+TooManyRequests:
+  description: |
+    The login is over its limit per client IP, which counts every attempt.
+    Limits slow requests down and clear with time; no account is locked.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+    Retry-After:
+      $ref: '../headers.yml#/RetryAfter'
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/errors.yml#/ErrorResponse'
+      example:
+        code: too_many_requests

@@ -18,7 +18,9 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
+	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
@@ -34,10 +36,21 @@ const cookieName = "__Host-session"
 // identity service, and returns the database too.
 func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return newServerWith(t, identitytest.Config())
+}
+
+// newServerWith is newServer with the identity service built from cfg, such
+// as the test configuration with a low limit.
+func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	db := testkit.NewDB(t)
+	id, err := identity.New(db, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWithIdentity(id, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
@@ -453,6 +466,50 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertTooManyRequests checks that resp is a 429 too_many_requests whose
+// Retry-After is 1 to maxRetry seconds.
+func assertTooManyRequests(t *testing.T, resp testkit.Response, maxRetry int) {
+	t.Helper()
+	assertCode(t, resp, http.StatusTooManyRequests, `{"code":"too_many_requests"}`)
+	retry, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+	if err != nil || retry < 1 || retry > maxRetry {
+		t.Errorf("Retry-After: got %q, want 1 to %d seconds", resp.Header.Get("Retry-After"), maxRetry)
+	}
+	assertNoCookie(t, resp)
+}
+
+// Every login attempt from one address counts against the per-IP limit,
+// whether it succeeded or failed; past it, logins answer 429, even with the
+// right password or a malformed body, while registration isn't limited.
+func TestLogin_IPLimit(t *testing.T) {
+	t.Parallel()
+	cfg := identitytest.Config()
+	cfg.LoginIPLimit = ratelimit.Limit{Count: 2, Per: time.Hour} // a token every 30m
+	srv, _ := newServerWith(t, cfg)
+	u := newAccount(t, srv)
+
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password")), http.StatusUnauthorized)
+
+	for _, tt := range []struct{ name, body string }{
+		{"right password", credentials(u.Email, u.Password)},
+		{"wrong password", credentials(u.Email, "the wrong password")},
+		{"another account", credentials("nobody@example.com", u.Password)},
+		{"malformed body", `{"email":`},
+	} {
+		// A refused attempt takes nothing, so the order doesn't matter.
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertTooManyRequests(t, login(t, srv, tt.body), 30*60)
+		})
+	}
+
+	t.Run("registration", func(t *testing.T) {
+		t.Parallel()
+		newAccount(t, srv)
+	})
 }
 
 func TestLogin_FieldErrors(t *testing.T) {

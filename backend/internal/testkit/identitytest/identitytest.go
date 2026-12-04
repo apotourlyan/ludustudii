@@ -7,9 +7,11 @@ import (
 	"database/sql"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 )
 
@@ -17,17 +19,26 @@ import (
 // to keep tests fast.
 var Argon2 = password.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 
-// New returns the identity service on db with the Argon2 parameters, a
-// hashing slot per CPU so a test never waits for one, and the default
-// session timeouts. It fails the test if the service can't be built.
-func New(t *testing.T, db *sql.DB) *identity.Service {
-	t.Helper()
-	s, err := identity.New(db, identity.Config{
+// Config returns the configuration of the service New builds: the Argon2
+// parameters, a hashing slot per CPU so a test never waits for one, the
+// default session timeouts, and login limits so generous that no test
+// reaches them, since every test logs in from the same address. Tests of a
+// limit set a low one on the returned value.
+func Config() identity.Config {
+	return identity.Config{
 		Argon2:                 Argon2,
 		HashConcurrency:        runtime.NumCPU(),
 		SessionIdleTimeout:     env.DefaultAuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: env.DefaultAuthSessionAbsoluteTimeout,
-	})
+		LoginIPLimit:           ratelimit.Limit{Count: 1_000_000, Per: time.Second},
+	}
+}
+
+// New returns the identity service on db, built from Config. It fails the
+// test if the service can't be built.
+func New(t *testing.T, db *sql.DB) *identity.Service {
+	t.Helper()
+	s, err := identity.New(db, Config())
 	if err != nil {
 		t.Fatal(err)
 	}

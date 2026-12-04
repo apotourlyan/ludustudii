@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 )
 
-// httpErrorHandler sends status errors as supplied and logs unexpected errors
-// before returning a generic 500. HEAD responses omit the body and committed
-// responses are left alone. A request abandoned by its client is logged at
-// debug and gets no response.
+// httpErrorHandler sends status errors as supplied, with their headers, and
+// logs unexpected errors before returning a generic 500. HEAD responses keep
+// the headers but omit the body, and committed responses are left alone. A
+// request abandoned by its client is logged at debug and gets no response.
 func httpErrorHandler(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
 	if httpkit.IsCommitted(w) {
 		return
@@ -31,6 +32,7 @@ func httpErrorHandler(log *slog.Logger, w http.ResponseWriter, r *http.Request, 
 		log.DebugContext(r.Context(), "Request failed", "error", err, "method", r.Method, "path", r.URL.Path)
 	}
 
+	maps.Copy(w.Header(), se.Header)
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(se.Code)
