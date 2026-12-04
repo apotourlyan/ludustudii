@@ -37,29 +37,37 @@ type Runner struct {
 // no other job has, a positive interval and a handler. It reports each
 // broken rule with the job's name, joined when several are.
 func NewRunner(log *slog.Logger, periodic []kitjobs.Periodic) (*Runner, error) {
+	// Validate the runner's own copy, so it runs exactly what passed.
+	periodic = slices.Clone(periodic)
+	if err := validateJobs(periodic); err != nil {
+		return nil, err
+	}
+	return &Runner{log: log, periodic: periodic}, nil
+}
+
+// validateJobs reports each rule a job in periodic breaks, prefixed with the
+// job's name, joined when several are.
+func validateJobs(periodic []kitjobs.Periodic) error {
 	var errs []error
 	seen := make(map[string]bool, len(periodic))
 	for _, p := range periodic {
-		for _, err := range validate(p, seen[p.Name]) {
+		for _, err := range validateJob(p) {
 			errs = append(errs, fmt.Errorf("periodic job %q: %w", p.Name, err))
+		}
+		if seen[p.Name] {
+			errs = append(errs, fmt.Errorf("periodic job %q: name must be unique", p.Name))
 		}
 		seen[p.Name] = true
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return &Runner{log: log, periodic: slices.Clone(periodic)}, nil
+	return errors.Join(errs...)
 }
 
-// validate returns an error for each rule p breaks; duplicate tells whether
-// an earlier job has p's name.
-func validate(p kitjobs.Periodic, duplicate bool) []error {
+// validateJob returns an error for each rule p's own fields break. Whether
+// its name is unique depends on the other jobs, so validateJobs checks that.
+func validateJob(p kitjobs.Periodic) []error {
 	var errs []error
 	if !namePattern.MatchString(p.Name) {
 		errs = append(errs, fmt.Errorf("name must match %s", namePattern))
-	}
-	if duplicate {
-		errs = append(errs, errors.New("name must be unique"))
 	}
 	if p.Interval <= 0 {
 		errs = append(errs, fmt.Errorf("interval must be positive, got %v", p.Interval))
