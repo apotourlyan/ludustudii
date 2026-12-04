@@ -116,8 +116,9 @@ func (k *Keyed) sweep(now time.Time) {
 	k.lastSweep = now
 }
 
-// wait returns how long until b has a whole token after now.
+// wait returns how long until b has a whole token after now. A concurrent
+// call with a later time can leave a whole token, in which case it returns 0.
 func (k *Keyed) wait(b *rate.Limiter, now time.Time) time.Duration {
 	missing := 1 - b.TokensAt(now)
-	return time.Duration(math.Ceil(missing / float64(k.every) * float64(time.Second)))
+	return max(time.Duration(math.Ceil(missing/float64(k.every)*float64(time.Second))), 0)
 }

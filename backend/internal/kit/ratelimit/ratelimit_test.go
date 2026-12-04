@@ -140,6 +140,22 @@ func TestKeyed_WaitFraction(t *testing.T) {
 	}
 }
 
+// A call with a later time can refill the bucket between a refused call's
+// check and its wait; the wait is then 0, not negative.
+func TestKeyed_WaitNotNegative(t *testing.T) {
+	t.Parallel()
+
+	k := newKeyed(t, Limit{Count: 3, Per: 10 * time.Second})
+	for range 3 {
+		k.Allow("a", start)
+	}
+	later := start.Add(10 * time.Second)
+	k.Allow("a", later) // refills to 3 and takes 1, leaving 2 as of later
+	if wait := k.wait(k.bucket("a", start), start); wait != 0 {
+		t.Fatalf("wait: got %v, want 0", wait)
+	}
+}
+
 // A new bucket is full whenever the clock starts, even at the zero time, and
 // refills from its first use.
 func TestKeyed_NewBucketFull(t *testing.T) {
