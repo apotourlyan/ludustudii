@@ -22,6 +22,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
+	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
@@ -30,8 +31,9 @@ import (
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity service from the environment and serves HTTP until the
-// server fails or the process receives SIGINT or SIGTERM (see server.Run).
-// The database is closed before Run returns.
+// server fails or the process receives SIGINT or SIGTERM (see server.Run),
+// running the services' periodic jobs meanwhile. The database is closed
+// before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -101,6 +103,11 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
+	runner, err := jobs.NewRunner(log, id.PeriodicJobs())
+	if err != nil {
+		return fmt.Errorf("create jobs runner: %w", err)
+	}
+
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
 		identity:  id,
@@ -111,6 +118,8 @@ func Run() (err error) {
 	})
 
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
+	// server.Run returns only after its tasks have returned, so the jobs
+	// runner stops before the deferred db.Close runs (ADR 0051).
 	return server.Run(&http.Server{
 		Addr:         net.JoinHostPort("", ev.AppPort),
 		Handler:      handler,
@@ -121,5 +130,6 @@ func Run() (err error) {
 		OnDrain:         readiness.MarkStopping,
 		DrainDelay:      ev.AppShutdownDrainDelay,
 		ShutdownTimeout: ev.AppShutdownTimeout,
+		Tasks:           []func(context.Context){runner.Run},
 	})
 }
