@@ -15,6 +15,7 @@ var authNames = []string{
 	EnvAuthSessionIdleTimeout, EnvAuthSessionAbsoluteTimeout,
 	EnvAuthLoginIPLimitCount, EnvAuthLoginIPLimitPeriod,
 	EnvAuthLoginAccountLimitCount, EnvAuthLoginAccountLimitPeriod,
+	EnvAuthRegisterIPLimitCount, EnvAuthRegisterIPLimitPeriod,
 }
 
 // clearAuth unsets the AUTH_ variables, which the devcontainer sets to cheap
@@ -61,6 +62,7 @@ func TestLoad_AuthDefaults(t *testing.T) {
 	assertSessionTimeouts(t, v, 7*24*time.Hour, 30*24*time.Hour)
 	assertLoginIPLimit(t, v, 10, time.Minute)
 	assertLoginAccountLimit(t, v, 5, 15*time.Minute)
+	assertRegisterIPLimit(t, v, 5, time.Hour)
 }
 
 func assertLoginIPLimit(t *testing.T, v *Vars, count int, period time.Duration) {
@@ -76,6 +78,14 @@ func assertLoginAccountLimit(t *testing.T, v *Vars, count int, period time.Durat
 	if v.AuthLoginAccountLimitCount != count || v.AuthLoginAccountLimitPeriod != period {
 		t.Errorf("login account limit: got %d per %v, want %d per %v",
 			v.AuthLoginAccountLimitCount, v.AuthLoginAccountLimitPeriod, count, period)
+	}
+}
+
+func assertRegisterIPLimit(t *testing.T, v *Vars, count int, period time.Duration) {
+	t.Helper()
+	if v.AuthRegisterIPLimitCount != count || v.AuthRegisterIPLimitPeriod != period {
+		t.Errorf("register IP limit: got %d per %v, want %d per %v",
+			v.AuthRegisterIPLimitCount, v.AuthRegisterIPLimitPeriod, count, period)
 	}
 }
 
@@ -103,6 +113,8 @@ func TestLoad_Auth(t *testing.T) {
 		EnvAuthLoginIPLimitPeriod:      "30s",
 		EnvAuthLoginAccountLimitCount:  "3",
 		EnvAuthLoginAccountLimitPeriod: "-1h",
+		EnvAuthRegisterIPLimitCount:    "50",
+		EnvAuthRegisterIPLimitPeriod:   "1s",
 	} {
 		t.Setenv(name, value)
 	}
@@ -121,6 +133,7 @@ func TestLoad_Auth(t *testing.T) {
 	assertLoginIPLimit(t, v, 0, 30*time.Second)
 	// And a negative period.
 	assertLoginAccountLimit(t, v, 3, -time.Hour)
+	assertRegisterIPLimit(t, v, 50, time.Second)
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
@@ -131,6 +144,7 @@ func TestLoad_Auth(t *testing.T) {
 		EnvAuthSessionIdleTimeout: "1h0m0s", EnvAuthSessionAbsoluteTimeout: "0s",
 		EnvAuthLoginIPLimitCount: "0", EnvAuthLoginIPLimitPeriod: "30s",
 		EnvAuthLoginAccountLimitCount: "3", EnvAuthLoginAccountLimitPeriod: "-1h0m0s",
+		EnvAuthRegisterIPLimitCount: "50", EnvAuthRegisterIPLimitPeriod: "1s",
 	} {
 		if attrs[name] != want {
 			t.Errorf("log attr %s: got %q, want %q", name, attrs[name], want)
@@ -152,6 +166,8 @@ func TestLoad_AuthErrors(t *testing.T) {
 		{EnvAuthLoginIPLimitPeriod, "1", EnvAuthLoginIPLimitPeriod},
 		{EnvAuthLoginAccountLimitCount, "5/15m", EnvAuthLoginAccountLimitCount},
 		{EnvAuthLoginAccountLimitPeriod, "15 minutes", EnvAuthLoginAccountLimitPeriod},
+		{EnvAuthRegisterIPLimitCount, "5/1h", EnvAuthRegisterIPLimitCount},
+		{EnvAuthRegisterIPLimitPeriod, "1 hour", EnvAuthRegisterIPLimitPeriod},
 	} {
 		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
 			setRequired(t)

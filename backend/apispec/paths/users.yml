@@ -12,6 +12,8 @@ users:
       the session the request's cookie carried, if any: that session is
       deleted, whoever it belongs to. A failed registration leaves it alone.
       The response reveals whether an email has an account (taken).
+      Registrations are limited per client IP, and the limit slows down
+      probing for which emails have accounts.
     requestBody:
       $ref: '../components/requestBodies.yml#/RegisterRequest'
     security: []
@@ -43,6 +45,8 @@ users:
         $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '415':
         $ref: '../components/responses/errors.yml#/UnsupportedMediaType'
+      '429':
+        $ref: '../components/responses/errors.yml#/TooManyRequests'
       '500':
         $ref: '../components/responses/errors.yml#/UnexpectedError'
 me:

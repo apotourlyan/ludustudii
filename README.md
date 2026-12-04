@@ -66,7 +66,7 @@ backend/
     │       └── remove/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests
-        └── identitytest/  # the identity service with cheap hashing and generous login limits
+        └── identitytest/  # the identity service with cheap hashing and generous limits
 ```
 
 Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
@@ -552,15 +552,18 @@ required ones.
 | `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |
 | `AUTH_LOGIN_ACCOUNT_LIMIT_COUNT` | `5` | Failed logins allowed per account each `AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD`, at least 1 |
 | `AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD` | `15m` | Period of the per-account limit on failed logins, positive |
+| `AUTH_REGISTER_IP_LIMIT_COUNT` | `5` | Registrations allowed per client IP each `AUTH_REGISTER_IP_LIMIT_PERIOD`, at least 1 |
+| `AUTH_REGISTER_IP_LIMIT_PERIOD` | `1h` | Period of the per-IP registration limit, positive |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
 Changing the `AUTH_ARGON2_` parameters is safe: a hash records the parameters
 it was made with, so existing hashes keep verifying, and each is rehashed
-under the new parameters at its user's next login. The `AUTH_ARGON2_` and
-`AUTH_LOGIN_` defaults are production values; the devcontainer, the
-end-to-end tests (`frontend/playwright.e2e.config.ts`) and
-`identitytest.Config` set cheap hashing and generous login limits. The connection string is logged at startup with its password
+under the new parameters at its user's next login. The `AUTH_ARGON2_`,
+`AUTH_LOGIN_` and `AUTH_REGISTER_` defaults are production values; the
+devcontainer, the end-to-end tests (`frontend/playwright.e2e.config.ts`) and
+`identitytest.Config` set cheap hashing and generous login and registration
+limits. The connection string is logged at startup with its password
 redacted.
 
 ## Client app
@@ -1517,8 +1520,8 @@ Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec
 can't drift apart unnoticed. `identitytest.New(t, db)`
 (`internal/testkit/identitytest`) builds the identity service for tests from
-`identitytest.Config()`: cheap hashing, the default session timeouts and
-login limits no test reaches. `apitest.New(t, db, onError)`
+`identitytest.Config()`: cheap hashing, the default session timeouts, and
+login and registration limits no test reaches. `apitest.New(t, db, onError)`
 (`internal/testkit/apitest`) builds the API surface with every service on
 `db`, so a service's API test never imports another service; the identity
 API tests build their service from a changed `identitytest.Config()`, such as

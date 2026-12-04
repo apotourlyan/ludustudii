@@ -18,12 +18,14 @@ services:
       - APP_PORT=8080
       - DB_CONNECTION=postgres://ludus:ludus@db:5432/ludustudii_db?sslmode=disable
       - DB_TEST_CONNECTION=postgres://tester:tester@db_test:5432/ludustudii_db_test?sslmode=disable
-      # Cheap password hashing and generous login limits for development
-      # (ADRs 0046 and 0048); the defaults are production values.
+      # Cheap password hashing and generous login and registration limits for
+      # development, which registers and logs in from one address (ADRs 0046
+      # and 0048); the defaults are production values.
       - AUTH_ARGON2_MEMORY=64
       - AUTH_ARGON2_ITERATIONS=1
       - AUTH_LOGIN_IP_LIMIT_COUNT=10000
       - AUTH_LOGIN_ACCOUNT_LIMIT_COUNT=10000
+      - AUTH_REGISTER_IP_LIMIT_COUNT=10000
       - CLAUDE_CONFIG_DIR=/root/.claude
       # Where Playwright installs its browser, on a volume so a rebuild keeps it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
