@@ -293,7 +293,7 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB |
   | `unsupported_media_type` | 415 | Body is not `application/json` |
-  | `too_many_requests` | 429 | A login over a rate limit, with a `Retry-After` header in whole seconds |
+  | `too_many_requests` | 429 | A login or registration over a rate limit, with a `Retry-After` header in whole seconds |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
 
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
@@ -362,25 +362,28 @@ Routing). The public routes are:
   deletes the session its request carried, whoever it belongs to. A failure
   to delete fails the login, and a failed login leaves the carried session
   alone.
-- **Logins are limited** per client IP and per account
-  ([ADR 0048](docs/adr/0048-request-limits-for-login-and-registration.md)).
-  The per-IP limit counts every attempt, malformed ones included, and is
-  checked first, before the body is read. The per-account limit counts only
-  failed logins, an unknown email and a wrong password alike, by the
-  canonical email, and is checked before the user is looked up and the
-  password verified: a limited account can't be probed at all, and a user
-  who logs in often is never limited. Past either limit, login answers
-  `429 too_many_requests` with `Retry-After`, the whole seconds until the
-  limit allows another attempt. Limits slow attempts down and clear with
-  time; nothing is locked. They are token buckets (`kit/ratelimit`) held in
-  memory by each instance and lost on restart. The client is the
-  connection's address, as `httpkit.ClientNetwork` keys it: an IPv4 address
-  as it is and an IPv6 address by its /64 network
+- **Logins and registrations are limited**
+  ([ADR 0048](docs/adr/0048-request-limits-for-login-and-registration.md)):
+  both per client IP, and logins also per account. Each per-IP limit counts
+  every attempt, malformed ones included, and is checked first, before the
+  body is read. For registration, a taken email counts too, so the limit
+  slows down bulk sign-ups and probing for which emails have accounts;
+  there is no per-account limit, because there is no account yet. The
+  per-account limit counts only failed logins, an unknown email and a wrong
+  password alike, by the canonical email, and is checked before the user is
+  looked up and the password verified: a limited account can't be probed at
+  all, and a user who logs in often is never limited. Past any limit, the
+  endpoint answers `429 too_many_requests` with `Retry-After`, the whole
+  seconds until the limit allows another attempt. Limits slow attempts down
+  and clear with time; nothing is locked. They are token buckets
+  (`kit/ratelimit`) held in memory by each instance and lost on restart.
+  The client is the connection's address, as `httpkit.ClientNetwork` keys
+  it: an IPv4 address as it is and an IPv6 address by its /64 network
   ([ADR 0052](docs/adr/0052-rate-limits-key-ipv6-clients-by-64-network.md));
-  headers such as `X-Forwarded-For` are ignored. The `AUTH_LOGIN_` variables
-  set the limits (see Configuration). Development and tests, which log in
-  from one address, set generous ones: the devcontainer, the end-to-end
-  tests and `identitytest.Config`. Registration isn't limited yet.
+  headers such as `X-Forwarded-For` are ignored. The `AUTH_LOGIN_` and
+  `AUTH_REGISTER_` variables set the limits (see Configuration). Development
+  and tests, which register and log in from one address, set generous ones:
+  the devcontainer, the end-to-end tests and `identitytest.Config`.
 - **Logging out** (`DELETE /api/sessions/current`) is public. It deletes
   the session the request's cookie carries, whether or not that session is
   still valid, so it also ends one that authentication already treated as
