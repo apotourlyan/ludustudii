@@ -174,6 +174,8 @@ export interface paths {
          *     the session the request's cookie carried, if any: that session is
          *     deleted, whoever it belongs to. A failed registration leaves it alone.
          *     The response reveals whether an email has an account (taken).
+         *     Registrations are limited per client IP, and the limit slows down
+         *     probing for which emails have accounts.
          */
         post: operations["registerUser"];
         delete?: never;
@@ -728,9 +730,9 @@ export interface components {
             };
         };
         /**
-         * @description The login is over a limit: per client IP, which counts every attempt,
-         *     or per account, which counts failed logins. Limits slow requests down
-         *     and clear with time; no account is locked.
+         * @description The request is over a rate limit: per client IP, or for login also per
+         *     account (counting failed logins). Limits slow requests down and clear
+         *     with time; no account is locked.
          */
         TooManyRequests: {
             headers: {
@@ -1270,6 +1272,7 @@ export interface operations {
             403: components["responses"]["CrossOriginRequest"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["UnexpectedError"];
         };
     };

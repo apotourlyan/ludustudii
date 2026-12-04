@@ -20,7 +20,7 @@ import (
 // GET also serves HEAD. Public routes are open to anonymous requests; the
 // others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy)
+	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy, s.registerIPLimit)
 	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy, login.Limits{
 		PerIP:      s.loginIPLimit,
 		PerAccount: s.loginAccountLimit,

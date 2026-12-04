@@ -53,9 +53,28 @@ func (m *mockHasher) Hash(ctx context.Context, password string) (string, error) 
 	return m.hashFn(ctx, password)
 }
 
+// fakeLimiter answers with allow and wait, and records the keys and times
+// it was asked about.
+type fakeLimiter struct {
+	allow bool
+	wait  time.Duration
+	keys  []string
+	times []time.Time
+}
+
+func (f *fakeLimiter) Allow(key string, now time.Time) (bool, time.Duration) {
+	f.keys = append(f.keys, key)
+	f.times = append(f.times, now)
+	if f.allow {
+		return true, 0
+	}
+	return false, f.wait
+}
+
 type mocks struct {
-	store  *mockStore
-	hasher *mockHasher
+	store   *mockStore
+	hasher  *mockHasher
+	ipLimit *fakeLimiter
 }
 
 func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
@@ -66,8 +85,9 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 }
 
 // testHandler returns a Handler on the fixed clock and policy whose binding
-// and validation succeed without effects, and whose store and hasher fail the
-// test unless setup replaces them.
+// and validation succeed without effects, whose IP limit allows every
+// request, and whose store and hasher fail the test unless setup replaces
+// them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
@@ -79,11 +99,13 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 			t.Fatal("unexpected call to hashFn")
 			return "", nil
 		}},
+		ipLimit: &fakeLimiter{allow: true},
 	}
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
 		policy:   testPolicy(t),
+		ipLimit:  m.ipLimit,
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -182,14 +204,63 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
-// The user is stored with a session last used now, expiring by the policy
-// and holding the hash of the token that the session cookie carries.
+// Over the per-IP limit, a registration is refused with 429 and the wait in
+// Retry-After before its body is read: the hasher and store aren't called,
+// even for a body that wouldn't bind or validate.
+func TestHandler_OverIPLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, body string }{
+		{"valid body", `{"email":"user@example.com","password":"correct horse battery staple"}`},
+		{"malformed body", `{"email":`},
+		{"invalid body", `{"email":"","password":""}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, tt.body)
+			var limit *fakeLimiter
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				m.ipLimit.allow, m.ipLimit.wait = false, 6500*time.Millisecond
+				limit = m.ipLimit
+				h.bind, h.validate = bind, validate
+			})
+			err := h.Handle(rec, r)
+			se, ok := errors.AsType[*httpkit.StatusError](err)
+			if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
+				t.Fatalf("returned error: got %#v, want 429 %s", err, erresp.CodeTooManyRequests)
+			}
+			if got := se.Header.Get("Retry-After"); got != "7" {
+				t.Errorf("Retry-After: got %q, want 7", got)
+			}
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+			}
+			if len(limit.times) != 1 || !limit.times[0].Equal(start) {
+				t.Errorf("limit asked at %v, want once at the handler's clock, %v", limit.times, start)
+			}
+		})
+	}
+}
+
+// Under the per-IP limit, the user is stored with a session last used now,
+// the time the limit was asked at, expiring by the policy and holding the
+// hash of the token that the session cookie carries.
 func TestHandler_Success(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, `{}`)
 	var stored []createParams
-	h := testHandler(t, func(_ *Handler, m *mocks) {
+	var limit *fakeLimiter
+	// The clock moves on at every reading, so a second one would show.
+	clock := start
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		h.now = func() time.Time {
+			now := clock
+			clock = clock.Add(time.Second)
+			return now
+		}
+		limit = m.ipLimit
 		succeed(m)
 		create := m.store.createFn
 		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
@@ -209,6 +280,12 @@ func TestHandler_Success(t *testing.T) {
 
 	if len(stored) != 1 {
 		t.Fatalf("creates: got %d, want 1", len(stored))
+	}
+	if len(limit.times) != 1 || !limit.times[0].Equal(start) {
+		t.Fatalf("limit asked at %v, want once at %v", limit.times, start)
+	}
+	if read := clock.Sub(start); read != time.Second {
+		t.Errorf("clock read %d times, want once", read/time.Second)
 	}
 	p := stored[0]
 	policy := testPolicy(t)
@@ -335,14 +412,16 @@ func TestHandler_NoCarriedSession(t *testing.T) {
 	}
 }
 
-// NewHandler wires the real binding, canonicalization and validation, and
-// the policy: the email is stored canonical, the password hashed as typed
-// apart from NFC, and the cookie lasts the policy's absolute timeout.
+// NewHandler wires the IP limit, the real binding, canonicalization and
+// validation, and the policy: the limit takes the client's network, the
+// email is stored canonical, the password hashed as typed apart from NFC,
+// and the cookie lasts the policy's absolute timeout.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
 	var hashed string
 	var stored createParams
+	ipLimit := &fakeLimiter{allow: true}
 	h := NewHandler(
 		&mockStore{createFn: func(_ context.Context, p createParams) (row, error) {
 			stored = p
@@ -353,6 +432,7 @@ func TestHandler_Wiring(t *testing.T) {
 			return "$argon2id$hash", nil
 		}},
 		testPolicy(t),
+		ipLimit,
 	)
 
 	body, _ := json.Marshal(request{
@@ -360,10 +440,14 @@ func TestHandler_Wiring(t *testing.T) {
 		Password: "  Cafe\u0301 au lait, no sugar  ",
 	})
 	r, rec := testContext(t, string(body))
+	r.RemoteAddr = "[2001:db8:1:2::7]:443"
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
 
+	if want := httpkit.ClientNetwork(r); want != "2001:db8:1:2::/64" || len(ipLimit.keys) != 1 || ipLimit.keys[0] != want {
+		t.Errorf("IP limit keys: got %q, want only the client's /64, %q", ipLimit.keys, want)
+	}
 	if want := "  Café au lait, no sugar  "; hashed != want {
 		t.Errorf("hashed password: got %q, want %q", hashed, want)
 	}

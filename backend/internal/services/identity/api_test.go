@@ -512,6 +512,55 @@ func TestLogin_IPLimit(t *testing.T) {
 	})
 }
 
+// newRegisterLimitedServer is newServer with registrations limited to 2 an
+// hour per client IP, a token every 30m.
+func newRegisterLimitedServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	cfg := identitytest.Config()
+	cfg.RegisterIPLimit = ratelimit.Limit{Count: 2, Per: time.Hour}
+	srv, _ := newServerWith(t, cfg)
+	return srv
+}
+
+// Every registration from one address counts against the per-IP limit,
+// whether it succeeded or failed; past it, registrations answer 429, even
+// with a new email or a malformed body, while logins from the address
+// aren't limited by it.
+func TestRegister_IPLimit(t *testing.T) {
+	t.Parallel()
+	srv := newRegisterLimitedServer(t)
+	u := newAccount(t, srv)
+	testkit.AssertStatus(t, register(t, srv, credentials("nope", "short")), http.StatusBadRequest)
+
+	for _, tt := range []struct{ name, body string }{
+		{"new email", credentials("new@example.com", "correct horse battery staple")},
+		{"malformed body", `{"email":`},
+	} {
+		// A refused attempt takes nothing, so the order doesn't matter.
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertTooManyRequests(t, register(t, srv, tt.body), 30*60)
+		})
+	}
+
+	t.Run("login", func(t *testing.T) {
+		t.Parallel()
+		testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	})
+}
+
+// A registration with a taken email counts against the per-IP limit, so
+// probing which emails have accounts runs into it.
+func TestRegister_IPLimitCountsTaken(t *testing.T) {
+	t.Parallel()
+	srv := newRegisterLimitedServer(t)
+	u := newAccount(t, srv)
+
+	resp := register(t, srv, credentials(u.Email, "another long password"))
+	assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
+	assertTooManyRequests(t, register(t, srv, credentials(u.Email, "another long password")), 30*60)
+}
+
 // Only failed logins count against an account's limit, by its canonical
 // email; past it, even the right password answers 429, because the limit is
 // checked before the password, while other accounts are unaffected.

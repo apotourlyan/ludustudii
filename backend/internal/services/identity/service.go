@@ -31,6 +31,7 @@ type Config struct {
 	SessionAbsoluteTimeout time.Duration
 	LoginIPLimit           ratelimit.Limit
 	LoginAccountLimit      ratelimit.Limit
+	RegisterIPLimit        ratelimit.Limit
 }
 
 // Service holds the dependencies the identity endpoints share.
@@ -40,13 +41,15 @@ type Service struct {
 	policy            domain.SessionPolicy
 	loginIPLimit      *ratelimit.Keyed
 	loginAccountLimit *ratelimit.Keyed
+	registerIPLimit   *ratelimit.Keyed
 }
 
 // New builds the service on db from cfg: the password hasher, which hashes
 // with cfg.Argon2 and at most cfg.HashConcurrency at a time, the session
-// policy, and the login limiters (ADR 0048): of attempts per client IP,
-// which applies cfg.LoginIPLimit, and of failed logins per account, which
-// applies cfg.LoginAccountLimit. It reports each part that can't be built,
+// policy, and the limiters (ADR 0048): of login attempts per client IP,
+// which applies cfg.LoginIPLimit, of failed logins per account, which
+// applies cfg.LoginAccountLimit, and of registrations per client IP, which
+// applies cfg.RegisterIPLimit. It reports each part that can't be built,
 // joined when several fail.
 func New(db *sql.DB, cfg Config) (*Service, error) {
 	var errs []error
@@ -66,6 +69,10 @@ func New(db *sql.DB, cfg Config) (*Service, error) {
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create login account limiter: %w", err))
 	}
+	registerIPLimit, err := ratelimit.NewKeyed(cfg.RegisterIPLimit)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("create register IP limiter: %w", err))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -75,5 +82,6 @@ func New(db *sql.DB, cfg Config) (*Service, error) {
 		policy:            policy,
 		loginIPLimit:      loginIPLimit,
 		loginAccountLimit: loginAccountLimit,
+		registerIPLimit:   registerIPLimit,
 	}, nil
 }

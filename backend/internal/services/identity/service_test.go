@@ -25,6 +25,7 @@ func validConfig() Config {
 		SessionAbsoluteTimeout: 2 * time.Hour,
 		LoginIPLimit:           ratelimit.Limit{Count: 10, Per: time.Minute},
 		LoginAccountLimit:      ratelimit.Limit{Count: 5, Per: 15 * time.Minute},
+		RegisterIPLimit:        ratelimit.Limit{Count: 5, Per: time.Hour},
 	}
 }
 
@@ -82,6 +83,12 @@ func TestNew_Errors(t *testing.T) {
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter"},
 		},
 		{
+			name:   "invalid register IP limit",
+			modify: func(c *Config) { c.RegisterIPLimit.Count = -1 },
+			want:   []string{"create register IP limiter: validate limit: count must be at least 1, got -1"},
+			absent: []string{"create password hasher", "create session policy", "create login IP limiter", "create login account limiter"},
+		},
+		{
 			name: "both",
 			modify: func(c *Config) {
 				c.Argon2.Iterations = 0
@@ -99,12 +106,14 @@ func TestNew_Errors(t *testing.T) {
 				c.SessionIdleTimeout = 0
 				c.LoginIPLimit.Per = 0
 				c.LoginAccountLimit.Count = 0
+				c.RegisterIPLimit.Per = -time.Hour
 			},
 			want: []string{
 				"create password hasher: validate argon2id params:",
 				"create session policy: validate idle timeout:",
 				"create login IP limiter: validate limit: period must be positive, got 0s",
 				"create login account limiter: validate limit: count must be at least 1, got 0",
+				"create register IP limiter: validate limit: period must be positive, got -1h0m0s",
 			},
 		},
 	}

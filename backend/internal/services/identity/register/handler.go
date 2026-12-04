@@ -32,45 +32,62 @@ type hasher interface {
 	Hash(ctx context.Context, password string) (string, error)
 }
 
+type limiter interface {
+	Allow(key string, now time.Time) (bool, time.Duration)
+}
+
 // Handler serves the POST /api/users endpoint.
 type Handler struct {
 	store    creator
 	hasher   hasher
 	policy   domain.SessionPolicy
+	ipLimit  limiter
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
 }
 
 // NewHandler returns a Handler that stores users and their first sessions
-// in s, hashes passwords with h, and expires sessions by p on the system
-// clock.
-func NewHandler(s creator, h hasher, p domain.SessionPolicy) *Handler {
+// in s, hashes passwords with h, expires sessions by p and limits
+// registrations per client IP by ipLimit, on the system clock.
+func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
+		ipLimit:  ipLimit,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
 	}
 }
 
-// Handle registers a user and logs it in: it canonicalizes and validates the
-// JSON email and password (400 for invalid ones, including an email that has
-// an account), and stores the user with its password hash and a new session,
-// last used now, with the hash of a new token. If the request carries a
-// session cookie whose value is a token, the store deletes that token's
-// session, whoever it belongs to, so a token planted before the registration
-// is worthless after it. Only once all of this is stored does it set the
-// session cookie carrying the new token, and respond 201 with the user in
-// the body and the current user's URL in the Location header. An oversized
-// body (413) or an unsupported Content-Type (415) is returned for the
-// router's error handler to report, as are hashing and store errors, such as
-// the request ending while it waits for a hashing slot. A taken email or a
-// store error sets no cookie and leaves the carried session alone.
+// Handle registers a user and logs it in. First, before reading the body, it
+// counts the attempt against the client's per-IP limit, keyed by
+// httpkit.ClientNetwork, and past the limit returns 429 too_many_requests
+// with Retry-After (ADR 0048). Every attempt counts, malformed ones and taken
+// emails too, so probing which emails have accounts can't avoid the limit.
+//
+// It canonicalizes and validates the JSON email and password (400 for
+// invalid ones, including an email that has an account), and stores the user
+// with its password hash and a new session, last used now, with the hash of
+// a new token. If the request carries a session cookie whose value is a
+// token, the store deletes that token's session, whoever it belongs to, so a
+// token planted before the registration is worthless after it. Only once all
+// of this is stored does it set the session cookie carrying the new token,
+// and respond 201 with the user in the body and the current user's URL in
+// the Location header. An oversized body (413) or an unsupported
+// Content-Type (415) is returned for the router's error handler to report,
+// as are hashing and store errors, such as the request ending while it waits
+// for a hashing slot. A taken email or a store error sets no cookie and
+// leaves the carried session alone.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	now := h.now()
+
+	if ok, wait := h.ipLimit.Allow(httpkit.ClientNetwork(r), now); !ok {
+		return httpkit.TooManyRequests(wait)
+	}
 
 	var req request
 	if err := h.bind(r, &req); err != nil {
@@ -89,9 +106,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	tok := token.New()
-	// A new session is created and last used now; the times differ once a
-	// used session is extended.
-	now := h.now()
+	// A new session is created and last used now, when the registration
+	// started; the times differ once a used session is extended.
 	data, err := h.store.Create(ctx, createParams{
 		Email:            req.Email,
 		PasswordHash:     hash,

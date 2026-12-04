@@ -21,6 +21,8 @@ const (
 	EnvAuthLoginIPLimitPeriod      = "AUTH_LOGIN_IP_LIMIT_PERIOD"
 	EnvAuthLoginAccountLimitCount  = "AUTH_LOGIN_ACCOUNT_LIMIT_COUNT"
 	EnvAuthLoginAccountLimitPeriod = "AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD"
+	EnvAuthRegisterIPLimitCount    = "AUTH_REGISTER_IP_LIMIT_COUNT"
+	EnvAuthRegisterIPLimitPeriod   = "AUTH_REGISTER_IP_LIMIT_PERIOD"
 )
 
 // Values Load uses for optional AUTH_ variables that are unset or empty.
@@ -36,12 +38,14 @@ const (
 	DefaultAuthSessionIdleTimeout     = 7 * 24 * time.Hour
 	DefaultAuthSessionAbsoluteTimeout = 30 * 24 * time.Hour
 
-	// A client IP may try 10 logins a minute, and an account may fail 5
-	// logins every 15 minutes (ADR 0048).
+	// A client IP may try 10 logins a minute and 5 registrations an hour,
+	// and an account may fail 5 logins every 15 minutes (ADR 0048).
 	DefaultAuthLoginIPLimitCount       = 10
 	DefaultAuthLoginIPLimitPeriod      = time.Minute
 	DefaultAuthLoginAccountLimitCount  = 5
 	DefaultAuthLoginAccountLimitPeriod = 15 * time.Minute
+	DefaultAuthRegisterIPLimitCount    = 5
+	DefaultAuthRegisterIPLimitPeriod   = time.Hour
 )
 
 // DefaultAuthHashConcurrency is the value Load uses for AUTH_HASH_CONCURRENCY
@@ -59,9 +63,10 @@ var DefaultAuthHashConcurrency = runtime.NumCPU()
 // are positive. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are allowed per
 // client IP every AUTH_LOGIN_IP_LIMIT_PERIOD, and
 // AUTH_LOGIN_ACCOUNT_LIMIT_COUNT failed logins per account every
-// AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD (ADR 0048); the counts are decimal
-// integers and the periods use time.ParseDuration syntax, and Load doesn't
-// check that they are positive.
+// AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD, and AUTH_REGISTER_IP_LIMIT_COUNT
+// registrations per client IP every AUTH_REGISTER_IP_LIMIT_PERIOD (ADR
+// 0048); the counts are decimal integers and the periods use
+// time.ParseDuration syntax, and Load doesn't check that they are positive.
 type AuthVars struct {
 	AuthArgon2Memory            uint32
 	AuthArgon2Iterations        uint32
@@ -75,6 +80,8 @@ type AuthVars struct {
 	AuthLoginIPLimitPeriod      time.Duration
 	AuthLoginAccountLimitCount  int
 	AuthLoginAccountLimitPeriod time.Duration
+	AuthRegisterIPLimitCount    int
+	AuthRegisterIPLimitPeriod   time.Duration
 }
 
 // loadAuth reads the AUTH_ variables and reports every invalid one, joined
@@ -120,6 +127,12 @@ func loadAuth() (AuthVars, error) {
 	v.AuthLoginAccountLimitPeriod, err = getEnvDuration(EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod)
 	errs = append(errs, err)
 
+	v.AuthRegisterIPLimitCount, err = getEnvInt(EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount)
+	errs = append(errs, err)
+
+	v.AuthRegisterIPLimitPeriod, err = getEnvDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
+	errs = append(errs, err)
+
 	return v, errors.Join(errs...)
 }
 
@@ -140,5 +153,7 @@ func (v *AuthVars) logAttrs() []slog.Attr {
 		slog.Duration(EnvAuthLoginIPLimitPeriod, v.AuthLoginIPLimitPeriod),
 		slog.Int(EnvAuthLoginAccountLimitCount, v.AuthLoginAccountLimitCount),
 		slog.Duration(EnvAuthLoginAccountLimitPeriod, v.AuthLoginAccountLimitPeriod),
+		slog.Int(EnvAuthRegisterIPLimitCount, v.AuthRegisterIPLimitCount),
+		slog.Duration(EnvAuthRegisterIPLimitPeriod, v.AuthRegisterIPLimitPeriod),
 	}
 }
