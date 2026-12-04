@@ -90,3 +90,4 @@ Records in force. Superseded records are kept as history in
 | [0048](0048-request-limits-for-login-and-registration.md) | Request limits for login and registration | Accepted | back-end, security, api |
 | [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | Email addresses checked against RFC 5322 syntax | Accepted | back-end, api |
 | [0050](0050-client-disconnects-are-not-errors.md) | Client disconnects are not errors | Accepted | back-end, observability |
+| [0051](0051-background-and-scheduled-jobs.md) | Background and scheduled jobs | Accepted | back-end, architecture, database |
