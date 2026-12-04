@@ -10,16 +10,20 @@ info:
 
     Sessions are carried in the __Host-session cookie (HttpOnly, Secure,
     SameSite=Lax, Path=/), which registration (POST /api/users) and login
-    (POST /api/sessions) set. The token never appears in a response body.
-    Every operation requires a valid session unless it declares
-    security: [], and answers 401 with code unauthenticated without one; a
-    failed login answers 401 with code invalid_credentials. Neither sends
-    WWW-Authenticate, since cookie sessions have no registered scheme. The
-    open operations are registration (POST /api/users), login
-    (POST /api/sessions), the probes (/livez and /readyz) and, for now,
-    every learning card operation: the cards stay open until they have an
-    owner. Unknown paths and methods answer 404 and 405 whether or not the
-    request carries a session.
+    (POST /api/sessions) set and logout (DELETE /api/sessions/current)
+    expires. The token never appears in a response body. Every operation
+    requires a valid session, and answers 401 with code unauthenticated
+    without one, unless it is open: it declares security: [], or
+    security: [{}, {sessionCookie: []}] when it uses a session if one is
+    present but doesn't need it. A failed login answers 401 with code
+    invalid_credentials. Neither sends WWW-Authenticate, since cookie
+    sessions have no registered scheme. The open operations are
+    registration (POST /api/users), login (POST /api/sessions), logout
+    (DELETE /api/sessions/current), which uses the session when one is
+    present, the probes (/livez and /readyz) and, for now, every learning
+    card operation: the cards stay open until they have an owner. Unknown
+    paths and methods answer 404 and 405 whether or not the request
+    carries a session.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
@@ -53,7 +57,7 @@ security:
   - sessionCookie: []
 tags:
   - name: Identity
-    description: Register, log in, and read the current user.
+    description: Register, log in and out, and read the current user.
   - name: Learning cards
     description: Create, read, replace, and delete learning cards.
   - name: Operations
@@ -69,6 +73,8 @@ paths:
     $ref: './paths/users.yml#/me'
   /api/sessions:
     $ref: './paths/sessions.yml#/sessions'
+  /api/sessions/current:
+    $ref: './paths/sessions.yml#/current'
   /api/library/cards:
     $ref: './paths/lcards.yml'
   /api/library/cards/{id}:
@@ -80,8 +86,8 @@ components:
       in: cookie
       name: __Host-session
       description: |
-        The session token that registration and login set. The browser sends
-        it; script can't read it.
+        The session token that registration and login set and logout
+        expires. The browser sends it; script can't read it.
   parameters:
     CardId:
       $ref: './components/parameters.yml#/CardId'
@@ -100,6 +106,8 @@ components:
       $ref: './components/headers.yml#/RequestId'
     SetSessionCookie:
       $ref: './components/headers.yml#/SetSessionCookie'
+    ExpireSessionCookie:
+      $ref: './components/headers.yml#/ExpireSessionCookie'
   requestBodies:
     LearningCardInput:
       $ref: './components/requestBodies.yml#/LearningCardInput'

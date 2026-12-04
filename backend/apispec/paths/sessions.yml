@@ -1,4 +1,4 @@
-# One path item so far: /api/sessions (sessions).
+# Two path items: /api/sessions (sessions) and /api/sessions/current (current).
 sessions:
   parameters:
     - $ref: '../components/parameters.yml#/RequestId'
@@ -45,5 +45,37 @@ sessions:
         $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '415':
         $ref: '../components/responses/errors.yml#/UnsupportedMediaType'
+      '500':
+        $ref: '../components/responses/errors.yml#/UnexpectedError'
+current:
+  parameters:
+    - $ref: '../components/parameters.yml#/RequestId'
+  delete:
+    tags: [Identity]
+    operationId: deleteCurrentSession
+    summary: Log out
+    description: |
+      Deletes the session the request's cookie carries, whether or not it is
+      still valid, and expires the session cookie. Succeeds without a
+      session too: the session is optional, so the operation never answers
+      401. A failed deletion answers 500 and leaves the cookie alone, so the
+      client can retry.
+    security:
+      - {}
+      - sessionCookie: []
+    responses:
+      '204':
+        description: Logged out. No response body.
+        headers:
+          X-Request-Id:
+            $ref: '../components/headers.yml#/RequestId'
+          Cache-Control:
+            $ref: '../components/headers.yml#/CacheControlNoStore'
+          Set-Cookie:
+            $ref: '../components/headers.yml#/ExpireSessionCookie'
+      '403':
+        $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+      '413':
+        $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '500':
         $ref: '../components/responses/errors.yml#/UnexpectedError'

@@ -66,15 +66,31 @@ func (p SessionPolicy) NeedsTouch(lastSeenAt, now time.Time) bool {
 }
 
 // SessionCookie returns the session cookie carrying value, a token's Value.
-// It is the one place the cookie's attributes are set, so every endpoint
-// that sets the cookie sets the same one. Max-Age is p's absolute timeout:
-// no session outlives it, and the server decides earlier expiry.
+// Together with ExpiredSessionCookie, it is the one place the cookie's
+// attributes are set, so every endpoint that sets or expires the cookie uses
+// the same ones. Max-Age is p's absolute timeout: no session outlives it, and
+// the server decides earlier expiry.
 func SessionCookie(value string, p SessionPolicy) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   int(p.absoluteTimeout / time.Second),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+// ExpiredSessionCookie returns the session cookie with SessionCookie's name
+// and attributes, an empty value and a negative MaxAge, which Go sends as
+// Max-Age=0, so the browser deletes the cookie.
+func ExpiredSessionCookie() *http.Cookie {
+	return &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,

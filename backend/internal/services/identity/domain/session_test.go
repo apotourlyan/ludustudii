@@ -126,6 +126,28 @@ func TestSessionCookie(t *testing.T) {
 	}
 }
 
+// The expired cookie is the session cookie with an empty value and
+// Max-Age=0, so a browser deletes the cookie that SessionCookie set.
+func TestExpiredSessionCookie(t *testing.T) {
+	t.Parallel()
+
+	c := ExpiredSessionCookie()
+	const wantString = "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	if c.String() != wantString {
+		t.Errorf("cookie: got %q, want %q", c.String(), wantString)
+	}
+
+	// Apart from the value and Max-Age, it has SessionCookie's attributes.
+	set := SessionCookie("token", SessionPolicy{idleTimeout: time.Minute, absoluteTimeout: 90 * time.Minute})
+	set.Value, set.MaxAge = "", -1
+	if c.String() != set.String() {
+		t.Errorf("cookie: got %q, want SessionCookie's attributes %q", c.String(), set.String())
+	}
+	if err := c.Valid(); err != nil {
+		t.Errorf("cookie: %v", err)
+	}
+}
+
 // SessionToken finds the token in the session cookie, with its hash, and
 // SessionTokenHash finds that hash.
 func TestSessionToken(t *testing.T) {
