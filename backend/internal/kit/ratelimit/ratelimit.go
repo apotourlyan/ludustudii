@@ -69,6 +69,22 @@ func (k *Keyed) Allow(key string, now time.Time) (bool, time.Duration) {
 	return false, k.wait(b, now)
 }
 
+// Check reports whether key's bucket has a token at now, without taking it.
+// When it hasn't, it returns how long until it has. Use it with Take to
+// count only some events, such as failures, but refuse before any.
+func (k *Keyed) Check(key string, now time.Time) (bool, time.Duration) {
+	b := k.bucket(key, now)
+	if b.TokensAt(now) >= 1 {
+		return true, 0
+	}
+	return false, k.wait(b, now)
+}
+
+// Take takes a token from key's bucket at now, if it has one.
+func (k *Keyed) Take(key string, now time.Time) {
+	k.bucket(key, now).AllowN(now, 1)
+}
+
 // Len returns the number of keys with a bucket.
 func (k *Keyed) Len() int {
 	k.mu.Lock()

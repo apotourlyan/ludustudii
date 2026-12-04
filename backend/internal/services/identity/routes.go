@@ -21,7 +21,10 @@ import (
 // others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy)
-	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy, login.Limits{PerIP: s.loginIPLimit})
+	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy, login.Limits{
+		PerIP:      s.loginIPLimit,
+		PerAccount: s.loginAccountLimit,
+	})
 	lo := logout.NewHandler(logout.NewStore(s.db))
 	m := me.NewHandler(me.NewStore(s.db))
 

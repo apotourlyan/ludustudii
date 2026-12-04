@@ -158,6 +158,39 @@ func TestKeyed_NewBucketFull(t *testing.T) {
 	}
 }
 
+// Check never takes a token, and Take takes one only while there is one.
+func TestKeyed_CheckAndTake(t *testing.T) {
+	t.Parallel()
+
+	k := newKeyed(t, Limit{Count: 2, Per: 10 * time.Minute}) // a token every 5m
+	for range 5 {
+		if ok, _ := k.Check("a", start); !ok {
+			t.Fatal("check took a token")
+		}
+	}
+	k.Take("a", start)
+	if ok, _ := k.Check("a", start); !ok {
+		t.Fatal("refused with a token left")
+	}
+	k.Take("a", start)
+	ok, wait := k.Check("a", start)
+	if ok || wait != 5*time.Minute {
+		t.Fatalf("after two takes: got %v, %v; want false, 5m", ok, wait)
+	}
+	// Taking from an empty bucket doesn't push the refill back.
+	k.Take("a", start)
+	if ok, _ := k.Check("a", start.Add(5*time.Minute)); !ok {
+		t.Fatal("refused once a token refilled")
+	}
+	// Check and Take share Allow's bucket.
+	if ok, _ := k.Allow("a", start.Add(5*time.Minute)); !ok {
+		t.Fatal("Allow refused the refilled token")
+	}
+	if ok, _ := k.Check("a", start.Add(5*time.Minute)); ok {
+		t.Fatal("Check allowed after Allow took the last token")
+	}
+}
+
 func TestKeyed_EvictsFullBuckets(t *testing.T) {
 	t.Parallel()
 
@@ -217,7 +250,9 @@ func TestKeyed_Concurrent(t *testing.T) {
 					allowed++
 					mu.Unlock()
 				}
-				k.Allow(fmt.Sprintf("own-%d", i), now)
+				own := fmt.Sprintf("own-%d", i)
+				k.Check(own, now)
+				k.Take(own, now)
 			}
 		})
 	}

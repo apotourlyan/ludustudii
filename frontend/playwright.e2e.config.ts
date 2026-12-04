@@ -37,6 +37,7 @@ export default defineConfig(baseConfig("e2e"), {
       AUTH_ARGON2_MEMORY: "64",
       AUTH_ARGON2_ITERATIONS: "1",
       AUTH_LOGIN_IP_LIMIT_COUNT: "100000",
+      AUTH_LOGIN_ACCOUNT_LIMIT_COUNT: "100000",
     },
     // The server logs to stdout. At LOG_LEVEL=error, the expected 404s stay
     // quiet and only failures, 5xx responses among them, show in the output.

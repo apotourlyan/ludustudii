@@ -49,9 +49,15 @@ type limiter interface {
 	Allow(key string, now time.Time) (bool, time.Duration)
 }
 
+type failureLimiter interface {
+	Check(key string, now time.Time) (bool, time.Duration)
+	Take(key string, now time.Time)
+}
+
 // Limits are the login limits (ADR 0048).
 type Limits struct {
-	PerIP limiter // login attempts per client IP
+	PerIP      limiter        // login attempts per client IP
+	PerAccount failureLimiter // failed logins per account (canonical email)
 }
 
 // Handler serves the POST /api/sessions endpoint.
@@ -86,22 +92,30 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits) *Handler {
 // and past the limit returns 429 too_many_requests with Retry-After. Every
 // attempt counts, malformed ones too, because the limit bounds load as much
 // as guessing. It then canonicalizes the JSON email and password and checks
-// only that both are present and not too long (400). An unknown email and a
-// wrong password both return 401 invalid_credentials, and take as long: for
-// an unknown email, the hasher verifies the password against its dummy hash.
-// After a correct password whose stored hash has parameters other than the
-// hasher's, it hashes the password again and stores the new hash before the
-// session starts. If the request carries a session cookie whose value is a
-// token, it deletes that token's session, whoever it belongs to, so a token
-// planted before the login is worthless after it. It then stores a new
-// session, last used now, with the hash of a new token, sets the session
-// cookie carrying the token, and responds 201 with the session in the body
-// and the current session's URL in the Location header. An oversized body
-// (413) or an unsupported Content-Type (415) is returned for the router's
-// error handler to report, as are store, verification, rehashing and session
-// errors, such as the request ending while it waits for a hashing slot. A
-// failed rehash or deletion is returned like any other error, so no session
-// is created, and when storing the session fails, it sets no cookie.
+// only that both are present and not too long (400). Before looking the user
+// up, it checks the account's limit on failed logins, keyed by the canonical
+// email, and past the limit returns 429 too_many_requests with Retry-After:
+// checked before the password, a limited account can't be probed at all. An
+// unknown email and a wrong password both return 401 invalid_credentials,
+// and take as long: for an unknown email, the hasher verifies the password
+// against its dummy hash. Both take a token from the account's limit, so it
+// doesn't tell them apart either, while a success takes none, so a user who
+// logs in often isn't limited. Check and Take aren't atomic, so concurrent
+// attempts can slightly exceed the account's limit; the per-IP limit and the
+// cap on concurrent hashes bound that, and it's accepted. After a correct
+// password whose stored hash has parameters other than the hasher's, it
+// hashes the password again and stores the new hash before the session
+// starts. If the request carries a session cookie whose value is a token, it
+// deletes that token's session, whoever it belongs to, so a token planted
+// before the login is worthless after it. It then stores a new session, last
+// used now, with the hash of a new token, sets the session cookie carrying
+// the token, and responds 201 with the session in the body and the current
+// session's URL in the Location header. An oversized body (413) or an
+// unsupported Content-Type (415) is returned for the router's error handler
+// to report, as are store, verification, rehashing and session errors, such
+// as the request ending while it waits for a hashing slot. A failed rehash
+// or deletion is returned like any other error, so no session is created,
+// and when storing the session fails, it sets no cookie.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	now := h.now()
@@ -121,11 +135,16 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
+	if ok, wait := h.limits.PerAccount.Check(req.Email, now); !ok {
+		return httpkit.TooManyRequests(wait)
+	}
+
 	u, err := h.store.FindUser(ctx, req.Email)
 	if errors.Is(err, kit.ErrNotFound) {
 		if err := h.hasher.VerifyDummy(ctx, req.Password); err != nil {
 			return err
 		}
+		h.limits.PerAccount.Take(req.Email, now)
 		return httpkit.ErrInvalidCredentials
 	}
 	if err != nil {
@@ -137,6 +156,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !ok {
+		h.limits.PerAccount.Take(req.Email, now)
 		return httpkit.ErrInvalidCredentials
 	}
 

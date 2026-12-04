@@ -166,7 +166,8 @@ Unauthenticated:
 InvalidCredentials:
   description: |
     The email has no account or the password is wrong; the response doesn't
-    say which. No WWW-Authenticate header is sent.
+    say which. Either counts as a failed login against the email's limit.
+    No WWW-Authenticate header is sent.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
@@ -249,8 +250,9 @@ CrossOriginRequest:
         code: cross_origin_request
 TooManyRequests:
   description: |
-    The login is over its limit per client IP, which counts every attempt.
-    Limits slow requests down and clear with time; no account is locked.
+    The login is over a limit: per client IP, which counts every attempt,
+    or per account, which counts failed logins. Limits slow requests down
+    and clear with time; no account is locked.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'

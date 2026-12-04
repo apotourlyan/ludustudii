@@ -23,6 +23,7 @@ services:
       - AUTH_ARGON2_MEMORY=64
       - AUTH_ARGON2_ITERATIONS=1
       - AUTH_LOGIN_IP_LIMIT_COUNT=10000
+      - AUTH_LOGIN_ACCOUNT_LIMIT_COUNT=10000
       - CLAUDE_CONFIG_DIR=/root/.claude
       # Where Playwright installs its browser, on a volume so a rebuild keeps it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

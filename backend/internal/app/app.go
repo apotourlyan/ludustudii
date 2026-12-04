@@ -100,6 +100,7 @@ func Run() (err error) {
 		SessionIdleTimeout:     ev.AuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: ev.AuthSessionAbsoluteTimeout,
 		LoginIPLimit:           ratelimit.Limit{Count: ev.AuthLoginIPLimitCount, Per: ev.AuthLoginIPLimitPeriod},
+		LoginAccountLimit:      ratelimit.Limit{Count: ev.AuthLoginAccountLimitCount, Per: ev.AuthLoginAccountLimitPeriod},
 	})
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)

@@ -334,7 +334,7 @@
             }
           }
         },
-        "description": "The email has no account or the password is wrong; the response doesn't\nsay which. No WWW-Authenticate header is sent.\n",
+        "description": "The email has no account or the password is wrong; the response doesn't\nsay which. Either counts as a failed login against the email's limit.\nNo WWW-Authenticate header is sent.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -604,7 +604,7 @@
             }
           }
         },
-        "description": "The login is over its limit per client IP, which counts every attempt.\nLimits slow requests down and clear with time; no account is locked.\n",
+        "description": "The login is over a limit: per client IP, which counts every attempt,\nor per account, which counts failed logins. Limits slow requests down\nand clear with time; no account is locked.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -1310,7 +1310,7 @@
         }
       ],
       "post": {
-        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session, replacing the one the request's\ncookie carried, if any: that session is deleted, whoever it belongs\nto. A failed login leaves it alone. An unknown email and a wrong\npassword get the same 401 invalid_credentials. Every attempt counts\nagainst a limit per client IP, checked before anything else: past\nit, login answers 429 too_many_requests with Retry-After.\n",
+        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session, replacing the one the request's\ncookie carried, if any: that session is deleted, whoever it belongs\nto. A failed login leaves it alone. An unknown email and a wrong\npassword get the same 401 invalid_credentials. Every attempt counts\nagainst a limit per client IP, checked before anything else, and\nevery failed login against a limit per account (the canonical email),\nchecked before the password: past either, login answers 429\ntoo_many_requests with Retry-After, even for the right password.\n",
         "operationId": "createSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/LoginRequest"

@@ -104,8 +104,10 @@ export interface paths {
          *     cookie carried, if any: that session is deleted, whoever it belongs
          *     to. A failed login leaves it alone. An unknown email and a wrong
          *     password get the same 401 invalid_credentials. Every attempt counts
-         *     against a limit per client IP, checked before anything else: past
-         *     it, login answers 429 too_many_requests with Retry-After.
+         *     against a limit per client IP, checked before anything else, and
+         *     every failed login against a limit per account (the canonical email),
+         *     checked before the password: past either, login answers 429
+         *     too_many_requests with Retry-After, even for the right password.
          */
         post: operations["createSession"];
         delete?: never;
@@ -573,7 +575,8 @@ export interface components {
         };
         /**
          * @description The email has no account or the password is wrong; the response doesn't
-         *     say which. No WWW-Authenticate header is sent.
+         *     say which. Either counts as a failed login against the email's limit.
+         *     No WWW-Authenticate header is sent.
          */
         InvalidCredentials: {
             headers: {
@@ -725,8 +728,9 @@ export interface components {
             };
         };
         /**
-         * @description The login is over its limit per client IP, which counts every attempt.
-         *     Limits slow requests down and clear with time; no account is locked.
+         * @description The login is over a limit: per client IP, which counts every attempt,
+         *     or per account, which counts failed logins. Limits slow requests down
+         *     and clear with time; no account is locked.
          */
         TooManyRequests: {
             headers: {

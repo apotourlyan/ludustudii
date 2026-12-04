@@ -25,12 +25,14 @@ var Argon2 = password.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLeng
 // reaches them, since every test logs in from the same address. Tests of a
 // limit set a low one on the returned value.
 func Config() identity.Config {
+	generous := ratelimit.Limit{Count: 1_000_000, Per: time.Second}
 	return identity.Config{
 		Argon2:                 Argon2,
 		HashConcurrency:        runtime.NumCPU(),
 		SessionIdleTimeout:     env.DefaultAuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: env.DefaultAuthSessionAbsoluteTimeout,
-		LoginIPLimit:           ratelimit.Limit{Count: 1_000_000, Per: time.Second},
+		LoginIPLimit:           generous,
+		LoginAccountLimit:      generous,
 	}
 }
 

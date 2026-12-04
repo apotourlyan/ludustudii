@@ -527,6 +527,8 @@ required ones.
 | `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `AUTH_LOGIN_IP_LIMIT_COUNT` | `10` | Login attempts allowed per client IP each `AUTH_LOGIN_IP_LIMIT_PERIOD`, at least 1 |
 | `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |
+| `AUTH_LOGIN_ACCOUNT_LIMIT_COUNT` | `5` | Failed logins allowed per account each `AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD`, at least 1 |
+| `AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD` | `15m` | Period of the per-account limit on failed logins, positive |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.

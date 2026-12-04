@@ -120,10 +120,35 @@ func (f *fakeLimiter) Allow(key string, now time.Time) (bool, time.Duration) {
 	return false, f.wait
 }
 
+// fakeFailureLimiter answers Check with allow and wait, and records the keys
+// and times it was asked about and the tokens taken from it.
+type fakeFailureLimiter struct {
+	allow   bool
+	wait    time.Duration
+	checked []string
+	taken   []string
+	times   []time.Time
+}
+
+func (f *fakeFailureLimiter) Check(key string, now time.Time) (bool, time.Duration) {
+	f.checked = append(f.checked, key)
+	f.times = append(f.times, now)
+	if f.allow {
+		return true, 0
+	}
+	return false, f.wait
+}
+
+func (f *fakeFailureLimiter) Take(key string, now time.Time) {
+	f.taken = append(f.taken, key)
+	f.times = append(f.times, now)
+}
+
 type mocks struct {
-	store   *mockStore
-	hasher  *mockHasher
-	ipLimit *fakeLimiter
+	store        *mockStore
+	hasher       *mockHasher
+	ipLimit      *fakeLimiter
+	accountLimit *fakeFailureLimiter
 }
 
 func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
@@ -175,13 +200,14 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				return false
 			},
 		},
-		ipLimit: &fakeLimiter{allow: true},
+		ipLimit:      &fakeLimiter{allow: true},
+		accountLimit: &fakeFailureLimiter{allow: true},
 	}
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
-		limits:   Limits{PerIP: m.ipLimit},
+		limits:   Limits{PerIP: m.ipLimit, PerAccount: m.accountLimit},
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -335,6 +361,84 @@ func TestHandler_OverIPLimit(t *testing.T) {
 	}
 }
 
+// Over the account's limit on failed logins, a login is refused with 429
+// and the wait in Retry-After before the user is looked up or any password
+// hashed: testHandler's default store and hasher would fail the test.
+func TestHandler_OverAccountLimit(t *testing.T) {
+	t.Parallel()
+
+	r, rec := testContext(t, `{}`)
+	var limit *fakeFailureLimiter
+	h := testHandler(t, func(h *Handler, m *mocks) {
+		m.accountLimit.allow, m.accountLimit.wait = false, 15*time.Minute
+		limit = m.accountLimit
+		h.bind = func(_ *http.Request, i any) error {
+			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
+			return nil
+		}
+	})
+	err := h.Handle(rec, r)
+	se, ok := errors.AsType[*httpkit.StatusError](err)
+	if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
+		t.Fatalf("returned error: got %#v, want 429 %s", err, erresp.CodeTooManyRequests)
+	}
+	if got := se.Header.Get("Retry-After"); got != "900" {
+		t.Errorf("Retry-After: got %q, want 900", got)
+	}
+	if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+		t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+	}
+	if len(limit.checked) != 1 || limit.checked[0] != "user@example.com" || !limit.times[0].Equal(start) {
+		t.Errorf("checked %q at %v, want user@example.com once at %v", limit.checked, limit.times, start)
+	}
+	if len(limit.taken) != 0 {
+		t.Errorf("a refused login took %q", limit.taken)
+	}
+}
+
+// An unknown email and a wrong password each take a token from the account's
+// limit, after checking it, at the handler's clock.
+func TestHandler_FailureTakesToken(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		setup func(*mocks)
+	}{
+		{"unknown email", unknown},
+		{"wrong password", func(m *mocks) {
+			succeed(m)
+			m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return false, nil }
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, `{}`)
+			var limit *fakeFailureLimiter
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				tt.setup(m)
+				limit = m.accountLimit
+				h.bind = func(_ *http.Request, i any) error {
+					*i.(*request) = request{Email: "user@example.com", Password: "the wrong password"}
+					return nil
+				}
+			})
+			if err := h.Handle(rec, r); err != httpkit.ErrInvalidCredentials { //nolint:errorlint // The error must be the sentinel itself.
+				t.Fatalf("returned error: got %v, want httpkit.ErrInvalidCredentials", err)
+			}
+			if len(limit.checked) != 1 || len(limit.taken) != 1 || limit.taken[0] != "user@example.com" {
+				t.Errorf("checked %q, took %q; want user@example.com once each", limit.checked, limit.taken)
+			}
+			for _, at := range limit.times {
+				if !at.Equal(start) {
+					t.Errorf("account limit asked at %v, want the handler's clock, %v", at, start)
+				}
+			}
+		})
+	}
+}
+
 // An unknown email and a wrong password return the very same error, so the
 // response doesn't say which.
 func TestHandler_SameFailure(t *testing.T) {
@@ -409,9 +513,10 @@ func TestHandler_Success(t *testing.T) {
 	var verified string
 	var stored []createSessionParams
 	var limit *fakeLimiter
+	var accountLimit *fakeFailureLimiter
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
-		limit = m.ipLimit
+		limit, accountLimit = m.ipLimit, m.accountLimit
 		h.bind = func(_ *http.Request, i any) error {
 			*i.(*request) = request{Email: "user@example.com", Password: "correct horse battery staple"}
 			return nil
@@ -446,6 +551,9 @@ func TestHandler_Success(t *testing.T) {
 	}
 	if len(limit.times) != 1 || !limit.times[0].Equal(start) {
 		t.Errorf("limit asked at %v, want once at the handler's clock, %v", limit.times, start)
+	}
+	if len(accountLimit.checked) != 1 || len(accountLimit.taken) != 0 {
+		t.Errorf("account limit checked %q, took %q; want one check and no token", accountLimit.checked, accountLimit.taken)
 	}
 	if want := "correct horse battery staple against " + storedHash; verified != want {
 		t.Errorf("verified %q, want %q", verified, want)
@@ -838,14 +946,17 @@ func TestHandler_VerifyError(t *testing.T) {
 }
 
 // NewHandler wires the limits and the real binding, canonicalization and
-// validation: the per-IP limit takes the client's network, the lookup takes
-// the canonical email, and for an unknown email the hasher verifies the
-// password as typed apart from NFC against its dummy hash.
+// validation: the per-IP limit takes the client's network, the account's
+// limit and the lookup take the canonical email, so mixed case and
+// surrounding spaces count against one account, and for an unknown email the
+// hasher verifies the password as typed apart from NFC against its dummy
+// hash.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
 	var found, verified string
 	ipLimit := &fakeLimiter{allow: true}
+	accountLimit := &fakeFailureLimiter{allow: true}
 	h := NewHandler(
 		&mockStore{findFn: func(_ context.Context, email string) (findUserResult, error) {
 			found = email
@@ -856,7 +967,7 @@ func TestHandler_Wiring(t *testing.T) {
 			return nil
 		}},
 		defaultPolicy(t),
-		Limits{PerIP: ipLimit},
+		Limits{PerIP: ipLimit, PerAccount: accountLimit},
 	)
 
 	body, _ := json.Marshal(request{
@@ -871,8 +982,12 @@ func TestHandler_Wiring(t *testing.T) {
 	if want := httpkit.ClientNetwork(r); want != "2001:db8:1:2::/64" || len(ipLimit.keys) != 1 || ipLimit.keys[0] != want {
 		t.Errorf("IP limit keys: got %q, want only the client's /64, %q", ipLimit.keys, want)
 	}
-	if want := "rené@example.com"; found != want {
-		t.Errorf("lookup: got %q, want %q", found, want)
+	const email = "rené@example.com"
+	if len(accountLimit.checked) != 1 || accountLimit.checked[0] != email || len(accountLimit.taken) != 1 || accountLimit.taken[0] != email {
+		t.Errorf("account limit checked %q, took %q; want %q once each", accountLimit.checked, accountLimit.taken, email)
+	}
+	if found != email {
+		t.Errorf("lookup: got %q, want %q", found, email)
 	}
 	if want := "  Café au lait  "; verified != want {
 		t.Errorf("verified password: got %q, want %q", verified, want)

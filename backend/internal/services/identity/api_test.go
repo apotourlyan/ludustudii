@@ -512,6 +512,35 @@ func TestLogin_IPLimit(t *testing.T) {
 	})
 }
 
+// Only failed logins count against an account's limit, by its canonical
+// email; past it, even the right password answers 429, because the limit is
+// checked before the password, while other accounts are unaffected.
+func TestLogin_AccountLimit(t *testing.T) {
+	t.Parallel()
+	cfg := identitytest.Config()
+	cfg.LoginAccountLimit = ratelimit.Limit{Count: 2, Per: 15 * time.Minute} // a token every 7m30s
+	srv, _ := newServerWith(t, cfg)
+	u := newAccount(t, srv)
+	other := newAccount(t, srv)
+
+	// Successful logins never reach the limit.
+	for range 3 {
+		testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	}
+	// Failures count against the canonical email, however it is written.
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password")), http.StatusUnauthorized)
+	testkit.AssertStatus(t, login(t, srv, credentials(" "+strings.ToUpper(u.Email)+" ", "the wrong password")), http.StatusUnauthorized)
+	assertTooManyRequests(t, login(t, srv, credentials(u.Email, u.Password)), 450)
+
+	testkit.AssertStatus(t, login(t, srv, credentials(other.Email, other.Password)), http.StatusCreated)
+
+	// An unknown email counts as an account of its own.
+	for range 2 {
+		testkit.AssertStatus(t, login(t, srv, credentials("nobody@example.com", u.Password)), http.StatusUnauthorized)
+	}
+	assertTooManyRequests(t, login(t, srv, credentials("nobody@example.com", u.Password)), 450)
+}
+
 func TestLogin_FieldErrors(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
