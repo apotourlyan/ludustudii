@@ -342,6 +342,46 @@ func TestRunner_Run_Cancel(t *testing.T) {
 	})
 }
 
+// The runner keeps its own copy of the jobs: changing the caller's slice
+// after NewRunner doesn't change what Run runs, so it runs only what passed
+// validation.
+func TestRunner_Run_OwnCopy(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var declared, replaced atomic.Int32
+		periodic := []kitjobs.Periodic{{
+			Name: jobName, Interval: time.Hour,
+			Handle: func(context.Context) error { declared.Add(1); return nil },
+		}}
+		r, err := NewRunner(slog.New(&recorder{}), periodic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		periodic[0] = kitjobs.Periodic{
+			Name: "test.replaced", Interval: time.Minute,
+			Handle: func(context.Context) error { replaced.Add(1); return nil },
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			r.Run(ctx)
+			close(done)
+		}()
+		time.Sleep(time.Hour + time.Minute)
+		synctest.Wait()
+		cancel()
+		<-done
+
+		if n := declared.Load(); n != 2 {
+			t.Errorf("declared job runs: got %d, want 2", n)
+		}
+		if n := replaced.Load(); n != 0 {
+			t.Errorf("replaced job runs: got %d, want 0", n)
+		}
+	})
+}
+
 // Without jobs, Run still returns only once its context is cancelled.
 func TestRunner_Run_NoJobs(t *testing.T) {
 	t.Parallel()
