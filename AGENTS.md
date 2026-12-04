@@ -9,8 +9,9 @@ backend source paths and `PKG` values below are relative to `backend/`.
 
 ## Definition of done
 
-- Make sure `make check` passes before finishing. It needs `DB_TEST_CONNECTION` (set in the
-  devcontainer).
+- Every commit must pass `make check`. Verify it once, before pushing, with
+  `git rebase -x 'make check' origin/main` (see "Commits"). `make check` needs
+  `DB_TEST_CONNECTION` (set in the devcontainer).
 - CI runs `make check` on every push and pull request (`.github/workflows/ci.yml`).
   A failing CI run means the change isn't done.
 - While iterating, use focused tests, for example:
@@ -39,6 +40,38 @@ backend source paths and `PKG` values below are relative to `backend/`.
 - Commits are authored by the maintainer only. Don't add `Co-authored-by`
   trailers, "Generated with" lines, or any other agent attribution to commit
   messages, pull request text, issues or issue comments.
+
+## Commits
+
+A pull request is reviewed commit by commit, so split it into commits a
+reader can follow in order, one feature at a time.
+
+- **One feature per commit.** An endpoint is a commit; each behavior added
+  to it afterwards (a limit, a side effect, a new rule) is the next one.
+- **Shared code arrives with its first use.** A kit package, a helper, an
+  error code, a middleware or a `testkit` helper goes in the first commit
+  that uses it, with only what that commit needs. Never add code that
+  nothing in the same commit uses.
+- **A feature's commit is complete**: its code, its tests, its spec changes
+  with the regenerated bundle and client types, its configuration and the
+  dev and test values for it, and its lint rules.
+- **Separate commits for what reads on its own**: ADRs first, a migration
+  just before the commit that uses it, README and AGENTS.md last, and
+  mechanical changes (formatting, a dependency update not tied to a
+  feature).
+- **Subjects use the pull request title format**: `type: summary`, with a
+  type from "Git workflow" and the same rules, such as a lowercase start and
+  no trailing period. The body, when there is one, says why.
+- **Every commit passes `make check`.** Verify it once, before pushing, with
+  `git rebase -x 'make check' origin/main`, which runs `make check` on every
+  commit. Don't also run `make check` after each commit while working; use
+  focused tests for that (see "Definition of done").
+- **No fixup commits before review.** Fold a fix into the commit it belongs
+  to while the branch is still yours. Once the pull request is open, fixes
+  requested in review go on as new commits (see "Git workflow").
+- **Keep commits readable in one sitting.** When one grows past a few
+  hundred lines of non-test code, look for a feature boundary to split it
+  at.
 
 ## Issues
 
