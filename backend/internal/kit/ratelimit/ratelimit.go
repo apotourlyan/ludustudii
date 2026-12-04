@@ -101,9 +101,6 @@ func (k *Keyed) bucket(key string, now time.Time) *rate.Limiter {
 	b, ok := k.buckets[key]
 	if !ok {
 		b = rate.NewLimiter(k.every, k.limit.Count)
-		// A new bucket is full as of now, not as of the zero time, so a
-		// clock that starts anywhere behaves the same.
-		b.SetLimitAt(now, k.every)
 		k.buckets[key] = b
 	}
 	return b
