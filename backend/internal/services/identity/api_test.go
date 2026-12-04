@@ -18,7 +18,9 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
+	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
@@ -34,10 +36,21 @@ const cookieName = "__Host-session"
 // identity service, and returns the database too.
 func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return newServerWith(t, identitytest.Config())
+}
+
+// newServerWith is newServer with the identity service built from cfg, such
+// as the test configuration with a low limit.
+func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	db := testkit.NewDB(t)
+	id, err := identity.New(db, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWithIdentity(id, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
@@ -453,6 +466,79 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertTooManyRequests checks that resp is a 429 too_many_requests whose
+// Retry-After is 1 to maxRetry seconds.
+func assertTooManyRequests(t *testing.T, resp testkit.Response, maxRetry int) {
+	t.Helper()
+	assertCode(t, resp, http.StatusTooManyRequests, `{"code":"too_many_requests"}`)
+	retry, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+	if err != nil || retry < 1 || retry > maxRetry {
+		t.Errorf("Retry-After: got %q, want 1 to %d seconds", resp.Header.Get("Retry-After"), maxRetry)
+	}
+	assertNoCookie(t, resp)
+}
+
+// Every login attempt from one address counts against the per-IP limit,
+// whether it succeeded or failed; past it, logins answer 429, even with the
+// right password or a malformed body, while registration isn't limited.
+func TestLogin_IPLimit(t *testing.T) {
+	t.Parallel()
+	cfg := identitytest.Config()
+	cfg.LoginIPLimit = ratelimit.Limit{Count: 2, Per: time.Hour} // a token every 30m
+	srv, _ := newServerWith(t, cfg)
+	u := newAccount(t, srv)
+
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password")), http.StatusUnauthorized)
+
+	for _, tt := range []struct{ name, body string }{
+		{"right password", credentials(u.Email, u.Password)},
+		{"wrong password", credentials(u.Email, "the wrong password")},
+		{"another account", credentials("nobody@example.com", u.Password)},
+		{"malformed body", `{"email":`},
+	} {
+		// A refused attempt takes nothing, so the order doesn't matter.
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertTooManyRequests(t, login(t, srv, tt.body), 30*60)
+		})
+	}
+
+	t.Run("registration", func(t *testing.T) {
+		t.Parallel()
+		newAccount(t, srv)
+	})
+}
+
+// Only failed logins count against an account's limit, by its canonical
+// email; past it, even the right password answers 429, because the limit is
+// checked before the password, while other accounts are unaffected.
+func TestLogin_AccountLimit(t *testing.T) {
+	t.Parallel()
+	cfg := identitytest.Config()
+	cfg.LoginAccountLimit = ratelimit.Limit{Count: 2, Per: 15 * time.Minute} // a token every 7m30s
+	srv, _ := newServerWith(t, cfg)
+	u := newAccount(t, srv)
+	other := newAccount(t, srv)
+
+	// Successful logins never reach the limit.
+	for range 3 {
+		testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
+	}
+	// Failures count against the canonical email, however it is written.
+	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password")), http.StatusUnauthorized)
+	testkit.AssertStatus(t, login(t, srv, credentials(" "+strings.ToUpper(u.Email)+" ", "the wrong password")), http.StatusUnauthorized)
+	assertTooManyRequests(t, login(t, srv, credentials(u.Email, u.Password)), 450)
+
+	testkit.AssertStatus(t, login(t, srv, credentials(other.Email, other.Password)), http.StatusCreated)
+
+	// An unknown email counts as an account of its own.
+	for range 2 {
+		testkit.AssertStatus(t, login(t, srv, credentials("nobody@example.com", u.Password)), http.StatusUnauthorized)
+	}
+	assertTooManyRequests(t, login(t, srv, credentials("nobody@example.com", u.Password)), 450)
 }
 
 func TestLogin_FieldErrors(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 )
@@ -38,5 +39,33 @@ func TestRequestErrorsRetainCause(t *testing.T) {
 				t.Fatalf("error: %#v, want %d %s", typed, tt.status, tt.code)
 			}
 		})
+	}
+}
+
+// TooManyRequests sends the wait in Retry-After as whole seconds, rounded up
+// and at least 1.
+func TestTooManyRequests(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		retryAfter time.Duration
+		want       string
+	}{
+		{0, "1"},
+		{-time.Second, "1"},
+		{time.Millisecond, "1"},
+		{time.Second, "1"},
+		{time.Second + time.Nanosecond, "2"},
+		{3333 * time.Millisecond, "4"},
+		{15 * time.Minute, "900"},
+	} {
+		err := TooManyRequests(tt.retryAfter)
+		se, ok := errors.AsType[*StatusError](err)
+		if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
+			t.Fatalf("%v: got %#v", tt.retryAfter, err)
+		}
+		if got := se.Header.Values("Retry-After"); len(got) != 1 || got[0] != tt.want {
+			t.Errorf("%v: Retry-After %q, want %q", tt.retryAfter, got, tt.want)
+		}
 	}
 }

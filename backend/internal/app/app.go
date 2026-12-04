@@ -24,6 +24,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 )
@@ -98,6 +99,14 @@ func Run() (err error) {
 		HashConcurrency:        ev.AuthHashConcurrency,
 		SessionIdleTimeout:     ev.AuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: ev.AuthSessionAbsoluteTimeout,
+		LoginIPLimit: ratelimit.Limit{
+			Count: ev.AuthLoginIPLimitCount,
+			Per:   ev.AuthLoginIPLimitPeriod,
+		},
+		LoginAccountLimit: ratelimit.Limit{
+			Count: ev.AuthLoginAccountLimitCount,
+			Per:   ev.AuthLoginAccountLimitPeriod,
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)

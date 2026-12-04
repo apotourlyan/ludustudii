@@ -11,7 +11,11 @@ sessions:
       Every login creates a new session, replacing the one the request's
       cookie carried, if any: that session is deleted, whoever it belongs
       to. A failed login leaves it alone. An unknown email and a wrong
-      password get the same 401 invalid_credentials.
+      password get the same 401 invalid_credentials. Every attempt counts
+      against a limit per client IP, checked before anything else, and
+      every failed login against a limit per account (the canonical email),
+      checked before the password: past either, login answers 429
+      too_many_requests with Retry-After, even for the right password.
     requestBody:
       $ref: '../components/requestBodies.yml#/LoginRequest'
     security: []
@@ -45,6 +49,8 @@ sessions:
         $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '415':
         $ref: '../components/responses/errors.yml#/UnsupportedMediaType'
+      '429':
+        $ref: '../components/responses/errors.yml#/TooManyRequests'
       '500':
         $ref: '../components/responses/errors.yml#/UnexpectedError'
 current:

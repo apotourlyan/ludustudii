@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
+	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
@@ -28,18 +29,25 @@ type Config struct {
 	HashConcurrency        int
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
+	LoginIPLimit           ratelimit.Limit
+	LoginAccountLimit      ratelimit.Limit
 }
 
 // Service holds the dependencies the identity endpoints share.
 type Service struct {
-	db     *sql.DB
-	hasher *password.Hasher
-	policy domain.SessionPolicy
+	db                *sql.DB
+	hasher            *password.Hasher
+	policy            domain.SessionPolicy
+	loginIPLimit      *ratelimit.Keyed
+	loginAccountLimit *ratelimit.Keyed
 }
 
 // New builds the service on db from cfg: the password hasher, which hashes
-// with cfg.Argon2 and at most cfg.HashConcurrency at a time, and the session
-// policy. It reports each part that can't be built, joined when both fail.
+// with cfg.Argon2 and at most cfg.HashConcurrency at a time, the session
+// policy, and the login limiters (ADR 0048): of attempts per client IP,
+// which applies cfg.LoginIPLimit, and of failed logins per account, which
+// applies cfg.LoginAccountLimit. It reports each part that can't be built,
+// joined when several fail.
 func New(db *sql.DB, cfg Config) (*Service, error) {
 	var errs []error
 	hasher, err := password.NewHasher(cfg.Argon2, cfg.HashConcurrency)
@@ -50,8 +58,22 @@ func New(db *sql.DB, cfg Config) (*Service, error) {
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create session policy: %w", err))
 	}
+	loginIPLimit, err := ratelimit.NewKeyed(cfg.LoginIPLimit)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("create login IP limiter: %w", err))
+	}
+	loginAccountLimit, err := ratelimit.NewKeyed(cfg.LoginAccountLimit)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("create login account limiter: %w", err))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Service{db: db, hasher: hasher, policy: policy}, nil
+	return &Service{
+		db:                db,
+		hasher:            hasher,
+		policy:            policy,
+		loginIPLimit:      loginIPLimit,
+		loginAccountLimit: loginAccountLimit,
+	}, nil
 }

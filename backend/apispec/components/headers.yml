@@ -37,3 +37,10 @@ CacheControlNoStoreOptional:
   schema:
     type: string
     enum: [no-store]
+RetryAfter:
+  description: Whole seconds, rounded up and at least 1, until the limit allows another request.
+  required: true
+  schema:
+    type: integer
+    minimum: 1
+    example: 42

@@ -13,6 +13,8 @@ var authNames = []string{
 	EnvAuthArgon2Memory, EnvAuthArgon2Iterations, EnvAuthArgon2Parallelism,
 	EnvAuthArgon2SaltLength, EnvAuthArgon2KeyLength, EnvAuthHashConcurrency,
 	EnvAuthSessionIdleTimeout, EnvAuthSessionAbsoluteTimeout,
+	EnvAuthLoginIPLimitCount, EnvAuthLoginIPLimitPeriod,
+	EnvAuthLoginAccountLimitCount, EnvAuthLoginAccountLimitPeriod,
 }
 
 // clearAuth unsets the AUTH_ variables, which the devcontainer sets to cheap
@@ -57,6 +59,24 @@ func TestLoad_AuthDefaults(t *testing.T) {
 		t.Errorf("hash concurrency: got %d, want %d", got, want)
 	}
 	assertSessionTimeouts(t, v, 7*24*time.Hour, 30*24*time.Hour)
+	assertLoginIPLimit(t, v, 10, time.Minute)
+	assertLoginAccountLimit(t, v, 5, 15*time.Minute)
+}
+
+func assertLoginIPLimit(t *testing.T, v *Vars, count int, period time.Duration) {
+	t.Helper()
+	if v.AuthLoginIPLimitCount != count || v.AuthLoginIPLimitPeriod != period {
+		t.Errorf("login IP limit: got %d per %v, want %d per %v",
+			v.AuthLoginIPLimitCount, v.AuthLoginIPLimitPeriod, count, period)
+	}
+}
+
+func assertLoginAccountLimit(t *testing.T, v *Vars, count int, period time.Duration) {
+	t.Helper()
+	if v.AuthLoginAccountLimitCount != count || v.AuthLoginAccountLimitPeriod != period {
+		t.Errorf("login account limit: got %d per %v, want %d per %v",
+			v.AuthLoginAccountLimitCount, v.AuthLoginAccountLimitPeriod, count, period)
+	}
 }
 
 func assertSessionTimeouts(t *testing.T, v *Vars, idle, absolute time.Duration) {
@@ -71,14 +91,18 @@ func TestLoad_Auth(t *testing.T) {
 	setRequired(t)
 	clearAuth(t)
 	for name, value := range map[string]string{
-		EnvAuthArgon2Memory:           "64",
-		EnvAuthArgon2Iterations:       "1",
-		EnvAuthArgon2Parallelism:      "2",
-		EnvAuthArgon2SaltLength:       "32",
-		EnvAuthArgon2KeyLength:        "64",
-		EnvAuthHashConcurrency:        "3",
-		EnvAuthSessionIdleTimeout:     "1h",
-		EnvAuthSessionAbsoluteTimeout: "0s",
+		EnvAuthArgon2Memory:            "64",
+		EnvAuthArgon2Iterations:        "1",
+		EnvAuthArgon2Parallelism:       "2",
+		EnvAuthArgon2SaltLength:        "32",
+		EnvAuthArgon2KeyLength:         "64",
+		EnvAuthHashConcurrency:         "3",
+		EnvAuthSessionIdleTimeout:      "1h",
+		EnvAuthSessionAbsoluteTimeout:  "0s",
+		EnvAuthLoginIPLimitCount:       "0",
+		EnvAuthLoginIPLimitPeriod:      "30s",
+		EnvAuthLoginAccountLimitCount:  "3",
+		EnvAuthLoginAccountLimitPeriod: "-1h",
 	} {
 		t.Setenv(name, value)
 	}
@@ -93,6 +117,10 @@ func TestLoad_Auth(t *testing.T) {
 	}
 	// A zero timeout loads: domain.NewSessionPolicy rejects it at startup.
 	assertSessionTimeouts(t, v, time.Hour, 0)
+	// So does a zero count: ratelimit.NewKeyed rejects it at startup.
+	assertLoginIPLimit(t, v, 0, 30*time.Second)
+	// And a negative period.
+	assertLoginAccountLimit(t, v, 3, -time.Hour)
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
@@ -101,6 +129,8 @@ func TestLoad_Auth(t *testing.T) {
 	for name, want := range map[string]string{
 		EnvAuthArgon2Memory: "64", EnvAuthArgon2KeyLength: "64", EnvAuthHashConcurrency: "3",
 		EnvAuthSessionIdleTimeout: "1h0m0s", EnvAuthSessionAbsoluteTimeout: "0s",
+		EnvAuthLoginIPLimitCount: "0", EnvAuthLoginIPLimitPeriod: "30s",
+		EnvAuthLoginAccountLimitCount: "3", EnvAuthLoginAccountLimitPeriod: "-1h0m0s",
 	} {
 		if attrs[name] != want {
 			t.Errorf("log attr %s: got %q, want %q", name, attrs[name], want)
@@ -117,6 +147,11 @@ func TestLoad_AuthErrors(t *testing.T) {
 		{EnvAuthHashConcurrency, "many", EnvAuthHashConcurrency},
 		{EnvAuthSessionIdleTimeout, "7d", EnvAuthSessionIdleTimeout},
 		{EnvAuthSessionAbsoluteTimeout, "30", EnvAuthSessionAbsoluteTimeout},
+		{EnvAuthLoginIPLimitCount, "ten", EnvAuthLoginIPLimitCount},
+		{EnvAuthLoginIPLimitCount, "1.5", EnvAuthLoginIPLimitCount},
+		{EnvAuthLoginIPLimitPeriod, "1", EnvAuthLoginIPLimitPeriod},
+		{EnvAuthLoginAccountLimitCount, "5/15m", EnvAuthLoginAccountLimitCount},
+		{EnvAuthLoginAccountLimitPeriod, "15 minutes", EnvAuthLoginAccountLimitPeriod},
 	} {
 		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
 			setRequired(t)

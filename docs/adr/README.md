@@ -87,7 +87,8 @@ Records in force. Superseded records are kept as history in
 | [0045](0045-ui-text-inline-in-sentence-case.md) | UI text inline, in sentence case | Accepted | front-end, ux |
 | [0046](0046-accounts-and-passwords.md) | Accounts and passwords | Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | back-end, security, api |
 | [0047](0047-cookie-sessions-and-cross-site-request-protection.md) | Cookie sessions and cross-site request protection | Accepted | back-end, security, api |
-| [0048](0048-request-limits-for-login-and-registration.md) | Request limits for login and registration | Accepted | back-end, security, api |
+| [0048](0048-request-limits-for-login-and-registration.md) | Request limits for login and registration | Accepted, Amended by [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | back-end, security, api |
 | [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | Email addresses checked against RFC 5322 syntax | Accepted | back-end, api |
 | [0050](0050-client-disconnects-are-not-errors.md) | Client disconnects are not errors | Accepted | back-end, observability |
 | [0051](0051-background-and-scheduled-jobs.md) | Background and scheduled jobs | Accepted | back-end, architecture, database |
+| [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | Rate limits key IPv6 clients by their /64 network | Accepted | back-end, security, api |
