@@ -44,7 +44,8 @@ backend/
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
     │                      # httpkit, password (argon2id), token (opaque bearer tokens),
     │                      # authn (the authenticated user in a request's context, Require),
-    │                      # jobs (the contract for declaring jobs, ADR 0051)
+    │                      # jobs (the contract for declaring jobs, ADR 0051),
+    │                      # ratelimit (token buckets per key, ADR 0048)
     ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
@@ -65,7 +66,7 @@ backend/
     │       └── remove/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests
-        └── identitytest/  # the identity service with cheap hashing
+        └── identitytest/  # the identity service with cheap hashing and generous login limits
 ```
 
 Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
@@ -85,7 +86,8 @@ by `depguard`:
   ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
 - A service must not import another service, including from its tests
   ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
-- Only `kit/password` imports `golang.org/x/crypto`.
+- Only `kit/password` imports `golang.org/x/crypto`, and only `kit/ratelimit`
+  imports `golang.org/x/time`.
 - `app/router` and `app/server` must not import the rest of `app`, `services`,
   any surface (`health`, `spa`, `apidocs`) or `rdb`, including from their tests.
 - The surfaces (`app/api`, `health`, `spa`, `apidocs`) must not import the rest
@@ -193,8 +195,10 @@ before routing, such as a `413` for a declared body over the limit.
 Handlers return failures to the app's central error handler, which writes the
 shared JSON error shape. `httpkit` request errors retain their causes and named
 responses; `kit.ErrNotFound` maps to 404.
-Status errors carry their own status and response body and are logged at debug
-level. A `context.Canceled` from a request whose client went away is logged at
+Status errors carry their own status and response body, and any response
+headers in `StatusError.Header`, which the error handler sends, for HEAD too:
+`httpkit.TooManyRequests(wait)` is a `429` with `Retry-After`. They are logged
+at debug level. A `context.Canceled` from a request whose client went away is logged at
 debug level with no response written, and the request log records it as `499`
 (see Logs). All other errors, including server-side timeouts, are logged at
 error level and returned as a generic 500.
@@ -358,6 +362,25 @@ Routing). The public routes are:
   deletes the session its request carried, whoever it belongs to. A failure
   to delete fails the login, and a failed login leaves the carried session
   alone.
+- **Logins are limited** per client IP and per account
+  ([ADR 0048](docs/adr/0048-request-limits-for-login-and-registration.md)).
+  The per-IP limit counts every attempt, malformed ones included, and is
+  checked first, before the body is read. The per-account limit counts only
+  failed logins, an unknown email and a wrong password alike, by the
+  canonical email, and is checked before the user is looked up and the
+  password verified: a limited account can't be probed at all, and a user
+  who logs in often is never limited. Past either limit, login answers
+  `429 too_many_requests` with `Retry-After`, the whole seconds until the
+  limit allows another attempt. Limits slow attempts down and clear with
+  time; nothing is locked. They are token buckets (`kit/ratelimit`) held in
+  memory by each instance and lost on restart. The client is the
+  connection's address, as `httpkit.ClientNetwork` keys it: an IPv4 address
+  as it is and an IPv6 address by its /64 network
+  ([ADR 0052](docs/adr/0052-rate-limits-key-ipv6-clients-by-64-network.md));
+  headers such as `X-Forwarded-For` are ignored. The `AUTH_LOGIN_` variables
+  set the limits (see Configuration). Development and tests, which log in
+  from one address, set generous ones: the devcontainer, the end-to-end
+  tests and `identitytest.Config`. Registration isn't limited yet.
 - **Logging out** (`DELETE /api/sessions/current`) is public. It deletes
   the session the request's cookie carries, whether or not that session is
   still valid, so it also ends one that authentication already treated as
