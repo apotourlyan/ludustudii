@@ -156,6 +156,14 @@ Every service package has two files besides its subpackages; `identity` and
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
+A service that has jobs declares them in a third file, `jobs.go`, next to
+`routes.go`: only `func (s *Service) PeriodicJobs() []jobs.Periodic`
+(`kit/jobs`), with the job list in its doc comment. Each job's handler lives
+in a slice like an endpoint's, with its own `handler.go` and `store.go`, and
+`internal/app` passes the jobs to `jobs.NewRunner` (`internal/jobs`), which
+runs them. Services never import `internal/jobs`
+([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
+
 `app.Run` builds each service, mapping env values into its `Config`, and
 passes the built services to `api.New` in `internal/app/api/api.go`, which
 only calls their `RegisterRoutes`. A new service adds a parameter there and a
@@ -189,6 +197,10 @@ Surfaces and startup).
   default). INSERT sets both explicitly to `now()`. Every UPDATE sets
   `updated_at = now()`. Never use `time.Now()` for row timestamps, and never
   write `created_at` after insert.
+- Job handlers are idempotent: delivery is at least once, so a job can run
+  more than once, or on several instances at once
+  ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)). Say why in
+  the handler's doc comment.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`

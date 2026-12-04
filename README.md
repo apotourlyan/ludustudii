@@ -39,19 +39,23 @@ backend/
     ├── app/               # composition root: config, logger, DB; composes the surfaces (handler.go)
     │   ├── api/           # API surface: every service under /api
     │   ├── router/        # shared HTTP front: root mux, middleware chain, central error handler
-    │   └── server/        # process lifecycle: serve, drain, graceful shutdown
+    │   └── server/        # process lifecycle: serve, drain, graceful shutdown, background tasks
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
     │                      # httpkit, password (argon2id), token (opaque bearer tokens),
-    │                      # authn (the authenticated user in a request's context, Require)
+    │                      # authn (the authenticated user in a request's context, Require),
+    │                      # jobs (the contract for declaring jobs, ADR 0051)
+    ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
+    │   │   │              # or job; routes.go registers the routes, jobs.go declares the jobs
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
     │   │   ├── login/     # handler.go + store.go
     │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
     │   │   ├── me/        # handler.go + store.go: reads the current user
-    │   │   └── authenticate/ # handler.go + store.go: resolves the session cookie
+    │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
+    │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │       ├── domain/    # shared rules, limits and constants
     │       ├── create/    # handler.go + store.go
@@ -74,8 +78,11 @@ endpoints share live in the service's `domain`, its only shared package, and
 code with no service knowledge lives in `kit`. Package boundaries are enforced
 by `depguard`:
 
-- `kit` must not import `infra`, `services` or `app`.
+- `kit` must not import `infra`, `services`, `app` or `jobs`.
 - `services` must not import `infra` or `app`.
+- `services` must not import `jobs`, except from their tests, and `jobs` must
+  not import `services`
+  ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
 - A service must not import another service, including from its tests
   ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
 - Only `kit/password` imports `golang.org/x/crypto`.
@@ -114,7 +121,12 @@ database. The API surface takes the built services and only calls their
 service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
 and `server.Run` owns the process lifecycle: serving, draining and graceful
-shutdown. Tests compose only the surfaces they need. Service API tests mount
+shutdown. It also runs the background tasks in `server.Options.Tasks`, each
+in its own goroutine, without knowing what they are: they start before the
+server listens, their context is cancelled once the server has shut down or
+failed, and `Run` returns only after every task has returned. `app.Run`
+passes the jobs runner (see Background jobs) as the one task, so the jobs
+stop before the deferred `db.Close` runs. Tests compose only the surfaces they need. Service API tests mount
 the API surface alone, for example. A future binary that serves a subset of the
 surfaces needs a new composition root, not changes to the surfaces ([ADR
 0001](docs/adr/0001-single-binary-services-as-packages.md)).
@@ -381,6 +393,12 @@ Routing). The public routes are:
   rather than failing it, and the handler never sets or clears the cookie.
   The user reaches other services only through `kit/authn` (`authn.UserID`),
   never through identity, and authorization stays in each service.
+- **Expired sessions are deleted hourly** by the periodic job
+  `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
+  jobs), which deletes every session whose `expires_at` is at or before
+  now. Authentication already rejects them, so the cleanup only keeps the
+  table small. The interval is the constant `domain.SessionCleanupInterval`,
+  not configuration.
 - **A route that requires a session rejects a request without one**: the
   API's `Protected` middleware runs `authn.Require` through
   `httpkit.Before`, which answers `401 unauthenticated`, without
@@ -441,6 +459,40 @@ services:
       timeout: 3s
       retries: 3
 ```
+
+### Background jobs
+
+Work outside requests goes through one jobs subsystem
+([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)). Its first
+stage runs periodic jobs in-process; a durable queue in PostgreSQL replaces
+it at the first on-demand job, and the job declarations stay the same.
+
+- **The contract** is `kit/jobs`. A service declares a `jobs.Periodic`: a
+  name, `<service>.<job>` in lower snake case and unique across the
+  application, an interval, and a `Handle` that runs the job once. The
+  handler belongs to one of the service's slices and uses its store; the
+  subsystem decides only when it runs. Delivery is at least once, so every
+  handler is idempotent. A service lists its jobs in `PeriodicJobs`
+  (`jobs.go`), as it lists its routes in `RegisterRoutes`.
+- **The runner** is `internal/jobs`. `jobs.NewRunner` checks every
+  declaration (name, uniqueness, a positive interval, a handler) and names
+  the job in its error. `app.Run` builds it from every service's
+  `PeriodicJobs` and runs `Runner.Run` as a server task, so it stops before
+  the database closes. Services never import `internal/jobs`, and it
+  imports no service.
+- **The schedule:** each job runs in its own goroutine, once at start, then
+  every interval on a ticker. Runs never overlap: a run that takes longer
+  than the interval delays the next, and the ticks it missed are dropped
+  rather than queued. Each run gets the server's context, so shutdown
+  cancels a run in progress.
+- **Logging:** a failed run is logged at ERROR with the job's name, the
+  error and the run's duration, and a panic is recovered and logged at
+  ERROR with the job's name, the value and the stack; either way the job
+  keeps its schedule. A success, and a cancellation during shutdown, log at
+  DEBUG.
+
+Until the queue exists, periodic jobs run on every instance, so a job that
+must run once per schedule waits for it.
 
 ### Configuration
 
