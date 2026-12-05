@@ -18,6 +18,10 @@ export type ApiFailure =
       readonly code: ApiErrorCode | undefined;
       readonly fieldErrors: readonly ApiFieldError[];
       readonly requestId: string | undefined;
+      // How long to wait before trying again, from Retry-After, which a 429
+      // carries (ADR 0048); undefined without the header, or when it isn't a
+      // whole number of seconds. The API never sends the HTTP-date form.
+      readonly retryAfterSeconds: number | undefined;
     };
 
 // A failed request. Readers check `failure.kind` to reach the HTTP fields.
@@ -82,11 +86,21 @@ export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
       code: body?.code,
       fieldErrors: body?.errors ?? [],
       requestId: response.headers.get("X-Request-Id") ?? undefined,
+      retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
     });
   }
   // A response without a body, such as a 204, has no data.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- responses aren't validated at runtime (ADR 0031); a successful body is trusted to match the spec's type
   return data as T;
+}
+
+// Retry-After's delay in seconds: digits only, as RFC 9110 writes it.
+// Anything else, the HTTP-date form included, is undefined.
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null || !/^[0-9]+$/.test(value.trim())) {
+    return undefined;
+  }
+  return Number(value.trim());
 }
 
 // openapi-fetch parses an error body as JSON when it can and returns it as

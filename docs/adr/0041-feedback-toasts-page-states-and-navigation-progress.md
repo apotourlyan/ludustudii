@@ -1,6 +1,6 @@
 # 0041. Feedback: toasts, page states and navigation progress
 
-- Status: Accepted
+- Status: Accepted, Amended by [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) (a rule about the whole form is shown in the form, not as a toast)
 - Date: 2026-11-23
 - Tags: front-end, ux, accessibility
 

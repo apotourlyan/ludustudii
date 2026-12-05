@@ -10,72 +10,93 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as LibraryIndexRouteImport } from './routes/library/index'
-import { Route as LibraryCardsIndexRouteImport } from './routes/library/cards/index'
-import { Route as LibraryCardsNewRouteImport } from './routes/library/cards/new'
-import { Route as LibraryCardsCardIdIndexRouteImport } from './routes/library/cards/$cardId/index'
-import { Route as LibraryCardsCardIdEditRouteImport } from './routes/library/cards/$cardId/edit'
+import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as AccountLoginRouteImport } from './routes/account/login'
+import { Route as AuthenticatedLibraryIndexRouteImport } from './routes/_authenticated/library/index'
+import { Route as AuthenticatedLibraryCardsIndexRouteImport } from './routes/_authenticated/library/cards/index'
+import { Route as AuthenticatedLibraryCardsNewRouteImport } from './routes/_authenticated/library/cards/new'
+import { Route as AuthenticatedLibraryCardsCardIdIndexRouteImport } from './routes/_authenticated/library/cards/$cardId/index'
+import { Route as AuthenticatedLibraryCardsCardIdEditRouteImport } from './routes/_authenticated/library/cards/$cardId/edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryIndexRoute = LibraryIndexRouteImport.update({
-  id: '/library/',
-  path: '/library/',
+const AuthenticatedRoute = AuthenticatedRouteImport.update({
+  id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryCardsIndexRoute = LibraryCardsIndexRouteImport.update({
-  id: '/library/cards/',
-  path: '/library/cards/',
+const AccountLoginRoute = AccountLoginRouteImport.update({
+  id: '/account/login',
+  path: '/account/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryCardsNewRoute = LibraryCardsNewRouteImport.update({
-  id: '/library/cards/new',
-  path: '/library/cards/new',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LibraryCardsCardIdIndexRoute = LibraryCardsCardIdIndexRouteImport.update({
-  id: '/library/cards/$cardId/',
-  path: '/library/cards/$cardId/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LibraryCardsCardIdEditRoute = LibraryCardsCardIdEditRouteImport.update({
-  id: '/library/cards/$cardId/edit',
-  path: '/library/cards/$cardId/edit',
-  getParentRoute: () => rootRouteImport,
-} as any)
+const AuthenticatedLibraryIndexRoute =
+  AuthenticatedLibraryIndexRouteImport.update({
+    id: '/library/',
+    path: '/library/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedLibraryCardsIndexRoute =
+  AuthenticatedLibraryCardsIndexRouteImport.update({
+    id: '/library/cards/',
+    path: '/library/cards/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedLibraryCardsNewRoute =
+  AuthenticatedLibraryCardsNewRouteImport.update({
+    id: '/library/cards/new',
+    path: '/library/cards/new',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedLibraryCardsCardIdIndexRoute =
+  AuthenticatedLibraryCardsCardIdIndexRouteImport.update({
+    id: '/library/cards/$cardId/',
+    path: '/library/cards/$cardId/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedLibraryCardsCardIdEditRoute =
+  AuthenticatedLibraryCardsCardIdEditRouteImport.update({
+    id: '/library/cards/$cardId/edit',
+    path: '/library/cards/$cardId/edit',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/library/': typeof LibraryIndexRoute
-  '/library/cards/new': typeof LibraryCardsNewRoute
-  '/library/cards/': typeof LibraryCardsIndexRoute
-  '/library/cards/$cardId/edit': typeof LibraryCardsCardIdEditRoute
-  '/library/cards/$cardId/': typeof LibraryCardsCardIdIndexRoute
+  '/account/login': typeof AccountLoginRoute
+  '/library/': typeof AuthenticatedLibraryIndexRoute
+  '/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
+  '/library/cards/': typeof AuthenticatedLibraryCardsIndexRoute
+  '/library/cards/$cardId/edit': typeof AuthenticatedLibraryCardsCardIdEditRoute
+  '/library/cards/$cardId/': typeof AuthenticatedLibraryCardsCardIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/library': typeof LibraryIndexRoute
-  '/library/cards/new': typeof LibraryCardsNewRoute
-  '/library/cards': typeof LibraryCardsIndexRoute
-  '/library/cards/$cardId/edit': typeof LibraryCardsCardIdEditRoute
-  '/library/cards/$cardId': typeof LibraryCardsCardIdIndexRoute
+  '/account/login': typeof AccountLoginRoute
+  '/library': typeof AuthenticatedLibraryIndexRoute
+  '/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
+  '/library/cards': typeof AuthenticatedLibraryCardsIndexRoute
+  '/library/cards/$cardId/edit': typeof AuthenticatedLibraryCardsCardIdEditRoute
+  '/library/cards/$cardId': typeof AuthenticatedLibraryCardsCardIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/library/': typeof LibraryIndexRoute
-  '/library/cards/new': typeof LibraryCardsNewRoute
-  '/library/cards/': typeof LibraryCardsIndexRoute
-  '/library/cards/$cardId/edit': typeof LibraryCardsCardIdEditRoute
-  '/library/cards/$cardId/': typeof LibraryCardsCardIdIndexRoute
+  '/_authenticated': typeof AuthenticatedRouteWithChildren
+  '/account/login': typeof AccountLoginRoute
+  '/_authenticated/library/': typeof AuthenticatedLibraryIndexRoute
+  '/_authenticated/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
+  '/_authenticated/library/cards/': typeof AuthenticatedLibraryCardsIndexRoute
+  '/_authenticated/library/cards/$cardId/edit': typeof AuthenticatedLibraryCardsCardIdEditRoute
+  '/_authenticated/library/cards/$cardId/': typeof AuthenticatedLibraryCardsCardIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account/login'
     | '/library/'
     | '/library/cards/new'
     | '/library/cards/'
@@ -84,6 +105,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account/login'
     | '/library'
     | '/library/cards/new'
     | '/library/cards'
@@ -92,20 +114,19 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/library/'
-    | '/library/cards/new'
-    | '/library/cards/'
-    | '/library/cards/$cardId/edit'
-    | '/library/cards/$cardId/'
+    | '/_authenticated'
+    | '/account/login'
+    | '/_authenticated/library/'
+    | '/_authenticated/library/cards/new'
+    | '/_authenticated/library/cards/'
+    | '/_authenticated/library/cards/$cardId/edit'
+    | '/_authenticated/library/cards/$cardId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  LibraryIndexRoute: typeof LibraryIndexRoute
-  LibraryCardsNewRoute: typeof LibraryCardsNewRoute
-  LibraryCardsIndexRoute: typeof LibraryCardsIndexRoute
-  LibraryCardsCardIdEditRoute: typeof LibraryCardsCardIdEditRoute
-  LibraryCardsCardIdIndexRoute: typeof LibraryCardsCardIdIndexRoute
+  AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
+  AccountLoginRoute: typeof AccountLoginRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -117,51 +138,84 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/library/': {
-      id: '/library/'
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/login': {
+      id: '/account/login'
+      path: '/account/login'
+      fullPath: '/account/login'
+      preLoaderRoute: typeof AccountLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/library/': {
+      id: '/_authenticated/library/'
       path: '/library'
       fullPath: '/library/'
-      preLoaderRoute: typeof LibraryIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedLibraryIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/library/cards/': {
-      id: '/library/cards/'
+    '/_authenticated/library/cards/': {
+      id: '/_authenticated/library/cards/'
       path: '/library/cards'
       fullPath: '/library/cards/'
-      preLoaderRoute: typeof LibraryCardsIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedLibraryCardsIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/library/cards/new': {
-      id: '/library/cards/new'
+    '/_authenticated/library/cards/new': {
+      id: '/_authenticated/library/cards/new'
       path: '/library/cards/new'
       fullPath: '/library/cards/new'
-      preLoaderRoute: typeof LibraryCardsNewRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedLibraryCardsNewRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/library/cards/$cardId/': {
-      id: '/library/cards/$cardId/'
+    '/_authenticated/library/cards/$cardId/': {
+      id: '/_authenticated/library/cards/$cardId/'
       path: '/library/cards/$cardId'
       fullPath: '/library/cards/$cardId/'
-      preLoaderRoute: typeof LibraryCardsCardIdIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedLibraryCardsCardIdIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/library/cards/$cardId/edit': {
-      id: '/library/cards/$cardId/edit'
+    '/_authenticated/library/cards/$cardId/edit': {
+      id: '/_authenticated/library/cards/$cardId/edit'
       path: '/library/cards/$cardId/edit'
       fullPath: '/library/cards/$cardId/edit'
-      preLoaderRoute: typeof LibraryCardsCardIdEditRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedLibraryCardsCardIdEditRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
   }
 }
 
+interface AuthenticatedRouteChildren {
+  AuthenticatedLibraryIndexRoute: typeof AuthenticatedLibraryIndexRoute
+  AuthenticatedLibraryCardsNewRoute: typeof AuthenticatedLibraryCardsNewRoute
+  AuthenticatedLibraryCardsIndexRoute: typeof AuthenticatedLibraryCardsIndexRoute
+  AuthenticatedLibraryCardsCardIdEditRoute: typeof AuthenticatedLibraryCardsCardIdEditRoute
+  AuthenticatedLibraryCardsCardIdIndexRoute: typeof AuthenticatedLibraryCardsCardIdIndexRoute
+}
+
+const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedLibraryIndexRoute: AuthenticatedLibraryIndexRoute,
+  AuthenticatedLibraryCardsNewRoute: AuthenticatedLibraryCardsNewRoute,
+  AuthenticatedLibraryCardsIndexRoute: AuthenticatedLibraryCardsIndexRoute,
+  AuthenticatedLibraryCardsCardIdEditRoute:
+    AuthenticatedLibraryCardsCardIdEditRoute,
+  AuthenticatedLibraryCardsCardIdIndexRoute:
+    AuthenticatedLibraryCardsCardIdIndexRoute,
+}
+
+const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
+  AuthenticatedRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  LibraryIndexRoute: LibraryIndexRoute,
-  LibraryCardsNewRoute: LibraryCardsNewRoute,
-  LibraryCardsIndexRoute: LibraryCardsIndexRoute,
-  LibraryCardsCardIdEditRoute: LibraryCardsCardIdEditRoute,
-  LibraryCardsCardIdIndexRoute: LibraryCardsCardIdIndexRoute,
+  AuthenticatedRoute: AuthenticatedRouteWithChildren,
+  AccountLoginRoute: AccountLoginRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,0 +1,137 @@
+// Logging in to the client app against the fake backend (ADR 0054): where
+// a login leads, what a failed one shows, and the login page for a user
+// who is already logged in. The logged-out scenario has the sample user,
+// with nobody logged in.
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { interceptFetch } from "../support/fetch";
+import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
+import { toast, toasts } from "../support/toasts";
+
+const LOGIN = "/account/login?scenario=logged-out";
+const WRONG_PAIR = "Email or password is incorrect.";
+
+// The login page, logged out, with the redirect.
+function loginWithRedirect(redirect: string): string {
+  return `${LOGIN}&redirect=${encodeURIComponent(redirect)}`;
+}
+
+test("logging in lands on the library", async ({ page }) => {
+  await page.goto(LOGIN);
+
+  await logInThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+});
+
+// A card the page's fetch answers for, since the fake's cards get new IDs
+// on every load, and the test needs one before the page loads.
+const CARD = {
+  id: "019a0000-0000-7000-8000-0000000000cc",
+  title: "Redirect target",
+  description: "The card a login returns to.",
+  created_at: "2026-12-01T09:00:00Z",
+  updated_at: "2026-12-01T09:00:00Z",
+};
+
+async function answerCard(page: Page): Promise<void> {
+  await interceptFetch(page);
+  await page.addInitScript((card) => {
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (method !== "GET" || url.pathname !== `/api/library/cards/${card.id}`) {
+        return undefined;
+      }
+      return Promise.resolve(Response.json(card));
+    });
+  }, CARD);
+}
+
+test("logging in with a redirect to a card lands on the card", async ({ page }) => {
+  await answerCard(page);
+  await page.goto(loginWithRedirect(`/library/cards/${CARD.id}`));
+
+  await logInThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(CARD.title);
+  expect(new URL(page.url()).pathname).toBe(`/library/cards/${CARD.id}`);
+});
+
+test("logging in with a redirect to another site lands on the library", async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto(loginWithRedirect("https://example.com/"));
+
+  await logInThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  const url = new URL(page.url());
+  expect(url.origin).toBe(new URL(baseURL!).origin);
+  expect(url.pathname).toBe("/library/cards");
+});
+
+test("a wrong password shows the form's message until a field changes, without a toast", async ({
+  page,
+}) => {
+  await page.goto(LOGIN);
+  const message = page.getByRole("alert").filter({ hasText: WRONG_PAIR });
+
+  await logInThroughUi(page, { password: "wrong password" });
+
+  await expect(message).toBeVisible();
+  await expect(message).toBeFocused();
+  await expect(toasts(page)).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/account/login");
+
+  await page.getByLabel("Email").fill("other@example.com");
+  await expect(message).toBeHidden();
+
+  await page.getByLabel("Email").fill(SAMPLE_EMAIL);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(message).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill("another wrong password");
+  await expect(message).toBeHidden();
+});
+
+test("empty fields show their errors, and the focus moves to the email", async ({ page }) => {
+  await page.goto(LOGIN);
+  await page.getByLabel("Password", { exact: true }).focus();
+
+  await page.getByRole("button", { name: "Log in" }).click();
+
+  await expect(page.getByText("Email is required", { exact: true })).toBeVisible();
+  await expect(page.getByText("Password is required", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeFocused();
+});
+
+test("too many attempts show when to try again, as a toast", async ({ page }) => {
+  await interceptFetch(page);
+  await page.addInitScript(() => {
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (method !== "POST" || url.pathname !== "/api/sessions") {
+        return undefined;
+      }
+      return Promise.resolve(
+        Response.json(
+          { code: "too_many_requests" },
+          { status: 429, headers: { "Retry-After": "120" } },
+        ),
+      );
+    });
+  });
+  await page.goto(LOGIN);
+
+  await logInThroughUi(page);
+
+  await expect(toast(page, "Too many attempts. Try again in 2 minutes.")).toHaveCount(1);
+  expect(new URL(page.url()).pathname).toBe("/account/login");
+});
+
+test("a user who is logged in is sent from the login page to the library", async ({ page }) => {
+  await page.goto("/account/login");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+});

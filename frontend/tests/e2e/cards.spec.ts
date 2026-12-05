@@ -6,8 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { expect, test } from "@playwright/test";
-
+import { expect, test } from "../support/accounts";
 import { cardIdFromPath, cardIdOf, deleteCard, NOT_FOUND_TEXT } from "../support/cards";
 import { findCard } from "../support/overview";
 import {
