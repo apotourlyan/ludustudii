@@ -176,6 +176,16 @@ the reference slice.
    `make fe-typecheck` fails when a fake handler no longer matches
    the spec; behavior mismatches need checking by hand.
 
+## Adding a client app page
+
+Follow `README.md` (Client app → Where a new file goes) and the `library`
+module. A page that needs a logged-in user has its route under
+`frontend/src/routes/_authenticated/<module>/`, whose layout route redirects a
+logged-out visitor to the login page
+([ADR 0054](docs/adr/0054-client-app-authentication.md)). A page open to
+anyone, like login, has its route outside it, in
+`frontend/src/routes/<module>/`.
+
 ## Service structure
 
 Every service package has two files besides its subpackages; `identity` and
