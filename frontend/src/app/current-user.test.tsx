@@ -1,10 +1,12 @@
 // What a route's check for the logged-in user sees, against the fake
 // backend (ADR 0043).
 
+import { QueryObserver } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { ApiError } from "@/api/http";
+import { identityQueries } from "@/api/identity";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { fakeBackend } from "@/test/fake-backend";
@@ -55,4 +57,36 @@ test("rethrows any other failure", async () => {
 
   await expect(failure).rejects.toBeInstanceOf(ApiError);
   await expect(failure).rejects.toMatchObject({ failure: { status: 404 } });
+});
+
+// The navigation observes the current user. In development, React mounts
+// its effects twice, so an observer can join the route's request and
+// leave while it runs, which cancels the request: the check asks again
+// rather than failing the route.
+test("asks again when an observer that joined its request leaves", async () => {
+  identityStore.seed([sampleUser()]);
+  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  let requests = 0;
+  fakeBackend.use(
+    http.get("/api/users/me", async () => {
+      requests += 1;
+      if (requests === 1) {
+        await held;
+      }
+      return undefined;
+    }),
+  );
+  const queryClient = createQueryClient();
+
+  const user = currentUserOrNone(queryClient);
+  await expect.poll(() => requests).toBe(1);
+  const unsubscribe = new QueryObserver(queryClient, identityQueries.currentUser()).subscribe(
+    () => {},
+  );
+  unsubscribe();
+  release();
+
+  await expect(user).resolves.toMatchObject({ email: SAMPLE_EMAIL });
+  expect(requests).toBe(2);
 });

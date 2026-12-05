@@ -6,7 +6,7 @@ import {
   loadLearningCardPage,
 } from "@/modules/library";
 
-export const Route = createFileRoute("/library/cards/$cardId/")({
+export const Route = createFileRoute("/_authenticated/library/cards/$cardId/")({
   loader: ({ context: { queryClient }, params: { cardId } }) =>
     loadLearningCardPage(queryClient, cardId),
   component: LearningCardRoute,

@@ -14,7 +14,7 @@ import { LearningCardsOverview } from "../components/learning-cards-overview";
 // validateLearningCardsPageSearch, in learning-cards-page.search.ts, checks.
 export function LearningCardsPage() {
   const { data: cards } = useSuspenseQuery(lcardQueries.list());
-  const { view } = useSearch({ from: "/library/cards/" });
+  const { view } = useSearch({ from: "/_authenticated/library/cards/" });
   const navigate = useNavigate({ from: "/library/cards/" });
   // The time the views mark recently created and updated cards against,
   // read once for all of them and moved on every minute, so a mark goes

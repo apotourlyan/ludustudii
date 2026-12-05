@@ -6,7 +6,7 @@ import {
   validateLearningCardsPageSearch,
 } from "@/modules/library";
 
-export const Route = createFileRoute("/library/cards/")({
+export const Route = createFileRoute("/_authenticated/library/cards/")({
   validateSearch: validateLearningCardsPageSearch,
   loader: ({ context: { queryClient } }) => loadLearningCardsPage(queryClient),
   component: LearningCardsPage,
