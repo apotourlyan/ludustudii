@@ -1,6 +1,6 @@
 import { useField, useForm } from "@tanstack/react-form";
 import { createRef, type RefObject } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { render, renderHook } from "vitest-browser-react";
 import { page } from "vitest/browser";
 
@@ -21,7 +21,7 @@ const toasts = page
   .getByRole("region", { name: "Notifications" })
   .getByRole("alertdialog", { includeHidden: true });
 
-const NO_FAILURE: FormFailure<Field> = { fields: {}, notice: undefined, log: [] };
+const NO_FAILURE: FormFailure<Field> = { fields: {}, form: undefined, notice: undefined, log: [] };
 
 let consoleError: ReturnType<typeof vi.spyOn>;
 
@@ -33,9 +33,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const MESSAGE = "These values don't go together.";
+
 // A two-field form with its fields mounted, reporting through the hook,
-// and its markup, which lists the fields in the opposite order, with the
-// app's toaster.
+// which a change to either field tells, as a form passes clearFormError
+// as its change listener, and its markup, which lists the fields in the
+// opposite order, with the app's toaster. The form-level message's
+// element, which the hook focuses, stands apart from the form.
 async function renderTwoFieldForm() {
   const formRef: RefObject<HTMLFormElement | null> = createRef();
   await render(
@@ -47,16 +51,25 @@ async function renderTwoFieldForm() {
       <Toaster />
     </>,
   );
-  return renderHook(() => {
+  const rendered = await renderHook(() => {
     const form = useForm({
       defaultValues: { first: "", second: "" },
       validationLogic: keepServerErrorsOnBlur,
+      listeners: { onChange: () => failure.clearFormError() },
     });
     useField({ form, name: "first" });
     useField({ form, name: "second" });
-    return { form, failure: useFormFailure(form, FIELDS, formRef) };
+    const failure = useFormFailure(form, FIELDS, formRef);
+    return { form, failure };
   });
+  await render(
+    <div ref={rendered.result.current.failure.formErrorRef} tabIndex={-1} aria-label="Message" />,
+  );
+  return rendered;
 }
+
+// The element that stands for the form-level message.
+const message = page.getByLabelText("Message");
 
 test("report puts each field's codes on it and clears the others'", async () => {
   const { act, result } = await renderTwoFieldForm();
@@ -130,4 +143,67 @@ test("focusFirstInvalid skips a valid field", async () => {
   await act(() => result.current.failure.focusFirstInvalid());
 
   await expect.element(page.getByRole("textbox", { name: "Second" })).toHaveFocus();
+});
+
+describe("a form-level message", () => {
+  test("is the formError, and takes the focus when no field shows an error", async () => {
+    const { act, result } = await renderTwoFieldForm();
+
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+
+    expect(result.current.failure.formError).toBe(MESSAGE);
+    await expect.element(message).toHaveFocus();
+  });
+
+  test("leaves the focus to the first invalid field", async () => {
+    const { act, result } = await renderTwoFieldForm();
+
+    await act(() =>
+      result.current.failure.report({
+        ...NO_FAILURE,
+        fields: { second: ["required"] },
+        form: MESSAGE,
+      }),
+    );
+
+    expect(result.current.failure.formError).toBe(MESSAGE);
+    await expect.element(page.getByRole("textbox", { name: "Second" })).toHaveFocus();
+  });
+
+  test("takes the focus again when reported again", async () => {
+    const { act, result } = await renderTwoFieldForm();
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+    await act(() => page.getByRole("textbox", { name: "First" }).element().focus());
+
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+
+    await expect.element(message).toHaveFocus();
+  });
+
+  test.each(["first", "second"] as const)("clears when the %s field changes", async (name) => {
+    const { act, result } = await renderTwoFieldForm();
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+
+    await act(() => result.current.form.setFieldValue(name, "changed"));
+
+    expect(result.current.failure.formError).toBeUndefined();
+  });
+
+  test("clears on clear, as on the next submit", async () => {
+    const { act, result } = await renderTwoFieldForm();
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+
+    await act(() => result.current.failure.clear());
+
+    expect(result.current.failure.formError).toBeUndefined();
+  });
+
+  test("clears when a failure without one is reported", async () => {
+    const { act, result } = await renderTwoFieldForm();
+    await act(() => result.current.failure.report({ ...NO_FAILURE, form: MESSAGE }));
+
+    await act(() => result.current.failure.report({ ...NO_FAILURE, notice: "Offline." }));
+
+    expect(result.current.failure.formError).toBeUndefined();
+  });
 });

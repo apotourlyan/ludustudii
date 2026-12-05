@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import { ApiError, type ApiFieldError } from "@/api/http";
+import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { placeFieldErrors } from "./field-errors";
+import { failureLog, placeFieldErrors } from "./field-errors";
 
 const FIELDS = ["title", "description"] as const;
 type Field = (typeof FIELDS)[number];
@@ -18,10 +18,25 @@ const validationError = (fieldErrors: ApiFieldError[]) =>
     code: "validation_error",
     fieldErrors,
     requestId: "req-1",
+    retryAfterSeconds: undefined,
   });
 
 const place = (error: unknown, apiNames?: Record<string, Field>) =>
-  placeFieldErrors(error, FIELDS, wording, apiNames);
+  placeFieldErrors(error, FIELDS, wording, { apiNames });
+
+// A form that names invalid_credentials as its own.
+const formWording = (code: ApiErrorCode) =>
+  code === "invalid_credentials" ? "Wrong pair." : undefined;
+
+const httpError = (status: number, code: ApiErrorCode | undefined) =>
+  new ApiError({
+    kind: "http",
+    status,
+    code,
+    fieldErrors: [],
+    requestId: "req-1",
+    retryAfterSeconds: undefined,
+  });
 
 describe("a validation error", () => {
   test("whose field errors all match goes on the fields and leaves nothing over", () => {
@@ -118,6 +133,7 @@ describe("a failure that isn't a validation error", () => {
         code: "not_found",
         fieldErrors: [],
         requestId: "req-1",
+        retryAfterSeconds: undefined,
       }),
     },
     {
@@ -128,6 +144,7 @@ describe("a failure that isn't a validation error", () => {
         code: "bind_error",
         fieldErrors: [{ field: "title", code: "required" }],
         requestId: "req-1",
+        retryAfterSeconds: undefined,
       }),
     },
     {
@@ -138,6 +155,7 @@ describe("a failure that isn't a validation error", () => {
         code: undefined,
         fieldErrors: [],
         requestId: undefined,
+        retryAfterSeconds: undefined,
       }),
     },
   ])("($why) is all left over, without a mismatch", ({ error }) => {
@@ -165,5 +183,73 @@ describe("an error that isn't an ApiError", () => {
       unplaced: [],
       unexpected: true,
     });
+  });
+});
+
+describe("a failure the form names as its own", () => {
+  test("is its form-level message, with nothing left over", () => {
+    const placed = placeFieldErrors(httpError(401, "invalid_credentials"), FIELDS, wording, {
+      formWording,
+    });
+
+    expect(placed).toEqual({
+      fields: {},
+      form: "Wrong pair.",
+      leftover: false,
+      mismatch: false,
+      unplaced: [],
+      unexpected: false,
+    });
+  });
+
+  test.each([
+    { why: "another code", error: httpError(429, "too_many_requests") },
+    { why: "no code", error: httpError(502, undefined) },
+    { why: "a network failure", error: new ApiError({ kind: "network" }) },
+  ])("isn't ($why), and is left over", ({ error }) => {
+    const placed = placeFieldErrors(error, FIELDS, wording, { formWording });
+
+    expect(placed.form).toBeUndefined();
+    expect(placed.leftover).toBe(true);
+  });
+
+  test("isn't a validation error, whose field errors go on the fields", () => {
+    const placed = placeFieldErrors(
+      validationError([{ field: "title", code: "required" }]),
+      FIELDS,
+      wording,
+      { formWording: () => "Any code." },
+    );
+
+    expect(placed.form).toBeUndefined();
+    expect(placed.fields).toEqual({ title: ["required"] });
+  });
+
+  test("without formWording, no failure is", () => {
+    expect(place(httpError(401, "invalid_credentials")).form).toBeUndefined();
+  });
+});
+
+describe("failureLog", () => {
+  test("logs an error that isn't an ApiError, as a bug", () => {
+    const bug = new Error("boom");
+
+    expect(failureLog(bug, place(bug))).toEqual([bug]);
+  });
+
+  test("names the field errors the form can't place", () => {
+    const error = validationError([{ field: "tags", code: "required" }]);
+
+    expect(failureLog(error, place(error))).toEqual([
+      'HTTP 400 validation_error (request req-1): the form can\'t place [{"field":"tags","code":"required"}]',
+    ]);
+  });
+
+  test.each([
+    { why: "placed field errors", error: validationError([{ field: "title", code: "required" }]) },
+    { why: "another failure", error: httpError(500, "unexpected_error") },
+    { why: "a network failure", error: new ApiError({ kind: "network" }) },
+  ])("logs nothing for $why", ({ error }) => {
+    expect(failureLog(error, place(error))).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountLoginRouteImport } from './routes/account/login'
 import { Route as LibraryIndexRouteImport } from './routes/library/index'
 import { Route as LibraryCardsIndexRouteImport } from './routes/library/cards/index'
 import { Route as LibraryCardsNewRouteImport } from './routes/library/cards/new'
@@ -19,6 +20,11 @@ import { Route as LibraryCardsCardIdEditRouteImport } from './routes/library/car
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountLoginRoute = AccountLoginRouteImport.update({
+  id: '/account/login',
+  path: '/account/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryIndexRoute = LibraryIndexRouteImport.update({
@@ -49,6 +55,7 @@ const LibraryCardsCardIdEditRoute = LibraryCardsCardIdEditRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account/login': typeof AccountLoginRoute
   '/library/': typeof LibraryIndexRoute
   '/library/cards/new': typeof LibraryCardsNewRoute
   '/library/cards/': typeof LibraryCardsIndexRoute
@@ -57,6 +64,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account/login': typeof AccountLoginRoute
   '/library': typeof LibraryIndexRoute
   '/library/cards/new': typeof LibraryCardsNewRoute
   '/library/cards': typeof LibraryCardsIndexRoute
@@ -66,6 +74,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account/login': typeof AccountLoginRoute
   '/library/': typeof LibraryIndexRoute
   '/library/cards/new': typeof LibraryCardsNewRoute
   '/library/cards/': typeof LibraryCardsIndexRoute
@@ -76,6 +85,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account/login'
     | '/library/'
     | '/library/cards/new'
     | '/library/cards/'
@@ -84,6 +94,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account/login'
     | '/library'
     | '/library/cards/new'
     | '/library/cards'
@@ -92,6 +103,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/account/login'
     | '/library/'
     | '/library/cards/new'
     | '/library/cards/'
@@ -101,6 +113,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountLoginRoute: typeof AccountLoginRoute
   LibraryIndexRoute: typeof LibraryIndexRoute
   LibraryCardsNewRoute: typeof LibraryCardsNewRoute
   LibraryCardsIndexRoute: typeof LibraryCardsIndexRoute
@@ -115,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/login': {
+      id: '/account/login'
+      path: '/account/login'
+      fullPath: '/account/login'
+      preLoaderRoute: typeof AccountLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library/': {
@@ -157,6 +177,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountLoginRoute: AccountLoginRoute,
   LibraryIndexRoute: LibraryIndexRoute,
   LibraryCardsNewRoute: LibraryCardsNewRoute,
   LibraryCardsIndexRoute: LibraryCardsIndexRoute,
