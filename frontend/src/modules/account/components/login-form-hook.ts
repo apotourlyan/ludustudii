@@ -4,7 +4,7 @@ import {
   type FormValidateOrFn,
 } from "@tanstack/react-form";
 
-import type { LoginField } from "../model/login-form";
+import type { LoginField } from "../model/account-fields";
 import { loginFormContext, loginFormFieldContext } from "./login-form-context";
 import { LoginFormEmailField } from "./login-form-email-field";
 import { LoginFormPasswordField } from "./login-form-password-field";

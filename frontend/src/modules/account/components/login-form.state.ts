@@ -7,12 +7,11 @@ import { useFormFailure } from "@/shared/lib/use-form-failure";
 
 import {
   LOGIN_FIELDS,
-  loginFieldErrors,
-  toFormFailure,
   validateEmail,
   validatePassword,
   type LoginField,
-} from "../model/login-form";
+} from "../model/account-fields";
+import { loginFieldErrors, toFormFailure } from "../model/login-form";
 import { useLoginFormInstance, type LoginFormInstance } from "./login-form-hook";
 
 export interface LoginFormProps {
