@@ -5,18 +5,18 @@ import {
 } from "@tanstack/react-form";
 
 import type { LoginField } from "../model/login-form";
-import { LoginEmailField } from "./login-email-field";
-import { loginFieldContext, loginFormContext } from "./login-form-context";
-import { LoginPasswordField } from "./login-password-field";
+import { loginFormContext, loginFormFieldContext } from "./login-form-context";
+import { LoginFormEmailField } from "./login-form-email-field";
+import { LoginFormPasswordField } from "./login-form-password-field";
 
 // The login form's setup (TanStack Form's composition API, ADR 0042), built
 // on the contexts in login-form-context.ts: useLoginFormInstance creates
 // the login form, whose fields render the form's field components
-// (`<form.AppField name="email">{(field) => <field.LoginEmailField />}`).
+// (`<form.AppField name="email">{(field) => <field.LoginFormEmailField />}`).
 export const { useAppForm: useLoginFormInstance } = createFormHook({
-  fieldContext: loginFieldContext,
+  fieldContext: loginFormFieldContext,
   formContext: loginFormContext,
-  fieldComponents: { LoginEmailField, LoginPasswordField },
+  fieldComponents: { LoginFormEmailField, LoginFormPasswordField },
   formComponents: {},
 });
 

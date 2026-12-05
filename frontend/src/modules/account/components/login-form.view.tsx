@@ -25,7 +25,7 @@ export function LoginFormView({
       <Field data-invalid={email.invalid}>
         <FieldLabel htmlFor={email.name}>Email</FieldLabel>
         <form.AppField name="email" validators={email.validators}>
-          {(field) => <field.LoginEmailField aria-invalid={email.invalid} />}
+          {(field) => <field.LoginFormEmailField aria-invalid={email.invalid} />}
         </form.AppField>
         {email.invalid && <FieldError errors={email.errors} />}
       </Field>
@@ -33,7 +33,7 @@ export function LoginFormView({
       <Field data-invalid={password.invalid}>
         <FieldLabel htmlFor={password.name}>Password</FieldLabel>
         <form.AppField name="password" validators={password.validators}>
-          {(field) => <field.LoginPasswordField aria-invalid={password.invalid} />}
+          {(field) => <field.LoginFormPasswordField aria-invalid={password.invalid} />}
         </form.AppField>
         {password.invalid && <FieldError errors={password.errors} />}
       </Field>
