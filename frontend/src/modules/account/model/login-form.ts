@@ -1,28 +1,37 @@
 // The login form beyond its fields' checks (account-fields.ts): what each
-// field's error shows, the failure the form names as its own, and what a
-// failed login means (ADR 0038, 0053, 0054). The form's state hook applies
-// these. Nothing here loads React or the form library.
+// field's label and error show, the failure the form names as its own, and
+// what a failed login means (ADR 0038, 0053, 0054). The form's state hook
+// applies these. Nothing here loads React or the form library.
 
 import type { ApiErrorCode, ApiFieldError } from "@/api/http";
 import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import { accountErrorMessage } from "./account-error-message";
-import { accountFieldMessage } from "./account-field-message";
+import { ACCOUNT_FIELD_LABELS, accountFieldMessage } from "./account-field-message";
 import { LOGIN_FIELDS, type LoginField } from "./account-fields";
 
 type FieldCode = ApiFieldError["code"];
 
-// What a field's error shows: the text of each code with wording, once,
-// though a submit runs both the change and the submit check. The form
-// library lists a field's errors with undefined for a validator that found
-// none, so a field is invalid when the list isn't empty.
-export function loginFieldErrors(
+// What a field's label and its error show.
+export interface LoginFieldDisplay {
+  label: string;
+  // The text of each error code the module has wording for.
+  errors: { message: string }[];
+  // The field has errors, whether or not each has wording.
+  invalid: boolean;
+}
+
+// The display of `field`, with the error codes the form reports for it:
+// its own check's and the API's. The form library lists a field's errors
+// with undefined for a validator that found none.
+export function loginFieldDisplay(
   field: LoginField,
   codes: readonly (FieldCode | undefined)[],
-): { errors: { message: string }[]; invalid: boolean } {
+): LoginFieldDisplay {
   return {
-    errors: [...new Set(codes)].flatMap((code) => {
+    label: ACCOUNT_FIELD_LABELS[field],
+    errors: codes.flatMap((code) => {
       const message = code && accountFieldMessage(field, code);
       return message ? [{ message }] : [];
     }),
@@ -38,13 +47,13 @@ export function loginFormMessage(code: ApiErrorCode): string | undefined {
 }
 
 // What the form does with a failed login; useFormFailure applies it.
-export type LoginFormFailure = FormFailure<LoginField>;
+export type LoginFailure = FormFailure<LoginField>;
 
 // Field errors go on their fields, a wrong pair is the form-level message,
 // and the rest is a toast: too many attempts, with when to try again, or
 // the shared wording for the network and server errors. A bug or a
 // contract mismatch is logged.
-export function toFormFailure(error: unknown): LoginFormFailure {
+export function loginFailure(error: unknown): LoginFailure {
   const placed = placeFieldErrors(error, LOGIN_FIELDS, accountFieldMessage, {
     formWording: loginFormMessage,
   });

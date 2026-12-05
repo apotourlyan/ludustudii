@@ -167,12 +167,14 @@ describe("the form's own checks", () => {
 
     await submit(form);
 
+    // The change check and the submit check both ran, and each lists its
+    // code; the view's FieldError shows the message once.
     expect(form.result.current.email).toMatchObject({
-      errors: [{ message: "Email is required" }],
+      errors: [{ message: "Email is required" }, { message: "Email is required" }],
       invalid: true,
     });
     expect(form.result.current.password).toMatchObject({
-      errors: [{ message: "Password is required" }],
+      errors: [{ message: "Password is required" }, { message: "Password is required" }],
       invalid: true,
     });
     expect(identityStore.currentUser()).toBeUndefined();

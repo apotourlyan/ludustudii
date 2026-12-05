@@ -11,7 +11,7 @@ import {
   validatePassword,
   type LoginField,
 } from "../model/account-fields";
-import { loginFieldErrors, toFormFailure } from "../model/login-form";
+import { loginFailure, loginFieldDisplay } from "../model/login-form";
 import { useLoginFormInstance, type LoginFormInstance } from "./login-form-hook";
 
 export interface LoginFormProps {
@@ -21,8 +21,8 @@ export interface LoginFormProps {
   onLoggedIn: () => void | Promise<void>;
 }
 
-// A field's errors as the form library lists them (loginFieldErrors).
-type LoginFieldCodes = Parameters<typeof loginFieldErrors>[1];
+// A field's errors as the form library lists them (loginFieldDisplay).
+type LoginFieldCodes = Parameters<typeof loginFieldDisplay>[1];
 
 // The errors of a field without any. One array for all, so a selector that
 // returns it returns the same value each time.
@@ -41,11 +41,12 @@ const FIELD_BINDINGS = {
   },
 } as const satisfies Record<LoginField, { name: LoginField; validators: object }>;
 
-// A field's props for the view: what its error shows, from the errors it
-// reads from the form's store, and what the view binds it with.
+// A field's props for the view: its label and what its error shows, from
+// the errors it reads from the form's store, and what the view binds it
+// with.
 function useFieldProps(form: LoginFormInstance, name: LoginField) {
   const codes = useSelector(form.store, (state) => state.fieldMeta[name]?.errors ?? NO_CODES);
-  return { ...loginFieldErrors(name, codes), ...FIELD_BINDINGS[name] };
+  return { ...loginFieldDisplay(name, codes), ...FIELD_BINDINGS[name] };
 }
 
 // The login form's state and its workflow: the form and its fields, and
@@ -77,7 +78,7 @@ export function useLoginForm({ onLoggedIn }: LoginFormProps) {
     try {
       await logIn.mutateAsync(value);
     } catch (error) {
-      failure.report(toFormFailure(error));
+      failure.report(loginFailure(error));
       return;
     }
     await onLoggedIn();

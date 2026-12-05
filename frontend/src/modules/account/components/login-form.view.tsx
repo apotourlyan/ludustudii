@@ -23,7 +23,7 @@ export function LoginFormView({
   return (
     <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={onSubmit}>
       <Field data-invalid={email.invalid}>
-        <FieldLabel htmlFor={email.name}>Email</FieldLabel>
+        <FieldLabel htmlFor={email.name}>{email.label}</FieldLabel>
         <form.AppField name="email" validators={email.validators}>
           {(field) => <field.LoginFormEmailField aria-invalid={email.invalid} />}
         </form.AppField>
@@ -31,7 +31,7 @@ export function LoginFormView({
       </Field>
 
       <Field data-invalid={password.invalid}>
-        <FieldLabel htmlFor={password.name}>Password</FieldLabel>
+        <FieldLabel htmlFor={password.name}>{password.label}</FieldLabel>
         <form.AppField name="password" validators={password.validators}>
           {(field) => <field.LoginFormPasswordField aria-invalid={password.invalid} />}
         </form.AppField>

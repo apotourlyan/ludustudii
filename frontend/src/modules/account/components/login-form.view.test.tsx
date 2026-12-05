@@ -9,9 +9,12 @@ import { LoginFormView } from "./login-form.view";
 
 type FieldState = LoginFormState["email"];
 
+const LABELS = { email: "Email", password: "Password" } as const;
+
 function field(name: "email" | "password", overrides: Partial<FieldState> = {}): FieldState {
   return {
     name,
+    label: LABELS[name],
     errors: [],
     invalid: false,
     // The view only passes them on; these find nothing.
@@ -91,6 +94,20 @@ test("shows a field's error below it, marked invalid", async () => {
   await expect.element(page.getByRole("alert")).toHaveTextContent("Password is required");
   await expect.element(password).toHaveAttribute("aria-invalid", "true");
   await expect.element(email).not.toHaveAttribute("aria-invalid", "true");
+});
+
+// Both of a field's validators can list the same code (loginFieldDisplay).
+test("shows an error listed twice once", async () => {
+  await render({
+    password: field("password", {
+      errors: [{ message: "Password is required" }, { message: "Password is required" }],
+      invalid: true,
+    }),
+  });
+
+  const alert = page.getByRole("alert");
+  await expect.element(alert).toBeVisible();
+  expect(alert.element().textContent).toBe("Password is required");
 });
 
 test("shows the form-level message above the button", async () => {

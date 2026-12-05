@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { loginFieldErrors, toFormFailure } from "./login-form";
+import { loginFailure, loginFieldDisplay } from "./login-form";
 
 const httpError = (
   status: number,
@@ -14,17 +14,20 @@ const httpError = (
 ) =>
   new ApiError({ kind: "http", status, code, fieldErrors, requestId: "req-1", retryAfterSeconds });
 
-test("a field's errors are those with wording, once each; any code makes it invalid", () => {
-  expect(loginFieldErrors("password", ["required", "taken", undefined, "required"])).toEqual({
-    errors: [{ message: "Password is required" }],
+// A submit runs both the change and the submit check, so a code can be
+// listed once per validator; FieldError shows each message once.
+test("a field's display is its label and its errors with wording, once per validator; any code makes it invalid", () => {
+  expect(loginFieldDisplay("password", ["required", "taken", undefined, "required"])).toEqual({
+    label: "Password",
+    errors: [{ message: "Password is required" }, { message: "Password is required" }],
     invalid: true,
   });
-  expect(loginFieldErrors("email", [])).toEqual({ errors: [], invalid: false });
+  expect(loginFieldDisplay("email", [])).toEqual({ label: "Email", errors: [], invalid: false });
 });
 
 describe("a failed login", () => {
   test("with a wrong pair is the form-level message, without a toast or a log", () => {
-    expect(toFormFailure(httpError(401, "invalid_credentials"))).toEqual({
+    expect(loginFailure(httpError(401, "invalid_credentials"))).toEqual({
       fields: {},
       form: "Email or password is incorrect.",
       notice: undefined,
@@ -40,7 +43,7 @@ describe("a failed login", () => {
       ],
     });
 
-    expect(toFormFailure(error)).toEqual({
+    expect(loginFailure(error)).toEqual({
       fields: { email: ["required"], password: ["max_length"] },
       form: undefined,
       notice: undefined,
@@ -55,7 +58,7 @@ describe("a failed login", () => {
   ])(
     "after too many attempts (Retry-After %s) is a toast saying when to try again",
     (seconds, notice) => {
-      const failure = toFormFailure(
+      const failure = loginFailure(
         httpError(429, "too_many_requests", { retryAfterSeconds: seconds }),
       );
 
@@ -64,13 +67,13 @@ describe("a failed login", () => {
   );
 
   test("on the network is a toast with the shared wording", () => {
-    expect(toFormFailure(new ApiError({ kind: "network" })).notice).toBe(
+    expect(loginFailure(new ApiError({ kind: "network" })).notice).toBe(
       "Can't reach the server. Check your connection and try again.",
     );
   });
 
   test("on a server error is a toast with the shared wording", () => {
-    expect(toFormFailure(httpError(500, "unexpected_error"))).toEqual({
+    expect(loginFailure(httpError(500, "unexpected_error"))).toEqual({
       fields: {},
       form: undefined,
       notice: "Something went wrong while trying to log in.",
@@ -79,7 +82,7 @@ describe("a failed login", () => {
   });
 
   test("with a field error the form can't place is a toast, and logged", () => {
-    const failure = toFormFailure(
+    const failure = loginFailure(
       httpError(400, "validation_error", { fieldErrors: [{ field: "name", code: "required" }] }),
     );
 
@@ -90,7 +93,7 @@ describe("a failed login", () => {
   test("with an error that isn't an API failure is a toast, and logged as a bug", () => {
     const bug = new TypeError("x is undefined");
 
-    expect(toFormFailure(bug)).toEqual({
+    expect(loginFailure(bug)).toEqual({
       fields: {},
       form: undefined,
       notice: "Something went wrong while trying to log in.",

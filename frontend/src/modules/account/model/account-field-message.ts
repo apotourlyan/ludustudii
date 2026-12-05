@@ -2,7 +2,7 @@ import type { ApiFieldError } from "@/api/http";
 
 import { ACCOUNT_LIMITS, type LoginField } from "./account-fields";
 
-// An account field's label, in its messages.
+// An account field's label, on the field and in its messages.
 export const ACCOUNT_FIELD_LABELS = {
   email: "Email",
   password: "Password",
