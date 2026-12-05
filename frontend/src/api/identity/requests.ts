@@ -4,8 +4,8 @@ import type { components, paths } from "../schema.gen";
 
 type Schemas = components["schemas"];
 
-// The logged-in user.
-export type CurrentUser = Schemas["User"];
+// An account: its ID and canonical email.
+export type User = Schemas["User"];
 export type LogInRequest = Schemas["LoginRequest"];
 // The session a login created, with its user.
 export type LogInResponse = Schemas["Session"];
@@ -14,7 +14,7 @@ const client = createApiClient<paths>(apiBaseUrls.identity);
 
 // The user whose session the request carries. Fails with 401
 // unauthenticated without one.
-export function getCurrentUser(signal?: AbortSignal): Promise<CurrentUser> {
+export function getCurrentUser(signal?: AbortSignal): Promise<User> {
   return unwrap(client.GET("/api/users/me", { signal }));
 }
 

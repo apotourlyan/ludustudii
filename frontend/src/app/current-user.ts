@@ -1,7 +1,7 @@
 import { CancelledError, type QueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "@/api/http";
-import { identityQueries, type CurrentUser } from "@/api/identity";
+import { identityQueries, type User } from "@/api/identity";
 
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
@@ -16,9 +16,7 @@ import { identityQueries, type CurrentUser } from "@/api/identity";
 // That happens in development, where React mounts effects twice, whenever
 // the navigation renders during a slow first request. It says nothing
 // about the user, so the check asks again.
-export async function currentUserOrNone(
-  queryClient: QueryClient,
-): Promise<CurrentUser | undefined> {
+export async function currentUserOrNone(queryClient: QueryClient): Promise<User | undefined> {
   try {
     return await queryClient.query(identityQueries.currentUser());
   } catch (error) {
