@@ -77,10 +77,10 @@ Records in force. Superseded records are kept as history in
 | [0035](0035-client-app-modules-by-user-activity.md) | Client app modules by user activity | Accepted, Amended by [0036](0036-pages-read-route-data-components-take-props.md), [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
 | [0036](0036-pages-read-route-data-components-take-props.md) | Pages read route data, components take props, widgets own theirs | Accepted, Amended by [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
 | [0037](0037-client-lint-config-written-in-typescript.md) | Client lint config written in TypeScript | Accepted | front-end, tooling |
-| [0038](0038-form-validation-errors.md) | Form validation errors | Accepted, Amended by [0041](0041-feedback-toasts-page-states-and-navigation-progress.md) | front-end, forms, api |
+| [0038](0038-form-validation-errors.md) | Form validation errors | Accepted, Amended by [0041](0041-feedback-toasts-page-states-and-navigation-progress.md), [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | front-end, forms, api |
 | [0039](0039-last-write-wins-for-user-edited-resources.md) | Last write wins for user-edited resources | Accepted | back-end, front-end, api, database |
 | [0040](0040-row-timestamps-in-the-api.md) | Row timestamps in the API | Accepted | back-end, front-end, api |
-| [0041](0041-feedback-toasts-page-states-and-navigation-progress.md) | Feedback: toasts, page states and navigation progress | Accepted | front-end, ux, accessibility |
+| [0041](0041-feedback-toasts-page-states-and-navigation-progress.md) | Feedback: toasts, page states and navigation progress | Accepted, Amended by [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | front-end, ux, accessibility |
 | [0042](0042-component-structure-logic-state-and-view.md) | Component structure: logic, state and view | Accepted, Amended by [0044](0044-named-values-in-components.md) | front-end, architecture, testing |
 | [0043](0043-unit-and-component-tests-with-vitest.md) | Unit and component tests with Vitest | Accepted | front-end, testing |
 | [0044](0044-named-values-in-components.md) | Named values in components | Accepted | front-end, architecture |
@@ -92,3 +92,4 @@ Records in force. Superseded records are kept as history in
 | [0050](0050-client-disconnects-are-not-errors.md) | Client disconnects are not errors | Accepted | back-end, observability |
 | [0051](0051-background-and-scheduled-jobs.md) | Background and scheduled jobs | Accepted | back-end, architecture, database |
 | [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | Rate limits key IPv6 clients by their /64 network | Accepted | back-end, security, api |
+| [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | Form-level errors for rules about the whole form | Accepted | front-end, forms, ux, accessibility |
