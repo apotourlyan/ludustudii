@@ -11,6 +11,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 import { openCardFromList } from "../support/cards";
 import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
 import { cardAt } from "../support/overview";
+import { recordRemoval, wasRemoved } from "../support/removal";
 import { failRequests } from "../support/server-errors";
 import { toast } from "../support/toasts";
 
@@ -75,6 +76,34 @@ test("logging out from a card's page lands on the login page, with nothing more 
   expect(afterLogout.filter((request) => !request.includes("/api/library/"))).toEqual([
     "GET /api/users/me",
   ]);
+});
+
+// Hovering a link preloads its route, which asks who is logged in. Were
+// the ways in to disappear while it asks, the link would come back under
+// the pointer, be hovered again, and ask again, without end.
+test("after a logout, the ways in stay under the pointer, asking once more for the hover", async ({
+  page,
+}) => {
+  await openCard(page);
+  const requests = recordApiRequests(page);
+  await logOut(page);
+  const navigation = page.getByRole("navigation");
+  const register = navigation.getByRole("link", { name: "Register" });
+  await expect(register).toBeVisible();
+  await recordRemoval(page, "nav a[href='/account/register']");
+
+  // "Register" takes the place of "Log out", under the pointer the click
+  // left there, so the pointer leaves it first, for the hover to enter it.
+  await page.getByRole("heading", { level: 1 }).hover();
+  await register.hover();
+  // Waits rather than expecting something to appear: what the test checks
+  // is that nothing repeats, a request or the link leaving and coming
+  // back, while the pointer stays on the link.
+  await page.waitForTimeout(1000);
+
+  const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
+  expect(afterLogout).toEqual(["GET /api/users/me", "GET /api/users/me"]);
+  expect(await wasRemoved(page)).toBe(false);
 });
 
 test("logged out, the library sends the visitor to log in, and back to the page left", async ({

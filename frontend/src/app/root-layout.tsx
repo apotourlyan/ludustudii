@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import { isUnauthenticated } from "@/api/http";
 import { identityQueries, type User } from "@/api/identity";
 import { LogOutButton } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
+import { useLoggedOut } from "./use-logged-out";
 
 // Conditionally load devtools only in development
 const TanStackRouterDevtools = import.meta.env.PROD
@@ -73,13 +73,15 @@ function NavigationWaysIn() {
 // - a user: the links, and the user's email with the logout button;
 // - 401 unauthenticated, nobody logged in: the app's name, then the links
 //   to log in and to register, since the library's links would only lead
-//   back to the login page;
+//   back to the login page. They stay while a later check asks again,
+//   until it answers otherwise (useLoggedOut);
 // - anything else: the app's name alone. That is the first load, while it
 //   asks who is logged in, so the ways in don't flash for a logged-in user;
 //   the moment a logout succeeds, until the server confirms the 401; and a
 //   failing server, where the ways in would lead nowhere.
 export function RootLayout() {
-  const { data: user, error } = useQuery(identityQueries.currentUser());
+  const { data: user } = useQuery(identityQueries.currentUser());
+  const loggedOut = useLoggedOut();
 
   return (
     <React.Fragment>
@@ -93,7 +95,7 @@ export function RootLayout() {
         ) : (
           <>
             <span>Ludus Studii</span>
-            {isUnauthenticated(error) && <NavigationWaysIn />}
+            {loggedOut && <NavigationWaysIn />}
           </>
         )}
       </nav>
