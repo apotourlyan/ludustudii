@@ -6,7 +6,7 @@
 // useFormFailure's FormFailure is a type import.
 
 import type { ApiFieldError } from "@/api/http";
-import { placeFieldErrors } from "@/shared/lib/field-errors";
+import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import { learningCardErrorMessage } from "./learning-card-error-message";
@@ -91,23 +91,11 @@ export function learningCardSaveFailure(
   const placed = placeFieldErrors(error, LEARNING_CARD_FIELDS, learningCardFieldMessage);
   return {
     fields: placed.fields,
+    // The card form names no failure of its own (ADR 0053).
+    form: undefined,
     notice: placed.leftover
       ? learningCardErrorMessage(error, LEARNING_CARD_FORM_TEXT[mode].action)
       : undefined,
     log: failureLog(error, placed),
   };
-}
-
-function failureLog(
-  error: unknown,
-  { unexpected, mismatch, unplaced }: ReturnType<typeof placeFieldErrors>,
-): readonly unknown[] {
-  if (unexpected) {
-    return [error];
-  }
-  if (mismatch) {
-    const message = error instanceof Error ? error.message : String(error);
-    return [`${message}: the form can't place ${JSON.stringify(unplaced)}`];
-  }
-  return [];
 }

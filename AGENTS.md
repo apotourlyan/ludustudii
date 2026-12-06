@@ -176,6 +176,41 @@ the reference slice.
    `make fe-typecheck` fails when a fake handler no longer matches
    the spec; behavior mismatches need checking by hand.
 
+## Adding a client app page
+
+Follow `README.md` (Client app → Where a new file goes) and the `library`
+module. A page that needs a logged-in user has its route under
+`frontend/src/routes/_authenticated/<module>/`, whose layout route redirects a
+logged-out visitor to the login page
+([ADR 0054](docs/adr/0054-client-app-authentication.md)). A page open to
+anyone, like login, has its route outside it, in
+`frontend/src/routes/<module>/`.
+
+## Client app forms
+
+Follow the card form (`src/modules/library/`) and the login form
+(`src/modules/account/`), and ADRs 0038, 0042 and 0053.
+
+- **Name a form's parts after the form**: its files (`<form>-context.ts`,
+  `<form>-hook.ts`, `<form>.state.ts`, `<form>-email-field.tsx`), its
+  components and hooks (`LoginFormEmailField`, `useLoginFormFieldBinding`)
+  and its model's exports (`loginFailure`, `loginFieldDisplay`).
+- **Split a module's form model by job**: fields with their limits and
+  checks, their labels and wording, the module's failure wording, and each
+  form's own display and failure mapping. Rules that more than one form
+  uses are named after the module, not after one form.
+- **A field's label comes from the model,** which also words its errors,
+  so the label is written once.
+- **Keep the submit button enabled until a submit is in progress.**
+  Pressing it with invalid fields shows their errors and moves the focus to
+  the first one; a disabled button can't say what's wrong.
+- **In-progress labels end with an ellipsis character** ("Logging in…"),
+  not three periods.
+- **Test a form at three levels**: its state (`<form>.state.test.tsx`), its
+  view (`<form>.view.test.tsx`), and the composed form against the fake
+  backend (`<form>.test.tsx`), which covers focus after a failed submit and
+  how its toasts behave.
+
 ## Service structure
 
 Every service package has two files besides its subpackages; `identity` and

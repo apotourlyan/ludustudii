@@ -589,10 +589,14 @@ the module's `model/`
 frontend/
 ├── src/
 │   ├── main.tsx            # bootstrap: starts the mock mode's fake backend, if any, then renders the app
-│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages
+│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, and the routes' check for the current user
 │   ├── routes/             # TanStack Router's file routes: path, params, a loader calling the page's load function, and the page
+│   │   ├── _authenticated.tsx # the pathless layout route that requires a logged-in user
+│   │   ├── _authenticated/ # every page that needs a user, by module: library/
+│   │   └── account/        # the pages open to anyone: login
 │   ├── routeTree.gen.ts    # generated from routes/ by the router's Vite plugin
 │   ├── modules/            # one folder per user activity
+│   │   ├── account/        # signing in: the login page, its form and the form's rules in model/
 │   │   └── library/        # managing content: learning cards
 │   │       ├── index.ts    # the module's public surface: its pages, their load functions and search params validators
 │   │       ├── pages/      # one component per route (<page>.tsx), and beside it the load function that fills what it reads (<page>.load.ts) and, for a page with display state, its search params validator (<page>.search.ts)
@@ -600,9 +604,11 @@ frontend/
 │   │       └── model/      # plain TypeScript logic: rules, checks, wording, such as the card fields and messages
 │   ├── shared/             # used by every module, knows none of them; only these three folders
 │   │   ├── lib/            # helpers, hooks and rules, such as the wording for the failures every module shares and notifyError
-│   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, and VirtualItemList, which renders only the items near the window
+│   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
+│   │   ├── identity/       # users and sessions: the current user query and logging in
+│   │   └── lcards/         # learning cards
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
 │   └── styles/             # Tailwind theme and the ejected shadcn CSS
@@ -627,11 +633,14 @@ frontend/
   its page in.
 - **A module** has a fixed shape: `index.ts`, `pages/` and `components/`, and
   `model/` for plain TypeScript logic or `widgets/` once it needs one. Today
-  there is one, `library`; `practice`, `planning`, `dashboard` and
-  `progress` follow as they are built. URLs start with the module
-  ([The library](#the-library) lists its URLs), and the route files are
-  grouped the same way, in `src/routes/library/`. `/` and `/library`
-  redirect to `/library/cards` until the dashboard exists.
+  there are two, `library` and `account`; `practice`, `planning`,
+  `dashboard` and `progress` follow as they are built. URLs start with the
+  module ([The library](#the-library) and [The account](#the-account) list
+  their URLs), and the route files are grouped the same way:
+  `src/routes/_authenticated/library/` for the library, whose pages need a
+  logged-in user, and `src/routes/account/` for the login page, which
+  doesn't ([Logging in](#logging-in)). `/` and `/library` redirect to
+  `/library/cards` until the dashboard exists.
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
   `errorMessage` in `src/shared/lib/error-message.ts` words the failures every
@@ -707,6 +716,83 @@ other syntax is unwrapped to its text, so `# Photosynthesis` reads
 `LearningCardDescriptionMarkdown` renders a description with its headings
 one level down, `#` as `<h2>` through `#####` and `######` as `<h6>`, so a
 page's own `<h1>` stays its only one.
+
+#### The account
+
+| URL | Page | Shows |
+| --- | --- | --- |
+| `/account/login?redirect=<url>` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home |
+
+The login page is a narrow column (`max-w-sm`), centered, holding one card:
+its header has the page's `<h1>`, "Log in", and its content the form. The
+form is a plain stack: Email, which has the focus when the page opens,
+then Password, each with its label above it and its error below it, then
+the form-level message, if any, and a full-width "Log in" button, which
+reads "Logging in…" and is disabled while the request runs; the fields
+stay editable. The password field is `PasswordInput`
+(`src/shared/components/password-input.tsx`): an eye button inside its
+right edge, "Show password", pressed while the value shows, switches the
+input between hidden and shown text without moving the cursor. The fields
+set `autocomplete` (`email`, `current-password`), so password managers
+fill them, and have no placeholders. There is no "remember me": the
+session's lengths are fixed
+([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+
+The fields' checks are in `modules/account/model/account-fields.ts`: both
+fields are required, and a password is at most 128 code points after NFC.
+`model/login-form.ts` decides what a failed login shows. A wrong email and
+password pair is a [form-level error](#forms), "Email or password is
+incorrect.", which focuses the password with its text selected, and
+`429 too_many_requests` a toast that says when to try again, from the
+response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
+minute, or "later" without the header).
+
+#### Logging in
+
+[ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
+client app knows who is logged in and which pages need a user. Logging
+out, registering, a session that ends while the app is open, and the
+alert before a session's absolute end come later.
+
+- **The current user query is the only source of who is logged in**:
+  `identityQueries.currentUser()` in `src/api/identity/`, `GET
+  /api/users/me`. A user means logged in, and `401 unauthenticated` means
+  logged out; there is no authentication store and nothing in
+  `localStorage`. The query never goes stale and is never collected, and
+  doesn't refetch on focus, reconnect or mount, so the app asks once per
+  load, and checking it on each navigation reads the cache. A 401 is an
+  error, so nothing is cached for it, and a logged-out visitor's next
+  check asks again.
+- **Logging in clears the cache**: `useLogIn()` removes every query but
+  the current user's and every mutation, then puts the response's user in
+  the current user query, so nothing cached for the last user shows for
+  the next, and the next page needs no request for the user. It keeps the
+  current user's query rather than calling `queryClient.clear()`, which
+  would leave a mounted observer, such as the navigation's, watching a
+  removed query that never sees the new user.
+- **`_authenticated` wraps every page that needs a user**: the pathless
+  layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
+  Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
+  the user and, with none, redirects to `/account/login` with the URL the
+  visitor was going to, its query string and fragment included, as
+  `redirect`. Any other failure goes to the route's error page. The login
+  route uses the same check the other way round: a logged-in visitor is
+  sent on to where its `redirect` leads.
+- **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
+  in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
+  URL parser against the app's origin and returns its path, query string
+  and fragment only when the result has that origin; anything else, such
+  as another site, `//host`, `/\host` or a `javascript:` URL, is the
+  fallback, home. The value itself is never navigated to. The login
+  page's search validator keeps `redirect` as a raw string, and
+  `loginDestination` (`model/login-destination.ts`) decides where it
+  leads.
+- **The navigation shows its links only to a logged-in user**: logged
+  out, they would all lead back to the login page, so the root layout shows
+  the app's name, "Ludus Studii", instead, as it does during the first
+  load. It reads the current user with `useQuery`, the one exception to the
+  API layer's `useSuspenseQuery` rule, since a 401 must not throw to the
+  error page.
 
 #### Pages, components and widgets
 
@@ -801,16 +887,38 @@ of the card form's setup, `learning-card-form-hook.ts`
   what to log; `learningCardSaveFailure` for the card form), and
   `report(failure)` applies it: the codes go in each field's `onServer`
   error, the toast through `useErrorToast` ([Feedback](#feedback)), the log
-  to `console.error`, and the focus to the first invalid field.
+  to `console.error`, and the focus to the first invalid field, or to the
+  field a form-level error names.
   `clear()` closes the toast when the user submits again, and
   `focusFirstInvalid()` is the form's `onSubmitInvalid`.
 - **After a failed submit the first invalid field, in the form's order,
   gets the focus**, whoever rejected it.
-- **Everything that isn't about a field is a toast**
+- **A rule about the whole form is a form-level error**
+  ([ADR 0053](docs/adr/0053-form-level-errors-for-rules-about-the-whole-form.md)),
+  shown in the form, directly above its buttons. A form names the error
+  codes that are its own as `placeFieldErrors`' `formErrors` option
+  (`FormErrors` in `src/shared/lib/field-errors.ts`): for each, its
+  message, the field to focus and whether to select that field's text
+  (login's `LOGIN_FORM_ERRORS`: `invalid_credentials` focuses the
+  password, with its text selected, so the next attempt replaces it). The
+  result's `form` is that entry, and the `FormFailure`'s `form` passes it
+  on. `useFormFailure` holds its message as `formError`, which the view
+  renders with `FormError` (`src/shared/components/form-error.tsx`): a
+  destructive alert with a warning icon, announced when it appears
+  (`role="alert"`), and not focusable. It clears on the next submit
+  (`clear()`) and when any field changes: the form passes
+  `clearFormError` as its form-level change listener
+  (`listeners: { onChange: () => failure.clearFormError() }`), which hears
+  every field. After a failed submit the focus moves to the first invalid
+  field, or, when no field shows an error, to the field the form-level
+  error names; the message never takes the focus. A form without such a
+  rule, such as the card form, sets `form` to undefined.
+- **Everything else that isn't about a field is a toast**
   ([Feedback](#feedback)): an error the form can't place (an unknown field
-  or code, which is also logged to the console with its request ID), a
-  `bind_error`, other HTTP failures and network failures. The form shows
-  nothing of them itself.
+  or code, which is also logged to the console with its request ID;
+  `failureLog` in `src/shared/lib/field-errors.ts` builds the log), a
+  `bind_error`, other HTTP failures, such as a 429, and network failures.
+  The form shows nothing of them itself.
 
 ### Feedback
 
@@ -818,7 +926,9 @@ of the card form's setup, `learning-card-form-hook.ts`
 decides how the client app reports outcomes and waits.
 
 - **A failure that isn't about a field is a toast**: a save no field can
-  show, a delete, a network failure. The call site words it with its
+  show, a delete, a network failure. A rule about the whole form, such as
+  a wrong email and password pair, is shown in the form instead
+  ([Forms](#forms)). The call site words it with its
   module's wording and calls `notifyError(message)` from
   `src/shared/lib/notify.ts`; the API layer reports nothing. An error toast
   stays until dismissed (its Dismiss button, or F6, Tab and Escape) or
@@ -1106,7 +1216,7 @@ disabled states and errors from given props. The pages still import
 | Rule or decision | One module's: `src/modules/<module>/model/`, a plain function with its `*.test.ts` beside it. Every module's: `src/shared/lib/` | A relative path, inside the module, or `@/shared/lib/<name>` |
 | Hook | One component's: in its `.state.ts`. Several of a module's components': `src/modules/<module>/components/use-<name>.ts`. Every module's: `src/shared/lib/` | A relative path, or `@/shared/lib/<name>` |
 | Widget | `src/modules/<module>/widgets/`, created with the first one: data the page shouldn't wait for, with its own query, loading and failure | A relative path by a page, or `@/modules/<module>` by `src/app/` |
-| Route | A module's page: `src/routes/<module>/`, a file named after its URL (`library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
+| Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
@@ -1284,6 +1394,12 @@ Playwright's `context.setOffline`), the fake fails every API request as a
 network error; MSW's worker answers requests from inside the page, so it
 would otherwise keep answering them.
 
+Every scenario has one user, `user@example.com` with the password
+`correct horse battery staple`, and all but `logged-out` start logged in as
+them. The fake can't set the backend's HttpOnly session cookie, so its
+identity store simply remembers who is logged in, in the page's memory,
+like the cards.
+
 Query parameters on the URL the app loads with choose the data:
 
 | Parameter | Effect |
@@ -1292,6 +1408,7 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=empty` | No cards |
 | `scenario=many` | 150 cards, more than one page |
 | `scenario=failing` | Every API request answers `500 unexpected_error` |
+| `scenario=logged-out` | The default scenario's cards, with nobody logged in |
 | `delay=<ms>` | Adds that many milliseconds to every API response, for example `?scenario=many&delay=2000` |
 
 The fake's state lives in the page's memory: changes survive navigation
@@ -1620,8 +1737,8 @@ project:
 
 | Command | Tests | Runs against | Covers | Runs in |
 | --- | --- | --- | --- | --- |
-| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
-| `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
+| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and where it leads, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
+| `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
 
 Both targets pass `ARGS` on to Playwright, for example
 `make fe-test-integration ARGS='--repeat-each=5'` or `make test-e2e ARGS='-g URL'`.
@@ -1696,6 +1813,22 @@ the overview has rendered it, or it opens the card by its ID (from its
 page's URL, or the `Location` of a card created through the API). The
 overview loads only its first page (100 cards), so a test deletes the cards
 it creates, which keeps the other tests' cards on that page.
+
+**End-to-end tests run logged in.** Specs import `test` and `expect` from
+`tests/support/accounts.ts`, not from `@playwright/test`. Its worker
+fixture registers a user per worker (`e2e-<uuid>@example.com`) through the
+worker's own browser context's request client, which keeps the
+`__Host-session` cookie over `http://localhost` as the browser does, and
+saves that context's logged-in state to a file in the test output folder;
+every test's context starts from it. The rule: **a test that ends its
+session, such as a logout test, uses a `freshAccount` of its own**, a user
+registered for that test alone, never the worker's account, whose session
+every later test in the worker shares. A test that logs in through the UI
+also uses a `freshAccount`, in a context without the saved state
+(`test.use({ storageState: { cookies: [], origins: [] } })`), as
+`tests/e2e/login.spec.ts` does. In integration tests, `?scenario=logged-out`
+starts logged out, and `logInThroughUi` in `tests/support/login.ts` logs in
+as the fake's user.
 
 **Locators** find elements the way users do: by role, label and text
 (`getByRole`, `getByLabel`, `getByText`). A test that fails because an element

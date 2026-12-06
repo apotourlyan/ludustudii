@@ -5,12 +5,18 @@
 import type { RequestHandler } from "msw";
 
 import { apiBaseUrls } from "./config";
+import { identityHandlers } from "./identity/fake/handlers";
+import { identityStore } from "./identity/fake/store";
 import { lcardsHandlers } from "./lcards/fake/handlers";
 import { cardStore } from "./lcards/fake/store";
 
-export const fakeHandlers: readonly RequestHandler[] = [...lcardsHandlers(apiBaseUrls.lcards)];
+export const fakeHandlers: readonly RequestHandler[] = [
+  ...identityHandlers(apiBaseUrls.identity),
+  ...lcardsHandlers(apiBaseUrls.lcards),
+];
 
-// Empties every fake store.
+// Empties every fake store, which logs out.
 export function resetFakeStores(): void {
+  identityStore.reset();
   cardStore.reset();
 }

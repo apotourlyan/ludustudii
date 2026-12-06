@@ -9,7 +9,14 @@ const GENERIC = "Something went wrong while trying to save your edits.";
 const ACTION = "save your edits";
 
 const httpError = (status: number, code?: Extract<ApiFailure, { kind: "http" }>["code"]) =>
-  new ApiError({ kind: "http", status, code, fieldErrors: [], requestId: "req-1" });
+  new ApiError({
+    kind: "http",
+    status,
+    code,
+    fieldErrors: [],
+    requestId: "req-1",
+    retryAfterSeconds: undefined,
+  });
 
 describe("a network failure", () => {
   test("asks to check the connection, whatever the module's wording", () => {

@@ -5,7 +5,14 @@ import { ApiError } from "@/api/http";
 import { learningCardErrorMessage } from "./learning-card-error-message";
 
 const httpError = (status: number) =>
-  new ApiError({ kind: "http", status, code: undefined, fieldErrors: [], requestId: undefined });
+  new ApiError({
+    kind: "http",
+    status,
+    code: undefined,
+    fieldErrors: [],
+    requestId: undefined,
+    retryAfterSeconds: undefined,
+  });
 
 test("a missing card says the card doesn't exist", () => {
   expect(learningCardErrorMessage(httpError(404), "delete this card")).toBe(
