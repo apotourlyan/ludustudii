@@ -4,10 +4,10 @@
 // here loads React or the form library.
 
 import type { ApiFieldError } from "@/api/http";
+import { errorMessage } from "@/shared/lib/error-message";
 import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
-import { registerErrorMessage } from "./register-error-message";
 import {
   REGISTER_FIELD_LABELS,
   registerFieldMessage,
@@ -57,16 +57,17 @@ export function registerFieldDisplay(
 export type RegisterFailure = FormFailure<RegisterField>;
 
 // Field errors go on their fields, a taken email among them, and the rest
-// is a toast: too many attempts, with when to try again, or the shared
-// wording for the network and server errors. Registration has no
-// form-level error (ADR 0053): each of its rules is about one field. A bug
-// or a contract mismatch is logged.
+// is a toast in the shared wording (errorMessage), which names the action:
+// too many attempts, with when to try again, and the network and server
+// errors; none of registration's own failure codes ends there.
+// Registration has no form-level error (ADR 0053): each of its rules is
+// about one field. A bug or a contract mismatch is logged.
 export function registerFailure(error: unknown): RegisterFailure {
   const placed = placeFieldErrors(error, REGISTER_FIELDS, registerFieldMessage);
   return {
     fields: placed.fields,
     form: undefined,
-    notice: placed.leftover ? registerErrorMessage(error) : undefined,
+    notice: placed.leftover ? errorMessage(error, "register") : undefined,
     log: failureLog(error, placed),
   };
 }
