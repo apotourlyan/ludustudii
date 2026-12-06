@@ -1,7 +1,7 @@
 // Logging in to the client app against the fake backend (ADR 0054): where
-// a login leads, what a failed one shows, and the login page for a user
-// who is already logged in. The logged-out scenario has the sample user,
-// with nobody logged in.
+// a login leads, what a failed one shows, the login page for a user who is
+// already logged in, and /account, which starts at it. The logged-out
+// scenario has the sample user, with nobody logged in.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -148,4 +148,20 @@ test("Back doesn't return a logged-in user to the login page they were sent on f
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
   expect(new URL(page.url()).pathname).toBe("/library/cards/new");
+});
+
+// The account module has no page of its own yet; it starts at the login
+// page, which sends a logged-in user on.
+test("/account leads a visitor to the login page", async ({ page }) => {
+  await page.goto("/account?scenario=logged-out");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  expect(new URL(page.url()).pathname).toBe("/account/login");
+});
+
+test("/account leads a logged-in user home, and so to the library", async ({ page }) => {
+  await page.goto("/account");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
 });

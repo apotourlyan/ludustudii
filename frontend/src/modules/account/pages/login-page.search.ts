@@ -1,3 +1,5 @@
+import type { SearchSchemaInput } from "@tanstack/react-router";
+
 import { safeRedirect } from "@/shared/lib/safe-redirect";
 
 // Where a login leads without a usable redirect: home, which decides where
@@ -7,8 +9,13 @@ const HOME = "/";
 // The login page's search params: where to go after logging in, as the
 // link gave it. It stays a raw string here; loginDestination decides what
 // it's worth. Its route's validateSearch is this function. Like a load
-// file, it imports no UI: the router keeps it in the initial bundle.
-export function validateLoginPageSearch(search: Record<string, unknown>): { redirect?: string } {
+// file, it imports no UI: the router keeps it in the initial bundle. The
+// input's type (SearchSchemaInput) is what links and redirects to the page
+// may pass, so a redirect that isn't a string doesn't compile; a URL can
+// still carry anything, so the check stays.
+export function validateLoginPageSearch(search: { redirect?: string } & SearchSchemaInput): {
+  redirect?: string;
+} {
   return typeof search.redirect === "string" ? { redirect: search.redirect } : {};
 }
 
