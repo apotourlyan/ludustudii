@@ -23,3 +23,9 @@ export function getCurrentUser(signal?: AbortSignal): Promise<User> {
 export function logIn(body: LogInRequest): Promise<LogInResponse> {
   return unwrap(client.POST("/api/sessions", { body }));
 }
+
+// Logs out: the server ends the request's session, if any, and clears its
+// cookie. Succeeds with or without a session.
+export async function logOut(): Promise<void> {
+  await unwrap(client.DELETE("/api/sessions/current"));
+}

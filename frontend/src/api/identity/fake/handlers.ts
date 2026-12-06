@@ -4,7 +4,8 @@
 // flows depend on; a test that needs any other response, such as a 429,
 // overrides a handler.
 //
-// Operations: GET /api/users/me and POST /api/sessions.
+// Operations: GET /api/users/me, POST /api/sessions and DELETE
+// /api/sessions/current.
 
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -49,6 +50,12 @@ export function identityHandlers(baseUrl: string, store: IdentityStore = identit
             headers: { ...headers, Location: "/api/sessions/current" },
           });
       }
+    }),
+
+    // Answers 204 whether or not anyone is logged in, as the backend does.
+    http.delete("/api/sessions/current", ({ response }) => {
+      store.logOut();
+      return response(204).empty({ headers: requestIdHeader() });
     }),
   ];
 }

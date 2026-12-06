@@ -596,7 +596,7 @@ frontend/
 │   │   └── account/        # the pages open to anyone: login
 │   ├── routeTree.gen.ts    # generated from routes/ by the router's Vite plugin
 │   ├── modules/            # one folder per user activity
-│   │   ├── account/        # signing in: the login page, its form and the form's rules in model/
+│   │   ├── account/        # logging in and out: the login page, its form and the form's rules in model/, and the logout button
 │   │   └── library/        # managing content: learning cards
 │   │       ├── index.ts    # the module's public surface: its pages, their load functions and search params validators
 │   │       ├── pages/      # one component per route (<page>.tsx), and beside it the load function that fills what it reads (<page>.load.ts) and, for a page with display state, its search params validator (<page>.search.ts)
@@ -639,8 +639,8 @@ frontend/
   their URLs), and the route files are grouped the same way:
   `src/routes/_authenticated/library/` for the library, whose pages need a
   logged-in user, and `src/routes/account/` for the login page, which
-  doesn't ([Logging in](#logging-in)). `/` and `/library` redirect to
-  `/library/cards` until the dashboard exists.
+  doesn't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
+  redirect to `/library/cards` until the dashboard exists.
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
   `errorMessage` in `src/shared/lib/error-message.ts` words the failures every
@@ -747,12 +747,12 @@ incorrect.", which focuses the password with its text selected, and
 response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
 minute, or "later" without the header).
 
-#### Logging in
+#### Logging in and out
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
-client app knows who is logged in and which pages need a user. Logging
-out, registering, a session that ends while the app is open, and the
-alert before a session's absolute end come later.
+client app knows who is logged in and which pages need a user.
+Registering, a session that ends while the app is open, and the alert
+before a session's absolute end come later.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
@@ -763,13 +763,27 @@ alert before a session's absolute end come later.
   load, and checking it on each navigation reads the cache. A 401 is an
   error, so nothing is cached for it, and a logged-out visitor's next
   check asks again.
-- **Logging in clears the cache**: `useLogIn()` removes every query but
-  the current user's and every mutation, then puts the response's user in
-  the current user query, so nothing cached for the last user shows for
-  the next, and the next page needs no request for the user. It keeps the
-  current user's query rather than calling `queryClient.clear()`, which
-  would leave a mounted observer, such as the navigation's, watching a
-  removed query that never sees the new user.
+- **Logging in clears the cache**: `useLogIn()` calls
+  `replaceCurrentUser` (`src/api/identity/mutations.ts`) in its
+  `onSuccess`, which removes every query but the current user's and every
+  mutation, then puts the response's user in the current user query, so
+  nothing cached for the last user shows for the next, and the next page
+  needs no request for the user. It keeps the current user's query rather
+  than calling `queryClient.clear()`, which would leave a mounted
+  observer, such as the navigation's, watching a removed query that never
+  sees the new user.
+- **Logging out**: the navigation's "Log out" button (`LogOutButton` in
+  the account module) sends `DELETE /api/sessions/current`, reads
+  "Logging out…" and is disabled while it runs, and then leads to
+  `/account/login` without a `redirect`: the user chose to leave, so a
+  later login leads home. A failure is an error toast, and the user stays
+  logged in and on the page; pressing the button again closes it.
+  `useLogOut()` resets the cache with the same `replaceCurrentUser`, but
+  resets the current user query to the server's 401 instead of seeding
+  it: the reset drops the user's data at once, and refetches for the
+  navigation, which still observes it, so the login route's check joins
+  that one request. The reset runs before the button calls back, so the
+  login route finds nobody logged in.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
@@ -787,12 +801,13 @@ alert before a session's absolute end come later.
   page's search validator keeps `redirect` as a raw string, and
   `loginDestination` (`model/login-destination.ts`) decides where it
   leads.
-- **The navigation shows its links only to a logged-in user**: logged
-  out, they would all lead back to the login page, so the root layout shows
-  the app's name, "Ludus Studii", instead, as it does during the first
-  load. It reads the current user with `useQuery`, the one exception to the
-  API layer's `useSuspenseQuery` rule, since a 401 must not throw to the
-  error page.
+- **The navigation shows its links only to a logged-in user**, and on
+  its right the user's email, truncated when long, and "Log out": logged
+  out, the links would all lead back to the login page, so the root
+  layout shows the app's name, "Ludus Studii", instead, as it does during
+  the first load. It reads the current user with `useQuery`, the one
+  exception to the API layer's `useSuspenseQuery` rule, since a 401 must
+  not throw to the error page.
 
 #### Pages, components and widgets
 
