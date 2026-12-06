@@ -9,9 +9,9 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 import { openCardFromList } from "../support/cards";
-import { interceptFetch } from "../support/fetch";
 import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
 import { cardAt } from "../support/overview";
+import { failRequests } from "../support/server-errors";
 import { toast } from "../support/toasts";
 
 const LOGOUT_FAILURE = "Something went wrong while trying to log out.";
@@ -94,15 +94,7 @@ test("logged out, the library sends the visitor to log in, and back to the page 
 });
 
 test("a failed logout keeps the user logged in, on the page, with a toast", async ({ page }) => {
-  await interceptFetch(page);
-  await page.addInitScript(() => {
-    window.fetchInterceptors!.push(({ url, method }) => {
-      if (method !== "DELETE" || url.pathname !== "/api/sessions/current") {
-        return undefined;
-      }
-      return Promise.resolve(Response.json({ code: "internal_error" }, { status: 500 }));
-    });
-  });
+  await failRequests(page, ["DELETE"]);
   const cardPath = await openCard(page);
   const requests = recordApiRequests(page);
 

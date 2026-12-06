@@ -3,6 +3,7 @@
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { requestIdHeader } from "@/api/fake/http";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { notifyError } from "@/shared/lib/notify";
@@ -42,7 +43,7 @@ async function renderButton() {
 function failLogOut() {
   fakeBackend.use(
     http.delete("/api/sessions/current", () =>
-      HttpResponse.json({ code: "internal_error" }, { status: 500 }),
+      HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
     ),
   );
 }

@@ -10,6 +10,7 @@ import { expect, test } from "vitest";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
+import { requestIdHeader } from "../fake/http";
 import { ApiError } from "../http";
 import { lcardKeys } from "../lcards";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
@@ -137,7 +138,7 @@ test("a failed logout leaves the cache alone", async () => {
   const { act, queryClient, result } = await renderLoggedIn();
   fakeBackend.use(
     http.delete("/api/sessions/current", () =>
-      HttpResponse.json({ code: "internal_error" }, { status: 500 }),
+      HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
     ),
   );
 
