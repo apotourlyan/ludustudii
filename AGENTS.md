@@ -201,11 +201,13 @@ Follow the card form (`src/modules/library/`) and the login form
   and its model's exports (`loginFailure`, `loginFieldDisplay`).
 - **Each form owns its model**: its fields with their limits and checks
   (`<form>-fields.ts`), their labels and wording
-  (`<form>-field-message.ts`), and what its fields show and its failures
+  (`<form>-field-message.ts`), its failure wording
+  (`<form>-error-message.ts`), and what its fields show and its failures
   mean (`<form>-form.ts`). Two forms don't share these, even when they
   look alike today: forms change apart, and a shared rule would change
-  both. A module shares only what is one rule by definition, such as its
-  failure wording or where a page leads, named after the module.
+  both. A rule that isn't any one form's, such as the wording of a
+  failure every request can get or where a redirect leads, goes to
+  `src/shared/lib/`.
 - **A field's label comes from the model,** which also words its errors,
   so the label is written once.
 - **Keep the submit button enabled until a submit is in progress.**

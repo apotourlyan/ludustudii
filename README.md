@@ -644,10 +644,17 @@ frontend/
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
   `errorMessage` in `src/shared/lib/error-message.ts` words the failures every
-  module shares: the network, server errors and anything unexpected. A module
-  words what is about its own resources, such as a missing or changed card,
-  in a `FailureWording` it passes to `errorMessage`
-  (`modules/library/model/learning-card-error-message.ts`).
+  module shares: the network, `429 too_many_requests`, server errors and
+  anything unexpected. A 429 says when to try again, from the response's
+  `Retry-After` ("Too many attempts. Try again in 2 minutes.", in seconds
+  under a minute, or "later" without the header), since any endpoint can
+  limit its requests. A module words what is about its own resources, such
+  as a missing or changed card, in a `FailureWording` it passes to
+  `errorMessage` (`modules/library/model/learning-card-error-message.ts`),
+  which comes first, so a module can word a 429 of its own too. The account
+  module has one such file per action (`login-error-message.ts`,
+  `register-error-message.ts`, `log-out-error-message.ts`), none with
+  codes of its own yet.
 
 #### The library
 
@@ -757,10 +764,9 @@ both fields are required, and a password is at most 128 code points after
 NFC. Their labels and wording are in `model/login-field-message.ts`, and
 `model/login-form.ts` decides what a failed login shows. A wrong email and
 password pair is a [form-level error](#forms), "Email or password is
-incorrect.", which focuses the password with its text selected, and
-`429 too_many_requests` a toast that says when to try again, from the
-response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
-minute, or "later" without the header).
+incorrect.", which focuses the password with its text selected. The
+rest, `429 too_many_requests` among it, is a toast in the shared
+wording ([Wording](#structure)), through `model/login-error-message.ts`.
 
 The registration form has a model of its own, apart from login's: its
 checks are in `model/register-fields.ts` (`validateRegisterEmail`,
@@ -784,8 +790,9 @@ server's `invalid_format`. `model/register-form.ts` decides what a
 failed registration shows. An email that already has an account is the
 server's `taken`, "An account with this email already exists", on the
 email field, which takes the focus: registration has no form-level error,
-since each of its rules is about one field. A `429` is the same toast as
-login's, and the rest the shared wording.
+since each of its rules is about one field. The rest, a `429` among it,
+is a toast in the shared wording, through
+`model/register-error-message.ts`.
 
 #### Logging in and out
 
@@ -817,8 +824,9 @@ session's absolute end, come later.
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
   `/account/login` without a `redirect`: the user chose to leave, so a
-  later login leads home. A failure is an error toast, and the user stays
-  logged in and on the page; pressing the button again closes it.
+  later login leads home. A failure is an error toast, worded by
+  `model/log-out-error-message.ts`, and the user stays logged in and on
+  the page; pressing the button again closes it.
   `useLogOut()` resets the cache with the same `replaceCurrentUser`, but
   resets the current user query to the server's 401 instead of seeding
   it: the reset drops the user's data at once, and refetches for the
@@ -841,8 +849,9 @@ session's absolute end, come later.
   fallback, home. The value itself is never navigated to. Each account
   page's own search validator (`validateLoginPageSearch`,
   `validateRegisterPageSearch`, beside the page) keeps `redirect` as a
-  raw string, and `accountDestination` (`model/account-destination.ts`),
-  one rule for both pages, decides where it leads.
+  raw string, and `redirectOrHome` (`src/shared/lib/safe-redirect.ts`),
+  `safeRedirect` with home as the fallback, decides where it leads: one
+  rule for any page that takes a `redirect`.
 - **The navigation has three states**, from the current user query:
   - a user: its links, and on its right the user's email, truncated when
     long, and "Log out";
