@@ -44,9 +44,9 @@ type page struct {
 }
 
 // List returns up to p.Limit of p.OwnerID's cards ordered by descending ID,
-// which for UUIDv7 is newest first, starting after p.Cursor if it is set. NextCursor is the
-// last returned ID when more cards follow, and empty otherwise. p.Limit must
-// be at least 1.
+// which for UUIDv7 is newest first, starting after p.Cursor if it is set.
+// NextCursor is the last returned ID when more cards follow, and empty
+// otherwise. p.Limit must be at least 1.
 func (s *Store) List(ctx context.Context, p listParams) (page, error) {
 	if p.Limit < 1 {
 		return page{}, fmt.Errorf("invalid limit %d < 1", p.Limit)
