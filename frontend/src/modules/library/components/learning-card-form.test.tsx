@@ -7,10 +7,10 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { logInSampleUser } from "@/api/identity/fake/factories";
 import type { LearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
-import { logInSampleUser } from "@/mock/scenarios";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { goOffline } from "@/test/online";

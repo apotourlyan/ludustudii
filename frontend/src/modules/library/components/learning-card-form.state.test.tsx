@@ -2,9 +2,9 @@ import { useField } from "@tanstack/react-form";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { logInSampleUser } from "@/api/identity/fake/factories";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
-import { logInSampleUser } from "@/mock/scenarios";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";

@@ -5,7 +5,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { beforeEach, expect, test } from "vitest";
 
-import { logInSampleUser } from "@/mock/scenarios";
+import { logInSampleUser } from "@/api/identity/fake/factories";
 import { renderHookWithProviders } from "@/test/render";
 
 import { ApiError } from "../http";

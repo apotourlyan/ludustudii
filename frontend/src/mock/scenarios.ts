@@ -7,7 +7,7 @@ import { delay, http, HttpResponse, type RequestHandler } from "msw";
 import { apiBaseUrls } from "@/api/config";
 import { resetFakeStores } from "@/api/fake";
 import { requestIdHeader } from "@/api/fake/http";
-import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { makeCards, sampleCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
@@ -59,15 +59,6 @@ export const scenarios = {
 } satisfies Record<string, () => RequestHandler[]>;
 
 export type ScenarioName = keyof typeof scenarios;
-
-// Seeds the sample user, logs in as them and returns their ID, to own the
-// cards a scenario or a test seeds.
-export function logInSampleUser(): string {
-  const user = sampleUser();
-  identityStore.seed([user]);
-  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
-  return user.id;
-}
 
 export function isScenarioName(name: string): name is ScenarioName {
   return Object.hasOwn(scenarios, name);

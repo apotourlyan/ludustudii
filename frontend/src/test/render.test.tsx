@@ -8,10 +8,10 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
 
+import { logInSampleUser } from "@/api/identity/fake/factories";
 import { lcardQueries } from "@/api/lcards";
 import { makeCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
-import { logInSampleUser } from "@/mock/scenarios";
 
 import { fakeBackend } from "./fake-backend";
 import { renderHookWithProviders, renderWithProviders } from "./render";
