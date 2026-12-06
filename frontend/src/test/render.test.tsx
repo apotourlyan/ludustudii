@@ -5,12 +5,13 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
 
 import { lcardQueries } from "@/api/lcards";
 import { makeCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { logInSampleUser } from "@/mock/scenarios";
 
 import { fakeBackend } from "./fake-backend";
 import { renderHookWithProviders, renderWithProviders } from "./render";
@@ -34,9 +35,18 @@ function CardLinks() {
   );
 }
 
+// The card routes need a logged-in user (ADR 0055): every test logs in the
+// sample user, who owns the cards it seeds. setup.browser.ts logs out
+// after each test.
+let owner: string;
+
+beforeEach(() => {
+  owner = logInSampleUser();
+});
+
 test("a component reads the fake's cards and links to them in the router", async () => {
   const [first, second] = makeCards(2, (index) => ({ title: `Seeded ${index + 1}` }));
-  cardStore.seed([first!, second!]);
+  cardStore.seed(owner, [first!, second!]);
 
   const { queryClient } = await renderWithProviders(<CardLinks />, { url: "/library/cards" });
 
@@ -56,7 +66,7 @@ test("the next test starts with an empty fake and an empty cache", async () => {
 });
 
 test("a hook reads the fake's cards", async () => {
-  cardStore.seed(makeCards(3));
+  cardStore.seed(owner, makeCards(3));
 
   const { result } = await renderHookWithProviders(() => useSuspenseQuery(lcardQueries.list()));
 
@@ -69,7 +79,7 @@ test("a test changes what the fake answers", async () => {
       HttpResponse.json({ items: [], next_cursor: null }, { status: 200 }),
     ),
   );
-  cardStore.seed(makeCards(1));
+  cardStore.seed(owner, makeCards(1));
 
   await renderWithProviders(<CardLinks />, { url: "/library/cards" });
 
@@ -77,7 +87,10 @@ test("a test changes what the fake answers", async () => {
 });
 
 test("the next test gets the fake's own answers again", async () => {
-  cardStore.seed(makeCards(1, () => ({ title: "Back to the fake" })));
+  cardStore.seed(
+    owner,
+    makeCards(1, () => ({ title: "Back to the fake" })),
+  );
 
   await renderWithProviders(<CardLinks />, { url: "/library/cards" });
 

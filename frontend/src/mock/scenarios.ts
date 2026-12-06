@@ -19,12 +19,12 @@ const apiPaths = [...new Set(Object.values(apiBaseUrls))].map((base) => `${base}
 const MANY_CARDS = 150;
 
 // Every scenario has the sample user, and all but logged-out start logged
-// in as them (ADR 0054).
+// in as them (ADR 0054). The cards a scenario seeds are the sample user's
+// (ADR 0055), so a user registered in the mock mode starts with none.
 export const scenarios = {
   // A small library of realistic cards.
   default: () => {
-    logInSampleUser();
-    cardStore.seed(sampleCards());
+    cardStore.seed(logInSampleUser(), sampleCards());
     return [];
   },
   // No cards.
@@ -34,8 +34,8 @@ export const scenarios = {
   },
   // More cards than fit on one page.
   many: () => {
-    logInSampleUser();
     cardStore.seed(
+      logInSampleUser(),
       makeCards(MANY_CARDS, (index) => ({
         title: `Card ${index + 1} of ${MANY_CARDS}`,
         description: `Card number **${index + 1}**; a higher number is a newer card.`,
@@ -51,18 +51,22 @@ export const scenarios = {
   // The sample user exists, but nobody is logged in, with the default
   // scenario's cards.
   "logged-out": () => {
-    identityStore.seed([sampleUser()]);
-    cardStore.seed(sampleCards());
+    const user = sampleUser();
+    identityStore.seed([user]);
+    cardStore.seed(user.id, sampleCards());
     return [];
   },
 } satisfies Record<string, () => RequestHandler[]>;
 
 export type ScenarioName = keyof typeof scenarios;
 
-// Seeds the sample user and logs in as them.
-function logInSampleUser(): void {
-  identityStore.seed([sampleUser()]);
+// Seeds the sample user, logs in as them and returns their ID, to own the
+// cards a scenario or a test seeds.
+export function logInSampleUser(): string {
+  const user = sampleUser();
+  identityStore.seed([user]);
   identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  return user.id;
 }
 
 export function isScenarioName(name: string): name is ScenarioName {

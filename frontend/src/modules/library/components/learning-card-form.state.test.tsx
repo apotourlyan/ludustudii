@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { logInSampleUser } from "@/mock/scenarios";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
@@ -17,8 +18,14 @@ const NETWORK = "Can't reach the server. Check your connection and try again.";
 
 let consoleError: ReturnType<typeof vi.spyOn>;
 
+// The card routes need a logged-in user (ADR 0055): every test logs in the
+// sample user, who owns the cards it seeds. setup.browser.ts logs out
+// after each test.
+let owner: string;
+
 beforeEach(() => {
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  owner = logInSampleUser();
 });
 
 afterEach(() => {
@@ -70,13 +77,13 @@ describe("a save that succeeds", () => {
       description: "How plants make sugar.",
     });
     const [{ id }] = form.onSaved.mock.calls[0]!;
-    expect(cardStore.get(id)).toMatchObject({ title: "Photosynthesis" });
+    expect(cardStore.get(owner, id)).toMatchObject({ title: "Photosynthesis" });
     expect(notifyError).not.toHaveBeenCalled();
   });
 
   test("updates the given card and passes it to onSaved", async () => {
     const card = makeCard({ title: "Old title", description: "Kept." });
-    cardStore.seed([card]);
+    cardStore.seed(owner, [card]);
     const form = await renderForm({ card });
     await form.act(() => form.result.current.form.setFieldValue("title", "New title"));
 
@@ -87,7 +94,10 @@ describe("a save that succeeds", () => {
       title: "New title",
       description: "Kept.",
     });
-    expect(cardStore.get(card.id)).toMatchObject({ title: "New title", description: "Kept." });
+    expect(cardStore.get(owner, card.id)).toMatchObject({
+      title: "New title",
+      description: "Kept.",
+    });
   });
 });
 
@@ -180,7 +190,7 @@ describe("the submit button", () => {
     { mode: "edit", card: makeCard(), label: "Save card", saving: "Saving..." },
   ])("in $mode mode reads $label, and $saving while saving", async ({ card, label, saving }) => {
     if (card) {
-      cardStore.seed([card]);
+      cardStore.seed(owner, [card]);
     }
     const release = holdSaves();
     const form = await renderForm({ card });

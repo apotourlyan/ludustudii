@@ -24,6 +24,8 @@ test("logging in lands on the library", async ({ page }) => {
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   expect(new URL(page.url()).pathname).toBe("/library/cards");
+  // The scenario's cards are the sample user's (ADR 0055).
+  await expect(page.getByText("Mitochondria", { exact: true })).toBeVisible();
 });
 
 // A card the page's fetch answers for, since the fake's cards get new IDs

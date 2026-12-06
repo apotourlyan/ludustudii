@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, test } from "vitest";
+
+import { makeCard } from "./factories";
+import { CardStore, type LearningCard } from "./store";
+
+// Two users whose cards the store keeps apart (ADR 0055).
+const OWNER = "019a0000-0000-7000-8000-000000000001";
+const OTHER = "019a0000-0000-7000-8000-000000000002";
+
+let store: CardStore;
+// The owner's cards and the other owner's, built alternately, so their IDs
+// interleave: a list that ignores the owner shows the other's cards
+// between the owner's.
+let owned: LearningCard[];
+let others: LearningCard[];
+
+beforeEach(() => {
+  store = new CardStore();
+  owned = [];
+  others = [];
+  for (let index = 0; index < 3; index += 1) {
+    owned.push(makeCard({ title: `Owned ${index + 1}` }));
+    others.push(makeCard({ title: `Other ${index + 1}` }));
+  }
+  store.seed(OWNER, owned);
+  store.seed(OTHER, others);
+});
+
+describe("list", () => {
+  test("has only the owner's cards, newest first", () => {
+    expect(store.list(OWNER, { limit: 20 })).toEqual({
+      items: owned.toReversed(),
+      nextCursor: null,
+    });
+  });
+
+  test("has only the owner's cards after a cursor too", () => {
+    const first = store.list(OWNER, { limit: 2 });
+    expect(first.items).toEqual([owned[2], owned[1]]);
+    expect(first.nextCursor).not.toBeNull();
+
+    expect(store.list(OWNER, { limit: 2, cursor: first.nextCursor! })).toEqual({
+      items: [owned[0]],
+      nextCursor: null,
+    });
+  });
+
+  test("is empty for a user without cards", () => {
+    expect(store.list("019a0000-0000-7000-8000-000000000003", { limit: 20 })).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+  });
+});
+
+describe("get", () => {
+  test("finds the owner's card", () => {
+    expect(store.get(OWNER, owned[0]!.id)).toEqual(owned[0]);
+  });
+
+  test("doesn't find another owner's card", () => {
+    expect(store.get(OTHER, owned[0]!.id)).toBeUndefined();
+  });
+});
+
+describe("create", () => {
+  test("adds a card that only its owner sees", () => {
+    const card = store.create(OWNER, { title: "New", description: "Created." });
+
+    expect(store.get(OWNER, card.id)).toEqual(card);
+    expect(store.get(OTHER, card.id)).toBeUndefined();
+    expect(store.list(OTHER, { limit: 20 }).items).not.toContainEqual(card);
+  });
+});
+
+describe("replace", () => {
+  test("changes the owner's card", () => {
+    const result = store.replace(OWNER, owned[0]!.id, { title: "Changed", description: "New." });
+
+    expect(result).toEqual({ outcome: "replaced" });
+    expect(store.get(OWNER, owned[0]!.id)).toMatchObject({ title: "Changed", description: "New." });
+  });
+
+  test("doesn't find another owner's card, and leaves it as it was", () => {
+    const result = store.replace(OTHER, owned[0]!.id, { title: "Changed", description: "New." });
+
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(store.get(OWNER, owned[0]!.id)).toEqual(owned[0]);
+  });
+});
+
+describe("remove", () => {
+  test("removes the owner's card", () => {
+    expect(store.remove(OWNER, owned[0]!.id)).toEqual({ outcome: "removed" });
+    expect(store.get(OWNER, owned[0]!.id)).toBeUndefined();
+  });
+
+  test("doesn't find another owner's card, and keeps it", () => {
+    expect(store.remove(OTHER, owned[0]!.id)).toEqual({ outcome: "not_found" });
+    expect(store.get(OWNER, owned[0]!.id)).toEqual(owned[0]);
+  });
+});

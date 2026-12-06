@@ -10,6 +10,7 @@ import { page } from "vitest/browser";
 import type { LearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { logInSampleUser } from "@/mock/scenarios";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { goOffline } from "@/test/online";
@@ -53,8 +54,14 @@ vi.mock("@/shared/lib/notify", () => ({
 
 let consoleError: ReturnType<typeof vi.spyOn>;
 
+// The card routes need a logged-in user (ADR 0055): every test logs in the
+// sample user, who owns the cards it seeds. setup.browser.ts logs out
+// after each test.
+let owner: string;
+
 beforeEach(() => {
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  owner = logInSampleUser();
 });
 
 afterEach(() => {
@@ -123,7 +130,7 @@ async function openForm(mode: "create" | "edit") {
     return { ...rendered, submit: page.getByRole("button", { name: "Create card" }) };
   }
   const card = makeCard({ title: "Mitochondria" });
-  cardStore.seed([card]);
+  cardStore.seed(owner, [card]);
   const rendered = await renderForm(card);
   await expect.element(title).toHaveValue("Mitochondria");
   await title.fill("Mitochondrion");
@@ -320,10 +327,10 @@ describe("a save that fails", () => {
 // since the form loaded the card, with nothing to resolve.
 test("saving a card changed elsewhere replaces the other change", async () => {
   const card = makeCard({ title: "Mitochondria", description: "The cell's powerhouse." });
-  cardStore.seed([card]);
+  cardStore.seed(owner, [card]);
   const { onSaved } = await renderForm(card);
   await expect.element(title).toHaveValue("Mitochondria");
-  cardStore.replace(card.id, {
+  cardStore.replace(owner, card.id, {
     title: "Changed elsewhere",
     description: "Changed in another tab.",
   });
@@ -332,7 +339,7 @@ test("saving a card changed elsewhere replaces the other change", async () => {
   await page.getByRole("button", { name: "Save card" }).click();
 
   await expect.poll(() => onSaved.mock.calls.length).toBe(1);
-  expect(cardStore.get(card.id)).toMatchObject({
+  expect(cardStore.get(owner, card.id)).toMatchObject({
     title: "Mitochondrion",
     description: "The cell's powerhouse.",
   });
