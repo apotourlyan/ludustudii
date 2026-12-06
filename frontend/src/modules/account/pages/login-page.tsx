@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader } from "@/shared/ui/card";
 
 import { LoginForm } from "../components/login-form";
-import { loginDestination } from "./login-page.search";
+import { loginDestination } from "../model/login-destination";
 
 // Logs in, then goes where the URL's redirect says, if it is in the app,
 // or home: a narrow, centered card with the form. Reads the
