@@ -651,10 +651,10 @@ frontend/
   limit its requests. A module words what is about its own resources, such
   as a missing or changed card, in a `FailureWording` it passes to
   `errorMessage` (`modules/library/model/learning-card-error-message.ts`),
-  which comes first, so a module can word a 429 of its own too. The account
-  module has one such file per action (`login-error-message.ts`,
-  `register-error-message.ts`, `log-out-error-message.ts`), none with
-  codes of its own yet.
+  which comes first, so a module can word a 429 of its own too. An action
+  with no failure code of its own to word, such as logging in, registering
+  or logging out, calls `errorMessage` with its name alone, and gets a
+  wording file once it has such a code.
 
 #### The library
 
@@ -766,7 +766,8 @@ NFC. Their labels and wording are in `model/login-field-message.ts`, and
 password pair is a [form-level error](#forms), "Email or password is
 incorrect.", which focuses the password with its text selected. The
 rest, `429 too_many_requests` among it, is a toast in the shared
-wording ([Wording](#structure)), through `model/login-error-message.ts`.
+wording ([Wording](#structure)), naming the action: "Something went
+wrong while trying to log in."
 
 The registration form has a model of its own, apart from login's: its
 checks are in `model/register-fields.ts` (`validateRegisterEmail`,
@@ -791,8 +792,8 @@ failed registration shows. An email that already has an account is the
 server's `taken`, "An account with this email already exists", on the
 email field, which takes the focus: registration has no form-level error,
 since each of its rules is about one field. The rest, a `429` among it,
-is a toast in the shared wording, through
-`model/register-error-message.ts`.
+is a toast in the shared wording, naming the action: "Something went
+wrong while trying to register."
 
 #### Logging in and out
 
@@ -824,9 +825,9 @@ session's absolute end, come later.
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
   `/account/login` without a `redirect`: the user chose to leave, so a
-  later login leads home. A failure is an error toast, worded by
-  `model/log-out-error-message.ts`, and the user stays logged in and on
-  the page; pressing the button again closes it.
+  later login leads home. A failure is an error toast in the shared
+  wording ("Something went wrong while trying to log out."), and the user
+  stays logged in and on the page; pressing the button again closes it.
   `useLogOut()` resets the cache with the same `replaceCurrentUser`, but
   resets the current user query to the server's 401 instead of seeding
   it: the reset drops the user's data at once, and refetches for the

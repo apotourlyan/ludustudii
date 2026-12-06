@@ -202,8 +202,9 @@ Follow the card form (`src/modules/library/`) and the login form
 - **Each form owns its model**: its fields with their limits and checks
   (`<form>-fields.ts`), their labels and wording
   (`<form>-field-message.ts`), its failure wording
-  (`<form>-error-message.ts`), and what its fields show and its failures
-  mean (`<form>-form.ts`). Two forms don't share these, even when they
+  (`<form>-error-message.ts`, once it has failure codes of its own to
+  word), and what its fields show and its failures mean
+  (`<form>-form.ts`). Two forms don't share these, even when they
   look alike today: forms change apart, and a shared rule would change
   both. A rule that isn't any one form's, such as the wording of a
   failure every request can get or where a redirect leads, goes to
