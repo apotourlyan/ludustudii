@@ -596,7 +596,7 @@ frontend/
 │   │   └── account/        # the pages open to anyone: login and register
 │   ├── routeTree.gen.ts    # generated from routes/ by the router's Vite plugin
 │   ├── modules/            # one folder per user activity
-│   │   ├── account/        # registering, logging in and out: the login and register pages, their forms and the forms' rules in model/, and the logout button
+│   │   ├── account/        # registering, logging in and out: the login and register pages, their forms and each form's own model in model/, and the logout button
 │   │   └── library/        # managing content: learning cards
 │   │       ├── index.ts    # the module's public surface: its pages, their load functions and search params validators
 │   │       ├── pages/      # one component per route (<page>.tsx), and beside it the load function that fills what it reads (<page>.load.ts) and, for a page with display state, its search params validator (<page>.search.ts)
@@ -752,8 +752,9 @@ Register", "Already have an account? Log in"), and the link keeps the
 page's `redirect`, so a visitor sent to log in from a card can register
 instead and still land on the card.
 
-The fields' checks are in `modules/account/model/account-fields.ts`: both
-fields are required, and a password is at most 128 code points after NFC.
+The login form's checks are in `modules/account/model/login-fields.ts`:
+both fields are required, and a password is at most 128 code points after
+NFC. Their labels and wording are in `model/login-field-message.ts`, and
 `model/login-form.ts` decides what a failed login shows. A wrong email and
 password pair is a [form-level error](#forms), "Email or password is
 incorrect.", which focuses the password with its text selected, and
@@ -761,18 +762,20 @@ incorrect.", which focuses the password with its text selected, and
 response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
 minute, or "later" without the header).
 
-The registration form's checks are beside login's, in the same file
-(`validateNewEmail`, `validateNewPassword`), and apply the rules the
-server applies when a password is set
+The registration form has a model of its own, apart from login's: its
+checks are in `model/register-fields.ts` (`validateRegisterEmail`,
+`validateRegisterPassword`), and its labels, wording and hint in
+`model/register-field-message.ts`. The checks apply the rules the server
+applies when a password is set
 ([ADR 0046](docs/adr/0046-accounts-and-passwords.md)), each in the
 server's order, the first failure winning: the email is required, at
 most 254 code points after NFC and trimming, and an address; the
 password is required, has no control characters or U+FFFD, and is from
-15 (`PASSWORD_MIN_LENGTH`, which the hint and its message use too) to
-128 code points after NFC, spaces included. Login keeps its looser
-checks, so a rule tightened later never locks anyone out. The email's
-format check is deliberately looser than the server's: the server parses
-the address with Go's `net/mail`
+15 (`REGISTER_PASSWORD_MIN_LENGTH`, which the hint and its message use
+too) to 128 code points after NFC, spaces included. Login keeps its
+looser checks, so a rule tightened later never locks anyone out. The
+email's format check is deliberately looser than the server's: the
+server parses the address with Go's `net/mail`
 ([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)),
 which the client can't mirror, so the client only asks for an `@` with
 something on each side. It never rejects an address the server accepts;
@@ -835,10 +838,11 @@ session's absolute end, come later.
   URL parser against the app's origin and returns its path, query string
   and fragment only when the result has that origin; anything else, such
   as another site, `//host`, `/\host` or a `javascript:` URL, is the
-  fallback, home. The value itself is never navigated to. The account
-  pages' search validator, `validateAccountPageSearch`, keeps `redirect`
-  as a raw string, and `accountDestination`
-  (`model/account-destination.ts`) decides where it leads.
+  fallback, home. The value itself is never navigated to. Each account
+  page's own search validator (`validateLoginPageSearch`,
+  `validateRegisterPageSearch`, beside the page) keeps `redirect` as a
+  raw string, and `accountDestination` (`model/account-destination.ts`),
+  one rule for both pages, decides where it leads.
 - **The navigation has three states**, from the current user query:
   - a user: its links, and on its right the user's email, truncated when
     long, and "Log out";
