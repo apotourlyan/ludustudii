@@ -24,9 +24,9 @@ import { logIn, logOut, register, type User } from "./requests";
 // the current user joins. It isn't awaited: the logout is done once the
 // last user's data is gone, whatever the refetch answers.
 //
-// The handler for a session that ends while the app is open
-// (src/app/session-end.ts) uses it too, without a user, as a logout does
-// (ADR 0054).
+// The hook that watches for a session that ends while the app is open
+// (useWatchForSessionEnd, in src/app/use-watch-for-session-end.ts) uses
+// it too, without a user, as a logout does (ADR 0054).
 export function replaceCurrentUser(queryClient: QueryClient, user: User | undefined) {
   const queryKey = identityQueries.currentUser().queryKey;
   const currentUserHash = hashKey(queryKey);

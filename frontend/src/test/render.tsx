@@ -6,11 +6,12 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
+  type AnyRouter,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { Suspense, type ReactNode } from "react";
+import { createContext, Suspense, type ReactNode } from "react";
 import { render, renderHook, type RenderHookResult, type RenderResult } from "vitest-browser-react";
 
 import { createQueryClient } from "@/app/query-client";
@@ -60,19 +61,54 @@ export async function renderWithProviders(
 }
 
 // Renders the hook with a new query client, for a hook that reads queries
-// or calls mutations. A hook that suspends, reading a query, returns once
-// its data arrives. Returns what vitest-browser-react's renderHook does,
-// and the query client.
+// or calls mutations, and in a router when `url` is given, for a hook that
+// reads the router or navigates. A hook that suspends, reading a query,
+// returns once its data arrives. Returns what vitest-browser-react's
+// renderHook does, the query client, and with `url`, the router, whose
+// location a test can check.
 export async function renderHookWithProviders<Result>(
   hook: () => Result,
-): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient }> {
+): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient }>;
+export async function renderHookWithProviders<Result>(
+  hook: () => Result,
+  options: Required<RenderWithProvidersOptions>,
+): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient; router: AnyRouter }>;
+export async function renderHookWithProviders<Result>(
+  hook: () => Result,
+  { url }: RenderWithProvidersOptions = {},
+): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient; router?: AnyRouter }> {
   const queryClient = createTestQueryClient();
+  const router = url === undefined ? undefined : await hookRouter(url);
   const rendered = await renderHook(hook, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>
-        <Suspense>{children}</Suspense>
+        {router === undefined ? (
+          <Suspense>{children}</Suspense>
+        ) : (
+          <HookSlot value={children}>
+            <RouterProvider router={router} />
+          </HookSlot>
+        )}
       </QueryClientProvider>
     ),
   });
-  return Object.assign(rendered, { queryClient });
+  return Object.assign(rendered, { queryClient, router });
+}
+
+// What renderHook renders for the hook, passed to the router's only page,
+// so the router is made once and each render of the hook reaches it.
+const HookSlot = createContext<ReactNode>(null);
+
+// A router at `url`, loaded, whose only page renders the hook.
+async function hookRouter(url: string): Promise<AnyRouter> {
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <HookSlot.Consumer>{(hook) => <Suspense>{hook}</Suspense>}</HookSlot.Consumer>
+      ),
+    }),
+    history: createMemoryHistory({ initialEntries: [url] }),
+  });
+  await router.load();
+  return router;
 }
