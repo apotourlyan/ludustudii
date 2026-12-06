@@ -26,10 +26,10 @@ test("a field's display is its label and its errors with wording, once per valid
 });
 
 describe("a failed login", () => {
-  test("with a wrong pair is the form-level message, without a toast or a log", () => {
+  test("with a wrong pair is the form-level error, focusing the password, without a toast", () => {
     expect(loginFailure(httpError(401, "invalid_credentials"))).toEqual({
       fields: {},
-      form: "Email or password is incorrect.",
+      form: { message: "Email or password is incorrect.", focus: "password", select: true },
       notice: undefined,
       log: [],
     });

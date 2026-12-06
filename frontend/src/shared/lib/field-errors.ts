@@ -2,15 +2,27 @@ import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
 type FieldCode = ApiFieldError["code"];
 
+// A failure a form names as its own (ADR 0053): its wording, the field
+// to focus when no field shows an error, and whether to select that
+// field's text so the next attempt replaces it.
+export interface FormLevelError<Field extends string> {
+  message: string;
+  focus: Field;
+  select?: boolean;
+}
+
+// The failures a form names as its own, by error code.
+export type FormErrors<Field extends string> = Partial<Record<ApiErrorCode, FormLevelError<Field>>>;
+
 // What a form can show of an API failure (ADR 0038, 0053).
 export interface PlacedFieldErrors<Field extends string> {
   // The codes the API reported per form field, only those the form's
   // wording has text for. A field the API didn't report is absent.
   readonly fields: Readonly<Partial<Record<Field, readonly FieldCode[]>>>;
-  // The form-level message: the form's text for the failure's error code,
+  // The form-level error: the form's entry for the failure's error code,
   // when the form names that code as its own, such as login's
   // invalid_credentials; otherwise undefined.
-  readonly form: string | undefined;
+  readonly form: FormLevelError<Field> | undefined;
   // True when something stays that neither the fields nor the form-level
   // message show: the failure is neither a validation error nor one of
   // the form's own, or it has no field errors, or one names a field the
@@ -31,9 +43,8 @@ export interface PlaceOptions<Field extends string> {
   // Maps the API's field names to the form's, for a form that names a field
   // differently.
   apiNames?: Readonly<Record<string, Field>>;
-  // The form's text for each error code it names as its own (ADR 0053), or
-  // undefined for a code it doesn't.
-  formWording?: (code: ApiErrorCode) => string | undefined;
+  // The failures the form names as its own (ADR 0053), by error code.
+  formErrors?: FormErrors<Field>;
 }
 
 // Splits a failed request into the field errors the form can show on its
@@ -41,13 +52,13 @@ export interface PlaceOptions<Field extends string> {
 // by name and code: `fields` are the form's field names, `wording` returns
 // undefined for a field and code it has no text for, and
 // `options.apiNames` maps the API's names to the form's. A failure that
-// isn't a validation error is the form's own when `options.formWording`
-// has text for its code. Knows nothing of any form beyond what it's given.
+// isn't a validation error is the form's own when `options.formErrors`
+// names its code. Knows nothing of any form beyond what it's given.
 export function placeFieldErrors<Field extends string>(
   error: unknown,
   fields: readonly Field[],
   wording: (field: Field, code: FieldCode) => string | undefined,
-  { apiNames = {}, formWording }: PlaceOptions<Field> = {},
+  { apiNames = {}, formErrors = {} }: PlaceOptions<Field> = {},
 ): PlacedFieldErrors<Field> {
   const placed: Partial<Record<Field, FieldCode[]>> = {};
   const nothing = { fields: placed, form: undefined, mismatch: false, unplaced: [] };
@@ -56,7 +67,7 @@ export function placeFieldErrors<Field extends string>(
   }
   const { failure } = error;
   if (failure.kind !== "http" || failure.code !== "validation_error") {
-    const form = failure.kind === "http" && failure.code ? formWording?.(failure.code) : undefined;
+    const form = failure.kind === "http" && failure.code ? formErrors[failure.code] : undefined;
     return { ...nothing, form, leftover: form === undefined, unexpected: false };
   }
   const unplaced: ApiFieldError[] = [];

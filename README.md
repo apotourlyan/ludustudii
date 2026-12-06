@@ -741,7 +741,8 @@ session's lengths are fixed
 The form's rules are in `modules/account/model/login-form.ts`: both fields
 are required, and a password is at most 128 code points after NFC. A wrong
 email and password pair is a [form-level error](#forms), "Email or
-password is incorrect.", and `429 too_many_requests` a toast that says when
+password is incorrect.", which focuses the password with its text
+selected, and `429 too_many_requests` a toast that says when
 to try again, from the response's `Retry-After` ("Try again in 2
 minutes", or in seconds under a minute, or "later" without the header).
 
@@ -884,7 +885,8 @@ of the card form's setup, `learning-card-form-hook.ts`
   what to log; `learningCardSaveFailure` for the card form), and
   `report(failure)` applies it: the codes go in each field's `onServer`
   error, the toast through `useErrorToast` ([Feedback](#feedback)), the log
-  to `console.error`, and the focus to the first invalid field.
+  to `console.error`, and the focus to the first invalid field, or to the
+  field a form-level error names.
   `clear()` closes the toast when the user submits again, and
   `focusFirstInvalid()` is the form's `onSubmitInvalid`.
 - **After a failed submit the first invalid field, in the form's order,
@@ -892,19 +894,23 @@ of the card form's setup, `learning-card-form-hook.ts`
 - **A rule about the whole form is a form-level error**
   ([ADR 0053](docs/adr/0053-form-level-errors-for-rules-about-the-whole-form.md)),
   shown in the form, directly above its buttons. A form names the error
-  codes that are its own, with their wording, as `placeFieldErrors`'
-  `formWording` option (login's `invalid_credentials`); the result's
-  `form` is that message, and the `FormFailure`'s `form` passes it on.
-  `useFormFailure` holds it as `formError`, which the view renders with
-  `FormError` (`src/shared/components/form-error.tsx`): a destructive alert
-  with a warning icon, announced when it appears (`role="alert"`). It
-  clears on the next submit (`clear()`) and when any field changes: the
-  form passes `clearFormError` as its form-level change listener
+  codes that are its own as `placeFieldErrors`' `formErrors` option
+  (`FormErrors` in `src/shared/lib/field-errors.ts`): for each, its
+  message, the field to focus and whether to select that field's text
+  (login's `LOGIN_FORM_ERRORS`: `invalid_credentials` focuses the
+  password, with its text selected, so the next attempt replaces it). The
+  result's `form` is that entry, and the `FormFailure`'s `form` passes it
+  on. `useFormFailure` holds its message as `formError`, which the view
+  renders with `FormError` (`src/shared/components/form-error.tsx`): a
+  destructive alert with a warning icon, announced when it appears
+  (`role="alert"`), and not focusable. It clears on the next submit
+  (`clear()`) and when any field changes: the form passes
+  `clearFormError` as its form-level change listener
   (`listeners: { onChange: () => failure.clearFormError() }`), which hears
   every field. After a failed submit the focus moves to the first invalid
-  field, or, when no field shows an error, to the message
-  (`formErrorRef`). A form without such a rule, such as the card form,
-  sets `form` to undefined.
+  field, or, when no field shows an error, to the field the form-level
+  error names; the message never takes the focus. A form without such a
+  rule, such as the card form, sets `form` to undefined.
 - **Everything else that isn't about a field is a toast**
   ([Feedback](#feedback)): an error the form can't place (an unknown field
   or code, which is also logged to the console with its request ID;

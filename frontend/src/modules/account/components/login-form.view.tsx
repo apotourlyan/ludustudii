@@ -16,7 +16,6 @@ export function LoginFormView({
   email,
   password,
   formError,
-  formErrorRef,
   submitLabel,
   submitDisabled,
 }: LoginFormState) {
@@ -38,7 +37,7 @@ export function LoginFormView({
         {password.invalid && <FieldError errors={password.errors} />}
       </Field>
 
-      <FormError message={formError} ref={formErrorRef} />
+      <FormError message={formError} />
 
       <Button type="submit" className="w-full" disabled={submitDisabled}>
         {submitLabel}

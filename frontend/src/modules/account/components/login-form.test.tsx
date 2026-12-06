@@ -6,7 +6,7 @@
 
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
@@ -142,12 +142,19 @@ describe("a wrong pair", () => {
     return rendered;
   }
 
-  test("shows the form-level message, focused, without a toast", async () => {
+  test("shows the form-level message, without a toast, and focuses the password with its text selected", async () => {
     const { onLoggedIn } = await rejectedForm();
 
     const message = page.getByRole("alert");
     await expect.element(message).toHaveTextContent(WRONG_PAIR);
-    await expect.element(message).toHaveFocus();
+    await expect.element(message).not.toHaveFocus();
+    await expect.element(password).toHaveFocus();
+    const input = password.element();
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error("the password isn't an input");
+    }
+    expect(input.value).toBe("wrong password");
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
     await expect.element(email).toHaveAttribute("aria-invalid", "false");
     await expect.element(password).toHaveAttribute("aria-invalid", "false");
     expect(notified()).toEqual([]);
@@ -162,6 +169,15 @@ describe("a wrong pair", () => {
 
     await field.fill(value);
 
+    await expect.element(page.getByText(WRONG_PAIR)).not.toBeInTheDocument();
+  });
+
+  test("typing replaces the old password", async () => {
+    await rejectedForm();
+
+    await userEvent.keyboard("another password");
+
+    await expect.element(password).toHaveValue("another password");
     await expect.element(page.getByText(WRONG_PAIR)).not.toBeInTheDocument();
   });
 });

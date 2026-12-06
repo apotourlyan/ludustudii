@@ -1,7 +1,8 @@
 import type { AnyFieldLikeMetaBase } from "@tanstack/react-form";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 
 import type { ApiFieldError } from "@/api/http";
+import type { FormLevelError } from "@/shared/lib/field-errors";
 import { useErrorToast } from "@/shared/lib/use-error-toast";
 
 type FieldCode = ApiFieldError["code"];
@@ -13,10 +14,11 @@ export interface FormFailure<Field extends string> {
   // The API's codes for each field it reported, to show on that field. A
   // field without any is absent, which clears what it showed.
   fields: Readonly<Partial<Record<Field, readonly FieldCode[]>>>;
-  // The form-level message (ADR 0053): the form's wording for a failure it
+  // The form-level error (ADR 0053): the form's entry for a failure it
   // names as its own, a rule about the values together, such as login's
-  // invalid_credentials. Undefined for any other failure.
-  form: string | undefined;
+  // invalid_credentials: its message, and the field to focus when no field
+  // shows an error. Undefined for any other failure.
+  form: FormLevelError<Field> | undefined;
   // The toast for what no field shows (ADR 0041), or undefined when the
   // fields show it all.
   notice: string | undefined;
@@ -34,14 +36,6 @@ export interface FailureForm<Field extends string> {
   getFieldMeta(name: Field): { errors: readonly unknown[] } | undefined;
 }
 
-// A form-level message on screen. Each report makes a new one, so the
-// same message reported again is focused again.
-interface ShownFormError {
-  message: string;
-  // Whether the focus moves to it once it renders: no field shows an error.
-  focus: boolean;
-}
-
 // How a form reports a failed submit. `fields` are the form's fields in
 // its order, which decides the focus, and `formRef` holds its element,
 // whose controls are named after the fields.
@@ -53,8 +47,9 @@ interface ShownFormError {
 // becomes formError (ADR 0053); the notice is the form's error toast,
 // replacing the last one (ADR 0041); the log goes to console.error; and
 // the focus moves to the first invalid field, or, when no field shows an
-// error, to the form-level message, through formErrorRef, once it renders.
-// clear closes the toast and the form-level message, as when the user
+// error, to the field the form-level error names, with its text selected
+// when the error says so. The message itself is never focused: it is
+// announced as an alert wherever the focus is. clear closes the toast and the form-level message, as when the user
 // submits again. focusFirstInvalid moves the focus to the first field, in
 // `fields`' order, that shows an error, whoever found it, as after the
 // form's own checks stop a submit (ADR 0038).
@@ -72,15 +67,7 @@ export function useFormFailure<Field extends string>(
   formRef: RefObject<HTMLFormElement | null>,
 ) {
   const toast = useErrorToast();
-  const [formError, setFormError] = useState<ShownFormError | undefined>(undefined);
-  const formErrorRef = useRef<HTMLDivElement>(null);
-
-  // The message renders after report returns, so it's focused here.
-  useEffect(() => {
-    if (formError?.focus) {
-      formErrorRef.current?.focus();
-    }
-  }, [formError]);
+  const [formError, setFormError] = useState<string | undefined>(undefined);
 
   // Returns whether a field took the focus.
   function focusFirstInvalid(): boolean {
@@ -91,6 +78,19 @@ export function useFormFailure<Field extends string>(
       return true;
     }
     return false;
+  }
+
+  // Focuses the field a form-level error names, which is already on
+  // screen, and selects its text when the error says so.
+  function focusNamed({ focus, select }: FormLevelError<Field>) {
+    const element = formRef.current?.elements.namedItem(focus);
+    if (!(element instanceof HTMLElement)) {
+      return;
+    }
+    element.focus();
+    if (select && element instanceof HTMLInputElement) {
+      element.select();
+    }
   }
 
   function report(failure: FormFailure<Field>) {
@@ -106,10 +106,10 @@ export function useFormFailure<Field extends string>(
     if (failure.log.length > 0) {
       console.error(...failure.log);
     }
-    const fieldFocused = focusFirstInvalid();
-    setFormError(
-      failure.form === undefined ? undefined : { message: failure.form, focus: !fieldFocused },
-    );
+    if (!focusFirstInvalid() && failure.form !== undefined) {
+      focusNamed(failure.form);
+    }
+    setFormError(failure.form?.message);
   }
 
   function clear() {
@@ -125,8 +125,7 @@ export function useFormFailure<Field extends string>(
     report,
     clear,
     focusFirstInvalid,
-    formError: formError?.message,
-    formErrorRef,
+    formError,
     clearFormError,
   };
 }

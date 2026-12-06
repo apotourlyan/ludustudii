@@ -3,8 +3,8 @@
 // what a failed login means (ADR 0038, 0053, 0054). The form's state hook
 // applies these. Nothing here loads React or the form library.
 
-import type { ApiErrorCode, ApiFieldError } from "@/api/http";
-import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
+import type { ApiFieldError } from "@/api/http";
+import { failureLog, placeFieldErrors, type FormErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import { accountErrorMessage } from "./account-error-message";
@@ -41,10 +41,15 @@ export function loginFieldDisplay(
 
 // The failures the form names as its own (ADR 0053): a wrong email and
 // password pair, which no single field can show without telling which
-// emails have accounts.
-export function loginFormMessage(code: ApiErrorCode): string | undefined {
-  return code === "invalid_credentials" ? "Email or password is incorrect." : undefined;
-}
+// emails have accounts. The user retypes the password, so it's focused
+// with its text selected.
+export const LOGIN_FORM_ERRORS = {
+  invalid_credentials: {
+    message: "Email or password is incorrect.",
+    focus: "password",
+    select: true,
+  },
+} satisfies FormErrors<LoginField>;
 
 // What the form does with a failed login; useFormFailure applies it.
 export type LoginFailure = FormFailure<LoginField>;
@@ -55,7 +60,7 @@ export type LoginFailure = FormFailure<LoginField>;
 // contract mismatch is logged.
 export function loginFailure(error: unknown): LoginFailure {
   const placed = placeFieldErrors(error, LOGIN_FIELDS, accountFieldMessage, {
-    formWording: loginFormMessage,
+    formErrors: LOGIN_FORM_ERRORS,
   });
   return {
     fields: placed.fields,

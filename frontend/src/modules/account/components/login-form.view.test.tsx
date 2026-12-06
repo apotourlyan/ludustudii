@@ -35,7 +35,6 @@ function View(props: Partial<Omit<LoginFormState, "form" | "formRef">>) {
       email={field("email")}
       password={field("password")}
       formError={undefined}
-      formErrorRef={{ current: null }}
       submitLabel="Log in"
       submitDisabled={false}
       {...props}

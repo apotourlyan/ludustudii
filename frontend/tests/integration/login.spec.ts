@@ -77,11 +77,20 @@ test("a wrong password shows the form's message until a field changes, without a
 }) => {
   await page.goto(LOGIN);
   const message = page.getByRole("alert").filter({ hasText: WRONG_PAIR });
+  const password = page.getByLabel("Password", { exact: true });
 
   await logInThroughUi(page, { password: "wrong password" });
 
   await expect(message).toBeVisible();
-  await expect(message).toBeFocused();
+  await expect(message).not.toBeFocused();
+  await expect(password).toBeFocused();
+  expect(
+    await password.evaluate((input: HTMLInputElement) => [
+      input.selectionStart,
+      input.selectionEnd,
+      input.value.length,
+    ]),
+  ).toEqual([0, "wrong password".length, "wrong password".length]);
   await expect(toasts(page)).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe("/account/login");
 

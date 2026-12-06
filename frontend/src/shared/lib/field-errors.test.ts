@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { failureLog, placeFieldErrors } from "./field-errors";
+import { failureLog, placeFieldErrors, type FormErrors } from "./field-errors";
 
 const FIELDS = ["title", "description"] as const;
 type Field = (typeof FIELDS)[number];
@@ -25,8 +25,8 @@ const place = (error: unknown, apiNames?: Record<string, Field>) =>
   placeFieldErrors(error, FIELDS, wording, { apiNames });
 
 // A form that names invalid_credentials as its own.
-const formWording = (code: ApiErrorCode) =>
-  code === "invalid_credentials" ? "Wrong pair." : undefined;
+const WRONG_PAIR = { message: "Wrong pair.", focus: "title", select: true } as const;
+const formErrors: FormErrors<Field> = { invalid_credentials: WRONG_PAIR };
 
 const httpError = (status: number, code: ApiErrorCode | undefined) =>
   new ApiError({
@@ -187,14 +187,14 @@ describe("an error that isn't an ApiError", () => {
 });
 
 describe("a failure the form names as its own", () => {
-  test("is its form-level message, with nothing left over", () => {
+  test("is its whole entry, with nothing left over", () => {
     const placed = placeFieldErrors(httpError(401, "invalid_credentials"), FIELDS, wording, {
-      formWording,
+      formErrors,
     });
 
     expect(placed).toEqual({
       fields: {},
-      form: "Wrong pair.",
+      form: WRONG_PAIR,
       leftover: false,
       mismatch: false,
       unplaced: [],
@@ -207,7 +207,7 @@ describe("a failure the form names as its own", () => {
     { why: "no code", error: httpError(502, undefined) },
     { why: "a network failure", error: new ApiError({ kind: "network" }) },
   ])("isn't ($why), and is left over", ({ error }) => {
-    const placed = placeFieldErrors(error, FIELDS, wording, { formWording });
+    const placed = placeFieldErrors(error, FIELDS, wording, { formErrors });
 
     expect(placed.form).toBeUndefined();
     expect(placed.leftover).toBe(true);
@@ -218,14 +218,14 @@ describe("a failure the form names as its own", () => {
       validationError([{ field: "title", code: "required" }]),
       FIELDS,
       wording,
-      { formWording: () => "Any code." },
+      { formErrors: { validation_error: WRONG_PAIR } },
     );
 
     expect(placed.form).toBeUndefined();
     expect(placed.fields).toEqual({ title: ["required"] });
   });
 
-  test("without formWording, no failure is", () => {
+  test("without formErrors, no failure is", () => {
     expect(place(httpError(401, "invalid_credentials")).form).toBeUndefined();
   });
 });

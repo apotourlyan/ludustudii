@@ -104,7 +104,6 @@ export function useLoginForm({ onLoggedIn }: LoginFormProps) {
     email: useFieldProps(form, "email"),
     password: useFieldProps(form, "password"),
     formError: failure.formError,
-    formErrorRef: failure.formErrorRef,
     submitLabel: submitting ? "Logging in…" : "Log in",
     submitDisabled: submitting,
   };
