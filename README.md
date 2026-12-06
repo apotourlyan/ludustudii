@@ -721,7 +721,7 @@ page's own `<h1>` stays its only one.
 
 | URL | Page | Shows |
 | --- | --- | --- |
-| `/account/login?redirect=<url>` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or the library |
+| `/account/login?redirect=<url>` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home |
 
 The login page is a narrow column (`max-w-sm`), centered, holding one card:
 its header has the page's `<h1>`, "Log in", and its content the form. The
@@ -782,7 +782,7 @@ alert before a session's absolute end come later.
   URL parser against the app's origin and returns its path, query string
   and fragment only when the result has that origin; anything else, such
   as another site, `//host`, `/\host` or a `javascript:` URL, is the
-  fallback, the library. The value itself is never navigated to. The login
+  fallback, home. The value itself is never navigated to. The login
   page's search validator keeps `redirect` as a raw string, and
   `loginDestination` decides where it leads.
 - **The navigation shows its links only to a logged-in user**: logged

@@ -52,14 +52,13 @@ absolute timeout, on logout in another tab, or when the server deletes it.
   When there's none, it redirects to `/account/login`, with the URL the
   user was going to as `redirect`.
 - **The login and registration pages are outside it.** A user who is
-  already logged in is sent on from them to their `redirect`, or to the
-  library.
+  already logged in is sent on from them to their `redirect`, or home.
 - **A redirect target must be on the app's own origin.** The `redirect`
   value is parsed with the browser's URL parser against the app's origin,
   and accepted only when the result has that same origin. The app then
   navigates to its path, query string and fragment, never to the value
   itself. Anything else, such as another site, a protocol-relative URL or
-  a `javascript:` URL, falls back to the library. Anyone can put any value
+  a `javascript:` URL, falls back to home. Anyone can put any value
   in a link, so without this check a login could forward a user to an
   attacker's look-alike page.
 
