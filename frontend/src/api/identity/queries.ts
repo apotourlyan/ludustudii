@@ -12,8 +12,8 @@ export const identityKeys = {
 export const identityQueries = {
   // Who is logged in: a user, or a 401 unauthenticated error when nobody
   // is (ADR 0054). It is fetched once per app load and refetched only after
-  // the cache is cleared, which logging in does, so it never goes stale and
-  // is never collected. A 401 is an error, not data, so nothing is cached
+  // logging in and out, which replace it, so it never goes stale and is
+  // never collected. A 401 is an error, not data, so nothing is cached
   // for it, and without the refetch options below each observer would ask
   // again on every focus, reconnect or mount while logged out.
   currentUser: () =>

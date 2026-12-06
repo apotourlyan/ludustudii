@@ -1,33 +1,60 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { identityQueries } from "./queries";
-import { logIn, type User } from "./requests";
+import { logIn, logOut, type User } from "./requests";
 
-// Makes the user the current one in the cache. The user changes, so the
-// cache is cleared first: no data cached for the last user may show for
-// the next (ADR 0054). Then the current user is the given one, so the next
-// page needs no request for it.
+// Makes the user the current one in the cache, or nobody when user is
+// undefined, as logging in and out do. The user changes, so the cache is
+// cleared first: no data cached for the last user may show for the next
+// (ADR 0054).
 //
 // Every query but the current user's is removed, and the current user's
-// data replaced, rather than calling queryClient.clear(): that would remove
-// the current user's query too, and a mounted observer of it, such as the
-// navigation's, would keep watching the removed query and never see the
-// new user. The mutations go too, since their variables are the last
-// user's input.
-function replaceCurrentUser(queryClient: QueryClient, user: User) {
-  const currentUser = identityQueries.currentUser().queryKey;
-  const currentUserHash = hashKey(currentUser);
+// then replaced, rather than calling queryClient.clear(): that would
+// remove the current user's query too, and a mounted observer of it, such
+// as the navigation's, would keep watching the removed query and never
+// see the next user. The mutations go too, since their variables are the
+// last user's input.
+//
+// With a user, the current user's data is the user, so the next page
+// needs no request for it. Without one, the query is reset rather than
+// given data: nobody logged in is a 401, an error with nothing cached,
+// which setQueryData can't store. The reset drops the last user's data at
+// once, and refetches for the observers still watching, so the server
+// confirms the 401 with one request, which the next page's own read of
+// the current user joins. It isn't awaited: the logout is done once the
+// last user's data is gone, whatever the refetch answers.
+function replaceCurrentUser(queryClient: QueryClient, user: User | undefined) {
+  const queryKey = identityQueries.currentUser().queryKey;
+  const currentUserHash = hashKey(queryKey);
   queryClient.removeQueries({ predicate: (query) => query.queryHash !== currentUserHash });
   queryClient.getMutationCache().clear();
-  queryClient.setQueryData(currentUser, user);
+  if (user) {
+    queryClient.setQueryData(queryKey, user);
+  } else {
+    void queryClient.resetQueries({ queryKey, exact: true });
+  }
 }
 
-// Logs in, and makes the session's user the current one.
+// Logs in, and makes the session's user the current one. The cache is
+// reset in the mutation's own onSuccess, which runs even if the component
+// that started the login has unmounted.
 export function useLogIn() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logIn,
     onSuccess: (session) => replaceCurrentUser(queryClient, session.user),
+  });
+}
+
+// Logs out, and makes nobody the current user, as useLogIn does for its
+// user. The reset runs before mutateAsync resolves, so a caller that
+// navigates after it finds nobody logged in.
+export function useLogOut() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: logOut,
+    onSuccess: () => replaceCurrentUser(queryClient, undefined),
   });
 }
