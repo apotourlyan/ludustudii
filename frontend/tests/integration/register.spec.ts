@@ -9,6 +9,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { fastForwardUntil } from "../support/clock";
 import { interceptFetch } from "../support/fetch";
 import { SAMPLE_EMAIL } from "../support/login";
+import { recordRemoval, wasRemoved } from "../support/removal";
+import { recordApiRequests } from "../support/requests";
 
 const REGISTER = "/account/register?scenario=logged-out";
 const NEW_EMAIL = "new@example.com";
@@ -168,6 +170,45 @@ test.describe("the navigation", () => {
     await expect(navigation.getByText(NEW_EMAIL, { exact: true })).toBeVisible();
     await expect(navigation.getByRole("link", { name: "Log in" })).toHaveCount(0);
     await expect(navigation.getByRole("link", { name: "Register" })).toHaveCount(0);
+  });
+
+  // Hovering a link preloads its route. The login and register pages
+  // check who is logged in only for the visit, so a hover doesn't ask the
+  // server, which caches no answer while nobody is logged in.
+  test("logged out, hovering the ways in doesn't ask who is logged in", async ({ page }) => {
+    await page.goto("/account/login?scenario=logged-out");
+    const navigation = page.getByRole("navigation");
+    await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+    const requests = recordApiRequests(page);
+
+    await navigation.getByRole("link", { name: "Log in" }).hover();
+    await navigation.getByRole("link", { name: "Register" }).hover();
+    // Waits rather than expecting something to appear: what the test
+    // checks is that the hovers send nothing.
+    await page.waitForTimeout(1000);
+
+    expect(requests).toEqual([]);
+  });
+
+  test("logged out, following a way in asks who is logged in once, keeping the ways in", async ({
+    page,
+  }) => {
+    await page.goto("/account/login?scenario=logged-out");
+    const navigation = page.getByRole("navigation");
+    await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+    const requests = recordApiRequests(page);
+    await recordRemoval(page, "nav a");
+
+    await navigation.getByRole("link", { name: "Register" }).click();
+
+    // The route's check asks before the page renders.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
+    expect(requests).toEqual(["GET /api/users/me"]);
+    await expect(navigation.getByRole("link", { name: "Register" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(await wasRemoved(page)).toBe(false);
   });
 
   test("shows only the app's name while the first load asks who is logged in", async ({ page }) => {

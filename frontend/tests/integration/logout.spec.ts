@@ -6,12 +6,13 @@
 // reruns the scenario, which logs the sample user in again, so a test
 // moves around in the app after logging out instead of calling page.goto.
 
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { openCardFromList } from "../support/cards";
 import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
 import { cardAt } from "../support/overview";
 import { recordRemoval, wasRemoved } from "../support/removal";
+import { recordApiRequests } from "../support/requests";
 import { failRequests } from "../support/server-errors";
 import { toast } from "../support/toasts";
 
@@ -24,19 +25,6 @@ async function openCard(page: Page): Promise<string> {
   const id = await openCardFromList(page, cardAt(page, 1));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondria");
   return `/library/cards/${id}`;
-}
-
-// The page's API requests from now on, as "METHOD /path", in the order
-// they go out.
-function recordApiRequests(page: Page): string[] {
-  const requests: string[] = [];
-  page.on("request", (request: Request) => {
-    const url = new URL(request.url());
-    if (url.pathname.startsWith("/api/")) {
-      requests.push(`${request.method()} ${url.pathname}`);
-    }
-  });
-  return requests;
 }
 
 async function logOut(page: Page): Promise<void> {
@@ -78,10 +66,10 @@ test("logging out from a card's page lands on the login page, with nothing more 
   ]);
 });
 
-// Hovering a link preloads its route, which asks who is logged in. Were
-// the ways in to disappear while it asks, the link would come back under
-// the pointer, be hovered again, and ask again, without end.
-test("after a logout, the ways in stay under the pointer, asking once more for the hover", async ({
+// Hovering a link preloads its route. Were its check to ask who is logged
+// in, and the ways in to disappear while it asked, the link would come
+// back under the pointer, be hovered again, and ask again, without end.
+test("after a logout, the ways in stay under the pointer, with nothing more asked", async ({
   page,
 }) => {
   await openCard(page);
@@ -102,7 +90,7 @@ test("after a logout, the ways in stay under the pointer, asking once more for t
   await page.waitForTimeout(1000);
 
   const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(afterLogout).toEqual(["GET /api/users/me", "GET /api/users/me"]);
+  expect(afterLogout).toEqual(["GET /api/users/me"]);
   expect(await wasRemoved(page)).toBe(false);
 });
 
