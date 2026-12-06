@@ -7,7 +7,7 @@ import type { ApiFieldError } from "@/api/http";
 import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
-import { accountErrorMessage } from "./account-error-message";
+import { registerErrorMessage } from "./register-error-message";
 import {
   REGISTER_FIELD_LABELS,
   registerFieldMessage,
@@ -66,7 +66,7 @@ export function registerFailure(error: unknown): RegisterFailure {
   return {
     fields: placed.fields,
     form: undefined,
-    notice: placed.leftover ? accountErrorMessage(error, "register") : undefined,
+    notice: placed.leftover ? registerErrorMessage(error) : undefined,
     log: failureLog(error, placed),
   };
 }

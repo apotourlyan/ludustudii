@@ -7,7 +7,7 @@ import type { ApiFieldError } from "@/api/http";
 import { failureLog, placeFieldErrors, type FormErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
-import { accountErrorMessage } from "./account-error-message";
+import { loginErrorMessage } from "./login-error-message";
 import { LOGIN_FIELD_LABELS, loginFieldMessage } from "./login-field-message";
 import { LOGIN_FIELDS, type LoginField } from "./login-fields";
 
@@ -65,7 +65,7 @@ export function loginFailure(error: unknown): LoginFailure {
   return {
     fields: placed.fields,
     form: placed.form,
-    notice: placed.leftover ? accountErrorMessage(error, "log in") : undefined,
+    notice: placed.leftover ? loginErrorMessage(error) : undefined,
     log: failureLog(error, placed),
   };
 }
