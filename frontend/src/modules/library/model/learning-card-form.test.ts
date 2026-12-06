@@ -117,6 +117,25 @@ describe("learningCardSaveFailure", () => {
     });
   });
 
+  // The session-end watcher reports it, by leading to the login page
+  // (ADR 0054).
+  test("says nothing of a session that ended, and logs nothing", () => {
+    const ended = new ApiError({
+      kind: "http",
+      status: 401,
+      code: "unauthenticated",
+      fieldErrors: [],
+      requestId: "req-1",
+      retryAfterSeconds: undefined,
+    });
+
+    expect(learningCardSaveFailure(ended, "edit")).toEqual({
+      fields: {},
+      notice: undefined,
+      log: [],
+    });
+  });
+
   test("toasts a missing card in the card's words", () => {
     const missing = new ApiError({
       kind: "http",

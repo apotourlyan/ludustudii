@@ -10,17 +10,19 @@ export interface ConfirmDeleteButtonProps {
   // Deletes the thing; the promise settles when the delete does, and
   // rejects when it fails.
   onConfirm: () => Promise<unknown>;
-  // The toast's text for a failed delete, in the module's wording.
-  failureMessage: (error: unknown) => string;
+  // The toast's text for a failed delete, in the module's wording, or
+  // undefined for no toast, as errorMessage gives for a session that
+  // ended.
+  failureMessage: (error: unknown) => string | undefined;
   // Called after the delete succeeds; the page decides what follows, such
   // as leaving the deleted thing's page (ADR 0036).
   onDeleted?: () => void;
 }
 
-// The delete button's confirmation dialog and its delete: the dialog
-// closes when the delete settles, and can't be closed while it runs. A
-// failure is a toast, which outlives the dialog and the deleted thing's
-// row (ADR 0041); a success calls onDeleted. Returns what
+// The delete button's confirmation dialog and its delete: the dialog closes
+// when the delete settles, and can't be closed while it runs. A failure is
+// a toast, which outlives the dialog and the deleted thing's row
+// (ADR 0041); a success calls onDeleted. Returns what
 // ConfirmDeleteButtonView renders.
 export function useConfirmDeleteButton({
   title,

@@ -3,4 +3,4 @@
 // folder.
 export type { LogInRequest, LogInResponse, RegisterRequest, User } from "./requests";
 export { identityQueries } from "./queries";
-export { useLogIn, useLogOut, useRegister } from "./mutations";
+export { replaceCurrentUser, useLogIn, useLogOut, useRegister } from "./mutations";

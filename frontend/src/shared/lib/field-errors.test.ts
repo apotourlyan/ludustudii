@@ -249,6 +249,7 @@ describe("failureLog", () => {
     { why: "placed field errors", error: validationError([{ field: "title", code: "required" }]) },
     { why: "another failure", error: httpError(500, "unexpected_error") },
     { why: "a network failure", error: new ApiError({ kind: "network" }) },
+    { why: "a session that ended, which isn't a bug", error: httpError(401, "unauthenticated") },
   ])("logs nothing for $why", ({ error }) => {
     expect(failureLog(error, place(error))).toEqual([]);
   });

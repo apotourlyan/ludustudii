@@ -46,6 +46,18 @@ test("clear closes the toast", async () => {
   await expect.poll(() => toasts.elements()).toHaveLength(0);
 });
 
+// As errorMessage gives for a session that ended: the toast of the last
+// failure is stale, and there is nothing new to say.
+test("show without a message opens no toast, and closes the one it showed", async () => {
+  const { act, result } = await renderErrorToast();
+  await act(() => result.current.show("A failure."));
+  await expect.element(toasts).toHaveTextContent("A failure.");
+
+  await act(() => result.current.show(undefined));
+
+  await expect.poll(() => toasts.elements()).toHaveLength(0);
+});
+
 // Another call site's toast, such as a second card's, stays.
 test("clear with no toast shown does nothing", async () => {
   const other = await renderErrorToast();

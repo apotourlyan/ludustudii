@@ -8,6 +8,7 @@ import { LogOutButton } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
 import { useLoggedOut } from "./use-logged-out";
+import { useWatchForSessionEnd } from "./use-watch-for-session-end";
 
 // Conditionally load devtools only in development
 const TanStackRouterDevtools = import.meta.env.PROD
@@ -79,7 +80,11 @@ function NavigationWaysIn() {
 //   asks who is logged in, so the ways in don't flash for a logged-in user;
 //   the moment a logout succeeds, until the server confirms the 401; and a
 //   failing server, where the ways in would lead nowhere.
+//
+// It also watches for a session that ends while the app is open, and
+// leads to the login page when one does (ADR 0054).
 export function RootLayout() {
+  useWatchForSessionEnd();
   const { data: user } = useQuery(identityQueries.currentUser());
   const loggedOut = useLoggedOut();
 

@@ -50,6 +50,25 @@ async function answerCard(page: Page): Promise<void> {
   }, CARD);
 }
 
+const SESSION_ENDED = "Your session ended";
+
+test("a session that ended shows its notice above the form", async ({ page }) => {
+  await page.goto(`${LOGIN}&reason=session-ended`);
+
+  const notice = page.getByRole("alert").filter({ hasText: SESSION_ENDED });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Log in again to continue where you left off.");
+  await expect(page.getByLabel("Email")).toBeFocused();
+});
+
+test("without a reason, the login page shows no notice", async ({ page }) => {
+  await page.goto(LOGIN);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
+});
+
 test("logging in with a redirect to a card lands on the card", async ({ page }) => {
   await answerCard(page);
   await page.goto(loginWithRedirect(`/library/cards/${CARD.id}`));

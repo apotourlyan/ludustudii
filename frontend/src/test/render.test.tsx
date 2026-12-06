@@ -1,9 +1,10 @@
 // The render helpers and the fake backend that the browser tests share:
-// queries reach the fake, links work in the router, and nothing carries
-// over from one test to the next. The tests run in this order.
+// queries reach the fake, links work in the router, a hook can navigate
+// in one, and nothing carries over from one test to the next. The tests
+// run in this order.
 
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
@@ -71,6 +72,23 @@ test("a hook reads the fake's cards", async () => {
   const { result } = await renderHookWithProviders(() => useSuspenseQuery(lcardQueries.list()));
 
   await expect.poll(() => result.current?.data).toHaveLength(3);
+});
+
+test("a hook in a router reads the router and navigates in it", async () => {
+  const { act, result, router } = await renderHookWithProviders(
+    () => {
+      const navigate = useNavigate();
+      const { pathname } = useLocation();
+      return { navigate, pathname };
+    },
+    { url: "/library/cards?view=grid" },
+  );
+  expect(result.current.pathname).toBe("/library/cards");
+
+  await act(() => result.current.navigate({ to: "/library/cards/new" }));
+
+  await expect.poll(() => result.current.pathname).toBe("/library/cards/new");
+  expect(router.state.location.pathname).toBe("/library/cards/new");
 });
 
 test("a test changes what the fake answers", async () => {

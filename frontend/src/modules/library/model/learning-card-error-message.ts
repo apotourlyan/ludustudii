@@ -10,7 +10,8 @@ const cardFailureWording: FailureWording = (failure) => {
 };
 
 // The user-facing text for a failed request about a card, phrased to follow
-// "trying to" (see errorMessage).
-export function learningCardErrorMessage(error: unknown, action: string): string {
+// "trying to" (see errorMessage), or undefined when there is nothing to
+// say, for a session that ended.
+export function learningCardErrorMessage(error: unknown, action: string): string | undefined {
   return errorMessage(error, action, cardFailureWording);
 }

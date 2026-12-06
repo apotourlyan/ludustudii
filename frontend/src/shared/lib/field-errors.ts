@@ -89,7 +89,8 @@ export function placeFieldErrors<Field extends string>(
 // What a form logs of a failed submit, as console.error's arguments (see
 // FormFailure's log): the error itself when it isn't an API failure, which
 // is a bug; a line naming the field errors the form can't place when the
-// API and the form disagree about the contract; and nothing otherwise.
+// API and the form disagree about the contract; and nothing otherwise,
+// such as for a session that ended, which isn't a bug.
 export function failureLog(
   error: unknown,
   { unexpected, mismatch, unplaced }: PlacedFieldErrors<string>,
