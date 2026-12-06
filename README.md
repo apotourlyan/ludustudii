@@ -639,8 +639,8 @@ frontend/
   their URLs), and the route files are grouped the same way:
   `src/routes/_authenticated/library/` for the library, whose pages need a
   logged-in user, and `src/routes/account/` for the login page, which
-  doesn't ([Logging in](#logging-in)). `/` and `/library` redirect to
-  `/library/cards` until the dashboard exists.
+  doesn't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
+  redirect to `/library/cards` until the dashboard exists.
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
   `errorMessage` in `src/shared/lib/error-message.ts` words the failures every
@@ -747,7 +747,7 @@ incorrect.", which focuses the password with its text selected, and
 response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
 minute, or "later" without the header).
 
-#### Logging in
+#### Logging in and out
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
 client app knows who is logged in and which pages need a user.
@@ -805,9 +805,9 @@ before a session's absolute end come later.
   its right the user's email, truncated when long, and "Log out": logged
   out, the links would all lead back to the login page, so the root
   layout shows the app's name, "Ludus Studii", instead, as it does during
-  the first load. It reads the current user with `useQuery`, the one exception to the
-  API layer's `useSuspenseQuery` rule, since a 401 must not throw to the
-  error page.
+  the first load. It reads the current user with `useQuery`, the one
+  exception to the API layer's `useSuspenseQuery` rule, since a 401 must
+  not throw to the error page.
 
 #### Pages, components and widgets
 
