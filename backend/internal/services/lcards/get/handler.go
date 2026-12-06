@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
@@ -20,7 +21,7 @@ type response struct {
 }
 
 type getter interface {
-	Get(ctx context.Context, id string) (row, error)
+	Get(ctx context.Context, p getParams) (row, error)
 }
 
 // Handler serves the GET /api/library/cards/{id} endpoint.
@@ -35,16 +36,26 @@ func NewHandler(s getter) *Handler {
 }
 
 // Handle responds 200 with the card whose ID is the {id} path parameter, 400 if
-// the ID is not a UUIDv7 (case-insensitive) and 404 if no card has it.
+// the ID is not a UUIDv7 (case-insensitive) and 404 if the user that
+// authn.UserID reports has no card with it. Someone else's card is not found,
+// exactly like one that doesn't exist (ADR 0055). The API rejects anonymous
+// requests before Handle runs; the handler still checks UserID's ok as a
+// safeguard, so the store never runs without an owner, and returns 401
+// unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+
+	ownerID, ok := authn.UserID(ctx)
+	if !ok {
+		return httpkit.ErrUnauthenticated
+	}
 
 	id := strings.ToLower(r.PathValue("id"))
 	if err := h.validateParamID(id); err != nil {
 		return httpkit.Validation(err)
 	}
 
-	data, err := h.store.Get(ctx, id)
+	data, err := h.store.Get(ctx, getParams{ID: id, OwnerID: ownerID})
 	if err != nil {
 		return err
 	}

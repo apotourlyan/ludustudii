@@ -180,7 +180,7 @@
         }
       },
       "HeadNotFound": {
-        "description": "No card exists with this ID. No response body.",
+        "description": "The current user has no card with this ID. A card of another user's is\nnot found too, exactly like one that doesn't exist. No response body.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -520,7 +520,7 @@
             }
           }
         },
-        "description": "No card exists with this ID.",
+        "description": "The current user has no card with this ID. A card of another user's is\nnot found too, exactly like one that doesn't exist.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -1000,7 +1000,7 @@
   "paths": {
     "/api/library/cards": {
       "get": {
-        "description": "Returns cards ordered by descending UUIDv7 ID (newest first), using\nkeyset pagination. Pass next_cursor from the preceding response to\nretrieve cards with smaller IDs. The cursor need not identify an\nexisting card. An empty limit or cursor is treated as omitted.\n",
+        "description": "Returns the current user's cards ordered by descending UUIDv7 ID\n(newest first), using keyset pagination. Another user's cards are never\nlisted. Pass next_cursor from the preceding response to retrieve cards\nwith smaller IDs. The cursor need not identify an existing card. An\nempty limit or cursor is treated as omitted.\n",
         "operationId": "listLearningCards",
         "parameters": [
           {
@@ -1044,6 +1044,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidQuery"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -1051,7 +1054,6 @@
             "$ref": "#/components/responses/UnexpectedError"
           }
         },
-        "security": [],
         "summary": "List learning cards",
         "tags": [
           "Learning cards"
@@ -1075,6 +1077,9 @@
           "400": {
             "$ref": "#/components/responses/HeadInvalidInput"
           },
+          "401": {
+            "$ref": "#/components/responses/HeadUnauthenticated"
+          },
           "413": {
             "$ref": "#/components/responses/HeadPayloadTooLarge"
           },
@@ -1082,7 +1087,6 @@
             "$ref": "#/components/responses/HeadUnexpectedError"
           }
         },
-        "security": [],
         "summary": "Get collection response headers",
         "tags": [
           "Learning cards"
@@ -1128,6 +1132,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidCreateInput"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/CrossOriginRequest"
           },
@@ -1141,7 +1148,6 @@
             "$ref": "#/components/responses/UnexpectedError"
           }
         },
-        "security": [],
         "summary": "Create a learning card",
         "tags": [
           "Learning cards"
@@ -1166,6 +1172,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidCardId"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/CrossOriginRequest"
           },
@@ -1179,7 +1188,6 @@
             "$ref": "#/components/responses/UnexpectedError"
           }
         },
-        "security": [],
         "summary": "Delete a learning card",
         "tags": [
           "Learning cards"
@@ -1209,6 +1217,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidCardId"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -1219,7 +1230,6 @@
             "$ref": "#/components/responses/UnexpectedError"
           }
         },
-        "security": [],
         "summary": "Get a learning card",
         "tags": [
           "Learning cards"
@@ -1235,6 +1245,9 @@
           "400": {
             "$ref": "#/components/responses/HeadInvalidInput"
           },
+          "401": {
+            "$ref": "#/components/responses/HeadUnauthenticated"
+          },
           "404": {
             "$ref": "#/components/responses/HeadNotFound"
           },
@@ -1245,7 +1258,6 @@
             "$ref": "#/components/responses/HeadUnexpectedError"
           }
         },
-        "security": [],
         "summary": "Get card response headers",
         "tags": [
           "Learning cards"
@@ -1280,6 +1292,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidReplaceInput"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/CrossOriginRequest"
           },
@@ -1296,7 +1311,6 @@
             "$ref": "#/components/responses/UnexpectedError"
           }
         },
-        "security": [],
         "summary": "Replace a learning card's title and description",
         "tags": [
           "Learning cards"
@@ -1666,7 +1680,7 @@
       "name": "Identity"
     },
     {
-      "description": "Create, read, replace, and delete learning cards.",
+      "description": "Create, read, replace, and delete the current user's learning cards.",
       "name": "Learning cards"
     },
     {

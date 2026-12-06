@@ -4,12 +4,18 @@
 // flows depend on; a test that needs any other response overrides a
 // handler.
 //
+// Every operation needs a logged-in user, whom they read from the identity
+// fake's store, as the backend's cards read the user that identity's
+// middleware resolved. Without one, they answer 401 unauthenticated before
+// anything else; with one, they see only that user's cards (ADR 0055).
+//
 // Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
 // /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
 import { isUuid7, requestIdHeader, validationError, type FieldError } from "../../fake/http";
+import { identityStore, type IdentityStore } from "../../identity/fake/store";
 import type { paths } from "../../schema.gen";
 import { cardStore, type CardContent, type CardStore } from "./store";
 
@@ -21,14 +27,28 @@ const LIST_MAX_LIMIT = 100;
 
 const invalidId = validationError([{ field: "id", code: "invalid_uuid7" }]);
 
+const unauthenticated = { code: "unauthenticated" } as const;
+
 // The handlers for the lcards service at baseUrl (apiBaseUrls.lcards),
-// answering from the store.
-export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
+// answering from the store as the user logged in to identity.
+export function lcardsHandlers(
+  baseUrl: string,
+  store: CardStore = cardStore,
+  identity: IdentityStore = identityStore,
+) {
   const http = createOpenApiHttp<paths>({ baseUrl });
+
+  // The logged-in user's ID, or undefined when nobody is.
+  const currentUserId = () => identity.currentUser()?.id;
 
   return [
     http.get("/api/library/cards", ({ request, response }) => {
       const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
+
       const query = new URL(request.url).searchParams;
       const limit = Number(query.get("limit") || LIST_DEFAULT_LIMIT);
       const cursor = query.get("cursor") || undefined;
@@ -44,12 +64,16 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
         return response(400).json(validationError(errors), { headers });
       }
 
-      const page = store.list({ limit, cursor });
+      const page = store.list(ownerId, { limit, cursor });
       return response(200).json({ items: page.items, next_cursor: page.nextCursor }, { headers });
     }),
 
     http.post("/api/library/cards", async ({ request, response }) => {
       const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
 
       const content = trimmed(await request.json());
       const errors = validateContent(content);
@@ -57,7 +81,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
         return response(400).json(validationError(errors), { headers });
       }
 
-      const card = store.create(content);
+      const card = store.create(ownerId, content);
       return response(201).json(
         { id: card.id },
         { headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` } },
@@ -66,13 +90,17 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
 
     http.get("/api/library/cards/{id}", ({ params, response }) => {
       const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
 
       const id = params.id.toLowerCase();
       if (!isUuid7(id)) {
         return response(400).json(invalidId, { headers });
       }
 
-      const card = store.get(id);
+      const card = store.get(ownerId, id);
       if (!card) {
         return response(404).json({ code: "not_found" }, { headers });
       }
@@ -81,6 +109,10 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
 
     http.put("/api/library/cards/{id}", async ({ params, request, response }) => {
       const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
 
       const id = params.id.toLowerCase();
       if (!isUuid7(id)) {
@@ -93,7 +125,7 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
         return response(400).json(validationError(errors), { headers });
       }
 
-      const result = store.replace(id, content);
+      const result = store.replace(ownerId, id, content);
       switch (result.outcome) {
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
@@ -104,13 +136,17 @@ export function lcardsHandlers(baseUrl: string, store: CardStore = cardStore) {
 
     http.delete("/api/library/cards/{id}", ({ params, response }) => {
       const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
 
       const id = params.id.toLowerCase();
       if (!isUuid7(id)) {
         return response(400).json(invalidId, { headers });
       }
 
-      const result = store.remove(id);
+      const result = store.remove(ownerId, id);
       switch (result.outcome) {
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });

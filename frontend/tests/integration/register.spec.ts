@@ -15,6 +15,7 @@ import { recordApiRequests } from "../support/requests";
 const REGISTER = "/account/register?scenario=logged-out";
 const NEW_EMAIL = "new@example.com";
 const NEW_PASSWORD = "a long enough new password";
+const NO_CARDS_YET = "No learning cards yet. Add a card to get started.";
 
 // Fills in the register form on the page and submits it.
 async function registerThroughUi(
@@ -36,6 +37,9 @@ test("registering a new email lands on the library, logged in as the new user", 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   expect(new URL(page.url()).pathname).toBe("/library/cards");
   await expect(page.getByRole("navigation").getByText(NEW_EMAIL, { exact: true })).toBeVisible();
+  // The scenario's cards are the sample user's, so a new user has none
+  // (ADR 0055).
+  await expect(page.getByText(NO_CARDS_YET, { exact: true })).toBeVisible();
 });
 
 // A card the page's fetch answers for, since the fake's cards get new IDs

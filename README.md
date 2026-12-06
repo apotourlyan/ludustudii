@@ -227,8 +227,8 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 is the source of truth; the notes below summarize it. The document's
 default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
-`security: []`, as the open ones do: registration, login, the learning cards
-for now (see Accounts), and the probes, which are outside `/api`. An
+`security: []`, as the open ones do: registration, login, and the probes,
+which are outside `/api`. Every learning card route requires a session. An
 operation that uses a session when one is present but doesn't need it
 declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
 
@@ -241,6 +241,14 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
 - **Requests** with a body must use `Content-Type: application/json` (otherwise
   `415`). Bodies are limited to 1 MiB (`413`). Unknown JSON fields are rejected
   with `400 bind_error`.
+- **Cards belong to the user who created them**
+  ([ADR 0055](docs/adr/0055-resources-belong-to-the-user-who-created-them.md)).
+  The owner is the session's user, never a request field, and isn't in any
+  response. A user lists, reads, replaces and deletes only their own cards:
+  another user's card answers `404 not_found`, exactly like one that
+  doesn't exist, for GET, PUT and DELETE alike. Each handler reads the user
+  with `authn.UserID` and passes it to its store, whose SQL filters on the
+  owner.
 - **Cards** have `id`, `title`, `description`, `created_at` and
   `updated_at`, in single-card responses and in list items. The timestamps
   are the database's clock, as RFC 3339 in UTC (`2026-11-18T09:30:00.123456Z`):
@@ -289,7 +297,7 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   | `unauthenticated` | 401 | The request carries no valid session: no session cookie, or one whose session is unknown, ended or expired |
   | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
-  | `not_found` | 404 | Unknown card or unknown `/api` path |
+  | `not_found` | 404 | Unknown card, or a card of another user's, or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB |
   | `unsupported_media_type` | 415 | Body is not `application/json` |
@@ -317,13 +325,8 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
 The `identity` service owns accounts
 ([ADR 0046](docs/adr/0046-accounts-and-passwords.md)). Every API route
 requires a session unless its service registers it as public (see
-Routing). The public routes are:
-
-- `POST /api/users` (register), `POST /api/sessions` (log in) and
-  `DELETE /api/sessions/current` (log out);
-- every learning card route, temporarily: the cards have no owner yet, so
-  they stay open until they do
-  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+Routing). The public routes are `POST /api/users` (register),
+`POST /api/sessions` (log in) and `DELETE /api/sessions/current` (log out).
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
   unique constraint, at most 254 code points. It must be a bare address in
@@ -436,10 +439,11 @@ Routing). The public routes are:
 - **Reading the current user** (`GET /api/users/me`) answers `200` with the
   user (`id` and `email`) whose session the request carries, or
   `401 unauthenticated`, without `WWW-Authenticate`, without a valid
-  session, as for a user deleted after the session was resolved. It is the
-  only route that requires a session so far. The API rejects an anonymous
-  request before the handler runs; the handler's own `authn.UserID` check
-  is a safeguard, so it never reads the store with an empty ID.
+  session, as for a user deleted after the session was resolved. The API
+  rejects an anonymous request before the handler runs; the handler's own
+  `authn.UserID` check is a safeguard, so it never reads the store with an
+  empty ID. The card handlers have the same safeguard, so a card store
+  never runs without an owner.
 
 ### Probes
 
@@ -1490,7 +1494,11 @@ Every scenario has one user, `user@example.com` with the password
 `correct horse battery staple`, and all but `logged-out` start logged in as
 them. The fake can't set the backend's HttpOnly session cookie, so its
 identity store simply remembers who is logged in, in the page's memory,
-like the cards.
+like the cards. The cards are scoped to who is logged in, as the backend's
+are: the card fake reads the user from the identity fake's store, answers
+`401 unauthenticated` when nobody is logged in, and shows a user only
+their own cards. A scenario's cards are the sample user's, so a user
+registered in the mock mode starts with none.
 
 Query parameters on the URL the app loads with choose the data:
 
@@ -1652,6 +1660,16 @@ root, with `DB_CONNECTION` set:
 | `make db-shell` | Open a `psql` session on `DB_CONNECTION` |
 
 See `backend/migrations/goose.md` for the full goose command reference.
+
+A table of a resource a user creates has `owner_id UUID NOT NULL`, the ID
+of the user who created it, and an index on `(owner_id, id)`, which serves
+the owner's list and its keyset cursor; lookups by `id` use the primary key
+([ADR 0055](docs/adr/0055-resources-belong-to-the-user-who-created-them.md)).
+`learning_cards` is the first. `owner_id` has no foreign key to `users`:
+that table belongs to `identity`, and services don't share foreign keys
+([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)). The
+migration that added it to `learning_cards` deleted the cards there were,
+which had no owner to give them.
 
 ### Testing
 
@@ -1895,16 +1913,19 @@ with `page.clock.fastForward` or, when it can't see when a timer starts,
 something ends up emulates reduced motion, so nothing slides there first.
 The mock mode's `delay` URL parameter is for trying a slow server by hand.
 
-**End-to-end tests** share one database and run in parallel, so every test
-creates its own data with a unique title (a random UUID in it) and asserts only
-on that data, never on totals or positions. The overview is newest first,
-and another test may create a card at any moment, so a test doesn't assume
-its card is the first item. It finds the card by title with `findCard` in
-`tests/support/overview.ts`, which scrolls down a screen at a time until
-the overview has rendered it, or it opens the card by its ID (from its
-page's URL, or the `Location` of a card created through the API). The
-overview loads only its first page (100 cards), so a test deletes the cards
-it creates, which keeps the other tests' cards on that page.
+**End-to-end tests** share one database and run in parallel. Each worker
+runs as its own user (see below), who sees only their own cards, but the
+worker's earlier tests may leave cards behind, so every test creates its own
+data with a unique title (a random UUID in it) and asserts only on that
+data, never on totals or positions. The overview is newest first, so a test
+doesn't assume its card is the first item. It finds the card by title with
+`findCard` in `tests/support/overview.ts`, which scrolls down a screen at a
+time until the overview has rendered it, or it opens the card by its ID
+(from its page's URL, or the `Location` of a card created through the API).
+A test that calls the card API sends it through `page.request`, which
+shares the page's cookies, so the card is the page user's. The overview
+loads only its first page (100 cards), so a test deletes the cards it
+creates, which keeps the worker's own list short for its next tests.
 
 **End-to-end tests run logged in.** Specs import `test` and `expect` from
 `tests/support/accounts.ts`, not from `@playwright/test`. Its worker

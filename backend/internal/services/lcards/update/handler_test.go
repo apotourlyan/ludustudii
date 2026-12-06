@@ -12,10 +12,15 @@ import (
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
+
+// ownerID is the user every request carries unless a test makes it
+// anonymous.
+const ownerID = "019a0000-0000-7000-8000-000000000001"
 
 type mockStore struct {
 	updateFn func(ctx context.Context, p updateParams) error
@@ -27,7 +32,7 @@ func (m *mockStore) Update(ctx context.Context, p updateParams) error {
 
 func testContext(t *testing.T, id string, body []byte) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/library/cards/"+id, bytes.NewReader(body))
+	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodPut, "/api/library/cards/"+id, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	req.SetPathValue("id", id)
@@ -218,6 +223,23 @@ func TestHandler_HandleBindStatusError(t *testing.T) {
 	}
 }
 
+// Without a user in the context the handler answers 401 unauthenticated and
+// never calls the store, which the mock store fails the test on.
+func TestHandler_Handle_Anonymous(t *testing.T) {
+	t.Parallel()
+
+	c, rec := testContext(t, "01a1730e-199d-7f9f-b59d-3bcd6f84066c", []byte(`{"title":"Title","description":"Description"}`))
+	c = c.WithContext(t.Context()) // no user
+
+	err := testHandler(t, nil, nil).Handle(rec, c)
+	if err != httpkit.ErrUnauthenticated { //nolint:errorlint // The handler returns the error as is.
+		t.Fatalf("err: got %v, want %v", err, httpkit.ErrUnauthenticated)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body: got %q, want none", rec.Body)
+	}
+}
+
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -245,8 +267,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	wantParams := updateParams{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c", // lowercased
-		Title:       "Caf\u00E9 Title",                      // composed é
-		Description: "Caf\u00E9 Description",                // composed é
+		OwnerID:     ownerID,
+		Title:       "Caf\u00E9 Title",       // composed é
+		Description: "Caf\u00E9 Description", // composed é
 	}
 	if gotParams != wantParams {
 		t.Errorf("params: got %+v, want %+v", gotParams, wantParams)
@@ -311,8 +334,8 @@ func TestToParams(t *testing.T) {
 	t.Parallel()
 
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	got := toParams(request{Title: "Title", Description: "Description"}, id)
-	want := updateParams{ID: id, Title: "Title", Description: "Description"}
+	got := toParams(request{Title: "Title", Description: "Description"}, id, ownerID)
+	want := updateParams{ID: id, OwnerID: ownerID, Title: "Title", Description: "Description"}
 	if got != want {
 		t.Errorf("params: got %+v, want %+v", got, want)
 	}

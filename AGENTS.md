@@ -152,6 +152,10 @@ the reference slice.
    binds, sanitizes, validates, then calls the store through a small interface.
    Each store query lives in `<slice>/<name>.sql` with a placeholder header comment
    and is embedded with `//go:embed`; no inline SQL strings in stores.
+   An endpoint on a resource a user owns (ADR 0055) takes the owner from
+   `authn.UserID` in the handler and filters on `owner_id` in every query;
+   someone else's row is not found. Its store and API tests include a
+   second user.
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and
    call `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or

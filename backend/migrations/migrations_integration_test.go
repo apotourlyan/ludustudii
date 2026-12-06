@@ -259,11 +259,12 @@ func TestMigrations_LearningCardTimestamps(t *testing.T) {
 	db := testkit.NewDB(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
+	const owner = "019a0000-0000-7000-8000-000000000001"
 	var createdAt, updatedAt time.Time
 	if err := db.QueryRowContext(ctx, `
-		INSERT INTO learning_cards (title, description, created_at, updated_at)
-		VALUES ('Title', 'Description', now(), now())
-		RETURNING created_at, updated_at`,
+		INSERT INTO learning_cards (owner_id, title, description, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', now(), now())
+		RETURNING created_at, updated_at`, owner,
 	).Scan(&createdAt, &updatedAt); err != nil {
 		t.Fatalf("insert with timestamps: %v", err)
 	}
@@ -274,15 +275,28 @@ func TestMigrations_LearningCardTimestamps(t *testing.T) {
 
 	// Omitting either column must fail: each is NOT NULL without a default.
 	for _, query := range []string{
-		`INSERT INTO learning_cards (title, description) VALUES ('Title', 'Description')`,
-		`INSERT INTO learning_cards (title, description, created_at) VALUES ('Title', 'Description', now())`,
-		`INSERT INTO learning_cards (title, description, updated_at) VALUES ('Title', 'Description', now())`,
+		`INSERT INTO learning_cards (owner_id, title, description) VALUES ($1, 'Title', 'Description')`,
+		`INSERT INTO learning_cards (owner_id, title, description, created_at) VALUES ($1, 'Title', 'Description', now())`,
+		`INSERT INTO learning_cards (owner_id, title, description, updated_at) VALUES ($1, 'Title', 'Description', now())`,
 	} {
-		_, err := db.ExecContext(ctx, query)
+		_, err := db.ExecContext(ctx, query, owner)
 		testkit.AssertPgCode(t, err, "23502") // not_null_violation
 	}
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO learning_cards (title, description, created_at, updated_at)
-		VALUES ('Title', 'Description', now(), now() - interval '1 second')`)
+		INSERT INTO learning_cards (owner_id, title, description, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', now(), now() - interval '1 second')`, owner)
 	testkit.AssertPgConstraint(t, err, "learning_cards_timestamps_check")
+}
+
+// A card has an owner (ADR 0055): owner_id is NOT NULL without a default.
+func TestMigrations_LearningCardOwner(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO learning_cards (title, description, created_at, updated_at)
+		VALUES ('Title', 'Description', now(), now())`)
+	testkit.AssertPgCode(t, err, "23502") // not_null_violation
 }

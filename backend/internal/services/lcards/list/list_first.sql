@@ -1,5 +1,6 @@
--- $1 limit plus one
+-- $1 owner_id, $2 limit plus one
 SELECT id, title, description, created_at, updated_at
 FROM learning_cards
+WHERE owner_id = $1
 ORDER BY id DESC
-LIMIT $1;
+LIMIT $2;

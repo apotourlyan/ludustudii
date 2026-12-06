@@ -7,7 +7,7 @@ import { delay, http, HttpResponse, type RequestHandler } from "msw";
 import { apiBaseUrls } from "@/api/config";
 import { resetFakeStores } from "@/api/fake";
 import { requestIdHeader } from "@/api/fake/http";
-import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { makeCards, sampleCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
@@ -19,12 +19,12 @@ const apiPaths = [...new Set(Object.values(apiBaseUrls))].map((base) => `${base}
 const MANY_CARDS = 150;
 
 // Every scenario has the sample user, and all but logged-out start logged
-// in as them (ADR 0054).
+// in as them (ADR 0054). The cards a scenario seeds are the sample user's
+// (ADR 0055), so a user registered in the mock mode starts with none.
 export const scenarios = {
   // A small library of realistic cards.
   default: () => {
-    logInSampleUser();
-    cardStore.seed(sampleCards());
+    cardStore.seed(logInSampleUser(), sampleCards());
     return [];
   },
   // No cards.
@@ -34,8 +34,8 @@ export const scenarios = {
   },
   // More cards than fit on one page.
   many: () => {
-    logInSampleUser();
     cardStore.seed(
+      logInSampleUser(),
       makeCards(MANY_CARDS, (index) => ({
         title: `Card ${index + 1} of ${MANY_CARDS}`,
         description: `Card number **${index + 1}**; a higher number is a newer card.`,
@@ -51,19 +51,14 @@ export const scenarios = {
   // The sample user exists, but nobody is logged in, with the default
   // scenario's cards.
   "logged-out": () => {
-    identityStore.seed([sampleUser()]);
-    cardStore.seed(sampleCards());
+    const user = sampleUser();
+    identityStore.seed([user]);
+    cardStore.seed(user.id, sampleCards());
     return [];
   },
 } satisfies Record<string, () => RequestHandler[]>;
 
 export type ScenarioName = keyof typeof scenarios;
-
-// Seeds the sample user and logs in as them.
-function logInSampleUser(): void {
-  identityStore.seed([sampleUser()]);
-  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
-}
 
 export function isScenarioName(name: string): name is ScenarioName {
   return Object.hasOwn(scenarios, name);

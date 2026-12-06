@@ -1,10 +1,12 @@
 // The fake lcards service's state and its rules, without HTTP (ADR 0032).
-// It mirrors the backend's stores: IDs are UUIDv7, so ordering by ID is
-// creation order; the last write wins, so replace and remove check nothing
-// but that the card exists (ADR 0039); create sets created_at and
-// updated_at to the same time, and replace moves updated_at (ADR 0040).
-// The time is the page's clock, which tests control with page.clock.
-// Handlers map the outcomes to HTTP.
+// It mirrors the backend's stores: every card has an owner, the user who
+// created it, and every operation takes the owner and sees only that
+// owner's cards, so another owner's card is not found (ADR 0055); IDs are
+// UUIDv7, so ordering by ID is creation order; the last write wins, so
+// replace and remove check nothing but that the owner's card exists (ADR
+// 0039); create sets created_at and updated_at to the same time, and
+// replace moves updated_at (ADR 0040). The time is the page's clock, which
+// tests control with page.clock. Handlers map the outcomes to HTTP.
 
 import { uuidv7 } from "../../fake/uuidv7";
 import type { components } from "../../schema.gen";
@@ -23,8 +25,15 @@ export type ReplaceResult = { outcome: "replaced" } | { outcome: "not_found" };
 
 export type RemoveResult = { outcome: "removed" } | { outcome: "not_found" };
 
+// A card as the store holds it: the card, and the ID of the user who owns
+// it, which the API doesn't show.
+interface OwnedCard {
+  ownerId: string;
+  card: LearningCard;
+}
+
 export class CardStore {
-  readonly #cards = new Map<string, LearningCard>();
+  readonly #cards = new Map<string, OwnedCard>();
   // Every cursor this store handed out, with the ID of the last card on the
   // page it ended. A cursor stays valid after that card is removed, as the
   // backend's does, and anything not in here is rejected.
@@ -36,18 +45,19 @@ export class CardStore {
     this.#cursors.clear();
   }
 
-  // Adds the cards as they are, replacing any with the same ID. Build them
-  // with the factories so their IDs keep sorting in creation order.
-  seed(cards: Iterable<LearningCard>): void {
+  // Adds the cards as they are, owned by ownerId, replacing any with the
+  // same ID. Build them with the factories so their IDs keep sorting in
+  // creation order.
+  seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
-      this.#cards.set(card.id, { ...card });
+      this.#cards.set(card.id, { ownerId, card: { ...card } });
     }
   }
 
-  // Up to `limit` cards (at least 1) with IDs smaller than the cursor's,
-  // newest first. The cursor must be one this store handed out (see
-  // isCursor) or undefined for the first page.
-  list({ limit, cursor }: { limit: number; cursor?: string }): CardPage {
+  // Up to `limit` of ownerId's cards (at least 1) with IDs smaller than the
+  // cursor's, newest first. The cursor must be one this store handed out
+  // (see isCursor) or undefined for the first page.
+  list(ownerId: string, { limit, cursor }: { limit: number; cursor?: string }): CardPage {
     let after: string | undefined;
     if (cursor !== undefined) {
       after = this.#cursors.get(cursor);
@@ -56,7 +66,7 @@ export class CardStore {
       }
     }
 
-    const sorted = [...this.#cards.values()]
+    const sorted = this.#owned(ownerId)
       .filter((card) => after === undefined || card.id < after)
       .toSorted((a, b) => descending(a.id, b.id));
 
@@ -71,34 +81,54 @@ export class CardStore {
     return this.#cursors.has(cursor);
   }
 
-  get(id: string): LearningCard | undefined {
-    const card = this.#cards.get(id);
+  // ownerId's card with this ID, or undefined.
+  get(ownerId: string, id: string): LearningCard | undefined {
+    const card = this.#find(ownerId, id);
     return card && { ...card };
   }
 
-  create(content: CardContent): LearningCard {
+  // Adds a card owned by ownerId.
+  create(ownerId: string, content: CardContent): LearningCard {
     const now = new Date().toISOString();
     const card: LearningCard = { id: uuidv7(), ...content, created_at: now, updated_at: now };
-    this.#cards.set(card.id, card);
+    this.#cards.set(card.id, { ownerId, card });
     return { ...card };
   }
 
-  replace(id: string, content: CardContent): ReplaceResult {
-    const card = this.#cards.get(id);
+  // Replaces the content of ownerId's card with this ID.
+  replace(ownerId: string, id: string, content: CardContent): ReplaceResult {
+    const card = this.#find(ownerId, id);
     if (!card) {
       return { outcome: "not_found" };
     }
-    this.#cards.set(id, { ...card, ...content, updated_at: new Date().toISOString() });
+    this.#cards.set(id, {
+      ownerId,
+      card: { ...card, ...content, updated_at: new Date().toISOString() },
+    });
     return { outcome: "replaced" };
   }
 
-  remove(id: string): RemoveResult {
-    const card = this.#cards.get(id);
-    if (!card) {
+  // Removes ownerId's card with this ID.
+  remove(ownerId: string, id: string): RemoveResult {
+    if (!this.#find(ownerId, id)) {
       return { outcome: "not_found" };
     }
     this.#cards.delete(id);
     return { outcome: "removed" };
+  }
+
+  // ownerId's card with this ID, as stored, or undefined: another owner's
+  // card is not found, like one that doesn't exist.
+  #find(ownerId: string, id: string): LearningCard | undefined {
+    const owned = this.#cards.get(id);
+    return owned?.ownerId === ownerId ? owned.card : undefined;
+  }
+
+  // ownerId's cards, as stored, in no order.
+  #owned(ownerId: string): LearningCard[] {
+    return [...this.#cards.values()]
+      .filter((owned) => owned.ownerId === ownerId)
+      .map((owned) => owned.card);
   }
 
   // The same page boundary always gets the same token: unpadded base64url,

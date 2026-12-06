@@ -180,7 +180,9 @@ InvalidCredentials:
       example:
         code: invalid_credentials
 NotFound:
-  description: No card exists with this ID.
+  description: |
+    The current user has no card with this ID. A card of another user's is
+    not found too, exactly like one that doesn't exist.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'

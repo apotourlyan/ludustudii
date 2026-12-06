@@ -11,6 +11,7 @@ import (
 var createSQL string
 
 type createParams struct {
+	OwnerID     string
 	Title       string
 	Description string
 }
@@ -29,11 +30,11 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Create inserts a card and returns its database-generated ID.
+// Create inserts a card owned by p.OwnerID and returns its database-generated ID.
 func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	var data row
 	err := s.db.
-		QueryRowContext(ctx, createSQL, p.Title, p.Description).
+		QueryRowContext(ctx, createSQL, p.OwnerID, p.Title, p.Description).
 		Scan(&data.ID)
 	if err != nil {
 		return row{}, fmt.Errorf("create: %w", err)

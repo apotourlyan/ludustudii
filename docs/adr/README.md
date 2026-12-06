@@ -94,3 +94,4 @@ Records in force. Superseded records are kept as history in
 | [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | Rate limits key IPv6 clients by their /64 network | Accepted | back-end, security, api |
 | [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | Form-level errors for rules about the whole form | Accepted | front-end, forms, ux, accessibility |
 | [0054](0054-client-app-authentication.md) | Client app authentication | Accepted | front-end, security, ux |
+| [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |

@@ -13,11 +13,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
+
+// ownerID is the user every request carries unless a test makes it
+// anonymous.
+const ownerID = "019a0000-0000-7000-8000-000000000001"
 
 type mockStore struct {
 	listFn func(ctx context.Context, p listParams) (page, error)
@@ -29,7 +34,7 @@ func (m *mockStore) List(ctx context.Context, p listParams) (page, error) {
 
 func testContext(t *testing.T, target string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodGet, target, nil)
 	rec := httptest.NewRecorder()
 	return req, rec
 }
@@ -196,6 +201,23 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
+// Without a user in the context the handler answers 401 unauthenticated and
+// never calls the store, which the mock store fails the test on.
+func TestHandler_Handle_Anonymous(t *testing.T) {
+	t.Parallel()
+
+	c, rec := testContext(t, "/api/library/cards")
+	c = c.WithContext(t.Context()) // no user
+
+	err := testHandler(t, nil, nil).Handle(rec, c)
+	if err != httpkit.ErrUnauthenticated { //nolint:errorlint // The handler returns the error as is.
+		t.Fatalf("err: got %v, want %v", err, httpkit.ErrUnauthenticated)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body: got %q, want none", rec.Body)
+	}
+}
+
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -209,17 +231,17 @@ func TestHandler_Wiring(t *testing.T) {
 		{
 			name:       "query params",
 			target:     "/api/library/cards?limit=5&cursor=" + id,
-			wantParams: listParams{Limit: 5, Cursor: id},
+			wantParams: listParams{OwnerID: ownerID, Limit: 5, Cursor: id},
 		},
 		{
 			name:       "uppercase cursor",
 			target:     "/api/library/cards?cursor=" + strings.ToUpper(id),
-			wantParams: listParams{Limit: domain.ListDefaultLimit, Cursor: id},
+			wantParams: listParams{OwnerID: ownerID, Limit: domain.ListDefaultLimit, Cursor: id},
 		},
 		{
 			name:       "no query",
 			target:     "/api/library/cards",
-			wantParams: listParams{Limit: domain.ListDefaultLimit, Cursor: ""},
+			wantParams: listParams{OwnerID: ownerID, Limit: domain.ListDefaultLimit, Cursor: ""},
 		},
 	}
 
@@ -410,12 +432,12 @@ func TestToParams(t *testing.T) {
 		{
 			name: "default limit",
 			req:  request{Limit: domain.ListDefaultLimit},
-			want: listParams{Limit: domain.ListDefaultLimit},
+			want: listParams{OwnerID: ownerID, Limit: domain.ListDefaultLimit},
 		},
 		{
 			name: "explicit limit and cursor",
 			req:  request{Limit: 5, Cursor: id},
-			want: listParams{Limit: 5, Cursor: id},
+			want: listParams{OwnerID: ownerID, Limit: 5, Cursor: id},
 		},
 	}
 
@@ -423,7 +445,7 @@ func TestToParams(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := toParams(tt.req)
+			got := toParams(tt.req, ownerID)
 			if got != tt.want {
 				t.Errorf("params: got %+v, want %+v", got, tt.want)
 			}

@@ -12,6 +12,11 @@ import (
 //go:embed remove.sql
 var removeSQL string
 
+type deleteParams struct {
+	ID      string
+	OwnerID string
+}
+
 // Store deletes learning cards from the database.
 type Store struct {
 	db *sql.DB
@@ -22,10 +27,10 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Delete removes the card with the given ID, or returns kit.ErrNotFound for
-// an unknown ID.
-func (s *Store) Delete(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, removeSQL, id)
+// Delete removes card p.ID if p.OwnerID owns it, or returns kit.ErrNotFound:
+// someone else's card is not found, like an unknown ID (ADR 0055).
+func (s *Store) Delete(ctx context.Context, p deleteParams) error {
+	res, err := s.db.ExecContext(ctx, removeSQL, p.ID, p.OwnerID)
 	if err != nil {
 		return fmt.Errorf("delete: %w", err)
 	}

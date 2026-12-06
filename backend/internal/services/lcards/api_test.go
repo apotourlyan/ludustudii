@@ -24,14 +24,23 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
-func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
+// newServer serves the API surface alone on a new database and returns it,
+// the database, and a user registered on it, whom the tests act as.
+func newServer(t *testing.T) (*httptest.Server, *sql.DB, apitest.User) {
 	t.Helper()
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
 	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
-	return srv, db
+	return srv, db, apitest.NewUser(t, srv)
+}
+
+// do sends the request o describes to srv as u, with u's session cookie.
+func do(t *testing.T, srv *httptest.Server, u apitest.User, o testkit.DoOpts) testkit.Response {
+	t.Helper()
+	o.Cookies = append(o.Cookies, u.Cookie)
+	return testkit.Do(t, srv, o)
 }
 
 type cardRow struct {
@@ -48,11 +57,12 @@ const (
 	seededUpdatedAt = "2026-11-18T10:20:00+01:00"
 )
 
-func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
+// insertCard inserts a card owned by the user whose ID is ownerID.
+func insertCard(t *testing.T, db *sql.DB, ownerID, id, title, description string) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`,
-		id, title, description, seededCreatedAt, seededUpdatedAt,
+		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		id, ownerID, title, description, seededCreatedAt, seededUpdatedAt,
 	)
 	if err != nil {
 		t.Fatalf("insert card: %v", err)
@@ -88,9 +98,9 @@ func TestRouting(t *testing.T) {
 
 	t.Run("GET extra segment under card ID returns 404", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c/extra",
 		})
@@ -100,9 +110,9 @@ func TestRouting(t *testing.T) {
 
 	t.Run("HEAD /api/library/cards returns 200 with JSON content-type", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodHead,
 			Path:   "/api/library/cards",
 		})
@@ -117,12 +127,12 @@ func TestRouting(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
 		t.Run(fmt.Sprintf("HEAD /api/library/cards/{id} returns %d", status), func(t *testing.T) {
 			t.Parallel()
-			srv, db := newServer(t)
+			srv, db, u := newServer(t)
 			const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 			if status == http.StatusOK {
-				insertCard(t, db, id, "Title", "Description")
+				insertCard(t, db, u.ID, id, "Title", "Description")
 			}
-			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/library/cards/" + id})
+			resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodHead, Path: "/api/library/cards/" + id})
 			testkit.AssertStatus(t, resp, status)
 			if len(resp.Body) != 0 {
 				t.Errorf("body: got %q, want empty", resp.Body)
@@ -135,9 +145,9 @@ func TestRouting(t *testing.T) {
 
 	t.Run("PATCH /api/library/cards returns 405 with Allow header", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodPatch,
 			Path:   "/api/library/cards",
 		})
@@ -150,9 +160,9 @@ func TestRouting(t *testing.T) {
 
 	t.Run("PATCH /api/library/cards/{id} returns 405 with Allow header", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodPatch,
 			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
@@ -169,9 +179,9 @@ func TestList(t *testing.T) {
 
 	t.Run("empty DB", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards",
 		})
@@ -181,16 +191,16 @@ func TestList(t *testing.T) {
 
 	t.Run("two seeded rows newest first", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const (
 			olderID = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
 			newerID = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
 		)
-		insertCard(t, db, olderID, "Older Title", "Older Description")
-		insertCard(t, db, newerID, "Newer Title", "Newer Description")
+		insertCard(t, db, u.ID, olderID, "Older Title", "Older Description")
+		insertCard(t, db, u.ID, newerID, "Newer Title", "Newer Description")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards",
 		})
@@ -206,16 +216,16 @@ func TestList(t *testing.T) {
 
 	t.Run("walk pages with limit 1", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const (
 			idA = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
 			idB = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
 			idC = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 		)
-		insertCard(t, db, idA, "Title A", "Description A")
-		insertCard(t, db, idB, "Title B", "Description B")
-		insertCard(t, db, idC, "Title C", "Description C")
+		insertCard(t, db, u.ID, idA, "Title A", "Description A")
+		insertCard(t, db, u.ID, idB, "Title B", "Description B")
+		insertCard(t, db, u.ID, idC, "Title C", "Description C")
 
 		wantPages := []string{
 			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title C","description":"Description C","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
@@ -233,7 +243,7 @@ func TestList(t *testing.T) {
 				t.Fatalf("pages: got more than %d, want %d", pages, len(wantPages))
 			}
 
-			resp := testkit.Do(t, srv, testkit.DoOpts{
+			resp := do(t, srv, u, testkit.DoOpts{
 				Method: http.MethodGet,
 				Path:   path,
 			})
@@ -259,16 +269,16 @@ func TestList(t *testing.T) {
 
 	t.Run("uppercase cursor", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const (
 			idA = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
 			idB = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
 		)
-		insertCard(t, db, idA, "Title A", "Description A")
-		insertCard(t, db, idB, "Title B", "Description B")
+		insertCard(t, db, u.ID, idA, "Title A", "Description A")
+		insertCard(t, db, u.ID, idB, "Title B", "Description B")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards?cursor=" + strings.ToUpper(idB),
 		})
@@ -281,13 +291,13 @@ func TestList(t *testing.T) {
 
 	t.Run("default limit", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		for range 21 {
-			insertCard(t, db, uuid.Must(uuid.NewV7()).String(), "Title", "Description")
+			insertCard(t, db, u.ID, uuid.Must(uuid.NewV7()).String(), "Title", "Description")
 		}
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards",
 		})
@@ -361,9 +371,9 @@ func TestList(t *testing.T) {
 	for _, tt := range invalid {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			srv, _ := newServer(t)
+			srv, _, u := newServer(t)
 
-			resp := testkit.Do(t, srv, testkit.DoOpts{
+			resp := do(t, srv, u, testkit.DoOpts{
 				Method: http.MethodGet,
 				Path:   "/api/library/cards" + tt.query,
 			})
@@ -378,12 +388,12 @@ func TestGet(t *testing.T) {
 
 	t.Run("seeded row", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-		insertCard(t, db, id, "Title", "Description")
+		insertCard(t, db, u.ID, id, "Title", "Description")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards/" + id,
 		})
@@ -399,15 +409,15 @@ func TestGet(t *testing.T) {
 
 	t.Run("uppercase ID", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const (
 			lowerID = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 			upperID = "01A1730E-199D-7F9F-B59D-3BCD6F84066C"
 		)
-		insertCard(t, db, lowerID, "Title", "Description")
+		insertCard(t, db, u.ID, lowerID, "Title", "Description")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards/" + upperID,
 		})
@@ -423,9 +433,9 @@ func TestGet(t *testing.T) {
 
 	t.Run("missing UUIDv7", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
@@ -435,9 +445,9 @@ func TestGet(t *testing.T) {
 
 	t.Run("urn:uuid prefix", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodGet,
 			Path:   "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
@@ -451,9 +461,9 @@ func TestCreate(t *testing.T) {
 
 	t.Run("valid", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
@@ -474,12 +484,12 @@ func TestCreate(t *testing.T) {
 			t.Errorf("location: got %q, want %q", location, wantLocation)
 		}
 
-		u, err := uuid.Parse(got.ID)
+		parsed, err := uuid.Parse(got.ID)
 		if err != nil {
 			t.Fatalf("parse id %q: %v", got.ID, err)
 		}
-		if u.Version() != 7 {
-			t.Errorf("uuid version: got %d, want 7", u.Version())
+		if parsed.Version() != 7 {
+			t.Errorf("uuid version: got %d, want 7", parsed.Version())
 		}
 
 		wantRow := cardRow{
@@ -489,13 +499,24 @@ func TestCreate(t *testing.T) {
 		if row := getCard(t, db, got.ID); row != wantRow {
 			t.Errorf("stored row: got %+q, want %+q", row, wantRow)
 		}
+
+		// The card belongs to the user whose session created it.
+		var ownerID string
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT owner_id FROM learning_cards WHERE id = $1`, got.ID,
+		).Scan(&ownerID); err != nil {
+			t.Fatalf("query owner: %v", err)
+		}
+		if ownerID != u.ID {
+			t.Errorf("owner_id: got %q, want %q", ownerID, u.ID)
+		}
 	})
 
 	t.Run("mixed case JSON media type", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "Application/JSON; Charset=UTF-8",
@@ -506,9 +527,9 @@ func TestCreate(t *testing.T) {
 
 	t.Run("no Content-Type with a body", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodPost,
 			Path:   "/api/library/cards",
 			Body:   `{"title":"Title","description":"Description"}`,
@@ -519,9 +540,9 @@ func TestCreate(t *testing.T) {
 
 	t.Run("malformed JSON", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
@@ -535,9 +556,9 @@ func TestCreate(t *testing.T) {
 	// early, so the request reaches validation with zero-value fields.
 	t.Run("empty body", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
@@ -555,9 +576,9 @@ func TestCreate(t *testing.T) {
 
 	t.Run("XML body", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/xml",
@@ -569,9 +590,9 @@ func TestCreate(t *testing.T) {
 
 	t.Run("body over MaxBodyBytes", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
@@ -585,9 +606,9 @@ func TestCreate(t *testing.T) {
 	// request up front; the limit is hit while the handler binds the body.
 	t.Run("chunked body over MaxBodyBytes", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
@@ -604,12 +625,12 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("valid", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-		insertCard(t, db, id, "Old Title", "Old Description")
+		insertCard(t, db, u.ID, id, "Old Title", "Old Description")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
@@ -631,9 +652,9 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("missing ID", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 			ContentType: "application/json",
@@ -645,9 +666,9 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("urn:uuid prefix", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 			ContentType: "application/json",
@@ -659,16 +680,16 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("XML body", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 		original := cardRow{
 			Title:       "Original Title",
 			Description: "Original Description",
 		}
-		insertCard(t, db, id, original.Title, original.Description)
+		insertCard(t, db, u.ID, id, original.Title, original.Description)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/xml",
@@ -684,16 +705,16 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("invalid field leaves row unchanged", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 		original := cardRow{
 			Title:       "Original Title",
 			Description: "Original Description",
 		}
-		insertCard(t, db, id, original.Title, original.Description)
+		insertCard(t, db, u.ID, id, original.Title, original.Description)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
@@ -714,16 +735,16 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("chunked body over MaxBodyBytes", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 		original := cardRow{
 			Title:       "Original Title",
 			Description: "Original Description",
 		}
-		insertCard(t, db, id, original.Title, original.Description)
+		insertCard(t, db, u.ID, id, original.Title, original.Description)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
@@ -744,12 +765,12 @@ func TestDelete(t *testing.T) {
 
 	t.Run("seeded row then second delete returns 404", func(t *testing.T) {
 		t.Parallel()
-		srv, db := newServer(t)
+		srv, db, u := newServer(t)
 
 		const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-		insertCard(t, db, id, "Title", "Description")
+		insertCard(t, db, u.ID, id, "Title", "Description")
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodDelete,
 			Path:   "/api/library/cards/" + id,
 		})
@@ -761,7 +782,7 @@ func TestDelete(t *testing.T) {
 			t.Errorf("card %s still exists after delete", id)
 		}
 
-		resp = testkit.Do(t, srv, testkit.DoOpts{
+		resp = do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodDelete,
 			Path:   "/api/library/cards/" + id,
 		})
@@ -771,9 +792,9 @@ func TestDelete(t *testing.T) {
 
 	t.Run("urn:uuid prefix", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method: http.MethodDelete,
 			Path:   "/api/library/cards/urn:uuid:01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		})
@@ -784,10 +805,10 @@ func TestDelete(t *testing.T) {
 
 func TestLifecycle(t *testing.T) {
 	t.Parallel()
-	srv, _ := newServer(t)
+	srv, _, u := newServer(t)
 
 	// 1. POST
-	resp := testkit.Do(t, srv, testkit.DoOpts{
+	resp := do(t, srv, u, testkit.DoOpts{
 		Method:      http.MethodPost,
 		Path:        "/api/library/cards",
 		ContentType: "application/json",
@@ -809,7 +830,7 @@ func TestLifecycle(t *testing.T) {
 	path := "/api/library/cards/" + created.ID
 
 	// 2. GET after create, following the Location header
-	resp = testkit.Do(t, srv, testkit.DoOpts{
+	resp = do(t, srv, u, testkit.DoOpts{
 		Method: http.MethodGet,
 		Path:   location,
 	})
@@ -817,7 +838,7 @@ func TestLifecycle(t *testing.T) {
 	assertContent(t, resp.Body, cardContent{created.ID, "Initial Title", "Initial Description"})
 
 	// 3. PUT
-	resp = testkit.Do(t, srv, testkit.DoOpts{
+	resp = do(t, srv, u, testkit.DoOpts{
 		Method:      http.MethodPut,
 		Path:        path,
 		ContentType: "application/json",
@@ -829,7 +850,7 @@ func TestLifecycle(t *testing.T) {
 	}
 
 	// 4. GET after update
-	resp = testkit.Do(t, srv, testkit.DoOpts{
+	resp = do(t, srv, u, testkit.DoOpts{
 		Method: http.MethodGet,
 		Path:   path,
 	})
@@ -837,7 +858,7 @@ func TestLifecycle(t *testing.T) {
 	assertContent(t, resp.Body, cardContent{created.ID, "Updated Title", "Updated Description"})
 
 	// 5. DELETE
-	resp = testkit.Do(t, srv, testkit.DoOpts{
+	resp = do(t, srv, u, testkit.DoOpts{
 		Method: http.MethodDelete,
 		Path:   path,
 	})
@@ -847,7 +868,7 @@ func TestLifecycle(t *testing.T) {
 	}
 
 	// 6. GET after delete -> 404
-	resp = testkit.Do(t, srv, testkit.DoOpts{
+	resp = do(t, srv, u, testkit.DoOpts{
 		Method: http.MethodGet,
 		Path:   path,
 	})
@@ -871,15 +892,15 @@ func TestUnknownRequestFields(t *testing.T) {
 		for _, tt := range bodies {
 			t.Run(method+" "+tt.name, func(t *testing.T) {
 				t.Parallel()
-				srv, db := newServer(t)
+				srv, db, u := newServer(t)
 				const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 				original := cardRow{Title: "Original", Description: "Original description"}
-				insertCard(t, db, id, original.Title, original.Description)
+				insertCard(t, db, u.ID, id, original.Title, original.Description)
 				path := "/api/library/cards"
 				if method == http.MethodPut {
 					path += "/" + id
 				}
-				resp := testkit.Do(t, srv, testkit.DoOpts{
+				resp := do(t, srv, u, testkit.DoOpts{
 					Method:      method,
 					Path:        path,
 					ContentType: "application/json",
@@ -907,11 +928,11 @@ func TestTimestamps(t *testing.T) {
 
 	t.Run("a created card's updated_at equals its created_at", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		id := createCard(t, srv, `{"title":"Title","description":"Description"}`)
+		id := createCard(t, srv, u, `{"title":"Title","description":"Description"}`)
 
-		got := readTimes(t, getCardBody(t, srv, id))
+		got := readTimes(t, getCardBody(t, srv, u, id))
 		if !got.UpdatedAt.Equal(got.CreatedAt) {
 			t.Errorf("updated_at: got %v, want created_at %v", got.UpdatedAt, got.CreatedAt)
 		}
@@ -919,12 +940,12 @@ func TestTimestamps(t *testing.T) {
 
 	t.Run("an update moves updated_at and keeps created_at", func(t *testing.T) {
 		t.Parallel()
-		srv, _ := newServer(t)
+		srv, _, u := newServer(t)
 
-		id := createCard(t, srv, `{"title":"Title","description":"Description"}`)
-		before := readTimes(t, getCardBody(t, srv, id))
+		id := createCard(t, srv, u, `{"title":"Title","description":"Description"}`)
+		before := readTimes(t, getCardBody(t, srv, u, id))
 
-		resp := testkit.Do(t, srv, testkit.DoOpts{
+		resp := do(t, srv, u, testkit.DoOpts{
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
@@ -932,7 +953,7 @@ func TestTimestamps(t *testing.T) {
 		})
 		testkit.AssertStatus(t, resp, http.StatusNoContent)
 
-		after := readTimes(t, getCardBody(t, srv, id))
+		after := readTimes(t, getCardBody(t, srv, u, id))
 		if !after.CreatedAt.Equal(before.CreatedAt) {
 			t.Errorf("created_at: got %v, want unchanged %v", after.CreatedAt, before.CreatedAt)
 		}
@@ -941,7 +962,7 @@ func TestTimestamps(t *testing.T) {
 		}
 
 		// The list gives the same timestamps as the card's own response.
-		resp = testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
+		resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		var page struct {
 			Items []json.RawMessage `json:"items"`
@@ -956,6 +977,90 @@ func TestTimestamps(t *testing.T) {
 			t.Errorf("listed timestamps: got %+v, want %+v", listed, after)
 		}
 	})
+}
+
+// A card belongs to the user who created it (ADR 0055): another user
+// doesn't list it, and their GET, HEAD, PUT and DELETE of it answer exactly
+// what they answer for an ID no card has, and leave it as it was.
+func TestOwnership(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ownedID   = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		missingID = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+	)
+	original := cardRow{Title: "Owner's Title", Description: "Owner's Description"}
+
+	t.Run("another user's list leaves the card out", func(t *testing.T) {
+		t.Parallel()
+		srv, db, owner := newServer(t)
+		other := apitest.NewUser(t, srv)
+		insertCard(t, db, owner.ID, ownedID, original.Title, original.Description)
+		insertCard(t, db, other.ID, missingID, "Other's Title", "Other's Description")
+
+		resp := do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
+		testkit.AssertStatus(t, resp, http.StatusOK)
+		testkit.AssertJSON(t, resp.Body, `{
+			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Other's Title","description":"Other's Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			"next_cursor": null
+		}`)
+
+		// The owner's cursor doesn't reach into the owner's cards either.
+		resp = do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards?cursor=" + missingID})
+		testkit.AssertStatus(t, resp, http.StatusOK)
+		testkit.AssertJSON(t, resp.Body, `{"items":[],"next_cursor":null}`)
+	})
+
+	requests := []struct {
+		method string
+		opts   func(path string) testkit.DoOpts
+	}{
+		{http.MethodGet, func(path string) testkit.DoOpts {
+			return testkit.DoOpts{Method: http.MethodGet, Path: path}
+		}},
+		{http.MethodHead, func(path string) testkit.DoOpts {
+			return testkit.DoOpts{Method: http.MethodHead, Path: path}
+		}},
+		{http.MethodPut, func(path string) testkit.DoOpts {
+			return testkit.DoOpts{
+				Method:      http.MethodPut,
+				Path:        path,
+				ContentType: "application/json",
+				Body:        `{"title":"Other's Title","description":"Other's Description"}`,
+			}
+		}},
+		{http.MethodDelete, func(path string) testkit.DoOpts {
+			return testkit.DoOpts{Method: http.MethodDelete, Path: path}
+		}},
+	}
+	for _, tt := range requests {
+		t.Run(tt.method+" of another user's card is not found", func(t *testing.T) {
+			t.Parallel()
+			srv, db, owner := newServer(t)
+			other := apitest.NewUser(t, srv)
+			insertCard(t, db, owner.ID, ownedID, original.Title, original.Description)
+
+			missing := do(t, srv, other, tt.opts("/api/library/cards/"+missingID))
+			testkit.AssertStatus(t, missing, http.StatusNotFound)
+			if tt.method != http.MethodHead {
+				testkit.AssertJSON(t, missing.Body, `{"code":"not_found"}`)
+			}
+
+			owned := do(t, srv, other, tt.opts("/api/library/cards/"+ownedID))
+			if owned.StatusCode != missing.StatusCode || string(owned.Body) != string(missing.Body) {
+				t.Errorf("another user's card: got %d %s, want %d %s, as for a missing card",
+					owned.StatusCode, owned.Body, missing.StatusCode, missing.Body)
+			}
+
+			if row := getCard(t, db, ownedID); row != original {
+				t.Errorf("stored row: got %+q, want unchanged %+q", row, original)
+			}
+
+			// The owner still reads it.
+			resp := do(t, srv, owner, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + ownedID})
+			testkit.AssertStatus(t, resp, http.StatusOK)
+		})
+	}
 }
 
 // cardContent is what a card response holds besides its timestamps.
@@ -1011,10 +1116,11 @@ func parseUTC(t *testing.T, field, value string) time.Time {
 	return parsed
 }
 
-// createCard creates a card from body through the API and returns its ID.
-func createCard(t *testing.T, srv *httptest.Server, body string) string {
+// createCard creates a card from body through the API as u and returns its
+// ID.
+func createCard(t *testing.T, srv *httptest.Server, u apitest.User, body string) string {
 	t.Helper()
-	resp := testkit.Do(t, srv, testkit.DoOpts{
+	resp := do(t, srv, u, testkit.DoOpts{
 		Method:      http.MethodPost,
 		Path:        "/api/library/cards",
 		ContentType: "application/json",
@@ -1030,10 +1136,10 @@ func createCard(t *testing.T, srv *httptest.Server, body string) string {
 	return created.ID
 }
 
-// getCardBody returns the body of the card's GET response.
-func getCardBody(t *testing.T, srv *httptest.Server, id string) []byte {
+// getCardBody returns the body of the card's GET response to u.
+func getCardBody(t *testing.T, srv *httptest.Server, u apitest.User, id string) []byte {
 	t.Helper()
-	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + id})
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + id})
 	testkit.AssertStatus(t, resp, http.StatusOK)
 	return resp.Body
 }

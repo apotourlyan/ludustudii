@@ -18,12 +18,18 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
-// insertCard inserts card as it is, timestamps included.
-func insertCard(t *testing.T, db *sql.DB, card row) {
+// owner and other are the two users whose cards the tests keep apart.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
+
+// insertCard inserts card as it is, timestamps included, owned by ownerID.
+func insertCard(t *testing.T, db *sql.DB, ownerID string, card row) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`,
-		card.ID, card.Title, card.Description, card.CreatedAt, card.UpdatedAt,
+		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		card.ID, ownerID, card.Title, card.Description, card.CreatedAt, card.UpdatedAt,
 	)
 	if err != nil {
 		t.Fatalf("insert card: %v", err)
@@ -38,7 +44,7 @@ func TestStore_Get(t *testing.T) {
 
 	// The timestamps all differ, so a row that gets the other card's or
 	// swaps its own fails the comparison.
-	other := row{
+	another := row{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066a",
 		Title:       "Title 1",
 		Description: "Description 1",
@@ -52,10 +58,10 @@ func TestStore_Get(t *testing.T) {
 		CreatedAt:   time.Date(2026, 11, 18, 10, 0, 0, 123456000, time.UTC),
 		UpdatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 654321000, time.UTC),
 	}
-	insertCard(t, db, other)
-	insertCard(t, db, want)
+	insertCard(t, db, owner, another)
+	insertCard(t, db, owner, want)
 
-	got, err := s.Get(t.Context(), want.ID)
+	got, err := s.Get(t.Context(), getParams{ID: want.ID, OwnerID: owner})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -75,7 +81,30 @@ func TestStore_Get_NotFound(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	_, err := s.Get(t.Context(), "01a1730e-199d-7f9f-b59d-3bcd6f84066c")
+	_, err := s.Get(t.Context(), getParams{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", OwnerID: owner})
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+}
+
+// Someone else's card is not found, exactly like one that doesn't exist
+// (ADR 0055).
+func TestStore_Get_OtherOwner(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	card := row{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 0, time.UTC),
+	}
+	insertCard(t, db, owner, card)
+
+	_, err := s.Get(t.Context(), getParams{ID: card.ID, OwnerID: other})
 	if !errors.Is(err, kit.ErrNotFound) {
 		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
 	}
@@ -89,7 +118,7 @@ func TestStore_Get_RejectsNonUUID(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	_, err := s.Get(t.Context(), "not-a-uuid")
+	_, err := s.Get(t.Context(), getParams{ID: "not-a-uuid", OwnerID: owner})
 	testkit.AssertPgCode(t, err, testkit.PgCodeInvalidTextRepresentation)
 }
 
@@ -102,7 +131,7 @@ func TestStore_Get_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := s.Get(ctx, "01a1730e-199d-7f9f-b59d-3bcd6f84066c")
+	_, err := s.Get(ctx, getParams{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", OwnerID: owner})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}

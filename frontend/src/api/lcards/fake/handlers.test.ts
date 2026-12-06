@@ -1,0 +1,76 @@
+import { getResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+
+import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "../../identity/fake/factories";
+import { IdentityStore } from "../../identity/fake/store";
+import { makeCard } from "./factories";
+import { lcardsHandlers } from "./handlers";
+import { CardStore } from "./store";
+
+const BASE_URL = "http://lcards.test";
+
+let identity: IdentityStore;
+let store: CardStore;
+
+beforeEach(() => {
+  identity = new IdentityStore();
+  store = new CardStore();
+});
+
+// The handlers' answer to a request to path, as JSON, or null without a
+// body.
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const request = new Request(`${BASE_URL}${path}`, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const response = await getResponse(lcardsHandlers(BASE_URL, store, identity), request);
+  if (!response) {
+    throw new Error(`no handler for ${method} ${path}`);
+  }
+  const text = await response.text();
+  return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+}
+
+const ID = "019a0000-0000-7000-8000-000000000001";
+const CONTENT = { title: "Title", description: "Description" };
+
+// Without a login, every card operation answers 401 before anything else,
+// even before it validates the request.
+test.each([
+  ["GET", "/api/library/cards", undefined],
+  ["POST", "/api/library/cards", CONTENT],
+  ["GET", `/api/library/cards/${ID}`, undefined],
+  ["PUT", `/api/library/cards/${ID}`, CONTENT],
+  ["DELETE", `/api/library/cards/${ID}`, undefined],
+  ["GET", "/api/library/cards/not-an-id", undefined],
+])("%s %s without a login answers 401", async (method, path, body) => {
+  expect(await send(method, path, body)).toEqual({
+    status: 401,
+    body: { code: "unauthenticated" },
+  });
+});
+
+test("a logged-in user sees only their own cards", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const own = makeCard({ title: "Own" });
+  const others = makeCard({ title: "Another user's" });
+  store.seed(user.id, [own]);
+  store.seed("019a0000-0000-7000-8000-000000000002", [others]);
+
+  expect(await send("GET", "/api/library/cards")).toEqual({
+    status: 200,
+    body: { items: [own], next_cursor: null },
+  });
+  expect(await send("GET", `/api/library/cards/${others.id}`)).toEqual({
+    status: 404,
+    body: { code: "not_found" },
+  });
+});

@@ -22,10 +22,11 @@ export interface paths {
         };
         /**
          * List learning cards
-         * @description Returns cards ordered by descending UUIDv7 ID (newest first), using
-         *     keyset pagination. Pass next_cursor from the preceding response to
-         *     retrieve cards with smaller IDs. The cursor need not identify an
-         *     existing card. An empty limit or cursor is treated as omitted.
+         * @description Returns the current user's cards ordered by descending UUIDv7 ID
+         *     (newest first), using keyset pagination. Another user's cards are never
+         *     listed. Pass next_cursor from the preceding response to retrieve cards
+         *     with smaller IDs. The cursor need not identify an existing card. An
+         *     empty limit or cursor is treated as omitted.
          */
         get: operations["listLearningCards"];
         put?: never;
@@ -475,7 +476,10 @@ export interface components {
             };
             content?: never;
         };
-        /** @description No card exists with this ID. No response body. */
+        /**
+         * @description The current user has no card with this ID. A card of another user's is
+         *     not found too, exactly like one that doesn't exist. No response body.
+         */
         HeadNotFound: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -665,7 +669,10 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description No card exists with this ID. */
+        /**
+         * @description The current user has no card with this ID. A card of another user's is
+         *     not found too, exactly like one that doesn't exist.
+         */
         NotFound: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -950,6 +957,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidQuery"];
+            401: components["responses"]["Unauthenticated"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["UnexpectedError"];
         };
@@ -986,6 +994,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidCreateInput"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CrossOriginRequest"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
@@ -1017,6 +1026,7 @@ export interface operations {
         responses: {
             200: components["responses"]["HeadSuccess"];
             400: components["responses"]["HeadInvalidInput"];
+            401: components["responses"]["HeadUnauthenticated"];
             413: components["responses"]["HeadPayloadTooLarge"];
             500: components["responses"]["HeadUnexpectedError"];
         };
@@ -1054,6 +1064,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidCardId"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["UnexpectedError"];
@@ -1090,6 +1101,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidReplaceInput"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CrossOriginRequest"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
@@ -1128,6 +1140,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidCardId"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CrossOriginRequest"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
@@ -1157,6 +1170,7 @@ export interface operations {
         responses: {
             200: components["responses"]["HeadSuccess"];
             400: components["responses"]["HeadInvalidInput"];
+            401: components["responses"]["HeadUnauthenticated"];
             404: components["responses"]["HeadNotFound"];
             413: components["responses"]["HeadPayloadTooLarge"];
             500: components["responses"]["HeadUnexpectedError"];

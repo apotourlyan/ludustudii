@@ -11,10 +11,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
+
+// ownerID is the user every request carries unless a test makes it
+// anonymous.
+const ownerID = "019a0000-0000-7000-8000-000000000001"
 
 type mockStore struct {
 	createFn func(ctx context.Context, p createParams) (row, error)
@@ -26,7 +31,7 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 
 func testContext(t *testing.T, body []byte) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/library/cards", bytes.NewReader(body))
+	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodPost, "/api/library/cards", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	return req, rec
@@ -209,6 +214,23 @@ func TestHandler_HandleBindStatusError(t *testing.T) {
 	}
 }
 
+// Without a user in the context the handler answers 401 unauthenticated and
+// never calls the store, which the mock store fails the test on.
+func TestHandler_Handle_Anonymous(t *testing.T) {
+	t.Parallel()
+
+	c, rec := testContext(t, []byte(`{"title":"Title","description":"Description"}`))
+	c = c.WithContext(t.Context()) // no user
+
+	err := testHandler(t, nil, nil).Handle(rec, c)
+	if err != httpkit.ErrUnauthenticated { //nolint:errorlint // The handler returns the error as is.
+		t.Fatalf("err: got %v, want %v", err, httpkit.ErrUnauthenticated)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body: got %q, want none", rec.Body)
+	}
+}
+
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -235,6 +257,7 @@ func TestHandler_Wiring(t *testing.T) {
 	}
 
 	wantParams := createParams{
+		OwnerID:     ownerID,
 		Title:       "Caf\u00E9 Title",       // composed é
 		Description: "Caf\u00E9 Description", // composed é
 	}
@@ -311,8 +334,8 @@ func TestValidate(t *testing.T) {
 func TestToParams(t *testing.T) {
 	t.Parallel()
 
-	got := toParams(request{Title: "Title", Description: "Description"})
-	want := createParams{Title: "Title", Description: "Description"}
+	got := toParams(request{Title: "Title", Description: "Description"}, ownerID)
+	want := createParams{OwnerID: ownerID, Title: "Title", Description: "Description"}
 	if got != want {
 		t.Errorf("params: got %+v, want %+v", got, want)
 	}

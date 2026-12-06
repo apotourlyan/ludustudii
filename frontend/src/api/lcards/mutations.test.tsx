@@ -3,8 +3,9 @@
 // whether this delete removed it or another client already had.
 
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
+import { logInSampleUser } from "@/api/identity/fake/factories";
 import { renderHookWithProviders } from "@/test/render";
 
 import { ApiError } from "../http";
@@ -50,8 +51,17 @@ async function deleteCard({ act, result }: Rendered, id: string): Promise<unknow
   return failure;
 }
 
+// The card routes need a logged-in user (ADR 0055): every test logs in the
+// sample user, who owns the cards it seeds. setup.browser.ts logs out
+// after each test.
+let owner: string;
+
+beforeEach(() => {
+  owner = logInSampleUser();
+});
+
 test("the list is the fake's cards, newest first", async () => {
-  cardStore.seed(sampleCards());
+  cardStore.seed(owner, sampleCards());
 
   const { queryClient } = await renderListAndDelete();
 
@@ -60,7 +70,7 @@ test("the list is the fake's cards, newest first", async () => {
 
 test("a delete refetches the list, without the card", async () => {
   const cards = sampleCards();
-  cardStore.seed(cards);
+  cardStore.seed(owner, cards);
   const rendered = await renderListAndDelete();
 
   expect(await deleteCard(rendered, cards.at(-1)!.id)).toBeUndefined();
@@ -72,9 +82,9 @@ test("a delete refetches the list, without the card", async () => {
 // its error is shown, and the list refetches, so it stops showing the card.
 test("a delete of a card deleted elsewhere fails, and refetches the list without it", async () => {
   const cards = sampleCards();
-  cardStore.seed(cards);
+  cardStore.seed(owner, cards);
   const rendered = await renderListAndDelete();
-  cardStore.remove(cards.at(-1)!.id);
+  cardStore.remove(owner, cards.at(-1)!.id);
 
   const failure = await deleteCard(rendered, cards.at(-1)!.id);
 
@@ -87,9 +97,9 @@ test("a delete of a card deleted elsewhere fails, and refetches the list without
 // the list loaded it deletes it, with nothing to resolve.
 test("a delete of a card changed elsewhere deletes it", async () => {
   const cards = sampleCards();
-  cardStore.seed(cards);
+  cardStore.seed(owner, cards);
   const rendered = await renderListAndDelete();
-  cardStore.replace(cards.at(-1)!.id, {
+  cardStore.replace(owner, cards.at(-1)!.id, {
     title: "Changed elsewhere",
     description: "Changed in another tab.",
   });
@@ -97,5 +107,5 @@ test("a delete of a card changed elsewhere deletes it", async () => {
   expect(await deleteCard(rendered, cards.at(-1)!.id)).toBeUndefined();
 
   await expect.poll(() => rendered.result.current.titles).toEqual(SAMPLE_TITLES.slice(1));
-  expect(cardStore.get(cards.at(-1)!.id)).toBeUndefined();
+  expect(cardStore.get(owner, cards.at(-1)!.id)).toBeUndefined();
 });
