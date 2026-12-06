@@ -26,15 +26,16 @@ generally show it in the form.
   the form, directly above its buttons, and is about the values sent, as a
   field error is about its field.
 - **A form names the failures that are its own**, by error code, with its
-  wording, as it names the field codes it can place (0038). The first is
-  login's `invalid_credentials`. A code the form doesn't name is not a
-  form-level error.
+  wording and the field to focus, as it names the field codes it can place
+  (0038). The first is login's `invalid_credentials`. A code the form
+  doesn't name is not a form-level error.
 - **It clears when any field changes**, and on the next submit. The server
   judged the values that were sent, and changed values haven't been judged
   (as 0038 decides for field errors).
-- **It is announced and focused.** The message is announced to assistive
-  technology when it appears. The focus moves to the first invalid field
-  when a field shows an error (0038), and to the message otherwise.
+- **It is announced, and it never takes the focus.** The focus moves to the
+  first invalid field when a field shows an error (0038), and otherwise to
+  the field the form names for that failure, such as the password for a
+  failed login, with its text selected so the next attempt replaces it.
 - **Everything else is unchanged.** Field errors stay on their fields
   (0038). Failures that aren't verdicts on the values are toasts (0041):
   network failures, 5xx, 404, 429, `bind_error`, and field errors the form
