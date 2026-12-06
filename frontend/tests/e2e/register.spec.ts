@@ -1,0 +1,45 @@
+// Registering against the real backend (ADR 0054). These tests start
+// logged out, without the worker's saved session: one registers an
+// account nobody has registered yet through the UI, which logs it in, and
+// one tries a freshAccount's email, which is taken.
+
+import { expect, test, uniqueAccount } from "../support/accounts";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+const REGISTER = "/account/register";
+
+test("registering lands on the library, logged in by the session cookie", async ({ page }) => {
+  const account = uniqueAccount();
+  await page.goto(REGISTER);
+
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Register" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+
+  // A new page load asks the server again: the cookie keeps the user in.
+  await page.goto("/library/cards");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+  await expect(
+    page.getByRole("navigation").getByText(account.email, { exact: true }),
+  ).toBeVisible();
+});
+
+test("a registered email shows that it's taken", async ({ page, freshAccount }) => {
+  await page.goto(REGISTER);
+
+  await page.getByLabel("Email").fill(freshAccount.email);
+  await page.getByLabel("Password", { exact: true }).fill("another long enough password");
+  await page.getByRole("button", { name: "Register" }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: "An account with this email already exists" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  expect(new URL(page.url()).pathname).toBe(REGISTER);
+});

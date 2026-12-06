@@ -38,18 +38,19 @@ test("a deep link keeps its query string through logging in", async ({ page }) =
   );
 });
 
-test("the navigation shows the app's name logged out, and its links once logged in", async ({
+test("the navigation shows the app's name and the ways in logged out, and its links once logged in", async ({
   page,
 }) => {
   await page.goto("/account/login?scenario=logged-out");
   const navigation = page.getByRole("navigation");
 
-  await expect(navigation).toHaveText("Ludus Studii");
-  await expect(navigation.getByRole("link")).toHaveCount(0);
+  await expect(navigation.getByText("Ludus Studii", { exact: true })).toBeVisible();
+  await expect(navigation.getByRole("link")).toHaveText(["Log in", "Register"]);
 
   await logInThroughUi(page);
 
   await expect(navigation.getByRole("link", { name: "Learning cards" })).toBeVisible();
   await expect(navigation.getByRole("link", { name: "Add card" })).toBeVisible();
   await expect(navigation).not.toContainText("Ludus Studii");
+  await expect(navigation.getByRole("link", { name: "Register" })).toHaveCount(0);
 });

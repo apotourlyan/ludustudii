@@ -15,6 +15,8 @@ export interface FakeUser extends User {
   password: string;
 }
 
+export type RegisterResult = { outcome: "registered"; user: User } | { outcome: "taken" };
+
 export type LogInResult =
   | { outcome: "logged_in"; session: Session }
   | { outcome: "invalid_credentials" };
@@ -46,6 +48,21 @@ export class IdentityStore {
       const email = canonicalEmail(user.email);
       this.#users.set(email, { ...user, email });
     }
+  }
+
+  // Adds a user with this email, in canonical form, and password, as
+  // given, and logs them in, replacing whoever was logged in, as the
+  // backend's registration does. An email that already has an account, in
+  // canonical form, is taken, which leaves the current session alone.
+  register(email: string, password: string): RegisterResult {
+    const canonical = canonicalEmail(email);
+    if (this.#users.has(canonical)) {
+      return { outcome: "taken" };
+    }
+    const user: FakeUser = { id: uuidv7(), email: canonical, password };
+    this.#users.set(canonical, user);
+    this.#currentUserId = user.id;
+    return { outcome: "registered", user: toUser(user) };
   }
 
   // Logs in the user with this email and password, replacing whoever was

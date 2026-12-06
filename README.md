@@ -593,10 +593,10 @@ frontend/
 │   ├── routes/             # TanStack Router's file routes: path, params, a loader calling the page's load function, and the page
 │   │   ├── _authenticated.tsx # the pathless layout route that requires a logged-in user
 │   │   ├── _authenticated/ # every page that needs a user, by module: library/
-│   │   └── account/        # the pages open to anyone: login
+│   │   └── account/        # the pages open to anyone: login and register
 │   ├── routeTree.gen.ts    # generated from routes/ by the router's Vite plugin
 │   ├── modules/            # one folder per user activity
-│   │   ├── account/        # logging in and out: the login page, its form and the form's rules in model/, and the logout button
+│   │   ├── account/        # registering, logging in and out: the login and register pages, their forms and each form's own model in model/, and the logout button
 │   │   └── library/        # managing content: learning cards
 │   │       ├── index.ts    # the module's public surface: its pages, their load functions and search params validators
 │   │       ├── pages/      # one component per route (<page>.tsx), and beside it the load function that fills what it reads (<page>.load.ts) and, for a page with display state, its search params validator (<page>.search.ts)
@@ -607,7 +607,7 @@ frontend/
 │   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
-│   │   ├── identity/       # users and sessions: the current user query and logging in
+│   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   └── lcards/         # learning cards
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
@@ -638,16 +638,23 @@ frontend/
   module ([The library](#the-library) and [The account](#the-account) list
   their URLs), and the route files are grouped the same way:
   `src/routes/_authenticated/library/` for the library, whose pages need a
-  logged-in user, and `src/routes/account/` for the login page, which
-  doesn't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
+  logged-in user, and `src/routes/account/` for the login and register
+  pages, which don't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
   redirect to `/library/cards` until the dashboard exists.
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
   `errorMessage` in `src/shared/lib/error-message.ts` words the failures every
-  module shares: the network, server errors and anything unexpected. A module
-  words what is about its own resources, such as a missing or changed card,
-  in a `FailureWording` it passes to `errorMessage`
-  (`modules/library/model/learning-card-error-message.ts`).
+  module shares: the network, `429 too_many_requests`, server errors and
+  anything unexpected. A 429 says when to try again, from the response's
+  `Retry-After` ("Too many attempts. Try again in 2 minutes.", in seconds
+  under a minute, or "later" without the header), since any endpoint can
+  limit its requests. A module words what is about its own resources, such
+  as a missing or changed card, in a `FailureWording` it passes to
+  `errorMessage` (`modules/library/model/learning-card-error-message.ts`),
+  which comes first, so a module can word a 429 of its own too. An action
+  with no failure code of its own to word, such as logging in, registering
+  or logging out, calls `errorMessage` with its name alone, and gets a
+  wording file once it has such a code.
 
 #### The library
 
@@ -722,6 +729,7 @@ page's own `<h1>` stays its only one.
 | URL | Page | Shows |
 | --- | --- | --- |
 | `/account/login?redirect=<url>` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home |
+| `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering, which logs the new user in, the page `redirect` names, if it is in the app, or home |
 
 The login page is a narrow column (`max-w-sm`), centered, holding one card:
 its header has the page's `<h1>`, "Log in", and its content the form. The
@@ -738,21 +746,61 @@ fill them, and have no placeholders. There is no "remember me": the
 session's lengths are fixed
 ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 
-The fields' checks are in `modules/account/model/account-fields.ts`: both
-fields are required, and a password is at most 128 code points after NFC.
+The register page matches it: the same card, with "Register" as its
+`<h1>`, then Email, which has the focus, Password, and a full-width
+"Register" button, which reads "Registering…" while the request runs.
+Below the password is a hint that is always shown, "At least 15
+characters.", which the input names with `aria-describedby`; its error
+shows below the hint. The password sets `autocomplete="new-password"`,
+so password managers suggest one, and there is no field to confirm it:
+`PasswordInput`'s toggle shows a typo instead (ADR 0054). Each page links
+to the other below its form, inside the card ("No account yet?
+Register", "Already have an account? Log in"), and the link keeps the
+page's `redirect`, so a visitor sent to log in from a card can register
+instead and still land on the card.
+
+The login form's checks are in `modules/account/model/login-fields.ts`:
+both fields are required, and a password is at most 128 code points after
+NFC. Their labels and wording are in `model/login-field-message.ts`, and
 `model/login-form.ts` decides what a failed login shows. A wrong email and
 password pair is a [form-level error](#forms), "Email or password is
-incorrect.", which focuses the password with its text selected, and
-`429 too_many_requests` a toast that says when to try again, from the
-response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
-minute, or "later" without the header).
+incorrect.", which focuses the password with its text selected. The
+rest, `429 too_many_requests` among it, is a toast in the shared
+wording ([Wording](#structure)), naming the action: "Something went
+wrong while trying to log in."
+
+The registration form has a model of its own, apart from login's: its
+checks are in `model/register-fields.ts` (`validateRegisterEmail`,
+`validateRegisterPassword`), and its labels, wording and hint in
+`model/register-field-message.ts`. The checks apply the rules the server
+applies when a password is set
+([ADR 0046](docs/adr/0046-accounts-and-passwords.md)), each in the
+server's order, the first failure winning: the email is required, at
+most 254 code points after NFC and trimming, and an address; the
+password is required, has no control characters or U+FFFD, and is from
+15 (`REGISTER_PASSWORD_MIN_LENGTH`, which the hint and its message use
+too) to 128 code points after NFC, spaces included. Login keeps its
+looser checks, so a rule tightened later never locks anyone out. The
+email's format check is deliberately looser than the server's: the
+server parses the address with Go's `net/mail`
+([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)),
+which the client can't mirror, so the client only asks for an `@` with
+something on each side. It never rejects an address the server accepts;
+one it lets through that the server rejects shows on the field as the
+server's `invalid_format`. `model/register-form.ts` decides what a
+failed registration shows. An email that already has an account is the
+server's `taken`, "An account with this email already exists", on the
+email field, which takes the focus: registration has no form-level error,
+since each of its rules is about one field. The rest, a `429` among it,
+is a toast in the shared wording, naming the action: "Something went
+wrong while trying to register."
 
 #### Logging in and out
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
-client app knows who is logged in and which pages need a user.
-Registering, a session that ends while the app is open, and the alert
-before a session's absolute end come later.
+client app knows who is logged in and which pages need a user. A
+session that ends while the app is open, and the alert before a
+session's absolute end, come later.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
@@ -763,7 +811,7 @@ before a session's absolute end come later.
   load, and checking it on each navigation reads the cache. A 401 is an
   error, so nothing is cached for it, and a logged-out visitor's next
   check asks again.
-- **Logging in clears the cache**: `useLogIn()` calls
+- **Logging in and registering clear the cache**: `useLogIn()` calls
   `replaceCurrentUser` (`src/api/identity/mutations.ts`) in its
   `onSuccess`, which removes every query but the current user's and every
   mutation, then puts the response's user in the current user query, so
@@ -771,13 +819,15 @@ before a session's absolute end come later.
   needs no request for the user. It keeps the current user's query rather
   than calling `queryClient.clear()`, which would leave a mounted
   observer, such as the navigation's, watching a removed query that never
-  sees the new user.
+  sees the new user. `useRegister()` does the same with the user it
+  creates, since registering logs the new user in.
 - **Logging out**: the navigation's "Log out" button (`LogOutButton` in
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
   `/account/login` without a `redirect`: the user chose to leave, so a
-  later login leads home. A failure is an error toast, and the user stays
-  logged in and on the page; pressing the button again closes it.
+  later login leads home. A failure is an error toast in the shared
+  wording ("Something went wrong while trying to log out."), and the user
+  stays logged in and on the page; pressing the button again closes it.
   `useLogOut()` resets the cache with the same `replaceCurrentUser`, but
   resets the current user query to the server's 401 instead of seeding
   it: the reset drops the user's data at once, and refetches for the
@@ -790,24 +840,51 @@ before a session's absolute end come later.
   the user and, with none, redirects to `/account/login` with the URL the
   visitor was going to, its query string and fragment included, as
   `redirect`. Any other failure goes to the route's error page. The login
-  route uses the same check the other way round: a logged-in visitor is
-  sent on to where its `redirect` leads.
+  and register routes use the same check the other way round: a
+  logged-in visitor is sent on to where its `redirect` leads. They skip
+  it on a preload, when the visitor hovers a link to them: the check is
+  for the visit, and while logged out each check asks the server, since
+  a 401 isn't cached. The router doesn't follow a redirect thrown during
+  a preload, and runs `beforeLoad` again on the visit. `_authenticated`
+  keeps its check on a preload, which stops the pages' loaders from
+  running for a visitor nobody is logged in as, and reads the cache for
+  a logged-in user.
 - **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
   in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
   URL parser against the app's origin and returns its path, query string
   and fragment only when the result has that origin; anything else, such
   as another site, `//host`, `/\host` or a `javascript:` URL, is the
-  fallback, home. The value itself is never navigated to. The login
-  page's search validator keeps `redirect` as a raw string, and
-  `loginDestination` (`model/login-destination.ts`) decides where it
-  leads.
-- **The navigation shows its links only to a logged-in user**, and on
-  its right the user's email, truncated when long, and "Log out": logged
-  out, the links would all lead back to the login page, so the root
-  layout shows the app's name, "Ludus Studii", instead, as it does during
-  the first load. It reads the current user with `useQuery`, the one
-  exception to the API layer's `useSuspenseQuery` rule, since a 401 must
-  not throw to the error page.
+  fallback, home. The value itself is never navigated to. Each account
+  page's own search validator (`validateLoginPageSearch`,
+  `validateRegisterPageSearch`, beside the page) keeps `redirect` as a
+  raw string, and `redirectOrHome` (`src/shared/lib/safe-redirect.ts`),
+  `safeRedirect` with home as the fallback, decides where it leads: one
+  rule for any page that takes a `redirect`.
+- **The navigation has three states**, from the current user query:
+  - a user: its links, and on its right the user's email, truncated when
+    long, and "Log out";
+  - `401 unauthenticated`: the app's name, "Ludus Studii", and on its
+    right "Log in" and "Register", without a `redirect`, the current
+    page's link marked (`aria-current="page"`); the library's links
+    would all lead back to the login page. A 401 caches nothing, so
+    each later check, such as a route's, leaves the query without an
+    answer while it asks again; the ways in stay until a check answers
+    otherwise, rather than disappearing for its length;
+  - anything else: the app's name alone. That is the first load, while
+    it asks who is logged in, so the ways in don't flash for a logged-in
+    user, the moment a logout succeeds, until the server confirms the
+    401, and a failing server. A user is never kept through a check:
+    after a logout, the last answer was a user, so there are no ways in
+    to keep.
+
+  `useLoggedOut` (`src/app/use-logged-out.ts`) decides whether the ways
+  in show: the query's answer when it has one, and while it asks, the
+  last answer it had, kept in state set during render, since an effect
+  would render a frame without them. `isUnauthenticated`
+  (`src/api/http.ts`) tells that 401 apart, for the navigation and for
+  `currentUserOrNone`. The navigation reads the current user with
+  `useQuery`, the one exception to the API layer's `useSuspenseQuery`
+  rule, since a 401 must not throw to the error page.
 
 #### Pages, components and widgets
 
@@ -1752,7 +1829,7 @@ project:
 
 | Command | Tests | Runs against | Covers | Runs in |
 | --- | --- | --- | --- | --- |
-| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and where it leads, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
+| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
 | `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
 
 Both targets pass `ARGS` on to Playwright, for example
@@ -1841,7 +1918,9 @@ registered for that test alone, never the worker's account, whose session
 every later test in the worker shares. A test that logs in through the UI
 also uses a `freshAccount`, in a context without the saved state
 (`test.use({ storageState: { cookies: [], origins: [] } })`), as
-`tests/e2e/login.spec.ts` does. In integration tests, `?scenario=logged-out`
+`tests/e2e/login.spec.ts` does. A test that registers through the UI
+uses a `uniqueAccount()`, which nobody has registered yet, in such a
+context too (`tests/e2e/register.spec.ts`). In integration tests, `?scenario=logged-out`
 starts logged out, and `logInThroughUi` in `tests/support/login.ts` logs in
 as the fake's user.
 

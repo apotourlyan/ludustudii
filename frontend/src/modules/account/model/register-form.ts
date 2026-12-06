@@ -1,0 +1,73 @@
+// The register form beyond its fields' checks (register-fields.ts): what
+// each field's label, hint and error show, and what a failed registration
+// means (ADR 0038, 0054). The form's state hook applies these. Nothing
+// here loads React or the form library.
+
+import type { ApiFieldError } from "@/api/http";
+import { errorMessage } from "@/shared/lib/error-message";
+import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
+import type { FormFailure } from "@/shared/lib/use-form-failure";
+
+import {
+  REGISTER_FIELD_LABELS,
+  registerFieldMessage,
+  REGISTER_PASSWORD_HINT,
+} from "./register-field-message";
+import { REGISTER_FIELDS, type RegisterField } from "./register-fields";
+
+type FieldCode = ApiFieldError["code"];
+
+// The hint below each field, always shown, or undefined for none: the
+// password's rules.
+const REGISTER_FIELD_HINTS = {
+  email: undefined,
+  password: REGISTER_PASSWORD_HINT,
+} as const satisfies Record<RegisterField, string | undefined>;
+
+// What a field's label, its hint and its error show.
+export interface RegisterFieldDisplay {
+  label: string;
+  hint: string | undefined;
+  // The text of each error code the module has wording for.
+  errors: { message: string }[];
+  // The field has errors, whether or not each has wording.
+  invalid: boolean;
+}
+
+// The display of `field`, with the error codes the form reports for it:
+// its own check's and the API's. The form library lists a field's errors
+// with undefined for a validator that found none.
+export function registerFieldDisplay(
+  field: RegisterField,
+  codes: readonly (FieldCode | undefined)[],
+): RegisterFieldDisplay {
+  return {
+    label: REGISTER_FIELD_LABELS[field],
+    hint: REGISTER_FIELD_HINTS[field],
+    errors: codes.flatMap((code) => {
+      const message = code && registerFieldMessage(field, code);
+      return message ? [{ message }] : [];
+    }),
+    invalid: codes.length > 0,
+  };
+}
+
+// What the form does with a failed registration; useFormFailure applies
+// it.
+export type RegisterFailure = FormFailure<RegisterField>;
+
+// Field errors go on their fields, a taken email among them, and the rest
+// is a toast in the shared wording (errorMessage), which names the action:
+// too many attempts, with when to try again, and the network and server
+// errors; none of registration's own failure codes ends there.
+// Registration has no form-level error (ADR 0053): each of its rules is
+// about one field. A bug or a contract mismatch is logged.
+export function registerFailure(error: unknown): RegisterFailure {
+  const placed = placeFieldErrors(error, REGISTER_FIELDS, registerFieldMessage);
+  return {
+    fields: placed.fields,
+    form: undefined,
+    notice: placed.leftover ? errorMessage(error, "register") : undefined,
+    log: failureLog(error, placed),
+  };
+}

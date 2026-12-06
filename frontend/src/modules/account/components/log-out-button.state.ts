@@ -1,7 +1,6 @@
 import { useLogOut } from "@/api/identity";
+import { errorMessage } from "@/shared/lib/error-message";
 import { useErrorToast } from "@/shared/lib/use-error-toast";
-
-import { accountErrorMessage } from "../model/account-error-message";
 
 export interface LogOutButtonProps {
   // Called after a successful logout, and awaited: where the user goes
@@ -27,7 +26,7 @@ export function useLogOutButton({ onLoggedOut }: LogOutButtonProps) {
     try {
       await logOut.mutateAsync();
     } catch (error) {
-      logOutError.show(accountErrorMessage(error, "log out"));
+      logOutError.show(errorMessage(error, "log out"));
       return;
     }
     await onLoggedOut();

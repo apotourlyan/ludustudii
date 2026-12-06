@@ -37,6 +37,18 @@ export class ApiError extends Error {
   }
 }
 
+// Whether the error is the 401 unauthenticated any service answers for a
+// request without a valid session: nobody is logged in (ADR 0054).
+// Login's invalid_credentials is a 401 too, but not this one.
+export function isUnauthenticated(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.failure.kind === "http" &&
+    error.failure.status === 401 &&
+    error.failure.code === "unauthenticated"
+  );
+}
+
 function describe(failure: ApiFailure): string {
   if (failure.kind === "network") {
     return "network failure";

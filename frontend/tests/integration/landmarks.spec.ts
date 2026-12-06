@@ -82,6 +82,14 @@ const pages: { name: string; heading: string; open: (page: Page) => Promise<void
     },
   },
   {
+    name: "the register page",
+    heading: "Register",
+    open: async (page) => {
+      await page.goto("/account/register?scenario=logged-out");
+      await expect(page.getByRole("button", { name: "Register" })).toBeVisible();
+    },
+  },
+  {
     name: "the error page",
     heading: "This page couldn't load",
     open: async (page) => {

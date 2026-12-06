@@ -1,0 +1,136 @@
+import { describe, expect, test } from "vitest";
+
+import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
+
+import { registerFailure, registerFieldDisplay } from "./register-form";
+
+const httpError = (
+  status: number,
+  code: ApiErrorCode | undefined,
+  {
+    fieldErrors = [],
+    retryAfterSeconds,
+  }: { fieldErrors?: ApiFieldError[]; retryAfterSeconds?: number } = {},
+) =>
+  new ApiError({ kind: "http", status, code, fieldErrors, requestId: "req-1", retryAfterSeconds });
+
+const SERVER_ERROR = "Something went wrong while trying to register.";
+
+// A submit runs both the change and the submit check, so a code can be
+// listed once per validator; FieldError shows each message once.
+test("a field's display is its label, its hint, and its errors with wording, once per validator; any code makes it invalid", () => {
+  expect(
+    registerFieldDisplay("password", ["min_length", "untrimmed", undefined, "min_length"]),
+  ).toEqual({
+    label: "Password",
+    hint: "At least 15 characters.",
+    errors: [
+      { message: "Password must be at least 15 characters" },
+      { message: "Password must be at least 15 characters" },
+    ],
+    invalid: true,
+  });
+  expect(registerFieldDisplay("email", [])).toEqual({
+    label: "Email",
+    hint: undefined,
+    errors: [],
+    invalid: false,
+  });
+});
+
+describe("a failed registration", () => {
+  // Every code the API reports for registration, with its wording.
+  test.each([
+    ["email", "required", "Email is required"],
+    ["email", "max_length", "Email must be at most 254 characters"],
+    ["email", "invalid_format", "Email must be an address such as name@example.com"],
+    ["email", "taken", "An account with this email already exists"],
+    ["password", "required", "Password is required"],
+    ["password", "invalid_characters", "Password can't contain control characters"],
+    ["password", "min_length", "Password must be at least 15 characters"],
+    ["password", "max_length", "Password must be at most 128 characters"],
+  ] as const)("with %s %s shows %j on the field, without a toast", (field, code, message) => {
+    const failure = registerFailure(
+      httpError(400, "validation_error", { fieldErrors: [{ field, code }] }),
+    );
+
+    expect(failure).toEqual({
+      fields: { [field]: [code] },
+      form: undefined,
+      notice: undefined,
+      log: [],
+    });
+    expect(registerFieldDisplay(field, [code]).errors).toEqual([{ message }]);
+  });
+
+  test("with errors on both fields puts each on its field", () => {
+    const error = httpError(400, "validation_error", {
+      fieldErrors: [
+        { field: "email", code: "taken" },
+        { field: "password", code: "min_length" },
+      ],
+    });
+
+    expect(registerFailure(error)).toEqual({
+      fields: { email: ["taken"], password: ["min_length"] },
+      form: undefined,
+      notice: undefined,
+      log: [],
+    });
+  });
+
+  test.each([
+    [120, "Too many attempts. Try again in 2 minutes."],
+    [30, "Too many attempts. Try again in 30 seconds."],
+    [undefined, "Too many attempts. Try again later."],
+  ])(
+    "after too many attempts (Retry-After %s) is a toast saying when to try again",
+    (seconds, notice) => {
+      const failure = registerFailure(
+        httpError(429, "too_many_requests", { retryAfterSeconds: seconds }),
+      );
+
+      expect(failure).toEqual({ fields: {}, form: undefined, notice, log: [] });
+    },
+  );
+
+  test("on the network is a toast with the shared wording", () => {
+    expect(registerFailure(new ApiError({ kind: "network" })).notice).toBe(
+      "Can't reach the server. Check your connection and try again.",
+    );
+  });
+
+  test.each([
+    [403, "cross_origin_request"],
+    [413, "payload_too_large"],
+    [415, "unsupported_media_type"],
+    [500, "unexpected_error"],
+  ] as const)("with %s %s is a toast with the shared wording", (status, code) => {
+    expect(registerFailure(httpError(status, code))).toEqual({
+      fields: {},
+      form: undefined,
+      notice: SERVER_ERROR,
+      log: [],
+    });
+  });
+
+  test("with a field error the form can't place is a toast, and logged", () => {
+    const failure = registerFailure(
+      httpError(400, "validation_error", { fieldErrors: [{ field: "name", code: "required" }] }),
+    );
+
+    expect(failure.notice).toBe(SERVER_ERROR);
+    expect(failure.log).toEqual([expect.stringContaining("the form can't place")]);
+  });
+
+  test("with an error that isn't an API failure is a toast, and logged as a bug", () => {
+    const bug = new TypeError("x is undefined");
+
+    expect(registerFailure(bug)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: SERVER_ERROR,
+      log: [bug],
+    });
+  });
+});

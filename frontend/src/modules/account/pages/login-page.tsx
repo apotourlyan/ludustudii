@@ -1,13 +1,15 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
-import { Card, CardContent, CardHeader } from "@/shared/ui/card";
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
+import { Card, CardContent, CardFooter, CardHeader } from "@/shared/ui/card";
 
 import { LoginForm } from "../components/login-form";
-import { loginDestination } from "../model/login-destination";
 
 // Logs in, then goes where the URL's redirect says, if it is in the app,
-// or home: a narrow, centered card with the form. Reads the
-// search params validateLoginPageSearch, in login-page.search.ts, checks.
+// or home: a narrow, centered card with the form, and a link to register
+// instead, which keeps the redirect, so a visitor sent to log in from a
+// page can register and still land there. Reads the search params
+// validateLoginPageSearch, in login-page.search.ts, checks.
 export function LoginPage() {
   const { redirect } = useSearch({ from: "/account/login" });
   const navigate = useNavigate();
@@ -17,7 +19,7 @@ export function LoginPage() {
   // voided: the form awaits onLoggedIn and stays in its logging-in state
   // until the next page has loaded.
   function handleLoggedIn() {
-    return navigate({ href: loginDestination(redirect), replace: true });
+    return navigate({ href: redirectOrHome(redirect), replace: true });
   }
 
   return (
@@ -29,6 +31,18 @@ export function LoginPage() {
         <CardContent>
           <LoginForm onLoggedIn={handleLoggedIn} />
         </CardContent>
+        <CardFooter>
+          <p className="text-muted-foreground">
+            No account yet?{" "}
+            <Link
+              to="/account/register"
+              search={{ redirect }}
+              className="text-primary underline underline-offset-4"
+            >
+              Register
+            </Link>
+          </p>
+        </CardFooter>
       </Card>
     </div>
   );

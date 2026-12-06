@@ -7,10 +7,10 @@ import { useFormFailure } from "@/shared/lib/use-form-failure";
 
 import {
   LOGIN_FIELDS,
-  validateEmail,
-  validatePassword,
+  validateLoginEmail,
+  validateLoginPassword,
   type LoginField,
-} from "../model/account-fields";
+} from "../model/login-fields";
 import { loginFailure, loginFieldDisplay } from "../model/login-form";
 import { useLoginFormInstance, type LoginFormInstance } from "./login-form-hook";
 
@@ -33,11 +33,11 @@ const NO_CODES: LoginFieldCodes = [];
 const FIELD_BINDINGS = {
   email: {
     name: "email",
-    validators: { onChange: validateEmail, onSubmit: validateEmail },
+    validators: { onChange: validateLoginEmail, onSubmit: validateLoginEmail },
   },
   password: {
     name: "password",
-    validators: { onChange: validatePassword, onSubmit: validatePassword },
+    validators: { onChange: validateLoginPassword, onSubmit: validateLoginPassword },
   },
 } as const satisfies Record<LoginField, { name: LoginField; validators: object }>;
 

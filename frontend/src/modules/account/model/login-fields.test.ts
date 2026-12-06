@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { validateEmail, validatePassword } from "./account-fields";
+import { validateLoginEmail, validateLoginPassword } from "./login-fields";
 
 test.each([
   ["", "required"],
@@ -10,7 +10,7 @@ test.each([
   // account, which the server says.
   ["not an email", undefined],
 ])("email %j is %s", (value, code) => {
-  expect(validateEmail({ value })).toBe(code);
+  expect(validateLoginEmail({ value })).toBe(code);
 });
 
 test.each([
@@ -25,5 +25,5 @@ test.each([
   // After NFC: e + a combining acute is one code point, é.
   ["é".repeat(128), undefined],
 ])("password %j is %s", (value, code) => {
-  expect(validatePassword({ value })).toBe(code);
+  expect(validateLoginPassword({ value })).toBe(code);
 });

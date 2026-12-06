@@ -1,10 +1,10 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { identityQueries } from "./queries";
-import { logIn, logOut, type User } from "./requests";
+import { logIn, logOut, register, type User } from "./requests";
 
 // Makes the user the current one in the cache, or nobody when user is
-// undefined, as logging in and out do. The user changes, so the cache is
+// undefined, as registering, logging in and logging out do. The user changes, so the cache is
 // cleared first: no data cached for the last user may show for the next
 // (ADR 0054).
 //
@@ -44,6 +44,17 @@ export function useLogIn() {
   return useMutation({
     mutationFn: logIn,
     onSuccess: (session) => replaceCurrentUser(queryClient, session.user),
+  });
+}
+
+// Registers, which logs the new user in, and makes the new user the
+// current one, as useLogIn does for the session's user.
+export function useRegister() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: register,
+    onSuccess: (user) => replaceCurrentUser(queryClient, user),
   });
 }
 

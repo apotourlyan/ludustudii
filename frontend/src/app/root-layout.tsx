@@ -7,6 +7,7 @@ import { identityQueries, type User } from "@/api/identity";
 import { LogOutButton } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
+import { useLoggedOut } from "./use-logged-out";
 
 // Conditionally load devtools only in development
 const TanStackRouterDevtools = import.meta.env.PROD
@@ -50,17 +51,37 @@ function NavigationAccount({ user }: { user: User }) {
   );
 }
 
+// The ways in, for a visitor nobody is logged in as, on the navigation's
+// right. Neither carries a redirect: the visitor chose to come in from the
+// navigation, not from a page that needs a user, so they lead home. The
+// current page's link is marked, as the logged-in links are.
+function NavigationWaysIn() {
+  return (
+    <div className="ml-auto flex items-center gap-4">
+      <Link to="/account/login">Log in</Link>
+      <Link to="/account/register">Register</Link>
+    </div>
+  );
+}
+
 // The layout around every page: the navigation progress bar (ADR 0041),
 // the navigation, then the current route in the page's one <main>
 // landmark, which pages leave to this layout (ADR 0036).
 //
-// The navigation shows its links, and the user's email with the logout
-// button, only to a logged-in user, from the current user query (ADR
-// 0054). Logged out, as on the login page, the links would only lead back
-// to it, so it shows the app's name instead, as it does while the first
-// load asks who is logged in, and from the moment a logout succeeds.
+// The navigation follows the current user query (ADR 0054), in three
+// states:
+// - a user: the links, and the user's email with the logout button;
+// - 401 unauthenticated, nobody logged in: the app's name, then the links
+//   to log in and to register, since the library's links would only lead
+//   back to the login page. They stay while a later check asks again,
+//   until it answers otherwise (useLoggedOut);
+// - anything else: the app's name alone. That is the first load, while it
+//   asks who is logged in, so the ways in don't flash for a logged-in user;
+//   the moment a logout succeeds, until the server confirms the 401; and a
+//   failing server, where the ways in would lead nowhere.
 export function RootLayout() {
   const { data: user } = useQuery(identityQueries.currentUser());
+  const loggedOut = useLoggedOut();
 
   return (
     <React.Fragment>
@@ -72,7 +93,10 @@ export function RootLayout() {
             <NavigationAccount user={user} />
           </>
         ) : (
-          <span>Ludus Studii</span>
+          <>
+            <span>Ludus Studii</span>
+            {loggedOut && <NavigationWaysIn />}
+          </>
         )}
       </nav>
       <main>

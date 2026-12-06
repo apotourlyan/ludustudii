@@ -6,11 +6,13 @@
 // reruns the scenario, which logs the sample user in again, so a test
 // moves around in the app after logging out instead of calling page.goto.
 
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { openCardFromList } from "../support/cards";
 import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
 import { cardAt } from "../support/overview";
+import { recordRemoval, wasRemoved } from "../support/removal";
+import { recordApiRequests } from "../support/requests";
 import { failRequests } from "../support/server-errors";
 import { toast } from "../support/toasts";
 
@@ -23,19 +25,6 @@ async function openCard(page: Page): Promise<string> {
   const id = await openCardFromList(page, cardAt(page, 1));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondria");
   return `/library/cards/${id}`;
-}
-
-// The page's API requests from now on, as "METHOD /path", in the order
-// they go out.
-function recordApiRequests(page: Page): string[] {
-  const requests: string[] = [];
-  page.on("request", (request: Request) => {
-    const url = new URL(request.url());
-    if (url.pathname.startsWith("/api/")) {
-      requests.push(`${request.method()} ${url.pathname}`);
-    }
-  });
-  return requests;
 }
 
 async function logOut(page: Page): Promise<void> {
@@ -65,7 +54,8 @@ test("logging out from a card's page lands on the login page, with nothing more 
   expect(url.pathname).toBe("/account/login");
   expect(url.searchParams.has("redirect")).toBe(false);
   const navigation = page.getByRole("navigation");
-  await expect(navigation).toHaveText("Ludus Studii");
+  await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+  await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toHaveCount(0);
   await expect(navigation.getByRole("button", { name: "Log out" })).toHaveCount(0);
 
   const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
@@ -74,6 +64,34 @@ test("logging out from a card's page lands on the login page, with nothing more 
   expect(afterLogout.filter((request) => !request.includes("/api/library/"))).toEqual([
     "GET /api/users/me",
   ]);
+});
+
+// Hovering a link preloads its route. Were its check to ask who is logged
+// in, and the ways in to disappear while it asked, the link would come
+// back under the pointer, be hovered again, and ask again, without end.
+test("after a logout, the ways in stay under the pointer, with nothing more asked", async ({
+  page,
+}) => {
+  await openCard(page);
+  const requests = recordApiRequests(page);
+  await logOut(page);
+  const navigation = page.getByRole("navigation");
+  const register = navigation.getByRole("link", { name: "Register" });
+  await expect(register).toBeVisible();
+  await recordRemoval(page, "nav a[href='/account/register']");
+
+  // "Register" takes the place of "Log out", under the pointer the click
+  // left there, so the pointer leaves it first, for the hover to enter it.
+  await page.getByRole("heading", { level: 1 }).hover();
+  await register.hover();
+  // Waits rather than expecting something to appear: what the test checks
+  // is that nothing repeats, a request or the link leaving and coming
+  // back, while the pointer stays on the link.
+  await page.waitForTimeout(1000);
+
+  const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
+  expect(afterLogout).toEqual(["GET /api/users/me"]);
+  expect(await wasRemoved(page)).toBe(false);
 });
 
 test("logged out, the library sends the visitor to log in, and back to the page left", async ({

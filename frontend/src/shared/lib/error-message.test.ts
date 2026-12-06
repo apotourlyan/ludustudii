@@ -2,20 +2,24 @@ import { describe, expect, test, vi } from "vitest";
 
 import { ApiError, type ApiFailure } from "@/api/http";
 
-import { errorMessage, type FailureWording } from "./error-message";
+import { errorMessage, tooManyAttemptsMessage, type FailureWording } from "./error-message";
 
 const NETWORK = "Can't reach the server. Check your connection and try again.";
 const GENERIC = "Something went wrong while trying to save your edits.";
 const ACTION = "save your edits";
 
-const httpError = (status: number, code?: Extract<ApiFailure, { kind: "http" }>["code"]) =>
+const httpError = (
+  status: number,
+  code?: Extract<ApiFailure, { kind: "http" }>["code"],
+  retryAfterSeconds?: number,
+) =>
   new ApiError({
     kind: "http",
     status,
     code,
     fieldErrors: [],
     requestId: "req-1",
-    retryAfterSeconds: undefined,
+    retryAfterSeconds,
   });
 
 describe("a network failure", () => {
@@ -49,6 +53,39 @@ describe("an HTTP failure", () => {
       expect(errorMessage(httpError(status, code), ACTION)).toBe(GENERIC);
     },
   );
+});
+
+describe("too many requests", () => {
+  test.each([
+    [undefined, "Too many attempts. Try again later."],
+    [0, "Too many attempts. Try again in 1 second."],
+    [1, "Too many attempts. Try again in 1 second."],
+    [45, "Too many attempts. Try again in 45 seconds."],
+    [59, "Too many attempts. Try again in 59 seconds."],
+    [60, "Too many attempts. Try again in 1 minute."],
+    [61, "Too many attempts. Try again in 2 minutes."],
+    [120, "Too many attempts. Try again in 2 minutes."],
+    [900, "Too many attempts. Try again in 15 minutes."],
+  ])("with Retry-After %s reads %j", (seconds, message) => {
+    expect(tooManyAttemptsMessage(seconds)).toBe(message);
+  });
+
+  test("say when to try again, for any module", () => {
+    expect(errorMessage(httpError(429, "too_many_requests", 120), ACTION)).toBe(
+      "Too many attempts. Try again in 2 minutes.",
+    );
+    expect(errorMessage(httpError(429, "too_many_requests", 120), ACTION, () => undefined)).toBe(
+      "Too many attempts. Try again in 2 minutes.",
+    );
+  });
+
+  test("get a module's own wording when it has one", () => {
+    const wording = vi.fn<FailureWording>(() => "This module's own 429.");
+
+    expect(errorMessage(httpError(429, "too_many_requests", 120), ACTION, wording)).toBe(
+      "This module's own 429.",
+    );
+  });
 });
 
 describe("an error that isn't an ApiError", () => {

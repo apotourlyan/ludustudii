@@ -199,10 +199,16 @@ Follow the card form (`src/modules/library/`) and the login form
   `<form>-hook.ts`, `<form>.state.ts`, `<form>-email-field.tsx`), its
   components and hooks (`LoginFormEmailField`, `useLoginFormFieldBinding`)
   and its model's exports (`loginFailure`, `loginFieldDisplay`).
-- **Split a module's form model by job**: fields with their limits and
-  checks, their labels and wording, the module's failure wording, and each
-  form's own display and failure mapping. Rules that more than one form
-  uses are named after the module, not after one form.
+- **Each form owns its model**: its fields with their limits and checks
+  (`<form>-fields.ts`), their labels and wording
+  (`<form>-field-message.ts`), its failure wording
+  (`<form>-error-message.ts`, once it has failure codes of its own to
+  word), and what its fields show and its failures mean
+  (`<form>-form.ts`). Two forms don't share these, even when they
+  look alike today: forms change apart, and a shared rule would change
+  both. A rule that isn't any one form's, such as the wording of a
+  failure every request can get or where a redirect leads, goes to
+  `src/shared/lib/`.
 - **A field's label comes from the model,** which also words its errors,
   so the label is written once.
 - **Keep the submit button enabled until a submit is in progress.**
