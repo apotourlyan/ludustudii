@@ -87,10 +87,11 @@ test("logged out, the library sends the visitor to log in, and back to the page 
   // app.
   await page.goBack();
 
+  // The heading reads "Log in" on both sides of Back, so the test waits for the URL.
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/account/login" && url.searchParams.get("redirect") === cardPath,
+  );
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
-  const url = new URL(page.url());
-  expect(url.pathname).toBe("/account/login");
-  expect(url.searchParams.get("redirect")).toBe(cardPath);
 });
 
 test("a failed logout keeps the user logged in, on the page, with a toast", async ({ page }) => {
