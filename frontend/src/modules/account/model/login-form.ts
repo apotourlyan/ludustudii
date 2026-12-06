@@ -1,4 +1,4 @@
-// The login form beyond its fields' checks (account-fields.ts): what each
+// The login form beyond its fields' checks (login-fields.ts): what each
 // field's label and error show, the failure the form names as its own, and
 // what a failed login means (ADR 0038, 0053, 0054). The form's state hook
 // applies these. Nothing here loads React or the form library.
@@ -8,8 +8,8 @@ import { failureLog, placeFieldErrors, type FormErrors } from "@/shared/lib/fiel
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import { accountErrorMessage } from "./account-error-message";
-import { ACCOUNT_FIELD_LABELS, accountFieldMessage } from "./account-field-message";
-import { ACCOUNT_FIELDS, type AccountField } from "./account-fields";
+import { LOGIN_FIELD_LABELS, loginFieldMessage } from "./login-field-message";
+import { LOGIN_FIELDS, type LoginField } from "./login-fields";
 
 type FieldCode = ApiFieldError["code"];
 
@@ -26,13 +26,13 @@ export interface LoginFieldDisplay {
 // its own check's and the API's. The form library lists a field's errors
 // with undefined for a validator that found none.
 export function loginFieldDisplay(
-  field: AccountField,
+  field: LoginField,
   codes: readonly (FieldCode | undefined)[],
 ): LoginFieldDisplay {
   return {
-    label: ACCOUNT_FIELD_LABELS[field],
+    label: LOGIN_FIELD_LABELS[field],
     errors: codes.flatMap((code) => {
-      const message = code && accountFieldMessage(field, code);
+      const message = code && loginFieldMessage(field, code);
       return message ? [{ message }] : [];
     }),
     invalid: codes.length > 0,
@@ -49,17 +49,17 @@ export const LOGIN_FORM_ERRORS = {
     focus: "password",
     select: true,
   },
-} satisfies FormErrors<AccountField>;
+} satisfies FormErrors<LoginField>;
 
 // What the form does with a failed login; useFormFailure applies it.
-export type LoginFailure = FormFailure<AccountField>;
+export type LoginFailure = FormFailure<LoginField>;
 
 // Field errors go on their fields, a wrong pair is the form-level error,
 // and the rest is a toast: too many attempts, with when to try again, or
 // the shared wording for the network and server errors. A bug or a
 // contract mismatch is logged.
 export function loginFailure(error: unknown): LoginFailure {
-  const placed = placeFieldErrors(error, ACCOUNT_FIELDS, accountFieldMessage, {
+  const placed = placeFieldErrors(error, LOGIN_FIELDS, loginFieldMessage, {
     formErrors: LOGIN_FORM_ERRORS,
   });
   return {

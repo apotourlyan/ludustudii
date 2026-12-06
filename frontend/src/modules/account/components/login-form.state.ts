@@ -6,11 +6,11 @@ import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur"
 import { useFormFailure } from "@/shared/lib/use-form-failure";
 
 import {
-  ACCOUNT_FIELDS,
-  validateEmail,
-  validatePassword,
-  type AccountField,
-} from "../model/account-fields";
+  LOGIN_FIELDS,
+  validateLoginEmail,
+  validateLoginPassword,
+  type LoginField,
+} from "../model/login-fields";
 import { loginFailure, loginFieldDisplay } from "../model/login-form";
 import { useLoginFormInstance, type LoginFormInstance } from "./login-form-hook";
 
@@ -33,18 +33,18 @@ const NO_CODES: LoginFieldCodes = [];
 const FIELD_BINDINGS = {
   email: {
     name: "email",
-    validators: { onChange: validateEmail, onSubmit: validateEmail },
+    validators: { onChange: validateLoginEmail, onSubmit: validateLoginEmail },
   },
   password: {
     name: "password",
-    validators: { onChange: validatePassword, onSubmit: validatePassword },
+    validators: { onChange: validateLoginPassword, onSubmit: validateLoginPassword },
   },
-} as const satisfies Record<AccountField, { name: AccountField; validators: object }>;
+} as const satisfies Record<LoginField, { name: LoginField; validators: object }>;
 
 // A field's props for the view: its label and what its error shows, from
 // the errors it reads from the form's store, and what the view binds it
 // with.
-function useFieldProps(form: LoginFormInstance, name: AccountField) {
+function useFieldProps(form: LoginFormInstance, name: LoginField) {
   const codes = useSelector(form.store, (state) => state.fieldMeta[name]?.errors ?? NO_CODES);
   return { ...loginFieldDisplay(name, codes), ...FIELD_BINDINGS[name] };
 }
@@ -68,11 +68,11 @@ export function useLoginForm({ onLoggedIn }: LoginFormProps) {
   });
   // What a failed login reports: field errors, the form-level message, the
   // toast and the log.
-  const failure = useFormFailure(form, ACCOUNT_FIELDS, formRef);
+  const failure = useFormFailure(form, LOGIN_FIELDS, formRef);
 
   // Logs in with the values as typed: the server canonicalizes the email,
   // and a password is compared as it is.
-  async function submit(value: Record<AccountField, string>) {
+  async function submit(value: Record<LoginField, string>) {
     // Trying again replaces what the last attempt reported.
     failure.clear();
     try {

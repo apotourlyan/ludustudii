@@ -104,7 +104,7 @@ function validateLogin(email: string, password: string): FieldError[] {
 }
 
 // A new account's fields, with the client's checks' rules
-// (modules/account/model/account-fields.ts): both are checked, email
+// (modules/account/model/register-fields.ts): both are checked, email
 // first, with the first failure of each, so one response reports both.
 // The email's format is only an @ with something on each side, looser
 // than the backend's parser.

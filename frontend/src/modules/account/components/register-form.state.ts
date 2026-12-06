@@ -6,11 +6,11 @@ import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur"
 import { useFormFailure } from "@/shared/lib/use-form-failure";
 
 import {
-  ACCOUNT_FIELDS,
-  validateNewEmail,
-  validateNewPassword,
-  type AccountField,
-} from "../model/account-fields";
+  REGISTER_FIELDS,
+  validateRegisterEmail,
+  validateRegisterPassword,
+  type RegisterField,
+} from "../model/register-fields";
 import { registerFailure, registerFieldDisplay } from "../model/register-form";
 import { useRegisterFormInstance, type RegisterFormInstance } from "./register-form-hook";
 
@@ -34,18 +34,18 @@ const NO_CODES: RegisterFieldCodes = [];
 const FIELD_BINDINGS = {
   email: {
     name: "email",
-    validators: { onChange: validateNewEmail, onSubmit: validateNewEmail },
+    validators: { onChange: validateRegisterEmail, onSubmit: validateRegisterEmail },
   },
   password: {
     name: "password",
-    validators: { onChange: validateNewPassword, onSubmit: validateNewPassword },
+    validators: { onChange: validateRegisterPassword, onSubmit: validateRegisterPassword },
   },
-} as const satisfies Record<AccountField, { name: AccountField; validators: object }>;
+} as const satisfies Record<RegisterField, { name: RegisterField; validators: object }>;
 
 // A field's props for the view: its label, its hint and what its error
 // shows, from the errors it reads from the form's store, and what the view
 // binds it with.
-function useFieldProps(form: RegisterFormInstance, name: AccountField) {
+function useFieldProps(form: RegisterFormInstance, name: RegisterField) {
   const codes = useSelector(form.store, (state) => state.fieldMeta[name]?.errors ?? NO_CODES);
   return { ...registerFieldDisplay(name, codes), ...FIELD_BINDINGS[name] };
 }
@@ -66,11 +66,11 @@ export function useRegisterForm({ onRegistered }: RegisterFormProps) {
   });
   // What a failed registration reports: field errors, the toast and the
   // log. Registration has no form-level error (ADR 0053).
-  const failure = useFormFailure(form, ACCOUNT_FIELDS, formRef);
+  const failure = useFormFailure(form, REGISTER_FIELDS, formRef);
 
   // Registers with the values as typed: the server canonicalizes the
   // email, and a password is kept as it is, spaces included.
-  async function submit(value: Record<AccountField, string>) {
+  async function submit(value: Record<RegisterField, string>) {
     // Trying again replaces what the last attempt reported.
     failure.clear();
     try {

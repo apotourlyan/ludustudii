@@ -1,37 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import {
-  validateEmail,
-  validateNewEmail,
-  validateNewPassword,
-  validatePassword,
-} from "./account-fields";
-
-test.each([
-  ["", "required"],
-  ["   ", "required"],
-  ["user@example.com", undefined],
-  // Login doesn't check the format: an address that isn't one has no
-  // account, which the server says.
-  ["not an email", undefined],
-])("email %j is %s", (value, code) => {
-  expect(validateEmail({ value })).toBe(code);
-});
-
-test.each([
-  ["", "required"],
-  // Spaces can be part of a password.
-  ["   ", undefined],
-  ["correct horse battery staple", undefined],
-  ["x".repeat(128), undefined],
-  ["x".repeat(129), "max_length"],
-  // Code points, not UTF-16 units: 128 emoji are 256 units.
-  ["😀".repeat(128), undefined],
-  // After NFC: e + a combining acute is one code point, é.
-  ["é".repeat(128), undefined],
-])("password %j is %s", (value, code) => {
-  expect(validatePassword({ value })).toBe(code);
-});
+import { validateRegisterEmail, validateRegisterPassword } from "./register-fields";
 
 // A local part of 64 and a domain that brings the address to `length`
 // characters.
@@ -53,7 +22,7 @@ describe("a new account's email", () => {
     // Code points after NFC: e + a combining acute is one, é.
     [`${"e\u0301".repeat(64)}@${"b".repeat(189)}`, undefined],
   ])("%j is %s", (value, code) => {
-    expect(validateNewEmail({ value })).toBe(code);
+    expect(validateRegisterEmail({ value })).toBe(code);
   });
 
   // Only the shape: an @ with something on each side. Anything finer is
@@ -67,7 +36,7 @@ describe("a new account's email", () => {
     ["a@b", undefined],
     ["a@@b", undefined],
   ])("%j is %s", (value, code) => {
-    expect(validateNewEmail({ value })).toBe(code);
+    expect(validateRegisterEmail({ value })).toBe(code);
   });
 });
 
@@ -90,7 +59,7 @@ describe("a new password", () => {
     ["e\u0301".repeat(14), "min_length"],
     ["e\u0301".repeat(128), undefined],
   ])("%j is %s", (value, code) => {
-    expect(validateNewPassword({ value })).toBe(code);
+    expect(validateRegisterPassword({ value })).toBe(code);
   });
 
   test.each([
@@ -101,19 +70,19 @@ describe("a new password", () => {
     ["a C1 control", "\u0085"],
     ["U+FFFD", "\uFFFD"],
   ])("with %s is invalid_characters", (_name, character) => {
-    expect(validateNewPassword({ value: `correct horse${character}battery` })).toBe(
+    expect(validateRegisterPassword({ value: `correct horse${character}battery` })).toBe(
       "invalid_characters",
     );
   });
 
   // The server checks the characters before the length.
   test("with a control character and too short is invalid_characters", () => {
-    expect(validateNewPassword({ value: "a\tb" })).toBe("invalid_characters");
+    expect(validateRegisterPassword({ value: "a\tb" })).toBe("invalid_characters");
   });
 
   // Other characters a password may hold: format characters aren't
   // control characters.
   test("with a zero-width joiner is fine", () => {
-    expect(validateNewPassword({ value: `correct horse\u200Dbattery` })).toBeUndefined();
+    expect(validateRegisterPassword({ value: `correct horse\u200Dbattery` })).toBeUndefined();
   });
 });

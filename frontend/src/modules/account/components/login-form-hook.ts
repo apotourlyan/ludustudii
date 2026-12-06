@@ -4,7 +4,7 @@ import {
   type FormValidateOrFn,
 } from "@tanstack/react-form";
 
-import type { AccountField } from "../model/account-fields";
+import type { LoginField } from "../model/login-fields";
 import { loginFormContext, loginFormFieldContext } from "./login-form-context";
 import { LoginFormEmailField } from "./login-form-email-field";
 import { LoginFormPasswordField } from "./login-form-password-field";
@@ -20,7 +20,7 @@ export const { useAppForm: useLoginFormInstance } = createFormHook({
   formComponents: {},
 });
 
-type LoginValues = Record<AccountField, string>;
+type LoginValues = Record<LoginField, string>;
 type Check = FormValidateOrFn<LoginValues> | undefined;
 type AsyncCheck = FormAsyncValidateOrFn<LoginValues> | undefined;
 
