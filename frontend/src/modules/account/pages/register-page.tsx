@@ -1,9 +1,9 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
 import { Card, CardContent, CardFooter, CardHeader } from "@/shared/ui/card";
 
 import { RegisterForm } from "../components/register-form";
-import { accountDestination } from "../model/account-destination";
 
 // Registers, which logs the new user in, then goes where the URL's
 // redirect says, if it is in the app, or home: a narrow, centered card
@@ -19,7 +19,7 @@ export function RegisterPage() {
   // voided: the form awaits onRegistered and stays in its registering
   // state until the next page has loaded.
   function handleRegistered() {
-    return navigate({ href: accountDestination(redirect), replace: true });
+    return navigate({ href: redirectOrHome(redirect), replace: true });
   }
 
   return (

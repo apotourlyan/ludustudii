@@ -20,3 +20,15 @@ export function safeRedirect(value: unknown, origin: string, fallback: string): 
   }
   return url.pathname + url.search + url.hash;
 }
+
+// Home: it decides where the app starts (ADR 0035), so it is where a
+// redirect that leads nowhere in the app falls back to.
+const HOME = "/";
+
+// The in-app location a redirect value points to, or home: where a page
+// that takes a redirect, such as the login page, leads (ADR 0054).
+// `origin` defaults to the page's; the unit tests, which run without a
+// window, pass one.
+export function redirectOrHome(value: unknown, origin = window.location.origin): string {
+  return safeRedirect(value, origin, HOME);
+}

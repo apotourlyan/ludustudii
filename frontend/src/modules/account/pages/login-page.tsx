@@ -1,9 +1,9 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
 import { Card, CardContent, CardFooter, CardHeader } from "@/shared/ui/card";
 
 import { LoginForm } from "../components/login-form";
-import { accountDestination } from "../model/account-destination";
 
 // Logs in, then goes where the URL's redirect says, if it is in the app,
 // or home: a narrow, centered card with the form, and a link to register
@@ -19,7 +19,7 @@ export function LoginPage() {
   // voided: the form awaits onLoggedIn and stays in its logging-in state
   // until the next page has loaded.
   function handleLoggedIn() {
-    return navigate({ href: accountDestination(redirect), replace: true });
+    return navigate({ href: redirectOrHome(redirect), replace: true });
   }
 
   return (

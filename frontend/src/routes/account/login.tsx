@@ -1,7 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { currentUserOrNone } from "@/app/current-user";
-import { LoginPage, accountDestination, validateLoginPageSearch } from "@/modules/account";
+import { LoginPage, validateLoginPageSearch } from "@/modules/account";
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
 
 // Open to anyone (ADR 0054). A user who is already logged in doesn't see
 // it: they go on to where its redirect leads, before anything renders.
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/account/login")({
   validateSearch: validateLoginPageSearch,
   beforeLoad: async ({ context: { queryClient }, search }) => {
     if (await currentUserOrNone(queryClient)) {
-      throw redirect({ href: accountDestination(search.redirect) });
+      throw redirect({ href: redirectOrHome(search.redirect) });
     }
   },
   component: LoginPage,

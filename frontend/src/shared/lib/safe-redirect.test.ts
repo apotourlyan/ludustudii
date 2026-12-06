@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { safeRedirect } from "./safe-redirect";
+import { redirectOrHome, safeRedirect } from "./safe-redirect";
 
 const ORIGIN = "http://localhost:5173";
 const FALLBACK = "/library/cards";
@@ -46,5 +46,23 @@ describe("a value in the app is kept, as its path, query string and fragment", (
     ["an absolute URL on the app's origin", `${ORIGIN}/library/cards/new`, "/library/cards/new"],
   ])("%s", (_name, value, expected) => {
     expect(safeRedirect(value, ORIGIN, FALLBACK)).toBe(expected);
+  });
+});
+
+describe("redirectOrHome", () => {
+  test("keeps a redirect in the app, with its query string and fragment", () => {
+    expect(redirectOrHome("/library/cards/new?view=grid#top", ORIGIN)).toBe(
+      "/library/cards/new?view=grid#top",
+    );
+  });
+
+  test.each([
+    ["no value", undefined],
+    ["an empty value", ""],
+    ["another site", "https://evil.example/x"],
+    ["a protocol-relative URL", "//evil.example/x"],
+    ["a javascript: URL", "javascript:alert(1)"],
+  ])("leads home for %s", (_name, value) => {
+    expect(redirectOrHome(value, ORIGIN)).toBe("/");
   });
 });
