@@ -1,6 +1,6 @@
--- $1 cursor, $2 limit plus one
+-- $1 owner_id, $2 cursor, $3 limit plus one
 SELECT id, title, description, created_at, updated_at
 FROM learning_cards
-WHERE id < $1
+WHERE owner_id = $1 AND id < $2
 ORDER BY id DESC
-LIMIT $2;
+LIMIT $3;

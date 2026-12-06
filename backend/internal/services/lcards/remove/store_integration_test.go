@@ -17,11 +17,18 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
+// owner and other are the two users whose cards the tests keep apart.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
+
+// insertCard inserts a card owned by owner.
 func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, title, description, created_at, updated_at) VALUES ($1, $2, $3, now(), now())`,
-		id, title, description,
+		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())`,
+		id, owner, title, description,
 	)
 	if err != nil {
 		t.Fatalf("insert card: %v", err)
@@ -53,7 +60,7 @@ func TestStore_Delete(t *testing.T) {
 	insertCard(t, db, id1, "Title 1", "Description 1")
 	insertCard(t, db, id2, "Title 2", "Description 2")
 
-	if err := s.Delete(t.Context(), id1); err != nil {
+	if err := s.Delete(t.Context(), deleteParams{ID: id1, OwnerID: owner}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -71,9 +78,29 @@ func TestStore_Delete_NotFound(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	err := s.Delete(t.Context(), "01a1730e-199d-7f9f-b59d-3bcd6f84066c")
+	err := s.Delete(t.Context(), deleteParams{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", OwnerID: owner})
 	if !errors.Is(err, kit.ErrNotFound) {
 		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+}
+
+// Someone else's card is not found, exactly like one that doesn't exist, and
+// stays (ADR 0055).
+func TestStore_Delete_OtherOwner(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Title", "Description")
+
+	err := s.Delete(t.Context(), deleteParams{ID: id, OwnerID: other})
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+	if !cardExists(t, db, id) {
+		t.Errorf("card %s was deleted by another owner", id)
 	}
 }
 
@@ -85,7 +112,7 @@ func TestStore_Delete_RejectsNonUUID(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	err := s.Delete(t.Context(), "not-a-uuid")
+	err := s.Delete(t.Context(), deleteParams{ID: "not-a-uuid", OwnerID: owner})
 	testkit.AssertPgCode(t, err, testkit.PgCodeInvalidTextRepresentation)
 }
 
@@ -98,7 +125,7 @@ func TestStore_Delete_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := s.Delete(ctx, "01a1730e-199d-7f9f-b59d-3bcd6f84066c")
+	err := s.Delete(ctx, deleteParams{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", OwnerID: owner})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -40,13 +41,22 @@ func NewHandler(s updater) *Handler {
 	}
 }
 
-// Handle sanitizes and validates the JSON title and description, replaces
-// them on the card whose ID is the {id} path parameter and responds 204.
-// Invalid input or an ID that is not a UUIDv7 (case-insensitive) gets 400 and
-// an unknown ID gets 404. An oversized body (413) or an unsupported
-// Content-Type (415) is returned for the router's error handler to report.
+// Handle sanitizes and validates the JSON title and description, replaces them
+// on the card whose ID is the {id} path parameter and responds 204. Invalid
+// input or an ID that is not a UUIDv7 (case-insensitive) gets 400 and an ID the
+// user that authn.UserID reports has no card with gets 404. Someone else's card
+// is not found, exactly like one that doesn't exist (ADR 0055). An oversized
+// body (413) or an unsupported Content-Type (415) is returned for the router's
+// error handler to report. The API rejects anonymous requests before Handle
+// runs; the handler still checks UserID's ok as a safeguard, so the store never
+// runs without an owner, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+
+	ownerID, ok := authn.UserID(ctx)
+	if !ok {
+		return httpkit.ErrUnauthenticated
+	}
 
 	id := strings.ToLower(r.PathValue("id"))
 	if err := h.validateParamID(id); err != nil {
@@ -64,7 +74,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	if err := h.store.Update(ctx, toParams(req, id)); err != nil {
+	if err := h.store.Update(ctx, toParams(req, id, ownerID)); err != nil {
 		return err
 	}
 
@@ -91,9 +101,10 @@ func sanitize(req *request) {
 	req.Description = sanitizer.String(req.Description)
 }
 
-func toParams(req request, id string) updateParams {
+func toParams(req request, id, ownerID string) updateParams {
 	return updateParams{
 		ID:          id,
+		OwnerID:     ownerID,
 		Title:       req.Title,
 		Description: req.Description,
 	}

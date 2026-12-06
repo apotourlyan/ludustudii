@@ -1,8 +1,13 @@
 // The built server with the client app embedded, on a real database
-// (ADR 0034). Tests run in parallel on one database, so each creates its
-// own uniquely titled card and asserts only on it, never on totals or
-// positions: the list is newest first, and another test may add a card at
-// any moment, so a card is found by its title or opened by its ID.
+// (ADR 0034). Each worker's tests run as the worker's user and see only that
+// user's cards (ADR 0055), but the worker's earlier tests may leave cards
+// behind, so each test creates its own uniquely titled card and asserts only
+// on it, never on totals or positions: the list is newest first, so a card
+// is found by its title or opened by its ID.
+//
+// A test that calls the card API sends it through page.request, which
+// shares the page's context and so its cookies: its cards are those of the
+// user the page shows.
 
 import { randomUUID } from "node:crypto";
 
@@ -67,10 +72,10 @@ test("a card is created, edited and deleted through the UI", async ({ page }) =>
   await expect(page.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
 });
 
-test("a card's URL opens its page, and its editor's URL the form", async ({ page, request }) => {
+test("a card's URL opens its page, and its editor's URL the form", async ({ page }) => {
   const title = uniqueTitle("Direct");
   const description = "Opened by its URL.";
-  const created = await request.post("/api/library/cards", { data: { title, description } });
+  const created = await page.request.post("/api/library/cards", { data: { title, description } });
   expect(created.status()).toBe(201);
   const location = created.headers()["location"] ?? "";
   const id = location.match(/^\/api\/library\/cards\/([^/]+)$/)?.[1];
@@ -85,9 +90,9 @@ test("a card's URL opens its page, and its editor's URL the form", async ({ page
   await expect(page.getByLabel("Description")).toHaveValue(description);
   await expect(page.getByRole("button", { name: "Save card" })).toBeEnabled();
 
-  // Keeps the list short for the other tests; the database goes when the
-  // run ends either way.
-  const deleted = await request.delete(location);
+  // Keeps the worker's own list short for its next tests; the database goes
+  // when the run ends either way.
+  const deleted = await page.request.delete(location);
   expect(deleted.status()).toBe(204);
 });
 
@@ -111,7 +116,7 @@ function cardTimes(body: unknown): { createdAt: number; updatedAt: number } {
 // minutes stays new; to see the updated mark without waiting, the page's
 // clock is then set between the two: more than five minutes after the card
 // was created, and less than five after it was updated.
-test("the overview marks a card created and edited through the UI", async ({ page, request }) => {
+test("the overview marks a card created and edited through the UI", async ({ page }) => {
   const title = uniqueTitle("Marked");
 
   await page.goto("/library/cards");
@@ -123,7 +128,7 @@ test("the overview marks a card created and edited through the UI", async ({ pag
   await editCardThroughUi(page, created, title);
   await expectMark(await findCard(page, title), "New", title);
 
-  const response = await request.get(`/api/library/cards/${id}`);
+  const response = await page.request.get(`/api/library/cards/${id}`);
   expect(response.status()).toBe(200);
   const { createdAt, updatedAt } = cardTimes(await response.json());
   expect(updatedAt, "updated_at after the edit").toBeGreaterThan(createdAt);
@@ -132,7 +137,8 @@ test("the overview marks a card created and edited through the UI", async ({ pag
   await page.reload();
   await expectMark(await findCard(page, title), "Updated", title);
 
-  const deleted = await request.delete(`/api/library/cards/${id}`);
+  // Keeps the worker's own list short for its next tests.
+  const deleted = await page.request.delete(`/api/library/cards/${id}`);
   expect(deleted.status()).toBe(204);
 });
 

@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
+// owner is the user whose cards the tests create.
+const owner = "019a0000-0000-7000-8000-000000000001"
+
 func TestStore_Create(t *testing.T) {
 	t.Parallel()
 
@@ -27,6 +30,7 @@ func TestStore_Create(t *testing.T) {
 	s := NewStore(db)
 
 	want := createParams{
+		OwnerID:     owner,
 		Title:       "Caf\u00E9 Title",
 		Description: "Caf\u00E9 Description",
 	}
@@ -41,8 +45,8 @@ func TestStore_Create(t *testing.T) {
 
 	var got createParams
 	err = db.QueryRowContext(t.Context(),
-		`SELECT title, description FROM learning_cards WHERE id = $1`, data.ID,
-	).Scan(&got.Title, &got.Description)
+		`SELECT owner_id, title, description FROM learning_cards WHERE id = $1`, data.ID,
+	).Scan(&got.OwnerID, &got.Title, &got.Description)
 	if err != nil {
 		t.Fatalf("query created row: %v", err)
 	}
@@ -68,6 +72,7 @@ func TestStore_Create_MaxLengths(t *testing.T) {
 	s := NewStore(db)
 
 	want := createParams{
+		OwnerID:     owner,
 		Title:       strings.Repeat("\u00E9", domain.TitleMaxLength),
 		Description: strings.Repeat("\u00E9", domain.DescriptionMaxLength),
 	}
@@ -77,7 +82,7 @@ func TestStore_Create_MaxLengths(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	var got createParams
+	got := createParams{OwnerID: owner}
 	err = db.QueryRowContext(t.Context(),
 		`SELECT title, description FROM learning_cards WHERE id = $1`, data.ID,
 	).Scan(&got.Title, &got.Description)
@@ -102,6 +107,7 @@ func TestStore_Create_CheckConstraints(t *testing.T) {
 		{
 			name: "empty title",
 			params: createParams{
+				OwnerID:     owner,
 				Title:       "",
 				Description: "Description",
 			},
@@ -110,6 +116,7 @@ func TestStore_Create_CheckConstraints(t *testing.T) {
 		{
 			name: "title over max length",
 			params: createParams{
+				OwnerID:     owner,
 				Title:       strings.Repeat("a", domain.TitleMaxLength+1),
 				Description: "Description",
 			},
@@ -118,6 +125,7 @@ func TestStore_Create_CheckConstraints(t *testing.T) {
 		{
 			name: "empty description",
 			params: createParams{
+				OwnerID:     owner,
 				Title:       "Title",
 				Description: "",
 			},
@@ -126,6 +134,7 @@ func TestStore_Create_CheckConstraints(t *testing.T) {
 		{
 			name: "description over max length",
 			params: createParams{
+				OwnerID:     owner,
 				Title:       "Title",
 				Description: strings.Repeat("a", domain.DescriptionMaxLength+1),
 			},
@@ -155,7 +164,7 @@ func TestStore_Create_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := s.Create(ctx, createParams{Title: "Title", Description: "Description"})
+	_, err := s.Create(ctx, createParams{OwnerID: owner, Title: "Title", Description: "Description"})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}

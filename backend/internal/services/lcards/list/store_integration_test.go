@@ -18,12 +18,18 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
-// insertCard inserts card as it is, timestamps included.
-func insertCard(t *testing.T, db *sql.DB, card row) {
+// owner and other are the two users whose cards the tests keep apart.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
+
+// insertCard inserts card as it is, timestamps included, owned by ownerID.
+func insertCard(t *testing.T, db *sql.DB, ownerID string, card row) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`,
-		card.ID, card.Title, card.Description, card.CreatedAt, card.UpdatedAt,
+		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		card.ID, ownerID, card.Title, card.Description, card.CreatedAt, card.UpdatedAt,
 	)
 	if err != nil {
 		t.Fatalf("insert card: %v", err)
@@ -43,12 +49,12 @@ var (
 	cardC = row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title C", Description: "Description C", CreatedAt: at(11, 0), UpdatedAt: at(11, 0)}
 )
 
-// seedABC inserts the cards out of order to verify ORDER BY id DESC.
+// seedABC inserts owner's cards out of order to verify ORDER BY id DESC.
 func seedABC(t *testing.T, db *sql.DB) {
 	t.Helper()
-	insertCard(t, db, cardB)
-	insertCard(t, db, cardA)
-	insertCard(t, db, cardC)
+	insertCard(t, db, owner, cardB)
+	insertCard(t, db, owner, cardA)
+	insertCard(t, db, owner, cardC)
 }
 
 // inUTC returns p with its rows' timestamps in UTC, so it compares with
@@ -68,7 +74,7 @@ func TestStore_List_Empty(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	got, err := s.List(t.Context(), listParams{Limit: 20})
+	got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 20})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -84,7 +90,7 @@ func TestStore_List_OrderedByIDDesc(t *testing.T) {
 	s := NewStore(db)
 	seedABC(t, db)
 
-	got, err := s.List(t.Context(), listParams{Limit: 20})
+	got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 20})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -102,7 +108,7 @@ func TestStore_List_Pages(t *testing.T) {
 	s := NewStore(db)
 	seedABC(t, db)
 
-	first, err := s.List(t.Context(), listParams{Limit: 2})
+	first, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2})
 	if err != nil {
 		t.Fatalf("first page: unexpected error: %v", err)
 	}
@@ -111,7 +117,7 @@ func TestStore_List_Pages(t *testing.T) {
 		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
 	}
 
-	second, err := s.List(t.Context(), listParams{Limit: 2, Cursor: first.NextCursor})
+	second, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2, Cursor: first.NextCursor})
 	if err != nil {
 		t.Fatalf("second page: unexpected error: %v", err)
 	}
@@ -129,7 +135,7 @@ func TestStore_List_ExactlyLimit(t *testing.T) {
 	s := NewStore(db)
 	seedABC(t, db)
 
-	got, err := s.List(t.Context(), listParams{Limit: 3})
+	got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 3})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -152,13 +158,53 @@ func TestStore_List_DeletedCursor(t *testing.T) {
 		t.Fatalf("delete card: %v", err)
 	}
 
-	got, err := s.List(t.Context(), listParams{Limit: 20, Cursor: cardB.ID})
+	got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 20, Cursor: cardB.ID})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := page{Rows: []row{cardA}}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
+	}
+}
+
+// The list holds only the owner's cards, on every page. The other owner has
+// a card newer than all of the owner's and one older, so a first-page query
+// without the filter lists the newer one, and a query after the cursor
+// without it lists the older one.
+func TestStore_List_OtherOwner(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	seedABC(t, db)
+	insertCard(t, db, other, row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Newer", Description: "Newer", CreatedAt: at(12, 0), UpdatedAt: at(12, 0)})
+	insertCard(t, db, other, row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f840669", Title: "Older", Description: "Older", CreatedAt: at(8, 0), UpdatedAt: at(8, 0)})
+
+	first, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2})
+	if err != nil {
+		t.Fatalf("first page: unexpected error: %v", err)
+	}
+	wantFirst := page{Rows: []row{cardC, cardB}, NextCursor: cardB.ID}
+	if !reflect.DeepEqual(inUTC(first), wantFirst) {
+		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
+	}
+
+	second, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2, Cursor: first.NextCursor})
+	if err != nil {
+		t.Fatalf("second page: unexpected error: %v", err)
+	}
+	wantSecond := page{Rows: []row{cardA}}
+	if !reflect.DeepEqual(inUTC(second), wantSecond) {
+		t.Errorf("second page: got %+v, want %+v", second, wantSecond)
+	}
+
+	none, err := s.List(t.Context(), listParams{OwnerID: "019a0000-0000-7000-8000-000000000003", Limit: 20})
+	if err != nil {
+		t.Fatalf("third owner: unexpected error: %v", err)
+	}
+	if len(none.Rows) != 0 || none.NextCursor != "" {
+		t.Errorf("third owner's page: got %+v, want empty", none)
 	}
 }
 
@@ -171,7 +217,7 @@ func TestStore_List_InvalidLimit(t *testing.T) {
 	seedABC(t, db)
 
 	for _, limit := range []int{0, -1} {
-		got, err := s.List(t.Context(), listParams{Limit: limit})
+		got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: limit})
 		if err == nil {
 			t.Errorf("limit %d: got %v, want error", limit, err)
 		}
@@ -190,7 +236,7 @@ func TestStore_List_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := s.List(ctx, listParams{Limit: 20})
+	_, err := s.List(ctx, listParams{OwnerID: owner, Limit: 20})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}

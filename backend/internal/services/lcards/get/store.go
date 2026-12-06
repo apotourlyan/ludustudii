@@ -24,6 +24,11 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
+type getParams struct {
+	ID      string
+	OwnerID string
+}
+
 type row struct {
 	ID          string
 	Title       string
@@ -32,11 +37,12 @@ type row struct {
 	UpdatedAt   time.Time
 }
 
-// Get returns the card with the given ID, or kit.ErrNotFound.
-func (s *Store) Get(ctx context.Context, id string) (row, error) {
+// Get returns card p.ID if p.OwnerID owns it, or kit.ErrNotFound: someone
+// else's card is not found, like one that doesn't exist (ADR 0055).
+func (s *Store) Get(ctx context.Context, p getParams) (row, error) {
 	var data row
 	err := s.db.
-		QueryRowContext(ctx, getSQL, id).
+		QueryRowContext(ctx, getSQL, p.ID, p.OwnerID).
 		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return data, kit.ErrNotFound

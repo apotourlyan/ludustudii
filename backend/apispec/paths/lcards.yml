@@ -5,14 +5,14 @@ get:
   operationId: listLearningCards
   summary: List learning cards
   description: |
-    Returns cards ordered by descending UUIDv7 ID (newest first), using
-    keyset pagination. Pass next_cursor from the preceding response to
-    retrieve cards with smaller IDs. The cursor need not identify an
-    existing card. An empty limit or cursor is treated as omitted.
+    Returns the current user's cards ordered by descending UUIDv7 ID
+    (newest first), using keyset pagination. Another user's cards are never
+    listed. Pass next_cursor from the preceding response to retrieve cards
+    with smaller IDs. The cursor need not identify an existing card. An
+    empty limit or cursor is treated as omitted.
   parameters:
     - $ref: '../components/parameters.yml#/Limit'
     - $ref: '../components/parameters.yml#/Cursor'
-  security: []
   responses:
     '200':
       description: A page of cards; items is an empty array when no cards match.
@@ -35,6 +35,8 @@ get:
             next_cursor: null
     '400':
       $ref: '../components/responses/errors.yml#/InvalidQuery'
+    '401':
+      $ref: '../components/responses/errors.yml#/Unauthenticated'
     '413':
       $ref: '../components/responses/errors.yml#/PayloadTooLarge'
     '500':
@@ -47,12 +49,13 @@ head:
   parameters:
     - $ref: '../components/parameters.yml#/Limit'
     - $ref: '../components/parameters.yml#/Cursor'
-  security: []
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
     '400':
       $ref: '../components/responses/head.yml#/HeadInvalidInput'
+    '401':
+      $ref: '../components/responses/head.yml#/HeadUnauthenticated'
     '413':
       $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
     '500':
@@ -63,7 +66,6 @@ post:
   summary: Create a learning card
   requestBody:
     $ref: '../components/requestBodies.yml#/LearningCardInput'
-  security: []
   responses:
     '201':
       description: Card created. The body contains its ID and Location contains its relative URL.
@@ -84,6 +86,8 @@ post:
             $ref: '../components/schemas/lcard.yml#/CreatedLearningCard'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCreateInput'
+    '401':
+      $ref: '../components/responses/errors.yml#/Unauthenticated'
     '403':
       $ref: '../components/responses/errors.yml#/CrossOriginRequest'
     '413':

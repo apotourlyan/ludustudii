@@ -14,6 +14,7 @@ var updateSQL string
 
 type updateParams struct {
 	ID          string
+	OwnerID     string
 	Title       string
 	Description string
 }
@@ -28,10 +29,11 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Update replaces the title and description of card p.ID, or returns
-// kit.ErrNotFound for an unknown ID.
+// Update replaces the title and description of card p.ID if p.OwnerID owns
+// it, or returns kit.ErrNotFound: someone else's card is not found, like an
+// unknown ID (ADR 0055).
 func (s *Store) Update(ctx context.Context, p updateParams) error {
-	res, err := s.db.ExecContext(ctx, updateSQL, p.Title, p.Description, p.ID)
+	res, err := s.db.ExecContext(ctx, updateSQL, p.Title, p.Description, p.ID, p.OwnerID)
 	if err != nil {
 		return fmt.Errorf("update: %w", err)
 	}

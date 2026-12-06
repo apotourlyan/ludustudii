@@ -21,11 +21,18 @@ func TestMain(m *testing.M) {
 	os.Exit(testkit.Run(m))
 }
 
+// owner and other are the two users whose cards the tests keep apart.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
+
+// insertCard inserts a card owned by owner.
 func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, title, description, created_at, updated_at) VALUES ($1, $2, $3, now(), now())`,
-		id, title, description,
+		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())`,
+		id, owner, title, description,
 	)
 	if err != nil {
 		t.Fatalf("insert card: %v", err)
@@ -34,6 +41,7 @@ func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
 
 type cardRow struct {
 	ID          string
+	OwnerID     string
 	Title       string
 	Description string
 }
@@ -42,8 +50,8 @@ func getCard(t *testing.T, db *sql.DB, id string) cardRow {
 	t.Helper()
 	var got cardRow
 	err := db.QueryRowContext(t.Context(),
-		`SELECT id, title, description FROM learning_cards WHERE id = $1`, id,
-	).Scan(&got.ID, &got.Title, &got.Description)
+		`SELECT id, owner_id, title, description FROM learning_cards WHERE id = $1`, id,
+	).Scan(&got.ID, &got.OwnerID, &got.Title, &got.Description)
 	if err != nil {
 		t.Fatalf("query card: %v", err)
 	}
@@ -60,16 +68,18 @@ func TestStore_Update(t *testing.T) {
 		id1 = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
 		id2 = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
 	)
-	other := updateParams{
+	another := updateParams{
 		ID:          id1,
+		OwnerID:     owner,
 		Title:       "Other Title",
 		Description: "Other Description",
 	}
-	insertCard(t, db, other.ID, other.Title, other.Description)
+	insertCard(t, db, another.ID, another.Title, another.Description)
 	insertCard(t, db, id2, "Old Title", "Old Description")
 
 	want := updateParams{
 		ID:          id2,
+		OwnerID:     owner,
 		Title:       "New Title",
 		Description: "New Description",
 	}
@@ -80,8 +90,34 @@ func TestStore_Update(t *testing.T) {
 	if got := getCard(t, db, id2); got != cardRow(want) {
 		t.Errorf("updated card: got %+v, want %+v", got, want)
 	}
-	if got := getCard(t, db, id1); got != cardRow(other) {
-		t.Errorf("other card: got %+v, want %+v", got, other)
+	if got := getCard(t, db, id1); got != cardRow(another) {
+		t.Errorf("other card: got %+v, want %+v", got, another)
+	}
+}
+
+// Someone else's card is not found, exactly like one that doesn't exist, and
+// stays as it was (ADR 0055).
+func TestStore_Update_OtherOwner(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Original Title", "Original Description")
+	original := getCard(t, db, id)
+
+	err := s.Update(t.Context(), updateParams{
+		ID:          id,
+		OwnerID:     other,
+		Title:       "New Title",
+		Description: "New Description",
+	})
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+	if got := getCard(t, db, id); got != original {
+		t.Errorf("card: got %+v, want unchanged %+v", got, original)
 	}
 }
 
@@ -96,6 +132,7 @@ func TestStore_Update_MaxLengths(t *testing.T) {
 
 	want := updateParams{
 		ID:          id,
+		OwnerID:     owner,
 		Title:       strings.Repeat("\u00E9", domain.TitleMaxLength),
 		Description: strings.Repeat("\u00E9", domain.DescriptionMaxLength),
 	}
@@ -118,6 +155,7 @@ func TestStore_Update_NotFound(t *testing.T) {
 
 	err := s.Update(t.Context(), updateParams{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		OwnerID:     owner,
 		Title:       "Title",
 		Description: "Description",
 	})
@@ -136,6 +174,7 @@ func TestStore_Update_RejectsNonUUID(t *testing.T) {
 
 	err := s.Update(t.Context(), updateParams{
 		ID:          "not-a-uuid",
+		OwnerID:     owner,
 		Title:       "Title",
 		Description: "Description",
 	})
@@ -156,6 +195,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 			name: "empty title",
 			params: updateParams{
 				ID:          id,
+				OwnerID:     owner,
 				Title:       "",
 				Description: "Description",
 			},
@@ -165,6 +205,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 			name: "title over max length",
 			params: updateParams{
 				ID:          id,
+				OwnerID:     owner,
 				Title:       strings.Repeat("a", domain.TitleMaxLength+1),
 				Description: "Description",
 			},
@@ -174,6 +215,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 			name: "empty description",
 			params: updateParams{
 				ID:          id,
+				OwnerID:     owner,
 				Title:       "Title",
 				Description: "",
 			},
@@ -183,6 +225,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 			name: "description over max length",
 			params: updateParams{
 				ID:          id,
+				OwnerID:     owner,
 				Title:       "Title",
 				Description: strings.Repeat("a", domain.DescriptionMaxLength+1),
 			},
@@ -199,6 +242,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 
 			original := updateParams{
 				ID:          id,
+				OwnerID:     owner,
 				Title:       "Original Title",
 				Description: "Original Description",
 			}
@@ -225,6 +269,7 @@ func TestStore_Update_CanceledContext(t *testing.T) {
 
 	err := s.Update(ctx, updateParams{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		OwnerID:     owner,
 		Title:       "Title",
 		Description: "Description",
 	})
@@ -240,12 +285,12 @@ func TestStore_Update_Timestamps(t *testing.T) {
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 	// Seed an earlier database timestamp so strict advancement needs no sleep.
 	if _, err := db.ExecContext(t.Context(), `
-		INSERT INTO learning_cards (id, title, description, created_at, updated_at)
-		VALUES ($1, 'Original', 'Original description', now() - interval '1 second', now() - interval '1 second')`, id); err != nil {
+		INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at)
+		VALUES ($1, $2, 'Original', 'Original description', now() - interval '1 second', now() - interval '1 second')`, id, owner); err != nil {
 		t.Fatalf("insert card: %v", err)
 	}
 	createdBefore, updatedBefore := getTimestamps(t, db, id)
-	p := updateParams{ID: id, Title: "Updated", Description: "Updated description"}
+	p := updateParams{ID: id, OwnerID: owner, Title: "Updated", Description: "Updated description"}
 	if err := s.Update(t.Context(), p); err != nil {
 		t.Fatalf("update: %v", err)
 	}

@@ -25,8 +25,9 @@ func NewStore(db *sql.DB) *Store {
 }
 
 type listParams struct {
-	Limit  int
-	Cursor string
+	OwnerID string
+	Limit   int
+	Cursor  string
 }
 
 type row struct {
@@ -42,8 +43,8 @@ type page struct {
 	NextCursor string
 }
 
-// List returns up to p.Limit cards ordered by descending ID, which for UUIDv7
-// is newest first, starting after p.Cursor if it is set. NextCursor is the
+// List returns up to p.Limit of p.OwnerID's cards ordered by descending ID,
+// which for UUIDv7 is newest first, starting after p.Cursor if it is set. NextCursor is the
 // last returned ID when more cards follow, and empty otherwise. p.Limit must
 // be at least 1.
 func (s *Store) List(ctx context.Context, p listParams) (page, error) {
@@ -53,10 +54,10 @@ func (s *Store) List(ctx context.Context, p listParams) (page, error) {
 
 	// Fetch one extra row to learn whether another page exists.
 	query := listFirstSQL
-	args := []any{p.Limit + 1}
+	args := []any{p.OwnerID, p.Limit + 1}
 	if p.Cursor != "" {
 		query = listAfterSQL
-		args = []any{p.Cursor, p.Limit + 1}
+		args = []any{p.OwnerID, p.Cursor, p.Limit + 1}
 	}
 
 	rows, err := s.db.QueryContext(ctx, query, args...)

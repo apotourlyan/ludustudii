@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
@@ -51,13 +52,23 @@ func NewHandler(s lister) *Handler {
 	}
 }
 
-// Handle responds 200 with a page of cards ordered newest first. The optional
-// limit query parameter sets the page size (domain.ListMinLimit to
-// domain.ListMaxLimit, default domain.ListDefaultLimit). The optional cursor
-// is the next_cursor of the previous page, matched case-insensitively;
-// next_cursor is null on the last page. Invalid parameters get 400.
+// Handle responds 200 with a page of the cards of the user that authn.UserID
+// reports, ordered newest first; someone else's cards are never listed (ADR
+// 0055). The optional limit query parameter sets the page size
+// (domain.ListMinLimit to domain.ListMaxLimit, default
+// domain.ListDefaultLimit). The optional cursor is the next_cursor of the
+// previous page, matched case-insensitively; next_cursor is null on the last
+// page. Invalid parameters get 400. The API rejects anonymous requests before
+// Handle runs; the handler still checks UserID's ok as a safeguard, so the
+// store never runs without an owner, and returns 401 unauthenticated without
+// one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+
+	ownerID, ok := authn.UserID(ctx)
+	if !ok {
+		return httpkit.ErrUnauthenticated
+	}
 
 	req, err := h.parse(r)
 	if err != nil {
@@ -70,7 +81,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	data, err := h.store.List(ctx, toParams(req))
+	data, err := h.store.List(ctx, toParams(req, ownerID))
 	if err != nil {
 		return err
 	}
@@ -100,8 +111,8 @@ func sanitize(req *request) {
 	req.Cursor = strings.ToLower(req.Cursor)
 }
 
-func toParams(req request) listParams {
-	return listParams(req)
+func toParams(req request, ownerID string) listParams {
+	return listParams{OwnerID: ownerID, Limit: req.Limit, Cursor: req.Cursor}
 }
 
 func toResp(data page) response {

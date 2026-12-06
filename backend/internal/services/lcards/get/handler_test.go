@@ -12,21 +12,26 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 )
 
+// ownerID is the user every request carries unless a test makes it
+// anonymous.
+const ownerID = "019a0000-0000-7000-8000-000000000001"
+
 type mockStore struct {
-	getFn func(ctx context.Context, id string) (row, error)
+	getFn func(ctx context.Context, p getParams) (row, error)
 }
 
-func (m *mockStore) Get(ctx context.Context, id string) (row, error) {
-	return m.getFn(ctx, id)
+func (m *mockStore) Get(ctx context.Context, p getParams) (row, error) {
+	return m.getFn(ctx, p)
 }
 
 func testContext(t *testing.T, id string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/library/cards/"+id, nil)
+	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodGet, "/api/library/cards/"+id, nil)
 	rec := httptest.NewRecorder()
 	req.SetPathValue("id", id)
 	return req, rec
@@ -36,7 +41,7 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		getFn: func(ctx context.Context, id string) (row, error) {
+		getFn: func(ctx context.Context, p getParams) (row, error) {
 			t.Fatal("unexpected call to getFn")
 			return row{}, errors.New("")
 		},
@@ -80,7 +85,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "not found error",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ string) (row, error) {
+				m.getFn = func(_ context.Context, _ getParams) (row, error) {
 					return row{}, kit.ErrNotFound
 				}
 			},
@@ -90,7 +95,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "get error",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ string) (row, error) {
+				m.getFn = func(_ context.Context, _ getParams) (row, error) {
 					return row{}, errors.New("")
 				}
 			},
@@ -100,7 +105,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ string) (row, error) {
+				m.getFn = func(_ context.Context, _ getParams) (row, error) {
 					return row{
 						ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 						Title:       "Title",
@@ -223,15 +228,32 @@ func TestToResp_JSON(t *testing.T) {
 	}
 }
 
+// Without a user in the context the handler answers 401 unauthenticated and
+// never calls the store, which the mock store fails the test on.
+func TestHandler_Handle_Anonymous(t *testing.T) {
+	t.Parallel()
+
+	c, rec := testContext(t, "01a1730e-199d-7f9f-b59d-3bcd6f84066c")
+	c = c.WithContext(t.Context()) // no user
+
+	err := testHandler(t, nil, nil).Handle(rec, c)
+	if err != httpkit.ErrUnauthenticated { //nolint:errorlint // The handler returns the error as is.
+		t.Fatalf("err: got %v, want %v", err, httpkit.ErrUnauthenticated)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body: got %q, want none", rec.Body)
+	}
+}
+
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
 	c, rec := testContext(t, "01A1730E-199D-7F9F-B59D-3BCD6F84066C")
 
-	var gotID string
+	var gotParams getParams
 	m := &mockStore{
-		getFn: func(_ context.Context, id string) (row, error) {
-			gotID = id
+		getFn: func(_ context.Context, p getParams) (row, error) {
+			gotParams = p
 			return row{
 				ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 				Title:       "Title",
@@ -248,9 +270,12 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	wantID := "01a1730e-199d-7f9f-b59d-3bcd6f84066c" // lowercased
-	if gotID != wantID {
-		t.Errorf("id: got %q, want %q", gotID, wantID)
+	wantParams := getParams{
+		ID:      "01a1730e-199d-7f9f-b59d-3bcd6f84066c", // lowercased
+		OwnerID: ownerID,
+	}
+	if gotParams != wantParams {
+		t.Errorf("params: got %+v, want %+v", gotParams, wantParams)
 	}
 
 	var gotResp response

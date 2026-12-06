@@ -563,11 +563,12 @@ func TestHandler_EveryOpenAPIOperationAllowsAnonymous(t *testing.T) {
 	}
 }
 
-// Every API route resolves the session cookie. GET /api/library/cards stands in for
-// the routes that don't need a session.
+// Every API route resolves the session cookie. Logging out, which uses a
+// session when there is one but doesn't need it, stands in for the routes
+// that don't need a session.
 const (
 	sessionCookieName = "__Host-session"
-	sessionlessPath   = "/api/library/cards"
+	sessionlessPath   = "/api/sessions/current"
 )
 
 // An unknown or malformed session cookie leaves the request anonymous
@@ -583,10 +584,10 @@ func TestHandler_APIIgnoresInvalidSessionCookie(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp := testkit.Do(t, srv, testkit.DoOpts{
-				Method: http.MethodGet, Path: sessionlessPath,
+				Method: http.MethodDelete, Path: sessionlessPath,
 				Cookies: []*http.Cookie{{Name: sessionCookieName, Value: value}},
 			})
-			testkit.AssertStatus(t, resp, http.StatusOK)
+			testkit.AssertStatus(t, resp, http.StatusNoContent)
 		})
 	}
 }

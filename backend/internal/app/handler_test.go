@@ -47,7 +47,10 @@ func TestHandler_PathNormalization(t *testing.T) {
 func TestHandler_EscapedPaths(t *testing.T) {
 	t.Parallel()
 	testHandlerResponses(t, []handlerResponseCase{
-		{"GET", "/api/library/cards/bad%2fx", 400, "{\"code\":\"validation_error\",\"errors\":[{\"field\":\"id\",\"code\":\"invalid_uuid7\"}]}\n", "", ""},
+		// The escaped slash stays in the {id} segment, so the card route
+		// matches and answers the anonymous request 401, where a split
+		// segment would be a 404.
+		{"GET", "/api/library/cards/bad%2fx", 401, "{\"code\":\"unauthenticated\"}\n", "", ""},
 		{"GET", "/%61pi/nope", 404, "{\"code\":\"not_found\"}\n", "", ""},
 	})
 }
@@ -310,8 +313,9 @@ func TestHandler_LoggedRouteIsMatchedPattern(t *testing.T) {
 		status       int
 		route        string
 	}{
-		// The ID is invalid, so the handler responds without the database.
-		{http.MethodGet, "/api/library/cards/not-an-id", 400, "GET /api/library/cards/{id}"},
+		// Without a session, the matched route answers 401 without the
+		// database.
+		{http.MethodGet, "/api/library/cards/not-an-id", 401, "GET /api/library/cards/{id}"},
 		{http.MethodPatch, "/api/library/cards/not-an-id", 405, "/api/"},
 		{http.MethodGet, "/api/library/cards/not-an-id/x", 404, "/api/"},
 	} {

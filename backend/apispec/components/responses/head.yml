@@ -20,7 +20,9 @@ HeadUnauthenticated:
     Cache-Control:
       $ref: '../headers.yml#/CacheControlNoStore'
 HeadNotFound:
-  description: No card exists with this ID. No response body.
+  description: |
+    The current user has no card with this ID. A card of another user's is
+    not found too, exactly like one that doesn't exist. No response body.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'

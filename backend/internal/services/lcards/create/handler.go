@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
@@ -41,11 +42,20 @@ func NewHandler(s creator) *Handler {
 }
 
 // Handle sanitizes and validates the JSON title and description, inserts the
-// card and responds 201 with its ID in the body and its URL in the Location
-// header. Invalid input gets 400. An oversized body (413) or an unsupported
-// Content-Type (415) is returned for the router's error handler to report.
+// card, owned by the user that authn.UserID reports (ADR 0055), and responds
+// 201 with its ID in the body and its URL in the Location header. Invalid input
+// gets 400. An oversized body (413) or an unsupported Content-Type (415) is
+// returned for the router's error handler to report. The API rejects anonymous
+// requests before Handle runs; the handler still checks UserID's ok as a
+// safeguard, so the store never runs without an owner, and returns 401
+// unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+
+	ownerID, ok := authn.UserID(ctx)
+	if !ok {
+		return httpkit.ErrUnauthenticated
+	}
 
 	var req request
 	if err := h.bind(r, &req); err != nil {
@@ -58,7 +68,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	data, err := h.store.Create(ctx, toParams(req))
+	data, err := h.store.Create(ctx, toParams(req, ownerID))
 	if err != nil {
 		return err
 	}
@@ -83,8 +93,12 @@ func sanitize(req *request) {
 	req.Description = sanitizer.String(req.Description)
 }
 
-func toParams(req request) createParams {
-	return createParams(req)
+func toParams(req request, ownerID string) createParams {
+	return createParams{
+		OwnerID:     ownerID,
+		Title:       req.Title,
+		Description: req.Description,
+	}
 }
 
 func toResp(data row) response {
