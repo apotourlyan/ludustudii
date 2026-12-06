@@ -738,13 +738,14 @@ fill them, and have no placeholders. There is no "remember me": the
 session's lengths are fixed
 ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 
-The form's rules are in `modules/account/model/login-form.ts`: both fields
-are required, and a password is at most 128 code points after NFC. A wrong
-email and password pair is a [form-level error](#forms), "Email or
-password is incorrect.", which focuses the password with its text
-selected, and `429 too_many_requests` a toast that says when
-to try again, from the response's `Retry-After` ("Try again in 2
-minutes", or in seconds under a minute, or "later" without the header).
+The fields' checks are in `modules/account/model/account-fields.ts`: both
+fields are required, and a password is at most 128 code points after NFC.
+`model/login-form.ts` decides what a failed login shows. A wrong email and
+password pair is a [form-level error](#forms), "Email or password is
+incorrect.", which focuses the password with its text selected, and
+`429 too_many_requests` a toast that says when to try again, from the
+response's `Retry-After` ("Try again in 2 minutes", or in seconds under a
+minute, or "later" without the header).
 
 #### Logging in
 
@@ -784,7 +785,8 @@ alert before a session's absolute end come later.
   as another site, `//host`, `/\host` or a `javascript:` URL, is the
   fallback, home. The value itself is never navigated to. The login
   page's search validator keeps `redirect` as a raw string, and
-  `loginDestination` decides where it leads.
+  `loginDestination` (`model/login-destination.ts`) decides where it
+  leads.
 - **The navigation shows its links only to a logged-in user**: logged
   out, they would all lead back to the login page, so the root layout shows
   the app's name, "Ludus Studii", instead, as it does during the first
