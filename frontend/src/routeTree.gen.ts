@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AccountIndexRouteImport } from './routes/account/index'
 import { Route as AccountLoginRouteImport } from './routes/account/login'
+import { Route as AccountRegisterRouteImport } from './routes/account/register'
 import { Route as AuthenticatedLibraryIndexRouteImport } from './routes/_authenticated/library/index'
 import { Route as AuthenticatedLibraryCardsIndexRouteImport } from './routes/_authenticated/library/cards/index'
 import { Route as AuthenticatedLibraryCardsNewRouteImport } from './routes/_authenticated/library/cards/new'
@@ -36,6 +37,11 @@ const AccountIndexRoute = AccountIndexRouteImport.update({
 const AccountLoginRoute = AccountLoginRouteImport.update({
   id: '/account/login',
   path: '/account/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountRegisterRoute = AccountRegisterRouteImport.update({
+  id: '/account/register',
+  path: '/account/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedLibraryIndexRoute =
@@ -72,6 +78,7 @@ const AuthenticatedLibraryCardsCardIdEditRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account/login': typeof AccountLoginRoute
+  '/account/register': typeof AccountRegisterRoute
   '/account/': typeof AccountIndexRoute
   '/library/': typeof AuthenticatedLibraryIndexRoute
   '/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account/login': typeof AccountLoginRoute
+  '/account/register': typeof AccountRegisterRoute
   '/account': typeof AccountIndexRoute
   '/library': typeof AuthenticatedLibraryIndexRoute
   '/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/account/login': typeof AccountLoginRoute
+  '/account/register': typeof AccountRegisterRoute
   '/account/': typeof AccountIndexRoute
   '/_authenticated/library/': typeof AuthenticatedLibraryIndexRoute
   '/_authenticated/library/cards/new': typeof AuthenticatedLibraryCardsNewRoute
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account/login'
+    | '/account/register'
     | '/account/'
     | '/library/'
     | '/library/cards/new'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account/login'
+    | '/account/register'
     | '/account'
     | '/library'
     | '/library/cards/new'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/account/login'
+    | '/account/register'
     | '/account/'
     | '/_authenticated/library/'
     | '/_authenticated/library/cards/new'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AccountLoginRoute: typeof AccountLoginRoute
+  AccountRegisterRoute: typeof AccountRegisterRoute
   AccountIndexRoute: typeof AccountIndexRoute
 }
 
@@ -170,6 +183,13 @@ declare module '@tanstack/react-router' {
       path: '/account/login'
       fullPath: '/account/login'
       preLoaderRoute: typeof AccountLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/register': {
+      id: '/account/register'
+      path: '/account/register'
+      fullPath: '/account/register'
+      preLoaderRoute: typeof AccountRegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/library/': {
@@ -236,6 +256,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AccountLoginRoute: AccountLoginRoute,
+  AccountRegisterRoute: AccountRegisterRoute,
   AccountIndexRoute: AccountIndexRoute,
 }
 export const routeTree = rootRouteImport

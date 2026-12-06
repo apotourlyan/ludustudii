@@ -1,0 +1,125 @@
+// Registering in the client app against the fake backend (ADR 0054):
+// where a registration leads, the links between the login and register
+// pages, a taken email, and the register page for a user who is already
+// logged in. The logged-out scenario has the sample user, with nobody
+// logged in.
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { interceptFetch } from "../support/fetch";
+import { SAMPLE_EMAIL } from "../support/login";
+
+const REGISTER = "/account/register?scenario=logged-out";
+const NEW_EMAIL = "new@example.com";
+const NEW_PASSWORD = "a long enough new password";
+
+// Fills in the register form on the page and submits it.
+async function registerThroughUi(
+  page: Page,
+  { email = NEW_EMAIL, password = NEW_PASSWORD }: { email?: string; password?: string } = {},
+): Promise<void> {
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Register" }).click();
+}
+
+test("registering a new email lands on the library, logged in as the new user", async ({
+  page,
+}) => {
+  await page.goto(REGISTER);
+
+  await registerThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+  await expect(page.getByRole("navigation").getByText(NEW_EMAIL, { exact: true })).toBeVisible();
+});
+
+// A card the page's fetch answers for, since the fake's cards get new IDs
+// on every load, and the test needs one before the page loads.
+const CARD = {
+  id: "019a0000-0000-7000-8000-0000000000cd",
+  title: "Redirect target",
+  description: "The card a registration returns to.",
+  created_at: "2026-12-01T09:00:00Z",
+  updated_at: "2026-12-01T09:00:00Z",
+};
+
+async function answerCard(page: Page): Promise<void> {
+  await interceptFetch(page);
+  await page.addInitScript((card) => {
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (method !== "GET" || url.pathname !== `/api/library/cards/${card.id}`) {
+        return undefined;
+      }
+      return Promise.resolve(Response.json(card));
+    });
+  }, CARD);
+}
+
+test("registering from the login page keeps its redirect, and lands on the card", async ({
+  page,
+}) => {
+  const cardPath = `/library/cards/${CARD.id}`;
+  await answerCard(page);
+  await page.goto(`/account/login?scenario=logged-out&redirect=${encodeURIComponent(cardPath)}`);
+
+  await page.getByRole("main").getByRole("link", { name: "Register" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/account/register" && url.searchParams.get("redirect") === cardPath,
+  );
+
+  await registerThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(CARD.title);
+  expect(new URL(page.url()).pathname).toBe(cardPath);
+});
+
+test("the register page links to the login page, keeping its redirect", async ({ page }) => {
+  await page.goto(`${REGISTER}&redirect=${encodeURIComponent("/library/cards/new")}`);
+
+  await page.getByRole("main").getByRole("link", { name: "Log in" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === "/account/login" &&
+      url.searchParams.get("redirect") === "/library/cards/new",
+  );
+});
+
+test("without a redirect, the links between the pages carry none", async ({ page }) => {
+  await page.goto("/account/login?scenario=logged-out");
+
+  await page.getByRole("main").getByRole("link", { name: "Register" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
+  const url = new URL(page.url());
+  expect(url.pathname).toBe("/account/register");
+  expect(url.searchParams.has("redirect")).toBe(false);
+});
+
+test("the sample user's email shows that it's taken on the email field, with the focus", async ({
+  page,
+}) => {
+  await page.goto(REGISTER);
+
+  await registerThroughUi(page, { email: SAMPLE_EMAIL });
+
+  const email = page.getByLabel("Email");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "An account with this email already exists" }),
+  ).toBeVisible();
+  await expect(email).toBeFocused();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  expect(new URL(page.url()).pathname).toBe("/account/register");
+});
+
+test("a user who is logged in is sent from the register page to the library", async ({ page }) => {
+  await page.goto("/account/register");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  expect(new URL(page.url()).pathname).toBe("/library/cards");
+});

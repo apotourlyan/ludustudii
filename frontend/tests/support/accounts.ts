@@ -7,6 +7,8 @@
 // session would log out every later test in the worker. A test that logs
 // in through the UI uses a freshAccount too, in a context without the
 // saved state (test.use({ storageState: { cookies: [], origins: [] } })).
+// A test that registers through the UI does so with a uniqueAccount,
+// which nobody has registered yet, in such a context too.
 //
 // Specs import test and expect from here, not from @playwright/test. The
 // fixtures name Playwright's `use` callback `provide`, which the React hooks
@@ -27,8 +29,9 @@ export interface Account {
 // A password registration accepts: from 15 to 128 code points.
 const PASSWORD = "correct horse battery staple";
 
-// An account no other test or run uses.
-function uniqueAccount(): Account {
+// An account no other test or run uses, not yet registered: for the
+// fixtures, and for a test that registers through the UI.
+export function uniqueAccount(): Account {
   return { email: `e2e-${randomUUID()}@example.com`, password: PASSWORD };
 }
 

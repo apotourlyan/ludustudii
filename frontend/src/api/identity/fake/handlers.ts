@@ -4,8 +4,8 @@
 // flows depend on; a test that needs any other response, such as a 429,
 // overrides a handler.
 //
-// Operations: GET /api/users/me, POST /api/sessions and DELETE
-// /api/sessions/current.
+// Operations: POST /api/users, GET /api/users/me, POST /api/sessions and
+// DELETE /api/sessions/current.
 
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -13,7 +13,9 @@ import { requestIdHeader, validationError, type FieldError } from "../../fake/ht
 import type { paths } from "../../schema.gen";
 import { identityStore, type IdentityStore } from "./store";
 
-// The longest password login accepts, in code points.
+// The limits the backend applies, in code points.
+const EMAIL_MAX_LENGTH = 254;
+const PASSWORD_MIN_LENGTH = 15;
 const PASSWORD_MAX_LENGTH = 128;
 
 // The handlers for the identity service at baseUrl
@@ -22,6 +24,28 @@ export function identityHandlers(baseUrl: string, store: IdentityStore = identit
   const http = createOpenApiHttp<paths>({ baseUrl });
 
   return [
+    http.post("/api/users", async ({ request, response }) => {
+      const headers = requestIdHeader();
+
+      const { email, password } = await request.json();
+      const errors = validateRegistration(email, password);
+      if (errors.length > 0) {
+        return response(400).json(validationError(errors), { headers });
+      }
+
+      const result = store.register(email, password);
+      switch (result.outcome) {
+        case "taken":
+          return response(400).json(validationError([{ field: "email", code: "taken" }]), {
+            headers,
+          });
+        case "registered":
+          return response(201).json(result.user, {
+            headers: { ...headers, Location: "/api/users/me" },
+          });
+      }
+    }),
+
     http.get("/api/users/me", ({ response }) => {
       const headers = requestIdHeader();
 
@@ -60,6 +84,11 @@ export function identityHandlers(baseUrl: string, store: IdentityStore = identit
   ];
 }
 
+// A value's length as the backend counts it: code points after NFC.
+function codePoints(value: string): number {
+  return [...value.normalize("NFC")].length;
+}
+
 // Both fields are checked, email first, so one response reports both.
 function validateLogin(email: string, password: string): FieldError[] {
   const errors: FieldError[] = [];
@@ -68,7 +97,34 @@ function validateLogin(email: string, password: string): FieldError[] {
   }
   if (password === "") {
     errors.push({ field: "password", code: "required" });
-  } else if ([...password.normalize("NFC")].length > PASSWORD_MAX_LENGTH) {
+  } else if (codePoints(password) > PASSWORD_MAX_LENGTH) {
+    errors.push({ field: "password", code: "max_length" });
+  }
+  return errors;
+}
+
+// A new account's fields, with the client's checks' rules
+// (modules/account/model/account-fields.ts): both are checked, email
+// first, with the first failure of each, so one response reports both.
+// The email's format is only an @ with something on each side, looser
+// than the backend's parser.
+function validateRegistration(email: string, password: string): FieldError[] {
+  const errors: FieldError[] = [];
+  const trimmed = email.normalize("NFC").trim();
+  if (trimmed === "") {
+    errors.push({ field: "email", code: "required" });
+  } else if (codePoints(trimmed) > EMAIL_MAX_LENGTH) {
+    errors.push({ field: "email", code: "max_length" });
+  } else if (!/^.+@.+$/su.test(trimmed)) {
+    errors.push({ field: "email", code: "invalid_format" });
+  }
+  if (password === "") {
+    errors.push({ field: "password", code: "required" });
+  } else if (/[\p{Cc}\uFFFD]/u.test(password)) {
+    errors.push({ field: "password", code: "invalid_characters" });
+  } else if (codePoints(password) < PASSWORD_MIN_LENGTH) {
+    errors.push({ field: "password", code: "min_length" });
+  } else if (codePoints(password) > PASSWORD_MAX_LENGTH) {
     errors.push({ field: "password", code: "max_length" });
   }
   return errors;

@@ -7,6 +7,7 @@ type Schemas = components["schemas"];
 // An account: its ID and canonical email.
 export type User = Schemas["User"];
 export type LogInRequest = Schemas["LoginRequest"];
+export type RegisterRequest = Schemas["RegisterRequest"];
 // The session a login created, with its user.
 export type LogInResponse = Schemas["Session"];
 
@@ -16,6 +17,12 @@ const client = createApiClient<paths>(apiBaseUrls.identity);
 // unauthenticated without one.
 export function getCurrentUser(signal?: AbortSignal): Promise<User> {
   return unwrap(client.GET("/api/users/me", { signal }));
+}
+
+// Creates an account and logs it in, which sets the session's cookie, and
+// returns the new user.
+export function register(body: RegisterRequest): Promise<User> {
+  return unwrap(client.POST("/api/users", { body }));
 }
 
 // Logs in, which sets the session's cookie, and returns the session with

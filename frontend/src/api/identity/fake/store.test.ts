@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./factories";
 import { IdentityStore } from "./store";
@@ -76,6 +76,71 @@ test("the user can log in again after logging out", () => {
 
   expect(store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD)).toMatchObject({ outcome: "logged_in" });
   expect(store.currentUser()).toMatchObject({ email: SAMPLE_EMAIL });
+});
+
+describe("a registration", () => {
+  const EMAIL = "new@example.com";
+  const PASSWORD = "a long enough new password";
+
+  test("adds the user and logs them in, returning the user", () => {
+    const result = store.register(EMAIL, PASSWORD);
+
+    expect(result).toEqual({
+      outcome: "registered",
+      user: { id: expect.any(String), email: EMAIL },
+    });
+    expect(store.currentUser()).toEqual({ id: expect.any(String), email: EMAIL });
+  });
+
+  test("stores the email in canonical form", () => {
+    const result = store.register("  New@Example.COM ", PASSWORD);
+
+    expect(result).toMatchObject({ user: { email: EMAIL } });
+    expect(store.currentUser()).toMatchObject({ email: EMAIL });
+  });
+
+  test("replaces whoever was logged in", () => {
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+    store.register(EMAIL, PASSWORD);
+
+    expect(store.currentUser()).toMatchObject({ email: EMAIL });
+  });
+
+  test.each([
+    ["as it is", SAMPLE_EMAIL],
+    ["in another case", "USER@Example.com"],
+    ["with spaces around it", `  ${SAMPLE_EMAIL} `],
+  ])(
+    "of an email with an account, %s, is taken, and leaves the current user alone",
+    (_name, email) => {
+      store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+      expect(store.register(email, PASSWORD)).toEqual({ outcome: "taken" });
+      expect(store.currentUser()).toMatchObject({ email: SAMPLE_EMAIL });
+      // The account keeps its password.
+      store.logOut();
+      expect(store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD)).toMatchObject({ outcome: "logged_in" });
+    },
+  );
+
+  test("of a taken email with nobody logged in leaves nobody logged in", () => {
+    expect(store.register(SAMPLE_EMAIL, PASSWORD)).toEqual({ outcome: "taken" });
+    expect(store.currentUser()).toBeUndefined();
+  });
+
+  test("lets the new user log out, and log in again with the password", () => {
+    store.register(EMAIL, PASSWORD);
+
+    store.logOut();
+
+    expect(store.currentUser()).toBeUndefined();
+    expect(store.logIn(EMAIL, PASSWORD)).toMatchObject({
+      outcome: "logged_in",
+      session: { user: { email: EMAIL } },
+    });
+    expect(store.currentUser()).toMatchObject({ email: EMAIL });
+  });
 });
 
 test("reset removes the users and logs out", () => {
