@@ -23,7 +23,11 @@ import { logIn, logOut, register, type User } from "./requests";
 // confirms the 401 with one request, which the next page's own read of
 // the current user joins. It isn't awaited: the logout is done once the
 // last user's data is gone, whatever the refetch answers.
-function replaceCurrentUser(queryClient: QueryClient, user: User | undefined) {
+//
+// The handler for a session that ends while the app is open
+// (src/app/session-end.ts) uses it too, without a user, as a logout does
+// (ADR 0054).
+export function replaceCurrentUser(queryClient: QueryClient, user: User | undefined) {
   const queryKey = identityQueries.currentUser().queryKey;
   const currentUserHash = hashKey(queryKey);
   queryClient.removeQueries({ predicate: (query) => query.queryHash !== currentUserHash });

@@ -1,4 +1,4 @@
-import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
+import { ApiError, isUnauthenticated, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
 type FieldCode = ApiFieldError["code"];
 
@@ -26,7 +26,9 @@ export interface PlacedFieldErrors<Field extends string> {
   // True when something stays that neither the fields nor the form-level
   // message show: the failure is neither a validation error nor one of
   // the form's own, or it has no field errors, or one names a field the
-  // form doesn't have or a code its wording doesn't know.
+  // form doesn't have or a code its wording doesn't know. Never for 401
+  // unauthenticated, a session that ended, which the session-end handler
+  // reports (ADR 0054).
   readonly leftover: boolean;
   // True for a validation error the form can't fully place: one without
   // field errors, or with some in `unplaced`. The API and the form disagree
@@ -65,6 +67,11 @@ export function placeFieldErrors<Field extends string>(
   if (!(error instanceof ApiError)) {
     return { ...nothing, leftover: true, unexpected: true };
   }
+  // A session that ended is the session-end handler's alone (ADR 0054):
+  // the form places nothing and leaves nothing over, so it shows no toast.
+  if (isUnauthenticated(error)) {
+    return { ...nothing, leftover: false, unexpected: false };
+  }
   const { failure } = error;
   if (failure.kind !== "http" || failure.code !== "validation_error") {
     const form = failure.kind === "http" && failure.code ? formErrors[failure.code] : undefined;
@@ -89,7 +96,8 @@ export function placeFieldErrors<Field extends string>(
 // What a form logs of a failed submit, as console.error's arguments (see
 // FormFailure's log): the error itself when it isn't an API failure, which
 // is a bug; a line naming the field errors the form can't place when the
-// API and the form disagree about the contract; and nothing otherwise.
+// API and the form disagree about the contract; and nothing otherwise,
+// such as for a session that ended, which isn't a bug.
 export function failureLog(
   error: unknown,
   { unexpected, mismatch, unplaced }: PlacedFieldErrors<string>,

@@ -2,14 +2,19 @@ import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { isUnauthenticated } from "@/api/http";
 import { errorMessage } from "@/shared/lib/error-message";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { FieldError } from "@/shared/ui/field";
 
+import { RoutePending } from "./route-pending";
+
 // The router's default error component, shown when a route's loader or a
 // suspense query in its component fails: a heading, the reason and a way
-// to try again (ADR 0041).
+// to try again (ADR 0041). A session that ended shows the pending page
+// instead: the session-end handler is already leading to the login page
+// (ADR 0054), and an error card would flash before it goes.
 export function RouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
   const queryErrorResetBoundary = useQueryErrorResetBoundary();
@@ -18,6 +23,10 @@ export function RouteError({ error }: ErrorComponentProps) {
   useEffect(() => {
     queryErrorResetBoundary.reset();
   }, [queryErrorResetBoundary]);
+
+  if (isUnauthenticated(error)) {
+    return <RoutePending />;
+  }
 
   const message = errorMessage(error, "load this page");
 

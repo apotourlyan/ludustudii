@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isUnauthenticated } from "@/api/http";
 import { useErrorToast } from "@/shared/lib/use-error-toast";
 
 export interface ConfirmDeleteButtonProps {
@@ -20,7 +21,8 @@ export interface ConfirmDeleteButtonProps {
 // The delete button's confirmation dialog and its delete: the dialog
 // closes when the delete settles, and can't be closed while it runs. A
 // failure is a toast, which outlives the dialog and the deleted thing's
-// row (ADR 0041); a success calls onDeleted. Returns what
+// row (ADR 0041), but for a session that ended, which the session-end
+// handler reports (ADR 0054); a success calls onDeleted. Returns what
 // ConfirmDeleteButtonView renders.
 export function useConfirmDeleteButton({
   title,
@@ -43,7 +45,11 @@ export function useConfirmDeleteButton({
     try {
       await onConfirm();
     } catch (error) {
-      deleteError.show(failureMessage(error));
+      // A session that ended is the session-end handler's alone, which
+      // leads to the login page (ADR 0054).
+      if (!isUnauthenticated(error)) {
+        deleteError.show(failureMessage(error));
+      }
       return;
     } finally {
       setDeleting(false);

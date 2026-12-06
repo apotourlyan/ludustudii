@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { renderHook } from "vitest-browser-react";
 
+import { ApiError } from "@/api/http";
 import { notifyError } from "@/shared/lib/notify";
 
 import { useConfirmDeleteButton } from "./confirm-delete-button.state";
@@ -65,6 +66,29 @@ test("a delete that fails closes the dialog and toasts its message, without onDe
   await confirm(button);
 
   expect(notifyError).toHaveBeenCalledExactlyOnceWith("Couldn't delete: Error: gone");
+  expect(button.onDeleted).not.toHaveBeenCalled();
+  expect(button.result.current.open).toBe(false);
+});
+
+// The session-end handler reports it, and leads to the login page (ADR
+// 0054).
+test("a delete that fails because the session ended closes the dialog without a toast", async () => {
+  const button = await renderDelete(() =>
+    Promise.reject(
+      new ApiError({
+        kind: "http",
+        status: 401,
+        code: "unauthenticated",
+        fieldErrors: [],
+        requestId: "req-1",
+        retryAfterSeconds: undefined,
+      }),
+    ),
+  );
+
+  await confirm(button);
+
+  expect(notifyError).not.toHaveBeenCalled();
   expect(button.onDeleted).not.toHaveBeenCalled();
   expect(button.result.current.open).toBe(false);
 });
