@@ -65,7 +65,8 @@ test("logging out from a card's page lands on the login page, with nothing more 
   expect(url.pathname).toBe("/account/login");
   expect(url.searchParams.has("redirect")).toBe(false);
   const navigation = page.getByRole("navigation");
-  await expect(navigation).toHaveText("Ludus Studii");
+  await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+  await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toHaveCount(0);
   await expect(navigation.getByRole("button", { name: "Log out" })).toHaveCount(0);
 
   const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);

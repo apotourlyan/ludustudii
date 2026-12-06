@@ -1,6 +1,6 @@
 import { CancelledError, type QueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "@/api/http";
+import { isUnauthenticated } from "@/api/http";
 import { identityQueries, type User } from "@/api/identity";
 
 // The logged-in user, or undefined when nobody is, for a route's
@@ -36,12 +36,7 @@ async function askForCurrentUser(queryClient: QueryClient): Promise<User | undef
   try {
     return await queryClient.query(identityQueries.currentUser());
   } catch (error) {
-    if (
-      error instanceof ApiError &&
-      error.failure.kind === "http" &&
-      error.failure.status === 401 &&
-      error.failure.code === "unauthenticated"
-    ) {
+    if (isUnauthenticated(error)) {
       return undefined;
     }
     throw error;

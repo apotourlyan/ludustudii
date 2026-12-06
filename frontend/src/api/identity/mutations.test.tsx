@@ -11,7 +11,7 @@ import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
 import { requestIdHeader } from "../fake/http";
-import { ApiError } from "../http";
+import { ApiError, isUnauthenticated } from "../http";
 import { lcardKeys } from "../lcards";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
@@ -148,17 +148,6 @@ async function renderLoggedIn() {
   rendered.queryClient.setQueryData(lcardKeys.lists(), [{ title: "The user's card" }]);
   rendered.queryClient.getMutationCache().build(rendered.queryClient, { mutationKey: ["lcards"] });
   return { ...rendered, seen };
-}
-
-// The current user query's error, as an observer reads it: the 401 that
-// means nobody is logged in.
-function isUnauthenticated(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.failure.kind === "http" &&
-    error.failure.status === 401 &&
-    error.failure.code === "unauthenticated"
-  );
 }
 
 test("a logout empties the cache, and leaves the current user a 401 with no data", async () => {

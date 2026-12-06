@@ -1,11 +1,12 @@
 // Registering in the client app against the fake backend (ADR 0054):
 // where a registration leads, the links between the login and register
-// pages, a taken email, and the register page for a user who is already
-// logged in. The logged-out scenario has the sample user, with nobody
+// pages, a taken email, the register page for a user who is already
+// logged in, and the navigation's ways in for a visitor who isn't. The logged-out scenario has the sample user, with nobody
 // logged in.
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { fastForwardUntil } from "../support/clock";
 import { interceptFetch } from "../support/fetch";
 import { SAMPLE_EMAIL } from "../support/login";
 
@@ -123,3 +124,89 @@ test("a user who is logged in is sent from the register page to the library", as
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   expect(new URL(page.url()).pathname).toBe("/library/cards");
 });
+
+test.describe("the navigation", () => {
+  test("logged out, offers to log in and to register, without a redirect, marking the current page", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/account/login?scenario=logged-out&redirect=${encodeURIComponent("/library/cards/new")}`,
+    );
+    const navigation = page.getByRole("navigation");
+    const logIn = navigation.getByRole("link", { name: "Log in" });
+    const register = navigation.getByRole("link", { name: "Register" });
+
+    await expect(navigation.getByText("Ludus Studii", { exact: true })).toBeVisible();
+    await expect(logIn).toHaveAttribute("href", "/account/login");
+    await expect(register).toHaveAttribute("href", "/account/register");
+    await expect(logIn).toHaveAttribute("aria-current", "page");
+    await expect(register).not.toHaveAttribute("aria-current");
+
+    await register.click();
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
+    await expect(register).toHaveAttribute("aria-current", "page");
+    await expect(logIn).not.toHaveAttribute("aria-current");
+  });
+
+  test("logged in, offers neither", async ({ page }) => {
+    await page.goto("/library/cards");
+    const navigation = page.getByRole("navigation");
+
+    await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toBeVisible();
+    await expect(navigation.getByRole("link", { name: "Log in" })).toHaveCount(0);
+    await expect(navigation.getByRole("link", { name: "Register" })).toHaveCount(0);
+  });
+
+  test("registering replaces the ways in with the new user's links", async ({ page }) => {
+    await page.goto(REGISTER);
+    const navigation = page.getByRole("navigation");
+    await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+
+    await registerThroughUi(page);
+
+    await expect(navigation.getByText(NEW_EMAIL, { exact: true })).toBeVisible();
+    await expect(navigation.getByRole("link", { name: "Log in" })).toHaveCount(0);
+    await expect(navigation.getByRole("link", { name: "Register" })).toHaveCount(0);
+  });
+
+  test("shows only the app's name while the first load asks who is logged in", async ({ page }) => {
+    await interceptFetch(page);
+    await page.addInitScript(() => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      window.releaseCurrentUser = resolve;
+      window.fetchInterceptors!.push(({ url, method, pass }) => {
+        if (method !== "GET" || url.pathname !== "/api/users/me") {
+          return undefined;
+        }
+        return promise.then(pass);
+      });
+    });
+    await page.goto(REGISTER);
+    const navigation = page.getByRole("navigation");
+    await expect(navigation).toHaveText("Ludus Studii");
+
+    await page.evaluate(() => window.releaseCurrentUser!());
+
+    await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+  });
+
+  test("shows only the app's name when the server fails", async ({ page }) => {
+    // The error page shows after the retries, about 3 seconds on the
+    // page's clock (failures.spec.ts).
+    await page.clock.install();
+    await page.goto("/account/register?scenario=failing");
+    await fastForwardUntil(page, () =>
+      expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 100 }),
+    );
+
+    await expect(page.getByRole("navigation")).toHaveText("Ludus Studii");
+  });
+});
+
+declare global {
+  interface Window {
+    // Lets the held current user request go on.
+    releaseCurrentUser?: () => void;
+  }
+}
