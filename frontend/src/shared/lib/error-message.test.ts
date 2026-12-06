@@ -55,6 +55,25 @@ describe("an HTTP failure", () => {
   );
 });
 
+// The session-end watcher reports it, by leading to the login page, so
+// no call site has anything to say (ADR 0041, 0054).
+describe("a session that ended", () => {
+  test("401 unauthenticated has no text, even when the module words a 401", () => {
+    const wording = vi.fn<FailureWording>(() => "The module's 401.");
+
+    expect(errorMessage(httpError(401, "unauthenticated"), ACTION, wording)).toBeUndefined();
+    expect(errorMessage(httpError(401, "unauthenticated"), ACTION)).toBeUndefined();
+    expect(wording).not.toHaveBeenCalled();
+  });
+
+  test("invalid_credentials, a 401 with another code, still gets wording", () => {
+    expect(errorMessage(httpError(401, "invalid_credentials"), ACTION)).toBe(GENERIC);
+    expect(
+      errorMessage(httpError(401, "invalid_credentials"), ACTION, () => "Wrong email or password."),
+    ).toBe("Wrong email or password.");
+  });
+});
+
 describe("too many requests", () => {
   test.each([
     [undefined, "Too many attempts. Try again later."],

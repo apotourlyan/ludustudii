@@ -1,4 +1,4 @@
-import { ApiError, type ApiFailure } from "@/api/http";
+import { ApiError, isUnauthenticated, type ApiFailure } from "@/api/http";
 
 // A module's wording for an HTTP failure of its own resources, such as a
 // missing card (ADR 0035), or undefined to leave it to errorMessage.
@@ -30,7 +30,22 @@ function plural(count: number, unit: string): string {
 // to", for example "save your edits". A module passes its own wording for
 // its own failures, which comes before the shared 429's, so a module can
 // still word a 429 of its own.
-export function errorMessage(error: unknown, action: string, wording?: FailureWording): string {
+//
+// A session that ended, 401 unauthenticated, has no text: it is the one
+// failure no call site reports (ADR 0041, 0054). The session-end watcher
+// reports it by leading to the login page, so there is nothing to say
+// where the failure happened. It is checked first, so no module's wording
+// can word it, and a call site that reports through this function, and
+// shows nothing for undefined, stays quiet about it without a check of
+// its own.
+export function errorMessage(
+  error: unknown,
+  action: string,
+  wording?: FailureWording,
+): string | undefined {
+  if (isUnauthenticated(error)) {
+    return undefined;
+  }
   if (error instanceof ApiError) {
     const { failure } = error;
     if (failure.kind === "network") {

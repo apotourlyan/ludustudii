@@ -169,29 +169,6 @@ describe("a failure that isn't a validation error", () => {
   });
 });
 
-// The session-end handler reports it, and leads to the login page (ADR
-// 0054), so the form shows nothing of it, not even a toast.
-describe("a session that ended (401 unauthenticated)", () => {
-  test("places nothing and leaves nothing over", () => {
-    expect(place(httpError(401, "unauthenticated"))).toEqual({
-      fields: {},
-      leftover: false,
-      mismatch: false,
-      unplaced: [],
-      unexpected: false,
-    });
-  });
-
-  test("isn't the form's own, even when the form names its code", () => {
-    const placed = placeFieldErrors(httpError(401, "unauthenticated"), FIELDS, wording, {
-      formErrors: { unauthenticated: WRONG_PAIR },
-    });
-
-    expect(placed.form).toBeUndefined();
-    expect(placed.leftover).toBe(false);
-  });
-});
-
 describe("an error that isn't an ApiError", () => {
   test.each([
     { why: "an Error", error: new Error("boom") },
