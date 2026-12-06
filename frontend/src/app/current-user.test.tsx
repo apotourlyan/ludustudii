@@ -1,7 +1,7 @@
 // What a route's check for the logged-in user sees, against the fake
 // backend (ADR 0043).
 
-import { QueryObserver } from "@tanstack/react-query";
+import { CancelledError, QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -62,31 +62,67 @@ test("rethrows any other failure", async () => {
 // The navigation observes the current user. In development, React mounts
 // its effects twice, so an observer can join the route's request and
 // leave while it runs, which cancels the request: the check asks again
-// rather than failing the route.
-test("asks again when an observer that joined its request leaves", async () => {
-  identityStore.seed([sampleUser()]);
-  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
-  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+// rather than failing the route, but only once.
+
+// Holds each request for the current user until the test releases it,
+// counting them, and lets the fake answer it then.
+function holdCurrentUserRequests(): { requests: () => number; release: () => void } {
   let requests = 0;
+  let held = Promise.withResolvers<void>();
   fakeBackend.use(
     http.get("/api/users/me", async () => {
       requests += 1;
-      if (requests === 1) {
-        await held;
-      }
+      await held.promise;
       return undefined;
     }),
   );
-  const queryClient = createQueryClient();
+  return {
+    requests: () => requests,
+    release: () => {
+      held.resolve();
+      held = Promise.withResolvers<void>();
+    },
+  };
+}
 
-  const user = currentUserOrNone(queryClient);
-  await expect.poll(() => requests).toBe(1);
+// An observer joins the running request and leaves, which cancels it.
+function joinAndLeave(queryClient: QueryClient): void {
   const unsubscribe = new QueryObserver(queryClient, identityQueries.currentUser()).subscribe(
     () => {},
   );
   unsubscribe();
+}
+
+test("asks again when an observer that joined its request leaves", async () => {
+  identityStore.seed([sampleUser()]);
+  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const { requests, release } = holdCurrentUserRequests();
+  const queryClient = createQueryClient();
+
+  const user = currentUserOrNone(queryClient);
+  await expect.poll(requests).toBe(1);
+  joinAndLeave(queryClient);
+  release();
+  await expect.poll(requests).toBe(2);
   release();
 
   await expect(user).resolves.toMatchObject({ email: SAMPLE_EMAIL });
-  expect(requests).toBe(2);
+  expect(requests()).toBe(2);
+});
+
+test("rethrows a second cancellation in a row", async () => {
+  identityStore.seed([sampleUser()]);
+  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const { requests, release } = holdCurrentUserRequests();
+  const queryClient = createQueryClient();
+
+  const user = currentUserOrNone(queryClient);
+  await expect.poll(requests).toBe(1);
+  joinAndLeave(queryClient);
+  await expect.poll(requests).toBe(2);
+  joinAndLeave(queryClient);
+  release();
+
+  await expect(user).rejects.toBeInstanceOf(CancelledError);
+  expect(requests()).toBe(2);
 });

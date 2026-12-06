@@ -6,7 +6,7 @@ import { LoginForm } from "../components/login-form";
 import { loginDestination } from "./login-page.search";
 
 // Logs in, then goes where the URL's redirect says, if it is in the app,
-// or to the library: a narrow, centered card with the form. Reads the
+// or home: a narrow, centered card with the form. Reads the
 // search params validateLoginPageSearch, in login-page.search.ts, checks.
 export function LoginPage() {
   const { redirect } = useSearch({ from: "/account/login" });

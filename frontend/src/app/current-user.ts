@@ -15,14 +15,27 @@ import { identityQueries, type User } from "@/api/identity";
 // takes its abort signal (ADR 0031), and the cancellation rejects here too.
 // That happens in development, where React mounts effects twice, whenever
 // the navigation renders during a slow first request. It says nothing
-// about the user, so the check asks again.
+// about the user, so the check asks again, once. The observer leaves
+// during the first request only, so a second cancellation in a row means
+// something else is wrong: it is rethrown, for the route's error page,
+// rather than hidden in a loop of asking again.
 export async function currentUserOrNone(queryClient: QueryClient): Promise<User | undefined> {
+  try {
+    return await askForCurrentUser(queryClient);
+  } catch (error) {
+    if (error instanceof CancelledError) {
+      return askForCurrentUser(queryClient);
+    }
+    throw error;
+  }
+}
+
+// One query for the current user: undefined on 401 unauthenticated, and
+// any other failure, a cancellation included, rethrown.
+async function askForCurrentUser(queryClient: QueryClient): Promise<User | undefined> {
   try {
     return await queryClient.query(identityQueries.currentUser());
   } catch (error) {
-    if (error instanceof CancelledError) {
-      return currentUserOrNone(queryClient);
-    }
     if (
       error instanceof ApiError &&
       error.failure.kind === "http" &&

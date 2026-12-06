@@ -135,3 +135,17 @@ test("a user who is logged in is sent from the login page to the library", async
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   expect(new URL(page.url()).pathname).toBe("/library/cards");
 });
+
+test("Back doesn't return a logged-in user to the login page they were sent on from", async ({
+  page,
+}) => {
+  await page.goto("/library/cards/new");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+  await page.goto("/account/login");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+
+  await page.goBack();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+  expect(new URL(page.url()).pathname).toBe("/library/cards/new");
+});

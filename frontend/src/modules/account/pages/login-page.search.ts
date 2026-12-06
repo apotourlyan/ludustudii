@@ -1,7 +1,8 @@
 import { safeRedirect } from "@/shared/lib/safe-redirect";
 
-// Where a login leads without a usable redirect.
-const DEFAULT_DESTINATION = "/library/cards";
+// Where a login leads without a usable redirect: home, which decides where
+// the app starts (ADR 0035).
+const HOME = "/";
 
 // The login page's search params: where to go after logging in, as the
 // link gave it. It stays a raw string here; loginDestination decides what
@@ -13,7 +14,8 @@ export function validateLoginPageSearch(search: Record<string, unknown>): { redi
 
 // Where a login leads, for the page after logging in and for the route
 // when the user is already logged in: the redirect's path, query string
-// and fragment when it is in the app, otherwise the library (ADR 0054).
+// and fragment when it is in the app (ADR 0054). Without a usable
+// redirect, a login leads home.
 export function loginDestination(redirect: string | undefined): string {
-  return safeRedirect(redirect, window.location.origin, DEFAULT_DESTINATION);
+  return safeRedirect(redirect, window.location.origin, HOME);
 }
