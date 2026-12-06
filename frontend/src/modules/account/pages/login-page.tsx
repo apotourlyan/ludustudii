@@ -3,11 +3,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader } from "@/shared/ui/card";
 
 import { LoginForm } from "../components/login-form";
-import { loginDestination } from "../model/login-destination";
+import { accountDestination } from "../model/account-destination";
 
 // Logs in, then goes where the URL's redirect says, if it is in the app,
-// or home: a narrow, centered card with the form. Reads the
-// search params validateLoginPageSearch, in login-page.search.ts, checks.
+// or home: a narrow, centered card with the form. Reads the search params
+// validateAccountPageSearch, in account-page.search.ts, checks.
 export function LoginPage() {
   const { redirect } = useSearch({ from: "/account/login" });
   const navigate = useNavigate();
@@ -17,7 +17,7 @@ export function LoginPage() {
   // voided: the form awaits onLoggedIn and stays in its logging-in state
   // until the next page has loaded.
   function handleLoggedIn() {
-    return navigate({ href: loginDestination(redirect), replace: true });
+    return navigate({ href: accountDestination(redirect), replace: true });
   }
 
   return (

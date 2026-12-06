@@ -9,7 +9,7 @@ import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import { accountErrorMessage } from "./account-error-message";
 import { ACCOUNT_FIELD_LABELS, accountFieldMessage } from "./account-field-message";
-import { LOGIN_FIELDS, type LoginField } from "./account-fields";
+import { ACCOUNT_FIELDS, type AccountField } from "./account-fields";
 
 type FieldCode = ApiFieldError["code"];
 
@@ -26,7 +26,7 @@ export interface LoginFieldDisplay {
 // its own check's and the API's. The form library lists a field's errors
 // with undefined for a validator that found none.
 export function loginFieldDisplay(
-  field: LoginField,
+  field: AccountField,
   codes: readonly (FieldCode | undefined)[],
 ): LoginFieldDisplay {
   return {
@@ -49,17 +49,17 @@ export const LOGIN_FORM_ERRORS = {
     focus: "password",
     select: true,
   },
-} satisfies FormErrors<LoginField>;
+} satisfies FormErrors<AccountField>;
 
 // What the form does with a failed login; useFormFailure applies it.
-export type LoginFailure = FormFailure<LoginField>;
+export type LoginFailure = FormFailure<AccountField>;
 
 // Field errors go on their fields, a wrong pair is the form-level error,
 // and the rest is a toast: too many attempts, with when to try again, or
 // the shared wording for the network and server errors. A bug or a
 // contract mismatch is logged.
 export function loginFailure(error: unknown): LoginFailure {
-  const placed = placeFieldErrors(error, LOGIN_FIELDS, accountFieldMessage, {
+  const placed = placeFieldErrors(error, ACCOUNT_FIELDS, accountFieldMessage, {
     formErrors: LOGIN_FORM_ERRORS,
   });
   return {

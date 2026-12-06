@@ -5,9 +5,10 @@
 
 import type { ApiFieldError } from "@/api/http";
 
-// The login form's fields, in the form's order.
-export const LOGIN_FIELDS = ["email", "password"] as const;
-export type LoginField = (typeof LOGIN_FIELDS)[number];
+// The account forms' fields, in each form's order: login and registration
+// both ask for the email, then the password.
+export const ACCOUNT_FIELDS = ["email", "password"] as const;
+export type AccountField = (typeof ACCOUNT_FIELDS)[number];
 
 // The codes the module's own checks can return.
 export type AccountFieldCode = Extract<ApiFieldError["code"], "required" | "max_length">;
@@ -18,7 +19,7 @@ export type AccountFieldCode = Extract<ApiFieldError["code"], "required" | "max_
 export const ACCOUNT_LIMITS = {
   email: 254,
   password: 128,
-} as const satisfies Record<LoginField, number>;
+} as const satisfies Record<AccountField, number>;
 
 // An email is required: anything but whitespace. The server compares it
 // in canonical form, so it's sent as typed.
