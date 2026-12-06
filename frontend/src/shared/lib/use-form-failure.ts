@@ -49,10 +49,11 @@ export interface FailureForm<Field extends string> {
 // the focus moves to the first invalid field, or, when no field shows an
 // error, to the field the form-level error names, with its text selected
 // when the error says so. The message itself is never focused: it is
-// announced as an alert wherever the focus is. clear closes the toast and the form-level message, as when the user
-// submits again. focusFirstInvalid moves the focus to the first field, in
-// `fields`' order, that shows an error, whoever found it, as after the
-// form's own checks stop a submit (ADR 0038).
+// announced as an alert wherever the focus is. clear closes the toast and
+// the form-level message, as when the user submits again.
+// focusFirstInvalid moves the focus to the first field, in `fields`'
+// order, that shows an error, whoever found it, as after the form's own
+// checks stop a submit (ADR 0038).
 //
 // clearFormError drops the form-level message when a field changes (ADR
 // 0053): the form passes it as its form-level change listener

@@ -54,7 +54,7 @@ export const LOGIN_FORM_ERRORS = {
 // What the form does with a failed login; useFormFailure applies it.
 export type LoginFailure = FormFailure<LoginField>;
 
-// Field errors go on their fields, a wrong pair is the form-level message,
+// Field errors go on their fields, a wrong pair is the form-level error,
 // and the rest is a toast: too many attempts, with when to try again, or
 // the shared wording for the network and server errors. A bug or a
 // contract mismatch is logged.
