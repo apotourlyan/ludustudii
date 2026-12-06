@@ -658,7 +658,10 @@ frontend/
   which comes first, so a module can word a 429 of its own too. An action
   with no failure code of its own to word, such as logging in, registering
   or logging out, calls `errorMessage` with its name alone, and gets a
-  wording file once it has such a code.
+  wording file once it has such a code. A session that ended, `401
+  unauthenticated`, gets no text at all, `undefined`, ahead of any
+  module's wording: the session-end watcher reports it
+  ([Logging in and out](#logging-in-and-out)).
 
 #### The library
 
@@ -872,10 +875,13 @@ session's absolute end comes later.
     title larger than the form's labels and its text in the card's
     color. The focus still goes to Email, and the "Register" link keeps
     the `redirect` but not the `reason`.
-  - **No call site reports it** ([Feedback](#feedback)).
-    `placeFieldErrors` (`src/shared/lib/field-errors.ts`) places nothing
-    of it and leaves nothing over, so a form shows no toast and logs
-    nothing; `useConfirmDeleteButton` shows no toast; and `RouteError`
+  - **No call site reports it** ([Feedback](#feedback)), and none
+    checks for it: `errorMessage` (`src/shared/lib/error-message.ts`)
+    has nothing to say for it, `undefined`, before any module's wording,
+    and every call site reports through it. A form's notice is then
+    `undefined`, so it shows no toast, and logs nothing, since the 401
+    is no bug; `useErrorToast().show(undefined)` opens no toast, and
+    closes the action's last one, which is stale; and `RouteError`
     renders `RoutePending`, since the app is already on its way to the
     login page.
 - **`_authenticated` wraps every page that needs a user**: the pathless
