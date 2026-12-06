@@ -19,10 +19,10 @@ export interface ConfirmDeleteButtonProps {
   onDeleted?: () => void;
 }
 
-// The delete button's confirmation dialog and its delete: the dialog
-// closes when the delete settles, and can't be closed while it runs. A
-// failure is a toast, which outlives the dialog and the deleted thing's
-// row (ADR 0041); a success calls onDeleted. Returns what
+// The delete button's confirmation dialog and its delete: the dialog closes
+// when the delete settles, and can't be closed while it runs. A failure is
+// a toast, which outlives the dialog and the deleted thing's row
+// (ADR 0041); a success calls onDeleted. Returns what
 // ConfirmDeleteButtonView renders.
 export function useConfirmDeleteButton({
   title,
