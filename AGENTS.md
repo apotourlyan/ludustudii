@@ -62,10 +62,14 @@ reader can follow in order, one feature at a time.
 - **Subjects use the pull request title format**: `type: summary`, with a
   type from "Git workflow" and the same rules, such as a lowercase start and
   no trailing period. The body, when there is one, says why.
-- **Every commit passes `make check`.** Verify it once, before pushing, with
+- **Every commit passes `make check`.** Verify each commit once, before
+  pushing it. For the first push, run
   `git rebase -x 'make check' origin/main`, which runs `make check` on every
-  commit. Don't also run `make check` after each commit while working; use
-  focused tests for that (see "Definition of done").
+  commit of the branch. For later pushes, such as review fixes, run it from
+  the pushed branch instead (`git rebase -x 'make check' origin/<branch>`),
+  so only the new commits are checked; the pushed ones were checked before
+  and haven't changed. Don't also run `make check` after each commit while
+  working; use focused tests for that (see "Definition of done").
 - **No fixup commits before review.** Fold a fix into the commit it belongs
   to while the branch is still yours. Once the pull request is open, fixes
   requested in review go on as new commits (see "Git workflow").
