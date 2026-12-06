@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useLogOut } from "@/api/identity";
 import { useErrorToast } from "@/shared/lib/use-error-toast";
 
@@ -17,7 +15,6 @@ export interface LogOutButtonProps {
 // logged in (ADR 0041). Returns what LogOutButtonView renders.
 export function useLogOutButton({ onLoggedOut }: LogOutButtonProps) {
   const logOut = useLogOut();
-  const [loggingOut, setLoggingOut] = useState(false);
   // The toast of the last failed logout, if any (ADR 0041).
   const logOutError = useErrorToast();
 
@@ -27,21 +24,18 @@ export function useLogOutButton({ onLoggedOut }: LogOutButtonProps) {
   async function logOutAndLeave() {
     // Trying again replaces what the last attempt reported.
     logOutError.clear();
-    setLoggingOut(true);
     try {
       await logOut.mutateAsync();
     } catch (error) {
       logOutError.show(accountErrorMessage(error, "log out"));
       return;
-    } finally {
-      setLoggingOut(false);
     }
     await onLoggedOut();
   }
 
   return {
-    label: loggingOut ? "Logging out…" : "Log out",
-    disabled: loggingOut,
+    label: logOut.isPending ? "Logging out…" : "Log out",
+    disabled: logOut.isPending,
     onClick: () => void logOutAndLeave(),
   };
 }
