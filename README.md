@@ -732,11 +732,13 @@ page's own `<h1>` stays its only one.
 
 | URL | Page | Shows |
 | --- | --- | --- |
-| `/account/login?redirect=<url>` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home |
+| `/account/login?redirect=<url>&reason=session-ended` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home. With `reason=session-ended`, a notice above the form says the session ended |
 | `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering, which logs the new user in, the page `redirect` names, if it is in the app, or home |
 
 The login page is a narrow column (`max-w-sm`), centered, holding one card:
-its header has the page's `<h1>`, "Log in", and its content the form. The
+its header has the page's `<h1>`, "Log in", and its content the form,
+below the notice that the session ended when there is one
+([Logging in and out](#logging-in-and-out)). The
 form is a plain stack: Email, which has the focus when the page opens,
 then Password, each with its label above it and its error below it, then
 the form-level message, if any, and a full-width "Log in" button, which
@@ -802,9 +804,9 @@ wrong while trying to register."
 #### Logging in and out
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
-client app knows who is logged in and which pages need a user. A
-session that ends while the app is open, and the alert before a
-session's absolute end, come later.
+client app knows who is logged in and which pages need a user, and what
+happens when a session ends while the app is open. The alert before a
+session's absolute end comes later.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
@@ -838,6 +840,41 @@ session's absolute end, come later.
   navigation, which still observes it, so the login route's check joins
   that one request. The reset runs before the button calls back, so the
   login route finds nobody logged in.
+- **A session that ends** while the app is open, at its idle or absolute
+  timeout or on a logout in another tab, surfaces as the next request's
+  `401 unauthenticated`. One watcher reacts to it:
+  - **What counts**: `watchForSessionEnd` (`src/app/session-end.ts`),
+    which `App` starts in an effect, subscribes to the query cache's and
+    the mutation cache's events, rather than setting `onError` on them,
+    so the query client stays as `createQueryClient` builds it. A failed
+    query or mutation counts when its error is that 401
+    (`isUnauthenticated`; login's `invalid_credentials` is the form's
+    own), it isn't the current user query's own failure, and the current
+    user query has a user. The current user query's 401 means nobody is
+    logged in, which the routes and the navigation handle, and a user in
+    the cache is what tells a session that ended from one that never
+    was.
+  - **The reset, then the navigation**: the watcher resets the cache
+    with `replaceCurrentUser(queryClient, undefined)`, as a logout does,
+    so the login route's check finds nobody logged in. The 401s that
+    follow, from several requests failing together, find no user, so it
+    acts once. Then it navigates to `/account/login`, replacing the page
+    in the history, with `reason=session-ended` and the router's
+    `latestLocation` as `redirect`: where a navigation under way is
+    going, such as the page whose loader found the 401, and otherwise
+    where the user is. After logging in, the user is back there.
+  - **The notice**: the login page shows an alert above the form, "Your
+    session ended" and "Log in again to continue where you left off.",
+    in the default variant, since it isn't the user's error, with its
+    title larger than the form's labels and its text in the card's
+    color. The focus still goes to Email, and the "Register" link keeps
+    the `redirect` but not the `reason`.
+  - **No call site reports it** ([Feedback](#feedback)).
+    `placeFieldErrors` (`src/shared/lib/field-errors.ts`) places nothing
+    of it and leaves nothing over, so a form shows no toast and logs
+    nothing; `useConfirmDeleteButton` shows no toast; and `RouteError`
+    renders `RoutePending`, since the app is already on its way to the
+    login page.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
@@ -1024,7 +1061,10 @@ decides how the client app reports outcomes and waits.
 - **A failure that isn't about a field is a toast**: a save no field can
   show, a delete, a network failure. A rule about the whole form, such as
   a wrong email and password pair, is shown in the form instead
-  ([Forms](#forms)). The call site words it with its
+  ([Forms](#forms)). A session that ended is the exception: no call site
+  reports its `401 unauthenticated`, and the session-end watcher alone
+  leads to the login page, which says so
+  ([Logging in and out](#logging-in-and-out)). The call site words it with its
   module's wording and calls `notifyError(message)` from
   `src/shared/lib/notify.ts`; the API layer reports nothing. An error toast
   stays until dismissed (its Dismiss button, or F6, Tab and Escape) or
