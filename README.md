@@ -842,11 +842,14 @@ session's absolute end comes later.
   login route finds nobody logged in.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces as the next request's
-  `401 unauthenticated`. One watcher reacts to it:
-  - **What counts**: `watchForSessionEnd` (`src/app/session-end.ts`),
-    which `App` starts in an effect, subscribes to the query cache's and
-    the mutation cache's events, rather than setting `onError` on them,
-    so the query client stays as `createQueryClient` builds it. A failed
+  `401 unauthenticated`. One hook reacts to it:
+  - **What counts**: `useWatchForSessionEnd`
+    (`src/app/use-watch-for-session-end.ts`), which the root layout runs,
+    as the one component inside both the router and the query client
+    that stays mounted for the whole app. In an effect, it subscribes to
+    the query cache's and the mutation cache's events, rather than
+    setting `onError` on them, so the query client stays as
+    `createQueryClient` builds it, and unsubscribes on cleanup. A failed
     query or mutation counts when its error is that 401
     (`isUnauthenticated`; login's `invalid_credentials` is the form's
     own), it isn't the current user query's own failure, and the current
@@ -854,7 +857,7 @@ session's absolute end comes later.
     logged in, which the routes and the navigation handle, and a user in
     the cache is what tells a session that ended from one that never
     was.
-  - **The reset, then the navigation**: the watcher resets the cache
+  - **The reset, then the navigation**: the hook resets the cache
     with `replaceCurrentUser(queryClient, undefined)`, as a logout does,
     so the login route's check finds nobody logged in. The 401s that
     follow, from several requests failing together, find no user, so it
@@ -1062,7 +1065,7 @@ decides how the client app reports outcomes and waits.
   show, a delete, a network failure. A rule about the whole form, such as
   a wrong email and password pair, is shown in the form instead
   ([Forms](#forms)). A session that ended is the exception: no call site
-  reports its `401 unauthenticated`, and the session-end watcher alone
+  reports its `401 unauthenticated`, and the session-end hook alone
   leads to the login page, which says so
   ([Logging in and out](#logging-in-and-out)). The call site words it with its
   module's wording and calls `notifyError(message)` from
