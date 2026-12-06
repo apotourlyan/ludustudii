@@ -841,7 +841,14 @@ session's absolute end, come later.
   visitor was going to, its query string and fragment included, as
   `redirect`. Any other failure goes to the route's error page. The login
   and register routes use the same check the other way round: a
-  logged-in visitor is sent on to where its `redirect` leads.
+  logged-in visitor is sent on to where its `redirect` leads. They skip
+  it on a preload, when the visitor hovers a link to them: the check is
+  for the visit, and while logged out each check asks the server, since
+  a 401 isn't cached. The router doesn't follow a redirect thrown during
+  a preload, and runs `beforeLoad` again on the visit. `_authenticated`
+  keeps its check on a preload, which stops the pages' loaders from
+  running for a visitor nobody is logged in as, and reads the cache for
+  a logged-in user.
 - **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
   in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
   URL parser against the app's origin and returns its path, query string
@@ -859,16 +866,25 @@ session's absolute end, come later.
   - `401 unauthenticated`: the app's name, "Ludus Studii", and on its
     right "Log in" and "Register", without a `redirect`, the current
     page's link marked (`aria-current="page"`); the library's links
-    would all lead back to the login page;
+    would all lead back to the login page. A 401 caches nothing, so
+    each later check, such as a route's, leaves the query without an
+    answer while it asks again; the ways in stay until a check answers
+    otherwise, rather than disappearing for its length;
   - anything else: the app's name alone. That is the first load, while
     it asks who is logged in, so the ways in don't flash for a logged-in
     user, the moment a logout succeeds, until the server confirms the
-    401, and a failing server.
+    401, and a failing server. A user is never kept through a check:
+    after a logout, the last answer was a user, so there are no ways in
+    to keep.
 
-  `isUnauthenticated` (`src/api/http.ts`) tells that 401 apart, for the
-  navigation and for `currentUserOrNone`. The navigation reads the
-  current user with `useQuery`, the one exception to the API layer's
-  `useSuspenseQuery` rule, since a 401 must not throw to the error page.
+  `useLoggedOut` (`src/app/use-logged-out.ts`) decides whether the ways
+  in show: the query's answer when it has one, and while it asks, the
+  last answer it had, kept in state set during render, since an effect
+  would render a frame without them. `isUnauthenticated`
+  (`src/api/http.ts`) tells that 401 apart, for the navigation and for
+  `currentUserOrNone`. The navigation reads the current user with
+  `useQuery`, the one exception to the API layer's `useSuspenseQuery`
+  rule, since a 401 must not throw to the error page.
 
 #### Pages, components and widgets
 
