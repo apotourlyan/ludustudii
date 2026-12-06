@@ -9,7 +9,7 @@ import { accountDestination } from "../model/account-destination";
 // or home: a narrow, centered card with the form, and a link to register
 // instead, which keeps the redirect, so a visitor sent to log in from a
 // page can register and still land there. Reads the search params
-// validateAccountPageSearch, in account-page.search.ts, checks.
+// validateLoginPageSearch, in login-page.search.ts, checks.
 export function LoginPage() {
   const { redirect } = useSearch({ from: "/account/login" });
   const navigate = useNavigate();
