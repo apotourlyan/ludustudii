@@ -1,5 +1,6 @@
 ##@ Miscellaneous
-# The repository's own checks: pull request titles and the shell scripts.
+# The repository's own checks: pull request titles, the shell scripts and the
+# width of prose and comments.
 
 .PHONY: pr-title-check pr-title-check-test
 
@@ -34,3 +35,16 @@ pr-title-check-test:
 scripts-lint:
 	@git ls-files -s -- '*.sh' | awk '$$1 != "100755" { mode = $$1; sub(/^[^\t]*\t/, ""); print "scripts-lint: " $$0 " is " mode " in git, needs 100755 (git update-index --chmod=+x " $$0 ")"; bad = 1 } END { exit bad }'
 	shellcheck=$$($(GO_TOOL) -n shellcheck) && "$$shellcheck" scripts/*.sh
+
+.PHONY: line-width-check line-width-check-test
+
+## line-width-check: Fails if a Markdown line or a code comment runs past 80 columns
+# Formatters lay out code, but none rewraps prose or comments. The rules are
+# in frontend/tools/line-width-check.ts, which needs Node only: it has no
+# dependencies, so it runs without make fe-deps.
+line-width-check:
+	@FRONTEND_TOOLS_DIR='$(FRONTEND_TOOLS_DIR)' scripts/line-width-check.sh
+
+## line-width-check-test: Runs the line width check's tests
+line-width-check-test:
+	node --test $(FRONTEND_TOOLS_DIR)/line-width-check.test.ts
