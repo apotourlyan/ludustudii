@@ -32,7 +32,7 @@ await test("the limit", async (t) => {
   });
 
   await t.test("files that are neither Markdown nor code aren't checked", () => {
-    assert.deepEqual(flagged("a.yml", [`# ${words(90)}`]), []);
+    assert.deepEqual(flagged("a.json", [`{ "a": "${words(90)}" }`]), []);
   });
 });
 
@@ -149,6 +149,95 @@ await test("code comments", async (t) => {
   });
 });
 
+await test("comments in CSS, SQL, YAML, shell and Make files", async (t) => {
+  await t.test("a CSS comment on one line or over several is checked", () => {
+    assert.deepEqual(
+      flagged("a.css", [
+        `/* ${words(90)} */`,
+        `/* ${words(70)}`,
+        ` * ${words(90)}`,
+        `   ${words(90)} */`,
+        `.a { grid-template-columns: ${words(90)}; }`,
+      ]),
+      [1, 3, 4],
+    );
+  });
+
+  await t.test("a # comment in YAML, shell and Make files is checked", () => {
+    for (const path of ["a.yml", "a.yaml", "a.sh", "a.mk", "Makefile", "make/Makefile"]) {
+      assert.deepEqual(flagged(path, [`  # ${words(90)}`]), [1], path);
+    }
+  });
+
+  await t.test("a -- comment in SQL is checked", () => {
+    assert.deepEqual(flagged("a.sql", [`-- ${words(90)}`, `  -- ${words(90)}`]), [1, 2]);
+  });
+
+  await t.test("a code line in each isn't checked", () => {
+    const code: [string, string][] = [
+      ["a.css", `.a { content: "${words(90)}"; }`],
+      ["a.yml", `key: ${words(90)}`],
+      ["a.sh", `echo "${words(90)}" # ${words(10)}`],
+      ["a.mk", `\t@echo '${words(90)}'`],
+      ["Makefile", `VAR := ${words(90)}`],
+      ["a.sql", `SELECT '${words(90)}' -- ${words(10)}`],
+    ];
+    for (const [path, line] of code) {
+      assert.deepEqual(flagged(path, [line]), [], path);
+    }
+  });
+
+  await t.test("a shebang on the first line passes", () => {
+    assert.deepEqual(flagged("a.sh", [`#!/usr/bin/env ${words(90)}`, `#!${words(90)}`]), [2]);
+  });
+
+  await t.test("a ## help line passes in a Make file, not in a shell script", () => {
+    const help = [`## target: ${words(90)}`, `## ---- ${words(90)}`, `##@ ${words(90)}`];
+    assert.deepEqual(flagged("a.mk", help), []);
+    assert.deepEqual(flagged("Makefile", help), []);
+    assert.deepEqual(flagged("a.sh", help), [1, 2, 3]);
+  });
+
+  await t.test("a long token alone after # or -- passes", () => {
+    assert.deepEqual(flagged("a.sh", [`# ${longUrl}`, `# See ${longUrl}`]), [2]);
+    assert.deepEqual(flagged("a.sql", [`-- ${longUrl}`]), []);
+  });
+});
+
+await test("the API spec", async (t) => {
+  const spec = "backend/apispec/paths/a.yml";
+
+  await t.test("every line is checked", () => {
+    assert.deepEqual(
+      flagged(spec, [
+        `      description: ${words(90)}`,
+        "      description: |",
+        `        ${words(90)}`,
+        `  # ${words(90)}`,
+      ]),
+      [1, 3, 4],
+    );
+  });
+
+  await t.test("a long $ref or example alone passes", () => {
+    assert.deepEqual(
+      flagged(spec, [
+        `        $ref: "../components/schemas/${"a".repeat(90)}.yml#/Card"`,
+        `  "$ref": ${longUrl}`,
+        `      example: ${longUrl}`,
+        `        - example: '${"a".repeat(90)}'`,
+        `        - ${longUrl}`,
+      ]),
+      [],
+    );
+  });
+
+  await t.test("YAML outside the spec checks only comments", () => {
+    assert.deepEqual(flagged("a.yml", [`      description: ${words(90)}`]), []);
+    assert.deepEqual(flagged("backend/apispec/a.json", [`"${words(90)}"`]), []);
+  });
+});
+
 await test("directives", async (t) => {
   await t.test("each kind passes", () => {
     assert.deepEqual(
@@ -168,6 +257,8 @@ await test("directives", async (t) => {
       ]),
       [],
     );
+    assert.deepEqual(flagged("a.sh", [`# shellcheck disable=SC2086 # ${words(90)}`]), []);
+    assert.deepEqual(flagged("a.yml", [`# yaml-language-server: $schema=${words(90)}`]), []);
   });
 });
 
