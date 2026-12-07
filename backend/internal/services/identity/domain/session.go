@@ -53,11 +53,18 @@ func NewSessionPolicy(idle, absolute time.Duration) (SessionPolicy, error) {
 	return SessionPolicy{idleTimeout: idle, absoluteTimeout: absolute}, nil
 }
 
+// EndsAt returns when a session created at createdAt ends however it is
+// used: the absolute timeout after its creation. Unlike ExpiresAt, it never
+// moves, so using the app can't push it back.
+func (p SessionPolicy) EndsAt(createdAt time.Time) time.Time {
+	return createdAt.Add(p.absoluteTimeout)
+}
+
 // ExpiresAt returns when a session created at createdAt and last used at
-// lastSeenAt expires: the earlier of its idle and absolute limits.
+// lastSeenAt expires: the earlier of its idle limit and its end (EndsAt).
 func (p SessionPolicy) ExpiresAt(createdAt, lastSeenAt time.Time) time.Time {
 	idle := lastSeenAt.Add(p.idleTimeout)
-	absolute := createdAt.Add(p.absoluteTimeout)
+	absolute := p.EndsAt(createdAt)
 	if idle.Before(absolute) {
 		return idle
 	}

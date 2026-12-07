@@ -419,6 +419,14 @@ export interface components {
         Session: {
             /**
              * Format: date-time
+             * @description When the session ends however it is used, as an RFC 3339 timestamp in
+             *     UTC: the absolute timeout after its creation. Unlike `expires_at`, it
+             *     never moves.
+             * @example 2026-12-28T09:30:00.123456Z
+             */
+            readonly ends_at: string;
+            /**
+             * Format: date-time
              * @description When the session expires unless it is used, as an RFC 3339 timestamp in
              *     UTC: the idle timeout after its last use, and no later than the
              *     absolute timeout after its creation.

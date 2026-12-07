@@ -926,6 +926,13 @@
       "Session": {
         "additionalProperties": false,
         "properties": {
+          "ends_at": {
+            "description": "When the session ends however it is used, as an RFC 3339 timestamp in\nUTC: the absolute timeout after its creation. Unlike `expires_at`, it\nnever moves.\n",
+            "example": "2026-12-28T09:30:00.123456Z",
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          },
           "expires_at": {
             "description": "When the session expires unless it is used, as an RFC 3339 timestamp in\nUTC: the idle timeout after its last use, and no later than the\nabsolute timeout after its creation.\n",
             "example": "2026-12-05T09:30:00.123456Z",
@@ -943,6 +950,7 @@
         "required": [
           "id",
           "expires_at",
+          "ends_at",
           "user"
         ],
         "type": "object"

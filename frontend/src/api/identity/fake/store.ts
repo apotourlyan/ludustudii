@@ -24,6 +24,10 @@ export type LogInResult =
 // How long a session lasts unused: the backend's default idle timeout.
 const SESSION_IDLE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
 
+// How long a session lasts however it is used: the backend's default
+// absolute timeout.
+const SESSION_ABSOLUTE_TIMEOUT_MS = 30 * 24 * 60 * 60 * 1000;
+
 // An email as the backend compares it: NFC, trimmed and lowercased.
 export function canonicalEmail(email: string): string {
   return email.normalize("NFC").trim().toLowerCase();
@@ -75,11 +79,17 @@ export class IdentityStore {
       return { outcome: "invalid_credentials" };
     }
     this.#currentUserId = user.id;
+    // A session ends the absolute timeout after its creation, and expires
+    // the idle timeout after its last use, but no later than its end, as
+    // the backend's does.
+    const now = Date.now();
+    const endsAt = now + SESSION_ABSOLUTE_TIMEOUT_MS;
     return {
       outcome: "logged_in",
       session: {
         id: uuidv7(),
-        expires_at: new Date(Date.now() + SESSION_IDLE_TIMEOUT_MS).toISOString(),
+        expires_at: new Date(Math.min(now + SESSION_IDLE_TIMEOUT_MS, endsAt)).toISOString(),
+        ends_at: new Date(endsAt).toISOString(),
         user: toUser(user),
       },
     };

@@ -308,6 +308,7 @@ func TestLogin(t *testing.T) {
 	var s struct {
 		ID        string    `json:"id"`
 		ExpiresAt time.Time `json:"expires_at"`
+		EndsAt    time.Time `json:"ends_at"`
 		User      struct{ ID, Email string }
 	}
 	if err := json.Unmarshal(resp.Body, &s); err != nil {
@@ -318,6 +319,9 @@ func TestLogin(t *testing.T) {
 	}
 	if want := before.Add(7 * 24 * time.Hour); s.ExpiresAt.Before(want.Add(-time.Minute)) || s.ExpiresAt.After(want.Add(time.Minute)) {
 		t.Errorf("expires_at: got %v, want about %v", s.ExpiresAt, want)
+	}
+	if want := before.Add(30 * 24 * time.Hour); s.EndsAt.Before(want.Add(-time.Minute)) || s.EndsAt.After(want.Add(time.Minute)) {
+		t.Errorf("ends_at: got %v, want about %v", s.EndsAt, want)
 	}
 
 	// The cookie's token is stored only as its hash, for the user, with the
