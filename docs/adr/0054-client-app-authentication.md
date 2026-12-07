@@ -1,6 +1,6 @@
 # 0054. Client app authentication
 
-- Status: Accepted
+- Status: Accepted, path renamed 2026-12-07 (GET /api/users/me is now GET /api/users/current, to match /api/sessions/current)
 - Date: 2026-12-05
 - Tags: front-end, security, ux
 
@@ -9,7 +9,7 @@
 The backend authenticates with an HttpOnly session cookie
 ([0047](0047-cookie-sessions-and-cross-site-request-protection.md)). It
 registers, logs in, logs out and reads the current user
-(`GET /api/users/me`), and it answers `401 unauthenticated` on a route that
+(`GET /api/users/current`), and it answers `401 unauthenticated` on a route that
 needs a session when the request has none. The client app knows nothing of
 users yet. The learning cards are about to require a session, once they
 have owners.
@@ -32,7 +32,7 @@ absolute timeout, on logout in another tab, or when the server deletes it.
 
 ### Who the user is
 
-- **The current user query (`GET /api/users/me`) is the only source of who
+- **The current user query (`GET /api/users/current`) is the only source of who
   is logged in.** A user means logged in, and 401 means logged out. There's
   no authentication store, no copy of the user in React state, and nothing
   in `localStorage`. The user is server state like any other (0030).

@@ -54,7 +54,7 @@ backend/
     │   │   ├── register/  # handler.go + store.go
     │   │   ├── login/     # handler.go + store.go
     │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
-    │   │   ├── me/        # handler.go + store.go: reads the current user
+    │   │   ├── currentuser/ # handler.go + store.go: reads the current user
     │   │   ├── currentsession/ # handler.go + store.go: reads the session the cookie carries
     │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
@@ -146,7 +146,7 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   from the service's dependencies and is called from `api.New`:
 
   ```go
-  api.HandleFunc("GET "+domain.CurrentUserPath, m.Handle)
+  api.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
   api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
   ```
 
@@ -215,7 +215,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/api/users` | Register | `201` + `Location` header |
-| `GET` | `/api/users/me` | Get the current user | `200` |
+| `GET` | `/api/users/current` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/sessions/current` | Read the current session | `200` |
 | `DELETE` | `/api/sessions/current` | Log out | `204` + `Set-Cookie` header |
@@ -344,7 +344,7 @@ Routing). The public routes are `POST /api/users` (register),
   if it ends first.
 - **Registering** (`POST /api/users`) logs the new user in. It creates the
   user and their first session in one transaction, sets the session cookie,
-  and answers with the user and `Location: /api/users/me`. In the same
+  and answers with the user and `Location: /api/users/current`. In the same
   transaction, it deletes the session its request carried, whoever it
   belongs to. A failed registration, a taken email included, stores nothing
   and leaves the carried session alone.
@@ -445,7 +445,7 @@ Routing). The public routes are `POST /api/users` (register),
   and rejection are separate steps: the first resolves the cookie on every
   route and never rejects, and the second runs only on the routes
   registered with `HandleFunc`.
-- **Reading the current user** (`GET /api/users/me`) answers `200` with the
+- **Reading the current user** (`GET /api/users/current`) answers `200` with the
   user (`id` and `email`) whose session the request carries, or
   `401 unauthenticated`, without `WWW-Authenticate`, without a valid
   session, as for a user deleted after the session was resolved. The API
@@ -830,7 +830,7 @@ session's absolute end comes later.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
-  /api/users/me`. A user means logged in, and `401 unauthenticated` means
+  /api/users/current`. A user means logged in, and `401 unauthenticated` means
   logged out; there is no authentication store and nothing in
   `localStorage`. The query never goes stale and is never collected, and
   doesn't refetch on focus, reconnect or mount, so the app asks once per
