@@ -1,5 +1,7 @@
 RequestId:
-  description: Valid first incoming X-Request-Id value, or a random base32 ID when missing, empty or invalid.
+  description: |
+    Valid first incoming X-Request-Id value, or a random base32 ID when missing,
+    empty or invalid.
   required: true
   schema:
     type: string
@@ -7,7 +9,9 @@ RequestId:
     maxLength: 128
     pattern: '^[A-Za-z0-9._-]+$'
 CacheControlNoStore:
-  description: The response must not be cached. Every /api response depends on who asks, and probe responses on the moment.
+  description: |
+    The response must not be cached. Every /api response depends on who asks,
+    and probe responses on the moment.
   required: true
   schema:
     type: string
@@ -22,7 +26,9 @@ SetSessionCookie:
   schema:
     type: string
     pattern: '^__Host-session=[A-Za-z0-9_-]{43};'
-    example: __Host-session=q3Vb1x0tF6m8E3pO5yZr2HcL9wKdN7aJ4sGuViT0eXk; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax
+    example: >-
+      __Host-session=q3Vb1x0tF6m8E3pO5yZr2HcL9wKdN7aJ4sGuViT0eXk; Path=/;
+      Max-Age=2592000; HttpOnly; Secure; SameSite=Lax
 ExpireSessionCookie:
   description: |
     Expires the session cookie, whether or not the request carried one:
@@ -33,12 +39,16 @@ ExpireSessionCookie:
     pattern: '^__Host-session=;.*Max-Age=0'
     example: __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax
 CacheControlNoStoreOptional:
-  description: Cache-Control no-store when the API sends the response. The router may send a 413 for an oversized body without it; a 413 isn't cacheable by default.
+  description: |
+    Cache-Control no-store when the API sends the response. The router may send
+    a 413 for an oversized body without it; a 413 isn't cacheable by default.
   schema:
     type: string
     enum: [no-store]
 RetryAfter:
-  description: Whole seconds, rounded up and at least 1, until the limit allows another request.
+  description: |
+    Whole seconds, rounded up and at least 1, until the limit allows another
+    request.
   required: true
   schema:
     type: integer

@@ -19,7 +19,8 @@ ErrorResponse:
         - unexpected_error
     errors:
       type: array
-      description: Per-field failures, included only for validation_error responses.
+      description: |
+        Per-field failures, included only for validation_error responses.
       minItems: 1
       items:
         $ref: '#/FieldError'
@@ -42,4 +43,16 @@ FieldError:
         invalid_cursor (cursor). Path IDs report invalid_uuid7 (id).
         untrimmed and not_normalized are reserved: fields are canonicalized
         before validation, so these codes are not currently returned.
-      enum: [invalid_uuid7, invalid_cursor, required, min_length, max_length, invalid_format, invalid_characters, taken, untrimmed, not_normalized, invalid_integer, out_of_range]
+      enum:
+        - invalid_uuid7
+        - invalid_cursor
+        - required
+        - min_length
+        - max_length
+        - invalid_format
+        - invalid_characters
+        - taken
+        - untrimmed
+        - not_normalized
+        - invalid_integer
+        - out_of_range

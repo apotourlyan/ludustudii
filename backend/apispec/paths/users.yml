@@ -19,7 +19,9 @@ users:
     security: []
     responses:
       '201':
-        description: User created and logged in. The body is the user; the token is only in the cookie; Location is the current user's URL.
+        description: |
+          User created and logged in. The body is the user; the token is only in
+          the cookie; Location is the current user's URL.
         headers:
           X-Request-Id:
             $ref: '../components/headers.yml#/RequestId'

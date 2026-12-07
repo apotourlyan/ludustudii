@@ -2,7 +2,7 @@
   "components": {
     "headers": {
       "CacheControlNoStore": {
-        "description": "The response must not be cached. Every /api response depends on who asks, and probe responses on the moment.",
+        "description": "The response must not be cached. Every /api response depends on who asks,\nand probe responses on the moment.\n",
         "required": true,
         "schema": {
           "enum": [
@@ -12,7 +12,7 @@
         }
       },
       "CacheControlNoStoreOptional": {
-        "description": "Cache-Control no-store when the API sends the response. The router may send a 413 for an oversized body without it; a 413 isn't cacheable by default.",
+        "description": "Cache-Control no-store when the API sends the response. The router may send\na 413 for an oversized body without it; a 413 isn't cacheable by default.\n",
         "schema": {
           "enum": [
             "no-store"
@@ -30,7 +30,7 @@
         }
       },
       "RequestId": {
-        "description": "Valid first incoming X-Request-Id value, or a random base32 ID when missing, empty or invalid.",
+        "description": "Valid first incoming X-Request-Id value, or a random base32 ID when missing,\nempty or invalid.\n",
         "required": true,
         "schema": {
           "maxLength": 128,
@@ -40,7 +40,7 @@
         }
       },
       "RetryAfter": {
-        "description": "Whole seconds, rounded up and at least 1, until the limit allows another request.",
+        "description": "Whole seconds, rounded up and at least 1, until the limit allows another\nrequest.\n",
         "required": true,
         "schema": {
           "example": 42,
@@ -60,7 +60,7 @@
     },
     "parameters": {
       "CardId": {
-        "description": "Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive.",
+        "description": "Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are\ncase-insensitive.\n",
         "in": "path",
         "name": "id",
         "required": true,
@@ -72,7 +72,7 @@
         }
       },
       "Cursor": {
-        "description": "Opaque pagination token from a previous page's next_cursor. Pass the value unchanged. Omit or send an empty value for the first page. Invalid tokens return validation_error with cursor/invalid_cursor.",
+        "description": "Opaque pagination token from a previous page's next_cursor. Pass the value\nunchanged. Omit or send an empty value for the first page. Invalid tokens\nreturn validation_error with cursor/invalid_cursor.\n",
         "in": "query",
         "name": "cursor",
         "schema": {
@@ -80,7 +80,7 @@
         }
       },
       "Limit": {
-        "description": "Page size in canonical decimal form, without leading zeros, a plus sign, or whitespace. Omitted or empty values use 20. Malformed or overflowing integers return validation_error with limit/invalid_integer.",
+        "description": "Page size in canonical decimal form, without leading zeros, a plus sign, or\nwhitespace. Omitted or empty values use 20. Malformed or overflowing\nintegers return validation_error with limit/invalid_integer.\n",
         "in": "query",
         "name": "limit",
         "schema": {
@@ -91,7 +91,7 @@
         }
       },
       "RequestId": {
-        "description": "Optional client-supplied request ID. The first value is reused unchanged only\nif it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.\nMissing, empty or invalid values are replaced with a random base32 ID without\nrejecting the request. The selected ID is echoed in the X-Request-Id response\nheader and included in server logs.\n",
+        "description": "Optional client-supplied request ID. The first value is reused unchanged\nonly if it contains 1–128 ASCII letters, digits, dots, underscores or\nhyphens. Missing, empty or invalid values are replaced with a random base32\nID without rejecting the request. The selected ID is echoed in the\nX-Request-Id response header and included in server logs.\n",
         "in": "header",
         "name": "X-Request-Id",
         "schema": {
@@ -235,7 +235,7 @@
         }
       },
       "HeadUnauthenticated": {
-        "description": "The request carries no valid session. No response body and no WWW-Authenticate header.",
+        "description": "The request carries no valid session. No response body and no\nWWW-Authenticate header.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -397,7 +397,7 @@
             }
           }
         },
-        "description": "Invalid query parameters return validation_error with field errors. Malformed or overflowing limits report invalid_integer; out-of-range limits report out_of_range; invalid cursor tokens report invalid_cursor.",
+        "description": "Invalid query parameters return validation_error with field errors.\nMalformed or overflowing limits report invalid_integer; out-of-range limits\nreport out_of_range; invalid cursor tokens report invalid_cursor.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -499,7 +499,7 @@
             }
           }
         },
-        "description": "An invalid path ID returns validation_error with id/invalid_uuid7 before body binding. Malformed\nJSON, incompatible JSON types and unknown fields, including the card's\nread-only created_at and updated_at, return bind_error. Empty bodies and\ninvalid field values return validation_error.\n",
+        "description": "An invalid path ID returns validation_error with id/invalid_uuid7 before\nbody binding. Malformed JSON, incompatible JSON types and unknown fields,\nincluding the card's read-only created_at and updated_at, return bind_error.\nEmpty bodies and invalid field values return validation_error.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -583,7 +583,7 @@
             }
           }
         },
-        "description": "The instance should not receive traffic. No internal details are exposed.",
+        "description": "The instance should not receive traffic. No internal details are exposed.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -649,7 +649,7 @@
             }
           }
         },
-        "description": "An unexpected server or storage error occurred. Internal details are not returned.",
+        "description": "An unexpected server or storage error occurred. Internal details are not\nreturned.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -670,7 +670,7 @@
             }
           }
         },
-        "description": "A nonempty request body was sent without Content-Type application/json.",
+        "description": "A nonempty request body was sent without Content-Type application/json.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -728,7 +728,7 @@
             "type": "string"
           },
           "errors": {
-            "description": "Per-field failures, included only for validation_error responses.",
+            "description": "Per-field failures, included only for validation_error responses.\n",
             "items": {
               "$ref": "#/components/schemas/FieldError"
             },
@@ -814,14 +814,14 @@
         "description": "Length constraints apply to the canonical form of each field: NFC\nnormalized, with leading and trailing white space removed, counted in\nUnicode code points. Clients should validate that form. The server also\naccepts untrimmed or non-NFC input and canonicalizes it before validation\nand storage, so stored and returned values always satisfy the constraints\nas written.\n",
         "properties": {
           "description": {
-            "description": "Card description. Length is counted in code points of the canonical form.",
+            "description": "Card description. Length is counted in code points of the canonical\nform.\n",
             "example": "A specification for describing HTTP APIs.",
             "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           },
           "title": {
-            "description": "Card title. Length is counted in code points of the canonical form.",
+            "description": "Card title. Length is counted in code points of the canonical form.\n",
             "example": "OpenAPI",
             "maxLength": 200,
             "minLength": 1,
@@ -845,7 +845,7 @@
             "type": "array"
           },
           "next_cursor": {
-            "description": "Opaque pagination token; null on the final page. Pass this value unchanged\nas the cursor query parameter to fetch the next page. Clients must not\nparse, construct, or rely on the token's format.\n",
+            "description": "Opaque pagination token; null on the final page. Pass this value\nunchanged as the cursor query parameter to fetch the next page. Clients\nmust not parse, construct, or rely on the token's format.\n",
             "nullable": true,
             "type": "string"
           }
@@ -867,7 +867,7 @@
             "type": "string"
           },
           "password": {
-            "description": "Checked only for being present and at most 128 code points, so a stricter rule for new passwords never locks out an account.",
+            "description": "Checked only for being present and at most 128 code points, so a\nstricter rule for new passwords never locks out an account.\n",
             "example": "correct horse battery staple",
             "format": "password",
             "maxLength": 128,
@@ -909,7 +909,7 @@
             "type": "string"
           },
           "password": {
-            "description": "Any characters except control characters (Unicode category Cc) and U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.",
+            "description": "Any characters except control characters (Unicode category Cc) and\nU+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart\nfrom NFC.\n",
             "example": "correct horse battery staple",
             "format": "password",
             "maxLength": 128,
@@ -1068,7 +1068,7 @@
         ]
       },
       "head": {
-        "description": "Executes the list operation with the same query validation, without a response body.",
+        "description": "Executes the list operation with the same query validation, without a\nresponse body.\n",
         "operationId": "headLearningCards",
         "parameters": [
           {
@@ -1119,7 +1119,7 @@
                 }
               }
             },
-            "description": "Card created. The body contains its ID and Location contains its relative URL.",
+            "description": "Card created. The body contains its ID and Location contains its\nrelative URL.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -1244,7 +1244,7 @@
         ]
       },
       "head": {
-        "description": "Executes the get operation with the same ID validation, without a response body.",
+        "description": "Executes the get operation with the same ID validation, without a response\nbody.\n",
         "operationId": "headLearningCard",
         "responses": {
           "200": {
@@ -1280,7 +1280,7 @@
         }
       ],
       "put": {
-        "description": "Both fields must be supplied. This operation does not create a missing card. The last write wins, whatever the client read before.",
+        "description": "Both fields must be supplied. This operation does not create a missing card.\nThe last write wins, whatever the client read before.\n",
         "operationId": "replaceLearningCard",
         "requestBody": {
           "$ref": "#/components/requestBodies/LearningCardInput"
@@ -1346,7 +1346,7 @@
                 }
               }
             },
-            "description": "Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL.",
+            "description": "Logged in. The body is the session; the token is only in the cookie;\nLocation is the current session's URL.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -1524,7 +1524,7 @@
                 }
               }
             },
-            "description": "User created and logged in. The body is the user; the token is only in the cookie; Location is the current user's URL.",
+            "description": "User created and logged in. The body is the user; the token is only in\nthe cookie; Location is the current user's URL.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -1642,7 +1642,7 @@
     "/livez": {
       "description": "GET and HEAD are supported. Other methods return 405 with the shared JSON\nerror body (code method_not_allowed), Allow: GET, HEAD, Cache-Control:\nno-store and X-Request-Id. The global 1 MiB body limit runs before probe\nhandling and rejects oversized declared bodies with 413.\n",
       "get": {
-        "description": "Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining.",
+        "description": "Checks no dependencies, including the database. Succeeds whenever the\nprocess can answer HTTP, including during draining.\n",
         "operationId": "getLiveness",
         "responses": {
           "200": {
@@ -1659,7 +1659,7 @@
         ]
       },
       "head": {
-        "description": "Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining. HEAD sends no body.",
+        "description": "Checks no dependencies, including the database. Succeeds whenever the\nprocess can answer HTTP, including during draining. HEAD sends no body.\n",
         "operationId": "headLiveness",
         "responses": {
           "200": {
@@ -1684,7 +1684,7 @@
     "/readyz": {
       "description": "GET and HEAD are supported. Other methods return 405 with the shared JSON\nerror body (code method_not_allowed), Allow: GET, HEAD, Cache-Control:\nno-store and X-Request-Id. The global 1 MiB body limit runs before probe\nhandling and rejects oversized declared bodies with 413.\n",
       "get": {
-        "description": "Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown.",
+        "description": "Pings the database with a one-second timeout. Returns 503 when the ping\nfails or the instance is draining for shutdown.\n",
         "operationId": "getReadiness",
         "responses": {
           "200": {
@@ -1704,7 +1704,7 @@
         ]
       },
       "head": {
-        "description": "Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown. HEAD sends no body.",
+        "description": "Pings the database with a one-second timeout. Returns 503 when the ping\nfails or the instance is draining for shutdown. HEAD sends no body.\n",
         "operationId": "headReadiness",
         "responses": {
           "200": {
@@ -1747,7 +1747,7 @@
       "name": "Identity"
     },
     {
-      "description": "Create, read, replace, and delete the current user's learning cards.",
+      "description": "Create, read, replace, and delete the current user's learning cards.\n",
       "name": "Learning cards"
     },
     {

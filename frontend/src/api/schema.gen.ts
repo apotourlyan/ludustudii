@@ -9,11 +9,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -36,7 +36,8 @@ export interface paths {
         options?: never;
         /**
          * Get collection response headers
-         * @description Executes the list operation with the same query validation, without a response body.
+         * @description Executes the list operation with the same query validation, without a
+         *     response body.
          */
         head: operations["headLearningCards"];
         patch?: never;
@@ -47,16 +48,19 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
-                /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+                /**
+                 * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+                 *     case-insensitive.
+                 */
                 id: components["parameters"]["CardId"];
             };
             cookie?: never;
@@ -65,7 +69,8 @@ export interface paths {
         get: operations["getLearningCard"];
         /**
          * Replace a learning card's title and description
-         * @description Both fields must be supplied. This operation does not create a missing card. The last write wins, whatever the client read before.
+         * @description Both fields must be supplied. This operation does not create a missing card.
+         *     The last write wins, whatever the client read before.
          */
         put: operations["replaceLearningCard"];
         post?: never;
@@ -74,7 +79,8 @@ export interface paths {
         options?: never;
         /**
          * Get card response headers
-         * @description Executes the get operation with the same ID validation, without a response body.
+         * @description Executes the get operation with the same ID validation, without a response
+         *     body.
          */
         head: operations["headLearningCard"];
         patch?: never;
@@ -85,11 +91,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -122,11 +128,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -165,11 +171,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -200,11 +206,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -233,11 +239,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -246,7 +252,8 @@ export interface paths {
         };
         /**
          * Liveness probe
-         * @description Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining.
+         * @description Checks no dependencies, including the database. Succeeds whenever the
+         *     process can answer HTTP, including during draining.
          */
         get: operations["getLiveness"];
         put?: never;
@@ -255,7 +262,8 @@ export interface paths {
         options?: never;
         /**
          * Liveness probe
-         * @description Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining. HEAD sends no body.
+         * @description Checks no dependencies, including the database. Succeeds whenever the
+         *     process can answer HTTP, including during draining. HEAD sends no body.
          */
         head: operations["headLiveness"];
         patch?: never;
@@ -266,11 +274,11 @@ export interface paths {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -279,7 +287,8 @@ export interface paths {
         };
         /**
          * Readiness probe
-         * @description Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown.
+         * @description Pings the database with a one-second timeout. Returns 503 when the ping
+         *     fails or the instance is draining for shutdown.
          */
         get: operations["getReadiness"];
         put?: never;
@@ -288,7 +297,8 @@ export interface paths {
         options?: never;
         /**
          * Readiness probe
-         * @description Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown. HEAD sends no body.
+         * @description Pings the database with a one-second timeout. Returns 503 when the ping
+         *     fails or the instance is draining for shutdown. HEAD sends no body.
          */
         head: operations["headReadiness"];
         patch?: never;
@@ -367,7 +377,8 @@ export interface components {
          */
         LearningCardInput: {
             /**
-             * @description Card description. Length is counted in code points of the canonical form.
+             * @description Card description. Length is counted in code points of the canonical
+             *     form.
              * @example A specification for describing HTTP APIs.
              */
             description: string;
@@ -380,9 +391,9 @@ export interface components {
         LearningCardPage: {
             items: components["schemas"]["LearningCard"][];
             /**
-             * @description Opaque pagination token; null on the final page. Pass this value unchanged
-             *     as the cursor query parameter to fetch the next page. Clients must not
-             *     parse, construct, or rely on the token's format.
+             * @description Opaque pagination token; null on the final page. Pass this value
+             *     unchanged as the cursor query parameter to fetch the next page. Clients
+             *     must not parse, construct, or rely on the token's format.
              */
             next_cursor: string | null;
         };
@@ -396,7 +407,8 @@ export interface components {
             email: string;
             /**
              * Format: password
-             * @description Checked only for being present and at most 128 code points, so a stricter rule for new passwords never locks out an account.
+             * @description Checked only for being present and at most 128 code points, so a
+             *     stricter rule for new passwords never locks out an account.
              * @example correct horse battery staple
              */
             password: string;
@@ -421,7 +433,9 @@ export interface components {
             email: string;
             /**
              * Format: password
-             * @description Any characters except control characters (Unicode category Cc) and U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
+             * @description Any characters except control characters (Unicode category Cc) and
+             *     U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart
+             *     from NFC.
              * @example correct horse battery staple
              */
             password: string;
@@ -542,7 +556,10 @@ export interface components {
             };
             content?: never;
         };
-        /** @description The request carries no valid session. No response body and no WWW-Authenticate header. */
+        /**
+         * @description The request carries no valid session. No response body and no
+         *     WWW-Authenticate header.
+         */
         HeadUnauthenticated: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -632,7 +649,11 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Invalid query parameters return validation_error with field errors. Malformed or overflowing limits report invalid_integer; out-of-range limits report out_of_range; invalid cursor tokens report invalid_cursor. */
+        /**
+         * @description Invalid query parameters return validation_error with field errors.
+         *     Malformed or overflowing limits report invalid_integer; out-of-range limits
+         *     report out_of_range; invalid cursor tokens report invalid_cursor.
+         */
         InvalidQuery: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -672,10 +693,10 @@ export interface components {
             };
         };
         /**
-         * @description An invalid path ID returns validation_error with id/invalid_uuid7 before body binding. Malformed
-         *     JSON, incompatible JSON types and unknown fields, including the card's
-         *     read-only created_at and updated_at, return bind_error. Empty bodies and
-         *     invalid field values return validation_error.
+         * @description An invalid path ID returns validation_error with id/invalid_uuid7 before
+         *     body binding. Malformed JSON, incompatible JSON types and unknown fields,
+         *     including the card's read-only created_at and updated_at, return bind_error.
+         *     Empty bodies and invalid field values return validation_error.
          */
         InvalidReplaceInput: {
             headers: {
@@ -795,7 +816,10 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description An unexpected server or storage error occurred. Internal details are not returned. */
+        /**
+         * @description An unexpected server or storage error occurred. Internal details are not
+         *     returned.
+         */
         UnexpectedError: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -829,18 +853,29 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+        /**
+         * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+         *     case-insensitive.
+         */
         CardId: string;
-        /** @description Opaque pagination token from a previous page's next_cursor. Pass the value unchanged. Omit or send an empty value for the first page. Invalid tokens return validation_error with cursor/invalid_cursor. */
+        /**
+         * @description Opaque pagination token from a previous page's next_cursor. Pass the value
+         *     unchanged. Omit or send an empty value for the first page. Invalid tokens
+         *     return validation_error with cursor/invalid_cursor.
+         */
         Cursor: string;
-        /** @description Page size in canonical decimal form, without leading zeros, a plus sign, or whitespace. Omitted or empty values use 20. Malformed or overflowing integers return validation_error with limit/invalid_integer. */
+        /**
+         * @description Page size in canonical decimal form, without leading zeros, a plus sign, or
+         *     whitespace. Omitted or empty values use 20. Malformed or overflowing
+         *     integers return validation_error with limit/invalid_integer.
+         */
         Limit: number;
         /**
-         * @description Optional client-supplied request ID. The first value is reused unchanged only
-         *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-         *     Missing, empty or invalid values are replaced with a random base32 ID without
-         *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-         *     header and included in server logs.
+         * @description Optional client-supplied request ID. The first value is reused unchanged
+         *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+         *     hyphens. Missing, empty or invalid values are replaced with a random base32
+         *     ID without rejecting the request. The selected ID is echoed in the
+         *     X-Request-Id response header and included in server logs.
          */
         RequestId: string;
     };
@@ -901,18 +936,30 @@ export interface components {
         };
     };
     headers: {
-        /** @description The response must not be cached. Every /api response depends on who asks, and probe responses on the moment. */
+        /**
+         * @description The response must not be cached. Every /api response depends on who asks,
+         *     and probe responses on the moment.
+         */
         CacheControlNoStore: "no-store";
-        /** @description Cache-Control no-store when the API sends the response. The router may send a 413 for an oversized body without it; a 413 isn't cacheable by default. */
+        /**
+         * @description Cache-Control no-store when the API sends the response. The router may send
+         *     a 413 for an oversized body without it; a 413 isn't cacheable by default.
+         */
         CacheControlNoStoreOptional: "no-store";
         /**
          * @description Expires the session cookie, whether or not the request carried one:
          *     __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.
          */
         ExpireSessionCookie: string;
-        /** @description Valid first incoming X-Request-Id value, or a random base32 ID when missing, empty or invalid. */
+        /**
+         * @description Valid first incoming X-Request-Id value, or a random base32 ID when missing,
+         *     empty or invalid.
+         */
         RequestId: string;
-        /** @description Whole seconds, rounded up and at least 1, until the limit allows another request. */
+        /**
+         * @description Whole seconds, rounded up and at least 1, until the limit allows another
+         *     request.
+         */
         RetryAfter: number;
         /**
          * @description The new session's cookie: __Host-session=<token>; Path=/; Max-Age=<the
@@ -929,18 +976,26 @@ export interface operations {
     listLearningCards: {
         parameters: {
             query?: {
-                /** @description Page size in canonical decimal form, without leading zeros, a plus sign, or whitespace. Omitted or empty values use 20. Malformed or overflowing integers return validation_error with limit/invalid_integer. */
+                /**
+                 * @description Page size in canonical decimal form, without leading zeros, a plus sign, or
+                 *     whitespace. Omitted or empty values use 20. Malformed or overflowing
+                 *     integers return validation_error with limit/invalid_integer.
+                 */
                 limit?: components["parameters"]["Limit"];
-                /** @description Opaque pagination token from a previous page's next_cursor. Pass the value unchanged. Omit or send an empty value for the first page. Invalid tokens return validation_error with cursor/invalid_cursor. */
+                /**
+                 * @description Opaque pagination token from a previous page's next_cursor. Pass the value
+                 *     unchanged. Omit or send an empty value for the first page. Invalid tokens
+                 *     return validation_error with cursor/invalid_cursor.
+                 */
                 cursor?: components["parameters"]["Cursor"];
             };
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -985,11 +1040,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -998,7 +1053,10 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LearningCardInput"];
         responses: {
-            /** @description Card created. The body contains its ID and Location contains its relative URL. */
+            /**
+             * @description Card created. The body contains its ID and Location contains its
+             *     relative URL.
+             */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -1022,18 +1080,26 @@ export interface operations {
     headLearningCards: {
         parameters: {
             query?: {
-                /** @description Page size in canonical decimal form, without leading zeros, a plus sign, or whitespace. Omitted or empty values use 20. Malformed or overflowing integers return validation_error with limit/invalid_integer. */
+                /**
+                 * @description Page size in canonical decimal form, without leading zeros, a plus sign, or
+                 *     whitespace. Omitted or empty values use 20. Malformed or overflowing
+                 *     integers return validation_error with limit/invalid_integer.
+                 */
                 limit?: components["parameters"]["Limit"];
-                /** @description Opaque pagination token from a previous page's next_cursor. Pass the value unchanged. Omit or send an empty value for the first page. Invalid tokens return validation_error with cursor/invalid_cursor. */
+                /**
+                 * @description Opaque pagination token from a previous page's next_cursor. Pass the value
+                 *     unchanged. Omit or send an empty value for the first page. Invalid tokens
+                 *     return validation_error with cursor/invalid_cursor.
+                 */
                 cursor?: components["parameters"]["Cursor"];
             };
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1054,16 +1120,19 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
-                /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+                /**
+                 * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+                 *     case-insensitive.
+                 */
                 id: components["parameters"]["CardId"];
             };
             cookie?: never;
@@ -1093,16 +1162,19 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
-                /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+                /**
+                 * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+                 *     case-insensitive.
+                 */
                 id: components["parameters"]["CardId"];
             };
             cookie?: never;
@@ -1132,16 +1204,19 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
-                /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+                /**
+                 * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+                 *     case-insensitive.
+                 */
                 id: components["parameters"]["CardId"];
             };
             cookie?: never;
@@ -1170,16 +1245,19 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
-                /** @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive. */
+                /**
+                 * @description Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+                 *     case-insensitive.
+                 */
                 id: components["parameters"]["CardId"];
             };
             cookie?: never;
@@ -1199,11 +1277,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1212,7 +1290,10 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LoginRequest"];
         responses: {
-            /** @description Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL. */
+            /**
+             * @description Logged in. The body is the session; the token is only in the cookie;
+             *     Location is the current session's URL.
+             */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -1240,11 +1321,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1274,11 +1355,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1307,11 +1388,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1331,11 +1412,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1344,7 +1425,10 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["RegisterRequest"];
         responses: {
-            /** @description User created and logged in. The body is the user; the token is only in the cookie; Location is the current user's URL. */
+            /**
+             * @description User created and logged in. The body is the user; the token is only in
+             *     the cookie; Location is the current user's URL.
+             */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -1371,11 +1455,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1405,11 +1489,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1429,11 +1513,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1451,11 +1535,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1473,11 +1557,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -1496,11 +1580,11 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional client-supplied request ID. The first value is reused unchanged only
-                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-                 *     Missing, empty or invalid values are replaced with a random base32 ID without
-                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
-                 *     header and included in server logs.
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };

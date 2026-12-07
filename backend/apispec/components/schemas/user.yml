@@ -37,7 +37,10 @@ RegisterRequest:
       format: password
       minLength: 15
       maxLength: 128
-      description: Any characters except control characters (Unicode category Cc) and U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart from NFC.
+      description: |
+        Any characters except control characters (Unicode category Cc) and
+        U+FFFD, spaces included, from 15 to 128 code points. Kept as typed apart
+        from NFC.
       example: correct horse battery staple
 LoginRequest:
   type: object
@@ -58,7 +61,9 @@ LoginRequest:
       format: password
       minLength: 1
       maxLength: 128
-      description: Checked only for being present and at most 128 code points, so a stricter rule for new passwords never locks out an account.
+      description: |
+        Checked only for being present and at most 128 code points, so a
+        stricter rule for new passwords never locks out an account.
       example: correct horse battery staple
 User:
   type: object

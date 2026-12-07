@@ -61,7 +61,8 @@ tags:
   - name: Identity
     description: Register, log in and out, and read the current user.
   - name: Learning cards
-    description: Create, read, replace, and delete the current user's learning cards.
+    description: |
+      Create, read, replace, and delete the current user's learning cards.
   - name: Operations
     description: Process liveness and instance readiness outside the JSON API.
 paths:

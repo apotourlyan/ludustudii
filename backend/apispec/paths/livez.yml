@@ -9,7 +9,9 @@ get:
   tags: [Operations]
   operationId: getLiveness
   summary: Liveness probe
-  description: Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining.
+  description: |
+    Checks no dependencies, including the database. Succeeds whenever the
+    process can answer HTTP, including during draining.
   security: []
   responses:
     '200':
@@ -20,7 +22,9 @@ head:
   tags: [Operations]
   operationId: headLiveness
   summary: Liveness probe
-  description: Checks no dependencies, including the database. Succeeds whenever the process can answer HTTP, including during draining. HEAD sends no body.
+  description: |
+    Checks no dependencies, including the database. Succeeds whenever the
+    process can answer HTTP, including during draining. HEAD sends no body.
   security: []
   responses:
     '200':

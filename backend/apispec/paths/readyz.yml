@@ -9,7 +9,9 @@ get:
   tags: [Operations]
   operationId: getReadiness
   summary: Readiness probe
-  description: Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown.
+  description: |
+    Pings the database with a one-second timeout. Returns 503 when the ping
+    fails or the instance is draining for shutdown.
   security: []
   responses:
     '200':
@@ -22,7 +24,9 @@ head:
   tags: [Operations]
   operationId: headReadiness
   summary: Readiness probe
-  description: Pings the database with a one-second timeout. Returns 503 when the ping fails or the instance is draining for shutdown. HEAD sends no body.
+  description: |
+    Pings the database with a one-second timeout. Returns 503 when the ping
+    fails or the instance is draining for shutdown. HEAD sends no body.
   security: []
   responses:
     '200':
