@@ -1568,7 +1568,7 @@ under its heading, in the order of the table.
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
 | `make/ci.mk` | `ci-` | What only CI runs: `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
 | `make/proj.mk` | none | What spans the areas: `help`, `check`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
-| `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test` and `scripts-lint` |
+| `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test`, `scripts-lint`, `line-width-check` and `line-width-check-test` |
 
 A target is named `<area>-<action>[-<variant>]`, such as `be-test-unit` or
 `db-migrate-up`; `logs` is the only target that is its area's name alone.
@@ -2192,6 +2192,8 @@ tooling is kept out of `go.mod`.
 | `make pr-title-check` | Fail if `PR_TITLE` breaks the pull request title format (`type: summary`, at most 64 characters). |
 | `make pr-title-check-test` | Run `pr-title-check` against a table of valid and invalid titles and fail on an unexpected result. |
 | `make scripts-lint` | Lint the shell scripts in `scripts/` with ShellCheck ([Makefile and scripts](#makefile-and-scripts)). |
+| `make line-width-check` | Fail if a Markdown line or a code comment runs past 80 columns ([Line width](#line-width)). |
+| `make line-width-check-test` | Run the line width check's tests. |
 | `make be-tidy-check` | Fail if the app or tool module's `go.mod` or `go.sum` needs tidying. |
 | `make be-generate-check` | Regenerate backend files and fail if generation changes tracked backend files. |
 | `make fe-api-types-check` | Regenerate the client app's API types and fail if they differ from the committed file. |
@@ -2209,13 +2211,14 @@ tooling is kept out of `go.mod`.
 | `make ci-test-summary` | Render the test suites' JUnit reports, written only on CI, as Markdown into the job summary ([Test summaries](#test-summaries)). |
 
 `make check` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
-`be-test-tags-check`, `pr-title-check-test`, `scripts-lint`, `be-lint`,
-`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`,
-`fe-lint`, `fe-test-unit`, `fe-test-integration`, `be-test-unit` and
-`be-test-integration` sequentially, stopping at
-the first failure. It needs the frontend dependencies and Playwright's
-Chromium (`make fe-deps`). The end-to-end tests (`make test-e2e`) aren't
-part of it; CI runs them in their own job.
+`be-test-tags-check`, `pr-title-check-test`, `scripts-lint`,
+`line-width-check-test`, `line-width-check`, `be-lint`, `be-tidy-check`,
+`be-generate-check`, `fe-api-types-check`, `fe-typecheck`, `fe-lint`,
+`fe-test-unit`, `fe-test-integration`, `be-test-unit` and
+`be-test-integration` sequentially, stopping at the first failure. It needs
+the frontend dependencies and Playwright's Chromium (`make fe-deps`). The
+end-to-end tests (`make test-e2e`) aren't part of it; CI runs them in their
+own job.
 
 `make be-generate-check` includes the committed OpenAPI bundle. It leaves
 regenerated files on disk for review and ignores pre-existing edits that
@@ -2273,6 +2276,46 @@ checks it against Oxlint's `defineConfig` types, and Node runs it by stripping
 the types, so it uses only syntax that strips (`erasableSyntaxOnly`). In the
 devcontainer, the Oxc extension applies the same configuration through its
 `oxc.configPath` and `oxc.path.tsgolint` settings.
+
+#### Line width
+
+gofmt and oxfmt decide where code lines break, so `lll` is off in
+`backend/.golangci.yml`. No formatter rewraps prose or comments, though, so
+`make line-width-check` (part of `make check`) holds them to 80 columns. It
+runs `frontend/tools/line-width-check.ts` with Node, over the files git lists,
+tracked or untracked but not ignored, and reports each line as
+`path:line: N columns (max 80)`. It checks:
+
+- `*.md` files, as prose: every line, headings, HTML comments and ADR status
+  lines included;
+- `*.go`, `*.ts` and `*.tsx` files, only the lines that are wholly a comment:
+  those starting with `//`, `/*` or `{/*` (a JSX comment), and every line
+  inside a block comment, such as one starting with `*`. A comment after code
+  on the same line isn't checked: that line is code, and its layout is the
+  formatter's.
+
+It skips the generated files (`frontend/src/api/schema.gen.ts`,
+`frontend/src/routeTree.gen.ts` and `backend/internal/infra/apidocs/dist/`).
+Width counts characters (code points), so é, — and an emoji are one column
+each, and a tab advances to the next multiple of 4, as editors show Go's
+indentation.
+
+A line is exempt when it is:
+
+- in Markdown, inside a fenced code block (``` or ~~~, possibly indented) or a
+  table row;
+- one token that can't break: once its indentation and any list marker,
+  blockquote `>` or comment prefix are stripped, nothing left has whitespace,
+  as with a long URL, path or code span alone on its line. A line with any
+  space left is reported, even when only its last word straddles column 80;
+- a directive whose reason has to stay on one line: one containing
+  `oxlint-disable`, `eslint-disable` or `//nolint`, or starting with `//go:`,
+  `// @ts-` or `/// <reference`.
+
+Rewrap a reported line's whole paragraph rather than add an exemption. A link
+or a code span too long to fit on a line goes on a line of its own, or breaks
+inside its text when even that is too wide. `make line-width-check-test` runs
+the check's tests with Node's test runner.
 
 #### Exclusion policy
 

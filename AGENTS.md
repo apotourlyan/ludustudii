@@ -320,6 +320,8 @@ an archived record.
 
 Package boundaries (depguard), env access only in `internal/infra/env`, `slog`
 only for logging, formatting, tidy modules, a fresh spec bundle, test file
-names matching their build tags and shell scripts passing ShellCheck are all
-checked by `make check`. Resolve findings in the code while preserving these
-checks.
+names matching their build tags, shell scripts passing ShellCheck, and Markdown
+prose and code comments within 80 columns are all checked by `make check`.
+Resolve findings in the code while preserving these checks. For the width,
+rewrap rather than exempt; a line that can't break, such as a long URL, is
+exempt.

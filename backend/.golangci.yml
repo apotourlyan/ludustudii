@@ -19,7 +19,7 @@ linters:
   # nlreturn: Returns do not need mandatory preceding blank lines.
   # ireturn: Interface returns are allowed for useful abstractions.
   # mnd: Name literals for domain meaning, not merely because they are numbers.
-  # lll: Wrap lines for readability rather than a fixed column limit.
+  # lll: Code layout is the formatters'; prose and comments are checked at 80 columns by `make line-width-check`.
   # funlen: Keep cohesive functions and table-driven tests together.
   # gocognit: Review control flow for clarity rather than a numeric threshold.
   # paralleltest: Choose parallelism per test; tparallel checks consistency.
