@@ -21,13 +21,20 @@ test("keeps the session-ended reason with a redirect", () => {
   });
 });
 
+test("keeps the renew reason with a redirect", () => {
+  expect(validate({ redirect: "/library/cards/1", reason: "renew" })).toEqual({
+    redirect: "/library/cards/1",
+    reason: "renew",
+  });
+});
+
 test("keeps a redirect without a reason", () => {
   expect(validate({ redirect: "/library/cards" })).toEqual({
     redirect: "/library/cards",
   });
 });
 
-test.each(["timeout", "SESSION-ENDED", "session-ended ", ""])(
+test.each(["timeout", "SESSION-ENDED", "session-ended ", "Renew", "renewal", ""])(
   "drops the unknown reason %j",
   (reason) => {
     expect(validate({ redirect: "/library/cards", reason })).toEqual({
@@ -36,7 +43,7 @@ test.each(["timeout", "SESSION-ENDED", "session-ended ", ""])(
   },
 );
 
-test.each([1, true, null, ["session-ended"], { reason: "session-ended" }])(
+test.each([1, true, null, ["session-ended"], ["renew"], { reason: "session-ended" }])(
   "drops the reason %j, which isn't a string",
   (reason) => {
     expect(validate({ reason })).toEqual({});

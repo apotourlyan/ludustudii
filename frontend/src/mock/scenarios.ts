@@ -18,6 +18,17 @@ const apiPaths = [...new Set(Object.values(apiBaseUrls))].map((base) => `${base}
 // More cards than the largest page (100), so listing them takes pages.
 const MANY_CARDS = 150;
 
+// How long before the page loads the session-ending scenario's session
+// started: 29 days and 12 hours, so the backend's 30-day absolute timeout
+// ends it 12 hours after the page loads, inside the last 24 hours, when
+// the app warns of it.
+const ENDING_SESSION_AGE_MS = (29 * 24 + 12) * 60 * 60 * 1000;
+
+// The session-ending scenario's session ID, the same on every load: the
+// app remembers a dismissed warning by the session's ID, and a reload
+// reruns the scenario.
+const ENDING_SESSION_ID = "019a0000-0000-7000-8000-0000000000e1";
+
 // Every scenario has the sample user, and all but logged-out start logged
 // in as them (ADR 0054). The cards a scenario seeds are the sample user's
 // (ADR 0055), so a user registered in the mock mode starts with none.
@@ -40,6 +51,18 @@ export const scenarios = {
         title: `Card ${index + 1} of ${MANY_CARDS}`,
         description: `Card number **${index + 1}**; a higher number is a newer card.`,
       })),
+    );
+    return [];
+  },
+  // The default scenario's cards, in a session that ends 12 hours after
+  // the page loads, so the app warns of its end at once.
+  "session-ending": () => {
+    cardStore.seed(
+      logInSampleUser(identityStore, {
+        sessionCreatedAt: Date.now() - ENDING_SESSION_AGE_MS,
+        sessionId: ENDING_SESSION_ID,
+      }),
+      sampleCards(),
     );
     return [];
   },

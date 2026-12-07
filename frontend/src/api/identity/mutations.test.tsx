@@ -1,7 +1,7 @@
 // What registering, logging in and logging out do to the query cache, against the fake
-// backend (ADR 0043): the user changes, so nothing cached for the last one
-// stays, and the current user is the new one at once, or nobody, which the
-// server confirms (ADR 0054).
+// backend (ADR 0043): the session changes, and the user may, so nothing
+// cached for the last one stays, and the current user and session are the
+// new ones at once, or nobody, which the server confirms (ADR 0054).
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -13,10 +13,25 @@ import { renderHookWithProviders } from "@/test/render";
 import { requestIdHeader } from "../fake/http";
 import { ApiError, isUnauthenticated } from "../http";
 import { lcardKeys } from "../lcards";
-import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
+import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
 import { useLogIn, useLogOut, useRegister } from "./mutations";
 import { identityQueries } from "./queries";
+
+const currentSession = identityQueries.currentSession().queryKey;
+
+// Counts the requests for the current session from now on, and lets the
+// fake answer them.
+function countSessionRequests(): () => number {
+  let count = 0;
+  fakeBackend.use(
+    http.get("/api/sessions/current", () => {
+      count += 1;
+      return undefined;
+    }),
+  );
+  return () => count;
+}
 
 test("a login empties the cache of the last user's data, and seeds the current user", async () => {
   identityStore.seed([sampleUser()]);
@@ -34,7 +49,42 @@ test("a login empties the cache of the last user's data, and seeds the current u
     id: expect.any(String),
     email: SAMPLE_EMAIL,
   });
-  expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
+  // The current user's and the current session's.
+  expect(queryClient.getQueryCache().getAll()).toHaveLength(2);
+});
+
+test("a login seeds the current session with its response, without asking for it", async () => {
+  identityStore.seed([sampleUser()]);
+  const sessionRequests = countSessionRequests();
+  const { act, queryClient, result } = await renderHookWithProviders(() => useLogIn());
+
+  await act(() => result.current.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }));
+
+  expect(queryClient.getQueryData(currentSession)).toEqual(identityStore.currentSession());
+  expect(queryClient.getQueryData(currentSession)).toEqual(result.current.data);
+  expect(sessionRequests()).toBe(0);
+});
+
+// The session-ending alert watches the current session, and a login from
+// it renews the session of the user already logged in.
+test("a login that renews the session shows its new end to an observer of the session", async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  logInSampleUser(identityStore, { sessionCreatedAt: Date.now() - 29 * DAY });
+  const { act, result } = await renderHookWithProviders(() => ({
+    session: useQuery(identityQueries.currentSession()),
+    logIn: useLogIn(),
+  }));
+  await expect.poll(() => result.current.session.data).toBeDefined();
+  const old = result.current.session.data!;
+
+  await act(() =>
+    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
+  );
+
+  await expect.poll(() => result.current.session.data?.id).not.toBe(old.id);
+  const renewed = result.current.session.data!;
+  expect(Date.parse(renewed.ends_at) - Date.parse(old.ends_at)).toBeGreaterThan(28 * DAY);
+  expect(renewed.user).toEqual(old.user);
 });
 
 test("a failed login leaves the cache alone", async () => {
@@ -95,6 +145,23 @@ test("a registration empties the cache of the last user's data, and makes the ne
   });
   expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
   expect(identityStore.currentUser()).toMatchObject({ email: NEW_EMAIL });
+});
+
+// The response is the user alone, so an observer of the session asks for
+// the new one.
+test("a registration has an observer of the current session ask for the new one", async () => {
+  const { act, result } = await renderHookWithProviders(() => ({
+    session: useQuery(identityQueries.currentSession()),
+    register: useRegister(),
+  }));
+  await expect.poll(() => result.current.session.isError).toBe(true);
+
+  await act(() =>
+    result.current.register.mutateAsync({ email: NEW_EMAIL, password: NEW_PASSWORD }),
+  );
+
+  await expect.poll(() => result.current.session.data).toEqual(identityStore.currentSession());
+  expect(result.current.session.data?.user.email).toBe(NEW_EMAIL);
 });
 
 test("a failed registration leaves the cache alone", async () => {
@@ -179,6 +246,25 @@ test("a logout shows nobody to an observer of the current user, then the 401", a
   const after = seen.slice(before);
   const firstError = after.findIndex((state) => state.isError);
   expect(after.slice(0, firstError)).toContainEqual({ data: undefined, isError: false });
+});
+
+// The session-ending alert observes the session, and goes with the user,
+// so asking for the session again could only answer 401.
+test("a logout resets the current session, without asking for it again", async () => {
+  logInSampleUser();
+  const { act, queryClient, result } = await renderHookWithProviders(() => ({
+    session: useQuery(identityQueries.currentSession()),
+    logOut: useLogOut(),
+  }));
+  await expect.poll(() => result.current.session.data).toBeDefined();
+  const sessionRequests = countSessionRequests();
+
+  await act(() => result.current.logOut.mutateAsync());
+
+  expect(queryClient.getQueryData(currentSession)).toBeUndefined();
+  await expect.poll(() => result.current.session.data).toBeUndefined();
+  expect(result.current.session.isError).toBe(false);
+  expect(sessionRequests()).toBe(0);
 });
 
 test("a failed logout leaves the cache alone", async () => {

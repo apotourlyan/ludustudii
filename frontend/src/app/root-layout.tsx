@@ -4,7 +4,7 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
 import { identityQueries, type User } from "@/api/identity";
-import { LogOutButton } from "@/modules/account";
+import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
 import { useLoggedOut } from "./use-logged-out";
@@ -81,8 +81,10 @@ function NavigationWaysIn() {
 //   the moment a logout succeeds, until the server confirms the 401; and a
 //   failing server, where the ways in would lead nowhere.
 //
-// It also watches for a session that ends while the app is open, and
-// leads to the login page when one does (ADR 0054).
+// While a user is logged in, the alert that their session ends soon shows
+// between the navigation and the page, in its last 24 hours. The layout
+// also watches for a session that ends while the app is open, and leads
+// to the login page when one does (ADR 0054).
 export function RootLayout() {
   useWatchForSessionEnd();
   const { data: user } = useQuery(identityQueries.currentUser());
@@ -104,6 +106,7 @@ export function RootLayout() {
           </>
         )}
       </nav>
+      {user && <SessionEndingAlert />}
       <main>
         <Outlet />
       </main>

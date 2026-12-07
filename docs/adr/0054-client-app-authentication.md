@@ -1,6 +1,6 @@
 # 0054. Client app authentication
 
-- Status: Accepted, path renamed 2026-12-07 (GET /api/users/me is now GET /api/users/current, to match /api/sessions/current)
+- Status: Accepted, path renamed 2026-12-07 (GET /api/users/me is now GET /api/users/current, to match /api/sessions/current), amended 2026-12-07 (the login page stays open to a logged-in user who comes to renew their session)
 - Date: 2026-12-05
 - Tags: front-end, security, ux
 
@@ -52,7 +52,9 @@ absolute timeout, on logout in another tab, or when the server deletes it.
   When there's none, it redirects to `/account/login`, with the URL the
   user was going to as `redirect`.
 - **The login and registration pages are outside it.** A user who is
-  already logged in is sent on from them to their `redirect`, or home.
+  already logged in is sent on from them to their `redirect`, or home,
+  except from the login page with `reason=renew`, which a logged-in user
+  reaches from the session-ending alert to start a new session.
 - **A redirect target must be on the app's own origin.** The `redirect`
   value is parsed with the browser's URL parser against the app's origin,
   and accepted only when the result has that same origin. The app then

@@ -1,9 +1,16 @@
 import type { SearchSchemaInput } from "@tanstack/react-router";
 
-// Why the login page was opened, for a notice above the form. The only
-// reason for now is a session that ended while the app was open (ADR
-// 0054).
-export type LoginPageReason = "session-ended";
+// Why the login page was opened, for a notice above the form (ADR 0054):
+// a session that ended while the app was open, or a logged-in user who
+// comes from the session-ending alert to start a new session before theirs
+// ends.
+export type LoginPageReason = "session-ended" | "renew";
+
+const REASONS: readonly unknown[] = ["session-ended", "renew"] satisfies LoginPageReason[];
+
+function isLoginPageReason(value: unknown): value is LoginPageReason {
+  return REASONS.includes(value);
+}
 
 // The login page's search params: where to go after logging in, as the
 // link gave it, kept as a raw string, and why the page was opened. Its
@@ -21,6 +28,6 @@ export function validateLoginPageSearch(
 } {
   return {
     ...(typeof search.redirect === "string" && { redirect: search.redirect }),
-    ...(search.reason === "session-ended" && { reason: search.reason }),
+    ...(isLoginPageReason(search.reason) && { reason: search.reason }),
   };
 }

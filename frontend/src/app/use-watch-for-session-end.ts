@@ -4,7 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { identityQueries, replaceCurrentUser } from "@/api/identity";
+import { identityQueries, replaceCurrentSession } from "@/api/identity";
 
 // Watches for a session that ends while the app is open (ADR 0054): at its
 // idle or absolute timeout, or on a logout in another tab. The app learns
@@ -48,7 +48,7 @@ export function useWatchForSessionEnd(): void {
       }
       // The reset comes first, so the login route's beforeLoad finds
       // nobody logged in and doesn't send the user back.
-      replaceCurrentUser(queryClient, undefined);
+      replaceCurrentSession(queryClient, undefined);
       // The login page, with where the user was as its redirect, so
       // logging in returns there. The router's latestLocation is where a
       // navigation under way is going, such as the page whose loader found

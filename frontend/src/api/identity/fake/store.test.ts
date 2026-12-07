@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./factories";
 import { IdentityStore } from "./store";
@@ -144,11 +144,100 @@ describe("a registration", () => {
   });
 });
 
+describe("the session", () => {
+  const NOW = Date.parse("2026-12-07T09:30:00.000Z");
+  const DAY = 24 * 60 * 60 * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("is none while nobody is logged in", () => {
+    expect(store.currentSession()).toBeUndefined();
+  });
+
+  test("of a login expires 7 days after it, and ends 30 days after it", () => {
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+    expect(store.currentSession()).toEqual({
+      id: expect.any(String),
+      expires_at: new Date(NOW + 7 * DAY).toISOString(),
+      ends_at: new Date(NOW + 30 * DAY).toISOString(),
+      user: { id: expect.any(String), email: SAMPLE_EMAIL },
+    });
+  });
+
+  test("is what the login returned", () => {
+    const result = store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+    expect(result).toEqual({ outcome: "logged_in", session: store.currentSession() });
+  });
+
+  test("is a new one on each login", () => {
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+    const first = store.currentSession()?.id;
+
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+    expect(first).toEqual(expect.any(String));
+    expect(store.currentSession()?.id).not.toBe(first);
+  });
+
+  test("seeded as created earlier has that ID, and ends 30 days after its creation", () => {
+    const createdAt = NOW - (29 * DAY + DAY / 2);
+
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD, {
+      sessionCreatedAt: createdAt,
+      sessionId: "019a0000-0000-7000-8000-0000000000e1",
+    });
+
+    // Its idle expiry, 7 days after its last use, now, is past its end.
+    const endsAt = new Date(createdAt + 30 * DAY).toISOString();
+    expect(store.currentSession()).toEqual({
+      id: "019a0000-0000-7000-8000-0000000000e1",
+      expires_at: endsAt,
+      ends_at: endsAt,
+      user: { id: expect.any(String), email: SAMPLE_EMAIL },
+    });
+  });
+
+  test("of a registration is the new user's", () => {
+    store.register("new@example.com", "a long enough new password");
+
+    expect(store.currentSession()).toMatchObject({
+      ends_at: new Date(NOW + 30 * DAY).toISOString(),
+      user: { email: "new@example.com" },
+    });
+  });
+
+  test("is cleared by a logout", () => {
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+    store.logOut();
+
+    expect(store.currentSession()).toBeUndefined();
+  });
+
+  test("is left alone by a failed login", () => {
+    store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+    const before = store.currentSession();
+
+    store.logIn(SAMPLE_EMAIL, "wrong password");
+
+    expect(store.currentSession()).toEqual(before);
+  });
+});
+
 test("reset removes the users and logs out", () => {
   store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
 
   store.reset();
 
   expect(store.currentUser()).toBeUndefined();
+  expect(store.currentSession()).toBeUndefined();
   expect(store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD)).toEqual({ outcome: "invalid_credentials" });
 });
