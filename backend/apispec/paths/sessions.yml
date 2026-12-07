@@ -58,7 +58,7 @@ current:
     - $ref: '../components/parameters.yml#/RequestId'
   get:
     tags: [Identity]
-    operationId: readCurrentSession
+    operationId: getCurrentSession
     summary: Read the current session
     description: |
       The session the request's cookie carries, with its user: when it

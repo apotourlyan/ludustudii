@@ -139,7 +139,7 @@ export interface paths {
          *     expires unless it is used, which this request may have extended, and
          *     when it ends however it is used.
          */
-        get: operations["readCurrentSession"];
+        get: operations["getCurrentSession"];
         put?: never;
         post?: never;
         /**
@@ -1235,7 +1235,7 @@ export interface operations {
             500: components["responses"]["UnexpectedError"];
         };
     };
-    readCurrentSession: {
+    getCurrentSession: {
         parameters: {
             query?: never;
             header?: {

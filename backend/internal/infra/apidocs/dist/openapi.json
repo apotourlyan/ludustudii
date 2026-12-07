@@ -1440,7 +1440,7 @@
       },
       "get": {
         "description": "The session the request's cookie carries, with its user: when it\nexpires unless it is used, which this request may have extended, and\nwhen it ends however it is used.\n",
-        "operationId": "readCurrentSession",
+        "operationId": "getCurrentSession",
         "responses": {
           "200": {
             "content": {
