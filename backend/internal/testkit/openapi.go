@@ -135,9 +135,10 @@ func checkUnmatchedRoute(
 	}
 
 	// Like documented errors, fallbacks share ErrorResponse without coupling
-	// status to code. Handler integration tests pin codes and exact Allow values.
-	// Fallback API errors and unsupported probe methods must carry X-Request-Id and
-	// conform to the ErrorResponse schema (or have an empty body for HEAD).
+	// status to code. Handler integration tests pin codes and exact Allow
+	// values. Fallback API errors and unsupported probe methods must carry
+	// X-Request-Id and conform to the ErrorResponse schema (or have an empty
+	// body for HEAD).
 	notFoundRef := doc.Components.Responses["NotFound"]
 	op := openapi3.NewOperation()
 	if req.Method == http.MethodHead {

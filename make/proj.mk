@@ -21,6 +21,8 @@ check:
 	$(MAKE) be-test-tags-check
 	$(MAKE) pr-title-check-test
 	$(MAKE) scripts-lint
+	$(MAKE) line-width-check-test
+	$(MAKE) line-width-check
 	$(MAKE) be-lint
 	$(MAKE) be-tidy-check
 	$(MAKE) be-generate-check

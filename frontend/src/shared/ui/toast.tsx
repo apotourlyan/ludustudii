@@ -22,10 +22,10 @@ function ToastPortal({ ...props }: ToastPrimitive.Portal.Props) {
   return <ToastPrimitive.Portal data-slot="toast-portal" {...props} />;
 }
 
-// At the bottom left from sm up, where no page keeps a control: the
-// overview's view switch and Add card link and a form's buttons are at the
-// right, a card's actions at its top (tests/integration/toast-position.spec.ts).
-// Below sm, across the bottom.
+// At the bottom left from sm up, where no page keeps a control: the overview's
+// view switch and Add card link and a form's buttons are at the right, a card's
+// actions at its top (tests/integration/toast-position.spec.ts). Below sm,
+// across the bottom.
 function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
   return (
     <ToastPrimitive.Viewport

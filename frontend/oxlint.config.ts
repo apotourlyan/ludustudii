@@ -63,9 +63,9 @@ const serviceIndexOnly: RestrictedPattern = {
 };
 
 // For src/mock/ and tests, service internals are a gitignore group, so a
-// service's fake/ folder can be negated. Oxlint applies a group's negations to every
-// pattern of the rule, so no other pattern next to it may match a path under
-// fake/.
+// service's fake/ folder can be negated. Oxlint applies a group's negations to
+// every pattern of the rule, so no other pattern next to it may match a path
+// under fake/.
 const serviceIndexOnlyInMock: RestrictedPattern = {
   group: ["**/api/*/**", "!**/api/*/fake", "!**/api/*/fake/**", "!**/api/fake", "!**/api/fake/**"],
   message: serviceIndexMessage,
@@ -559,9 +559,9 @@ export default defineConfig({
       },
     },
     {
-      // A module's model/ (ADR 0042): plain functions, which import no
-      // React, no TanStack, no UI and none of the module's components,
-      // pages or widgets, and from the API layer only types; the boundaries one folder
+      // A module's model/ (ADR 0042): plain functions, which import no React,
+      // no TanStack, no UI and none of the module's components, pages or
+      // widgets, and from the API layer only types; the boundaries one folder
       // down still apply. Comes after the overrides above, so it applies to
       // these files instead.
       files: ["src/modules/*/model/*"],

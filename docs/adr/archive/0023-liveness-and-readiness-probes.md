@@ -1,6 +1,7 @@
 # 0023. Liveness and readiness probes
 
-- Status: Superseded by [0026](../0026-request-ids-and-request-logging.md), [0027](../0027-liveness-and-readiness-probes.md)
+- Status: Superseded by [0026](../0026-request-ids-and-request-logging.md),
+  [0027](../0027-liveness-and-readiness-probes.md)
 - Date: 2026-11-05
 - Tags: back-end, operations, observability
 
@@ -19,10 +20,11 @@ would overwhelm normal request logs.
 
 ## Decision
 
-This record amends [ADR 0012](0012-request-ids-and-one-log-record-per-request.md)
-only in the log level of quiet probe paths. ADR 0012 remains Accepted: its
-request IDs, context propagation, response header and single summary record
-continue to apply. All other paths retain its status-based log level rules.
+This record amends
+[ADR 0012](0012-request-ids-and-one-log-record-per-request.md) only in the log
+level of quiet probe paths. ADR 0012 remains Accepted: its request IDs, context
+propagation, response header and single summary record continue to apply. All
+other paths retain its status-based log level rules.
 
 - `GET /livez` and HEAD check no dependencies, including the database. They
   return 200 whenever the process can answer HTTP, including while draining.

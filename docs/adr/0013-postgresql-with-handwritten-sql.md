@@ -7,8 +7,9 @@
 ## Context
 
 The application needs a relational database with strong constraints,
-transactions and database-generated, time-ordered IDs. How Go code talks to it decides how visible and reviewable
-the queries are, and how much of the database's power the code can use.
+transactions and database-generated, time-ordered IDs. How Go code talks to it
+decides how visible and reviewable the queries are, and how much of the
+database's power the code can use.
 
 ## Decision
 

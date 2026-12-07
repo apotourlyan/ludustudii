@@ -1,6 +1,8 @@
 # 0032. Stateful fake backend with MSW
 
-- Status: Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) (the fake has no versions, `If-Match`, 428 or 412)
+- Status: Accepted, Amended by
+  [0039](0039-last-write-wins-for-user-edited-resources.md) (the fake has no
+  versions, `If-Match`, 428 or 412)
 - Date: 2026-11-11
 - Tags: front-end, testing, api
 
@@ -31,14 +33,14 @@ error codes ([0025](0025-error-responses.md)).
     path, parameter or response that no longer matches the spec fails the
     type check;
   - **factories** that build valid data for seeds and tests.
-- **The fake implements what the client app's flows depend on, and
-  nothing else:** state across requests, versions with 428 without
-  `If-Match` and 404 before 412 on a stale version, a 400 for a malformed
-  ID, opaque cursors in newest-first order, and minimal input validation
-  (trimmed, required, maximum length, page size). It doesn't reproduce the backend's input parsing,
-  canonicalization or order of checks; the backend's own tests cover
-  those. Any other response a test needs, such as a specific error, comes
-  from a per-test handler override, not from the fake.
+- **The fake implements what the client app's flows depend on, and nothing
+  else:** state across requests, versions with 428 without `If-Match` and 404
+  before 412 on a stale version, a 400 for a malformed ID, opaque cursors in
+  newest-first order, and minimal input validation (trimmed, required, maximum
+  length, page size). It doesn't reproduce the backend's input parsing,
+  canonicalization or order of checks; the backend's own tests cover those. Any
+  other response a test needs, such as a specific error, comes from a per-test
+  handler override, not from the fake.
 - **`src/api/fake.ts` assembles all services' handlers** with the same base
   URLs as the real clients. Fakes may call each other's stores to simulate
   backend events, optionally with a delay.

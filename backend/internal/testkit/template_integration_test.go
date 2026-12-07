@@ -19,8 +19,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	return err
 }
 
-// newTemplate creates a template that is closed when the test ends.
-// t.Cleanup runs in reverse order, so clone cleanups registered later run first.
+// newTemplate creates a template that is closed when the test ends. t.Cleanup
+// runs in reverse order, so clone cleanups registered later run first.
 func newTemplate(t *testing.T) *Template {
 	t.Helper()
 	tmpl, err := NewTemplate(t.Context(), migrate)

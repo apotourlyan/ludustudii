@@ -10,7 +10,8 @@ export function LearningCardNotFoundPage() {
       <Card>
         <CardContent className="space-y-3">
           <p>This card doesn't exist. It may have been deleted.</p>
-          {/* Exact, so it isn't marked as the current page on the card's URL below it. */}
+          {/* Exact, so it isn't marked as the current page on the card's URL
+              below it. */}
           <Link
             to="/library/cards"
             activeOptions={{ exact: true }}

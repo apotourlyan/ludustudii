@@ -59,7 +59,8 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) error {
 	stat, err := fs.Stat(h.rootFS, reqPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			// Do not serve index.html for missing static assets (.js, .css, .png, etc.)
+			// Do not serve index.html for missing static assets (.js, .css,
+			// .png, etc.)
 			if path.Ext(reqPath) != "" {
 				return httpkit.Text(w, http.StatusNotFound, "404 page not found\n")
 			}

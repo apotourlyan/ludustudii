@@ -1,6 +1,10 @@
 # 0046. Accounts and passwords
 
-- Status: Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) (an email is checked against RFC 5322 address syntax, not only for one `@`), path renamed 2026-12-07 (GET /api/users/me is now GET /api/users/current, to match /api/sessions/current)
+- Status: Accepted, Amended by
+  [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) (an email is
+  checked against RFC 5322 address syntax, not only for one `@`), path renamed
+  2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
+  /api/sessions/current)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 
@@ -24,12 +28,12 @@ password can't be reset by email.
 
 ## Decision
 
-- **Accounts are built in.** A new `identity` service owns the `users`
-  table. As [0001](0001-single-binary-services-as-packages.md) decides, it
-  is a package (`internal/services/identity`) in the one binary, not a
-  separate deployable. Registration is `POST /api/users`, which also logs the new user in
-  (sessions: the next record); `GET /api/users/current` returns the current
-  user. No endpoint exposes other users.
+- **Accounts are built in.** A new `identity` service owns the `users` table. As
+  [0001](0001-single-binary-services-as-packages.md) decides, it is a package
+  (`internal/services/identity`) in the one binary, not a separate deployable.
+  Registration is `POST /api/users`, which also logs the new user in (sessions:
+  the next record); `GET /api/users/current` returns the current user. No
+  endpoint exposes other users.
 - **The email is the login name.** It is stored canonical: NFC, trimmed and
   lowercased, under a unique constraint, so `User@` and `user@` are one
   account. Its check is deliberately loose: one `@` with text on both

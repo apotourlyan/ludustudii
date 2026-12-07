@@ -1,4 +1,5 @@
-// Package httpkit provides error-returning HTTP handlers, responses and middleware.
+// Package httpkit provides error-returning HTTP handlers, responses and
+// middleware.
 package httpkit
 
 import (
@@ -13,7 +14,8 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 )
 
-// HandlerFunc handles a request and returns errors for the central error handler.
+// HandlerFunc handles a request and returns errors for the central error
+// handler.
 type HandlerFunc func(http.ResponseWriter, *http.Request) error
 
 // ErrorHandler reports an unhandled request error.
@@ -96,8 +98,8 @@ func Text(w http.ResponseWriter, status int, value string) error {
 
 // BindJSON binds only the JSON body, ignoring query and path values. A known
 // empty body leaves target unchanged; other bodies require application/json
-// (case-insensitive, parameters ignored). Malformed JSON, unknown fields and trailing JSON
-// return 400; oversized input returns 413.
+// (case-insensitive, parameters ignored). Malformed JSON, unknown fields and
+// trailing JSON return 400; oversized input returns 413.
 func BindJSON(r *http.Request, target any) error {
 	if r.ContentLength == 0 {
 		return nil

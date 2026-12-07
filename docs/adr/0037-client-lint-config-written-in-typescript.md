@@ -10,15 +10,14 @@ The module boundaries of [0033](0033-oxlint-and-oxfmt-for-the-client-app.md),
 [0035](0035-client-app-modules-by-user-activity.md) and
 [0036](0036-pages-read-route-data-components-take-props.md) are
 `no-restricted-imports` rules, set per directory in overrides of
-`frontend/.oxlintrc.json`. An override replaces a rule's options instead
-of merging them, so every override repeats every restriction that still
-applies to its files. Each new boundary repeats the shared ones again:
-the file has grown to 566 lines, the Phosphor restriction appears nine
-times and the API-index one six, and the `components/` override added 71
-lines, 52 of them copies. A change to one restriction has to be made in every copy,
-and nothing checks that the copies agree. The next boundaries
-(route-data hooks in components, nested component folders, widgets) would
-each add another copy.
+`frontend/.oxlintrc.json`. An override replaces a rule's options instead of
+merging them, so every override repeats every restriction that still applies to
+its files. Each new boundary repeats the shared ones again: the file has grown
+to 566 lines, the Phosphor restriction appears nine times and the API-index one
+six, and the `components/` override added 71 lines, 52 of them copies. A change
+to one restriction has to be made in every copy, and nothing checks that the
+copies agree. The next boundaries (route-data hooks in components, nested
+component folders, widgets) would each add another copy.
 
 Oxlint reads a TypeScript config file, `oxlint.config.ts`, as well as
 JSON. Node runs it directly, by stripping the types.

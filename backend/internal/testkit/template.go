@@ -20,10 +20,10 @@ const (
 	dbTimeout             = 10 * time.Second
 )
 
-// Template owns a migrated database used to create isolated copies.
-// Clones are independent databases, but their cleanup functions use the template's
-// administrative connection. Run all clone cleanup functions before calling Close,
-// which shuts down that connection.
+// Template owns a migrated database used to create isolated copies. Clones are
+// independent databases, but their cleanup functions use the template's
+// administrative connection. Run all clone cleanup functions before calling
+// Close, which shuts down that connection.
 type Template struct {
 	admin   *sql.DB
 	config  *pgx.ConnConfig
@@ -95,7 +95,8 @@ func (t *Template) Clone(ctx context.Context) (*sql.DB, func() error, error) {
 	cloneConfig := t.config.Copy()
 	cloneConfig.Database = name
 	db := stdlib.OpenDB(*cloneConfig)
-	// Create a cleanup function that closes the connection and drops the clone database.
+	// Create a cleanup function that closes the connection and drops the clone
+	// database.
 	cleanup := func() error {
 		closeErr := db.Close()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
@@ -116,7 +117,8 @@ func (t *Template) Close() error {
 	return t.close(context.Background())
 }
 
-// close retains context values but lets cleanup finish after caller cancellation.
+// close retains context values but lets cleanup finish after caller
+// cancellation.
 func (t *Template) close(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()

@@ -2,8 +2,9 @@ package httpkit
 
 import "net/http"
 
-// ResponseWriter tracks the final status and whether headers have been committed.
-// Unwrap preserves access to optional interfaces through ResponseController.
+// ResponseWriter tracks the final status and whether headers have been
+// committed. Unwrap preserves access to optional interfaces through
+// ResponseController.
 type ResponseWriter struct {
 	http.ResponseWriter
 	Status    int
@@ -19,7 +20,8 @@ func NewResponseWriter(w http.ResponseWriter, r *http.Request) *ResponseWriter {
 // Unwrap returns the underlying writer for http.ResponseController.
 func (w *ResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// WriteHeader records the first final status. Informational headers do not commit.
+// WriteHeader records the first final status. Informational headers do not
+// commit.
 func (w *ResponseWriter) WriteHeader(status int) {
 	if w.Committed {
 		return
@@ -45,7 +47,8 @@ func (w *ResponseWriter) Write(p []byte) (int, error) {
 // Flush commits headers before flushing through the underlying controller.
 func (w *ResponseWriter) Flush() { _ = w.FlushError() }
 
-// FlushError commits headers and forwards a flush, preserving controller errors.
+// FlushError commits headers and forwards a flush, preserving controller
+// errors.
 func (w *ResponseWriter) FlushError() error {
 	if !w.Committed {
 		w.WriteHeader(http.StatusOK)

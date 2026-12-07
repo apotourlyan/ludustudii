@@ -1,21 +1,23 @@
 # 0041. Feedback: toasts, page states and navigation progress
 
-- Status: Accepted, Amended by [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) (a rule about the whole form is shown in the form, not as a toast)
+- Status: Accepted, Amended by
+  [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) (a rule about
+  the whole form is shown in the form, not as a toast)
 - Date: 2026-11-23
 - Tags: front-end, ux, accessibility
 
 ## Context
 
 The client app reports problems in several ad-hoc ways. A failed save shows a
-line next to the form's buttons, a placeholder [0038](0038-form-validation-errors.md)
-set until notifications exist. A failed delete shows a line inside the
-confirmation dialog, which disappears with its row when the list refetches.
-A route that fails to load shows a message and "Try again" without a
-heading, and an unknown URL shows the router's bare "Not Found" (#48). A
-navigation waits for its loader before switching pages
-([0030](0030-server-state-owned-by-tanstack-query.md)), and the generic
-pending page appears only after a second, so a click on a slow network seems
-ignored until then.
+line next to the form's buttons, a placeholder
+[0038](0038-form-validation-errors.md) set until notifications exist. A failed
+delete shows a line inside the confirmation dialog, which disappears with its
+row when the list refetches. A route that fails to load shows a message and "Try
+again" without a heading, and an unknown URL shows the router's bare "Not Found"
+(#48). A navigation waits for its loader before switching pages
+([0030](0030-server-state-owned-by-tanstack-query.md)), and the generic pending
+page appears only after a second, so a click on a slow network seems ignored
+until then.
 
 Most code is written by coding agents, so each kind of feedback needs one
 place and one rule.

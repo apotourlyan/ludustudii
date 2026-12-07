@@ -49,9 +49,9 @@ Ask before adding any module (also stated in AGENTS.md).
   through every handler.
 - **An ORM or query builder** (GORM, sqlc, squirrel). Hand-written SQL keeps
   queries visible and reviewable.
-- **Libraries for validation, configuration and logging** (go-playground/validator,
-  viper, zap/zerolog). Small in-house packages built on the standard library
-  fit the project's rules exactly.
+- **Libraries for validation, configuration and logging**
+  (go-playground/validator, viper, zap/zerolog). Small in-house packages built
+  on the standard library fit the project's rules exactly.
 - **Container-based test tooling** (testcontainers, dockertest). The test
   harness clones a migrated template database on a dedicated test server
   instead.

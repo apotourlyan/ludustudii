@@ -30,7 +30,8 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Create inserts a card owned by p.OwnerID and returns its database-generated ID.
+// Create inserts a card owned by p.OwnerID and returns its database-generated
+// ID.
 func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	var data row
 	err := s.db.

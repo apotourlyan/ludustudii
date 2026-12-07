@@ -22,9 +22,9 @@ device, and it forgets everything on a reload.
   timestamps in UTC (`format: date-time`), in single-card responses and in
   list items. They are read-only: request bodies don't take them, and
   strict binding ([0009](0009-strict-json-request-binding.md)) rejects them.
-- **The values are the database's** ([0016](0016-row-metadata-set-in-store-sql.md)):
-  `updated_at` changes with every update, and equals `created_at` until the
-  first one.
+- **The values are the database's**
+  ([0016](0016-row-metadata-set-in-store-sql.md)): `updated_at` changes with
+  every update, and equals `created_at` until the first one.
 - **Other resources expose their timestamps the same way** when a feature
   needs them, not before.
 - **The client compares them with its own clock.** For a window of minutes,

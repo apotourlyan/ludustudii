@@ -110,9 +110,10 @@ func columns(t *testing.T, db *sql.DB) []string {
 // unique, CHECK, exclusion and, since Postgres 18, NOT NULL) with their
 // pg_get_constraintdef definition, so a CHECK that is dropped and re-added
 // under the same name with a different expression shows up. Constraint names
-// are unique only per table, so each line is prefixed with its owner: the table,
-// or the type for a domain constraint. A CASE picks the owner because a domain
-// constraint has conrelid = 0, which casts to regclass as '-' rather than NULL.
+// are unique only per table, so each line is prefixed with its owner: the
+// table, or the type for a domain constraint. A CASE picks the owner because a
+// domain constraint has conrelid = 0, which casts to regclass as '-' rather
+// than NULL.
 func constraints(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	return queryOutput(t, db, "constraints", `

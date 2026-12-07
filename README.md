@@ -1,9 +1,11 @@
 # Ludustudii
 
 [![CI](https://github.com/apotourlyan/ludustudii/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/apotourlyan/ludustudii/actions/workflows/ci.yml)
-[![Vulnerability scan](https://github.com/apotourlyan/ludustudii/actions/workflows/vuln.yml/badge.svg)](https://github.com/apotourlyan/ludustudii/actions/workflows/vuln.yml)
+[![Vulnerability
+scan](https://github.com/apotourlyan/ludustudii/actions/workflows/vuln.yml/badge.svg)](https://github.com/apotourlyan/ludustudii/actions/workflows/vuln.yml)
 
-Ludus Studii ("The Study Game") — Turn complex study material into structured, gamified learning loops.
+Ludus Studii ("The Study Game") — Turn complex study material into structured,
+gamified learning loops.
 
 ## Backend
 
@@ -71,9 +73,9 @@ backend/
 ```
 
 Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
-binds, sanitizes and validates the request, then calls its store through a
-small interface. Each store query lives in its own `.sql` file beside `store.go`,
-with a header comment listing its placeholders, and is embedded with `//go:embed`.
+binds, sanitizes and validates the request, then calls its store through a small
+interface. Each store query lives in its own `.sql` file beside `store.go`, with
+a header comment listing its placeholders, and is embedded with `//go:embed`.
 Stores contain no inline SQL strings, and an endpoint's SQL stays in its own
 store even when another endpoint writes the same table. Rules and limits the
 endpoints share live in the service's `domain`, its only shared package, and
@@ -115,24 +117,24 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds every service with its `New`. It maps
-the `AUTH_` variables to an `identity.Config` and passes it to `identity.New`,
-which builds the password hasher and the session policy (`password.NewHasher`
-and `domain.NewSessionPolicy` check their bounds); `lcards.New` needs only the
+reference and the database, and builds every service with its `New`. It maps the
+`AUTH_` variables to an `identity.Config` and passes it to `identity.New`, which
+builds the password hasher and the session policy (`password.NewHasher` and
+`domain.NewSessionPolicy` check their bounds); `lcards.New` needs only the
 database. The API surface takes the built services and only calls their
 `RegisterRoutes`, so neither it nor the composition root reaches into a
-service's internals.
-`newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
-and `server.Run` owns the process lifecycle: serving, draining and graceful
-shutdown. It also runs the background tasks in `server.Options.Tasks`, each
-in its own goroutine, without knowing what they are: they start before the
-server listens, their context is cancelled once the server has shut down or
-failed, and `Run` returns only after every task has returned. `app.Run`
-passes the jobs runner (see Background jobs) as the one task, so the jobs
-stop before the deferred `db.Close` runs. Tests compose only the surfaces they need. Service API tests mount
-the API surface alone, for example. A future binary that serves a subset of the
-surfaces needs a new composition root, not changes to the surfaces ([ADR
-0001](docs/adr/0001-single-binary-services-as-packages.md)).
+service's internals. `newHandler` (`internal/app/handler.go`) builds the
+surfaces and mounts them, and `server.Run` owns the process lifecycle: serving,
+draining and graceful shutdown. It also runs the background tasks in
+`server.Options.Tasks`, each in its own goroutine, without knowing what they
+are: they start before the server listens, their context is cancelled once the
+server has shut down or failed, and `Run` returns only after every task has
+returned. `app.Run` passes the jobs runner (see Background jobs) as the one
+task, so the jobs stop before the deferred `db.Close` runs. Tests compose only
+the surfaces they need. Service API tests mount the API surface alone, for
+example. A future binary that serves a subset of the surfaces needs a new
+composition root, not changes to the surfaces
+([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
 
 #### Routing
 
@@ -157,21 +159,20 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   next to `/api/library/cards/{id}`.
 - **Route middleware** is configured in the `httpkit.APIConfig` that
   `httpkit.NewAPI` takes, next to `OnError`, which reports handler errors.
-  `Route` wraps every route, in order, after the API mux has matched it. A middleware that passes on a
-  new request (`r.WithContext`) then leaves the matched pattern on the
-  request the request log reads. `Protected` wraps every route registered
-  with `HandleFunc`, in order, inside `Route`; routes registered with
-  `HandlePublicFunc` skip it. Unmatched requests (404 and 405) run neither.
-  `NewAPI` panics without `OnError` or with an empty `Protected`, so an API
-  can't leave every route open by accident: a route that forgets
-  `HandlePublicFunc` fails closed, with a 401.
-  `httpkit.Before(f, onError)` builds middleware from a function that
-  returns the request to serve or an error: the next handler gets the
-  request `f` returns, and an error goes to `onError` with the original
-  request instead. In `api.New`, `Route` holds the identity service's
-  authentication, built with `httpkit.Before` from `authenticate.Handler`,
-  and `Protected` holds `httpkit.Before(authn.Require, onError)` (see
-  Accounts).
+  `Route` wraps every route, in order, after the API mux has matched it. A
+  middleware that passes on a new request (`r.WithContext`) then leaves the
+  matched pattern on the request the request log reads. `Protected` wraps every
+  route registered with `HandleFunc`, in order, inside `Route`; routes
+  registered with `HandlePublicFunc` skip it. Unmatched requests (404 and 405)
+  run neither. `NewAPI` panics without `OnError` or with an empty `Protected`,
+  so an API can't leave every route open by accident: a route that forgets
+  `HandlePublicFunc` fails closed, with a 401. `httpkit.Before(f, onError)`
+  builds middleware from a function that returns the request to serve or an
+  error: the next handler gets the request `f` returns, and an error goes to
+  `onError` with the original request instead. In `api.New`, `Route` holds the
+  identity service's authentication, built with `httpkit.Before` from
+  `authenticate.Handler`, and `Protected` holds
+  `httpkit.Before(authn.Require, onError)` (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `httpkit.API`
   runs the mux's own 404 or 405 handler against a probe and reports
   `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
@@ -189,22 +190,21 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   cleaned path.
 
 The request log's `route` is the matched mux pattern, for example
-`GET /api/library/cards/{id}`, `/api/` for an unknown API path or method (`/api` for
-the bare path), or `/` for the SPA. It is empty when middleware rejects a request
-before routing, such as a `413` for a declared body over the limit.
+`GET /api/library/cards/{id}`, `/api/` for an unknown API path or method (`/api`
+for the bare path), or `/` for the SPA. It is empty when middleware rejects a
+request before routing, such as a `413` for a declared body over the limit.
 
 Handlers return failures to the app's central error handler, which writes the
 shared JSON error shape. `httpkit` request errors retain their causes and named
-responses; `kit.ErrNotFound` maps to 404.
-Status errors carry their own status and response body, and any response
-headers in `StatusError.Header`, which the error handler sends, for HEAD too:
-`httpkit.TooManyRequests(wait)` is a `429` with `Retry-After`. They are logged
-at debug level. A `context.Canceled` from a request whose client went away is logged at
-debug level with no response written, and the request log records it as `499`
-(see Logs). All other errors, including server-side timeouts, are logged at
-error level and returned as a generic 500.
-Handler function fields remain the seams for isolating binding and validation
-in unit tests.
+responses; `kit.ErrNotFound` maps to 404. Status errors carry their own status
+and response body, and any response headers in `StatusError.Header`, which the
+error handler sends, for HEAD too: `httpkit.TooManyRequests(wait)` is a `429`
+with `Retry-After`. They are logged at debug level. A `context.Canceled` from a
+request whose client went away is logged at debug level with no response
+written, and the request log records it as `499` (see Logs). All other errors,
+including server-side timeouts, are logged at error level and returned as a
+generic 500. Handler function fields remain the seams for isolating binding and
+validation in unit tests.
 
 Production environment variables are read only in `internal/infra/env`; the
 `testkit` harness reads `DB_TEST_CONNECTION` directly. Application logging goes
@@ -269,16 +269,16 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   PUT replaces a card and DELETE removes it, whatever the client read before;
   cards have no version, and there are no conditional requests. Requests check
   path ID, binding, sanitization, validation, then storage.
-- **Pagination**: `limit` (1–100, default 20) and `cursor` (the previous
-  page's `next_cursor`, an opaque token to pass unchanged). `next_cursor` is
-  `null` on the last page. Invalid tokens report `invalid_cursor`. Malformed
-  or overflowing limits return `validation_error` with `invalid_integer`; integer limits outside 1–100
-  return `validation_error` with `out_of_range`.
-- **Request IDs**: every response carries `X-Request-Id`. The first client-supplied
-  value is reused only if it contains 1–128 ASCII letters, digits, `.`, `_` or
-  `-`. Missing, empty or invalid values are replaced with a random base32 ID,
-  without rejecting the request. The selected ID is attached to every log
-  record for that request.
+- **Pagination**: `limit` (1–100, default 20) and `cursor` (the previous page's
+  `next_cursor`, an opaque token to pass unchanged). `next_cursor` is `null` on
+  the last page. Invalid tokens report `invalid_cursor`. Malformed or
+  overflowing limits return `validation_error` with `invalid_integer`; integer
+  limits outside 1–100 return `validation_error` with `out_of_range`.
+- **Request IDs**: every response carries `X-Request-Id`. The first
+  client-supplied value is reused only if it contains 1–128 ASCII letters,
+  digits, `.`, `_` or `-`. Missing, empty or invalid values are replaced with a
+  random base32 ID, without rejecting the request. The selected ID is attached
+  to every log record for that request.
 - **Errors** share one JSON shape. Errors from shared middleware, such as
   oversized bodies and recovered panics, use it on every path, client-app
   paths included; the client app's own errors are plain text. `errors` is
@@ -315,8 +315,8 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
   `Origin` against `Host`) with `403 cross_origin_request`. Requests without
-  either header, such as `curl`'s, pass. The API sends no CORS headers
-  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+  either header, such as `curl`'s, pass. The API sends no CORS headers ([ADR
+  0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **Caching**: every `/api` response is `Cache-Control: no-store`, since it
   depends on who asks. The API surface sets it in one place; a `413` that
   the shared front sends for a declared oversized body, before the API sees
@@ -331,11 +331,11 @@ Routing). The public routes are `POST /api/users` (register),
 `POST /api/sessions` (log in) and `DELETE /api/sessions/current` (log out).
 
 - **The email** is the login name, stored NFC, trimmed and lowercased under a
-  unique constraint, at most 254 code points. It must be a bare address in
-  RFC 5322 syntax, as `net/mail.ParseAddress` reads it: no display name,
-  angle brackets, comment or quotes
-  ([ADR 0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)).
-  Only the syntax is checked, not the domain, and the address isn't verified.
+  unique constraint, at most 254 code points. It must be a bare address in RFC
+  5322 syntax, as `net/mail.ParseAddress` reads it: no display name, angle
+  brackets, comment or quotes ([ADR
+  0049](docs/adr/0049-email-addresses-checked-against-rfc-5322-syntax.md)). Only
+  the syntax is checked, not the domain, and the address isn't verified.
 - **Passwords** are 15–128 code points, any characters except control
   characters (Unicode category Cc) and U+FFFD, spaces included. They are
   normalized to NFC, never trimmed, and stored as argon2id hashes in the PHC
@@ -398,9 +398,9 @@ Routing). The public routes are `POST /api/users` (register),
   the cookie, so the client keeps the token and can retry, rather than
   losing it while the session stays valid on the server.
 - **A response that sets a session cookie deletes the session its request
-  carried**, at registration and at login alike, so the new session
-  replaces it: a token planted before the request is worthless after it
-  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+  carried**, at registration and at login alike, so the new session replaces it:
+  a token planted before the request is worthless after it ([ADR
+  0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
@@ -654,13 +654,13 @@ frontend/
   its page in.
 - **A module** has a fixed shape: `index.ts`, `pages/` and `components/`, and
   `model/` for plain TypeScript logic or `widgets/` once it needs one. Today
-  there are two, `library` and `account`; `practice`, `planning`,
-  `dashboard` and `progress` follow as they are built. URLs start with the
-  module ([The library](#the-library) and [The account](#the-account) list
-  their URLs), and the route files are grouped the same way:
+  there are two, `library` and `account`; `practice`, `planning`, `dashboard`
+  and `progress` follow as they are built. URLs start with the module
+  ([The library](#the-library) and [The account](#the-account) list their URLs),
+  and the route files are grouped the same way:
   `src/routes/_authenticated/library/` for the library, whose pages need a
-  logged-in user, and `src/routes/account/` for the login and register
-  pages, which don't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
+  logged-in user, and `src/routes/account/` for the login and register pages,
+  which don't ([Logging in and out](#logging-in-and-out)). `/` and `/library`
   redirect to `/library/cards` until the dashboard exists.
 - **Wording:** the API layer has none
   ([ADR 0031](docs/adr/0031-generated-api-types-and-typed-fetch-client.md)).
@@ -756,22 +756,20 @@ page's own `<h1>` stays its only one.
 | `/account/login?redirect=<url>&reason=renew` | `LoginPage` | The same, open to a logged-in user, who comes from the session-ending alert: a notice above the form says to start a new session, and logging in replaces the one that ends soon |
 | `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering, which logs the new user in, the page `redirect` names, if it is in the app, or home |
 
-The login page is a narrow column (`max-w-sm`), centered, holding one card:
-its header has the page's `<h1>`, "Log in", and its content the form,
-below the notice that the session ended or ends soon, when there is one
-([Logging in and out](#logging-in-and-out)). The
-form is a plain stack: Email, which has the focus when the page opens,
-then Password, each with its label above it and its error below it, then
-the form-level message, if any, and a full-width "Log in" button, which
-reads "Logging in…" and is disabled while the request runs; the fields
-stay editable. The password field is `PasswordInput`
-(`src/shared/components/password-input.tsx`): an eye button inside its
-right edge, "Show password", pressed while the value shows, switches the
-input between hidden and shown text without moving the cursor. The fields
-set `autocomplete` (`email`, `current-password`), so password managers
-fill them, and have no placeholders. There is no "remember me": the
-session's lengths are fixed
-([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+The login page is a narrow column (`max-w-sm`), centered, holding one card: its
+header has the page's `<h1>`, "Log in", and its content the form, below the
+notice that the session ended or ends soon, when there is one
+([Logging in and out](#logging-in-and-out)). The form is a plain stack: Email,
+which has the focus when the page opens, then Password, each with its label
+above it and its error below it, then the form-level message, if any, and a
+full-width "Log in" button, which reads "Logging in…" and is disabled while the
+request runs; the fields stay editable. The password field is `PasswordInput`
+(`src/shared/components/password-input.tsx`): an eye button inside its right
+edge, "Show password", pressed while the value shows, switches the input between
+hidden and shown text without moving the cursor. The fields set `autocomplete`
+(`email`, `current-password`), so password managers fill them, and have no
+placeholders. There is no "remember me": the session's lengths are fixed ([ADR
+0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 
 The register page matches it: the same card, with "Register" as its
 `<h1>`, then Email, which has the focus, Password, and a full-width
@@ -916,13 +914,13 @@ session's absolute end.
     closes the action's last one, which is stale; and `RouteError`
     renders `RoutePending`, since the app is already on its way to the
     login page.
-- **The session-ending alert** warns before the session's absolute
-  end, which no use of the session moves
-  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
+- **The session-ending alert** warns before the session's absolute end, which no
+  use of the session moves ([ADR
+  0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
   `SessionEndingAlert`, the account module's widget
   (`modules/account/widgets/session-ending-alert.tsx`, exported from the
-  module's index), which the root layout renders between the navigation
-  and `<main>` while a user is logged in.
+  module's index), which the root layout renders between the navigation and
+  `<main>` while a user is logged in.
   - **When**: in the last 24 hours before the current session's
     `ends_at`, except on `/account/login`, where it leads. It's the
     default `Alert` with the hourglass of the session-ended notice, as a
@@ -948,14 +946,14 @@ session's absolute end.
     blocks storage keeps the dismissal in the tab until a reload, and
     nothing breaks.
   - **Renewing**: "Log in again" leads to
-    `/account/login?redirect=<the current URL>&reason=renew`. That page
-    stays open to a logged-in user who comes for that reason, and says
-    to start a new session. Logging in creates a new session, and the
-    server deletes the one the request carried, as every login does
-    ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
-    then the page goes back to `redirect`. The new session, seeded from
-    the login's response, ends in 30 days, so the alert is gone. Nothing
-    ends until the login succeeds, so leaving the page loses nothing.
+    `/account/login?redirect=<the current URL>&reason=renew`. That page stays
+    open to a logged-in user who comes for that reason, and says to start a new
+    session. Logging in creates a new session, and the server deletes the one
+    the request carried, as every login does ([ADR
+    0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
+    then the page goes back to `redirect`. The new session, seeded from the
+    login's response, ends in 30 days, so the alert is gone. Nothing ends until
+    the login succeeds, so leaving the page loses nothing.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
@@ -1038,19 +1036,19 @@ decides what each kind of file in a module may do:
   or removes what it shows (a delete), a page navigates with
   `replace: true`, so Back doesn't return to an empty form or to a missing
   card. Any other navigation pushes.
-- **Display state**, such as the overview's chosen view, lives in the
-  URL's search params, so a reload, Back or a shared link keeps it. The
-  route checks them with `validateSearch`, which calls the page's
-  validator in `pages/<page>.search.ts` (`validateLearningCardsPageSearch`), and
-  turns anything invalid or missing into the default (for a collection's
-  view, `parseCollectionView` in `src/shared/lib/collection-view.ts`). The
-  page reads them with `useSearch`, and changing them navigates with
-  `replace: true`, so Back leaves the page instead of stepping through
-  each change. Changing them doesn't reload the page's data either: the
-  router runs a page's loader again for a navigation that only changes its
-  search params (a "stay") only when it goes to the very same URL, so
-  switching views never waits for a refetch or fails on one
-  (`tests/integration/views.spec.ts` checks it). Entering the page runs the loader as on every route
+- **Display state**, such as the overview's chosen view, lives in the URL's
+  search params, so a reload, Back or a shared link keeps it. The route checks
+  them with `validateSearch`, which calls the page's validator in
+  `pages/<page>.search.ts` (`validateLearningCardsPageSearch`), and turns
+  anything invalid or missing into the default (for a collection's view,
+  `parseCollectionView` in `src/shared/lib/collection-view.ts`). The page reads
+  them with `useSearch`, and changing them navigates with `replace: true`, so
+  Back leaves the page instead of stepping through each change. Changing them
+  doesn't reload the page's data either: the router runs a page's loader again
+  for a navigation that only changes its search params (a "stay") only when it
+  goes to the very same URL, so switching views never waits for a refetch or
+  fails on one (`tests/integration/views.spec.ts` checks it). Entering the page
+  runs the loader as on every route
   ([ADR 0030](docs/adr/0030-server-state-owned-by-tanstack-query.md)).
 - **A component** takes data as props and owns only UI state. It may call
   a mutation hook for the interaction it owns (a delete button and its
@@ -1112,26 +1110,25 @@ of the card form's setup, `learning-card-form-hook.ts`
   `focusFirstInvalid()` is the form's `onSubmitInvalid`.
 - **After a failed submit the first invalid field, in the form's order,
   gets the focus**, whoever rejected it.
-- **A rule about the whole form is a form-level error**
-  ([ADR 0053](docs/adr/0053-form-level-errors-for-rules-about-the-whole-form.md)),
-  shown in the form, directly above its buttons. A form names the error
-  codes that are its own as `placeFieldErrors`' `formErrors` option
-  (`FormErrors` in `src/shared/lib/field-errors.ts`): for each, its
-  message, the field to focus and whether to select that field's text
-  (login's `LOGIN_FORM_ERRORS`: `invalid_credentials` focuses the
-  password, with its text selected, so the next attempt replaces it). The
-  result's `form` is that entry, and the `FormFailure`'s `form` passes it
-  on. `useFormFailure` holds its message as `formError`, which the view
-  renders with `FormError` (`src/shared/components/form-error.tsx`): a
-  destructive alert with a warning icon, announced when it appears
-  (`role="alert"`), and not focusable. It clears on the next submit
-  (`clear()`) and when any field changes: the form passes
+- **A rule about the whole form is a form-level error** ([ADR
+  0053](docs/adr/0053-form-level-errors-for-rules-about-the-whole-form.md)),
+  shown in the form, directly above its buttons. A form names the error codes
+  that are its own as `placeFieldErrors`' `formErrors` option (`FormErrors` in
+  `src/shared/lib/field-errors.ts`): for each, its message, the field to focus
+  and whether to select that field's text (login's `LOGIN_FORM_ERRORS`:
+  `invalid_credentials` focuses the password, with its text selected, so the
+  next attempt replaces it). The result's `form` is that entry, and the
+  `FormFailure`'s `form` passes it on. `useFormFailure` holds its message as
+  `formError`, which the view renders with `FormError`
+  (`src/shared/components/form-error.tsx`): a destructive alert with a warning
+  icon, announced when it appears (`role="alert"`), and not focusable. It clears
+  on the next submit (`clear()`) and when any field changes: the form passes
   `clearFormError` as its form-level change listener
-  (`listeners: { onChange: () => failure.clearFormError() }`), which hears
-  every field. After a failed submit the focus moves to the first invalid
-  field, or, when no field shows an error, to the field the form-level
-  error names; the message never takes the focus. A form without such a
-  rule, such as the card form, sets `form` to undefined.
+  (`listeners: { onChange: () => failure.clearFormError() }`), which hears every
+  field. After a failed submit the focus moves to the first invalid field, or,
+  when no field shows an error, to the field the form-level error names; the
+  message never takes the focus. A form without such a rule, such as the card
+  form, sets `form` to undefined.
 - **Everything else that isn't about a field is a toast**
   ([Feedback](#feedback)): an error the form can't place (an unknown field
   or code, which is also logged to the console with its request ID;
@@ -1144,27 +1141,26 @@ of the card form's setup, `learning-card-form-hook.ts`
 [ADR 0041](docs/adr/0041-feedback-toasts-page-states-and-navigation-progress.md)
 decides how the client app reports outcomes and waits.
 
-- **A failure that isn't about a field is a toast**: a save no field can
-  show, a delete, a network failure. A rule about the whole form, such as
-  a wrong email and password pair, is shown in the form instead
-  ([Forms](#forms)). A session that ended is the exception: no call site
-  reports its `401 unauthenticated`, and the session-end hook alone
-  leads to the login page, which says so
+- **A failure that isn't about a field is a toast**: a save no field can show, a
+  delete, a network failure. A rule about the whole form, such as a wrong email
+  and password pair, is shown in the form instead ([Forms](#forms)). A session
+  that ended is the exception: no call site reports its `401 unauthenticated`,
+  and the session-end hook alone leads to the login page, which says so
   ([Logging in and out](#logging-in-and-out)). The call site words it with its
   module's wording and calls `notifyError(message)` from
   `src/shared/lib/notify.ts`; the API layer reports nothing. An error toast
-  stays until dismissed (its Dismiss button, or F6, Tab and Escape) or
-  until its call site tries the action again (`notifyError` returns a
-  function that closes it). For an action that can be retried, such as a
-  save or a delete, `useErrorToast()` from `src/shared/lib/use-error-toast.ts`
-  keeps that function: `show(message)` replaces the toast of the last
-  failure, and `clear()` closes it when the user tries again. It is announced at once and doesn't stack:
-  each message has one toast, and a repeat replaces it, in front, and is
-  announced again. The
-  toasts are Base UI's, through shadcn's `toast`, mounted once in
-  `src/app/app.tsx`; nothing else uses them ([Boundaries](#boundaries)).
-  They sit at the bottom left, clear of every page's controls at 1280×720
-  (`tests/integration/toast-position.spec.ts`), and across the bottom below `sm`.
+  stays until dismissed (its Dismiss button, or F6, Tab and Escape) or until its
+  call site tries the action again (`notifyError` returns a function that closes
+  it). For an action that can be retried, such as a save or a delete,
+  `useErrorToast()` from `src/shared/lib/use-error-toast.ts` keeps that
+  function: `show(message)` replaces the toast of the last failure, and
+  `clear()` closes it when the user tries again. It is announced at once and
+  doesn't stack: each message has one toast, and a repeat replaces it, in front,
+  and is announced again. The toasts are Base UI's, through shadcn's `toast`,
+  mounted once in `src/app/app.tsx`; nothing else uses them
+  ([Boundaries](#boundaries)). They sit at the bottom left, clear of every
+  page's controls at 1280×720 (`tests/integration/toast-position.spec.ts`), and
+  across the bottom below `sm`.
 - **A confirmation dialog closes when its request settles**; a failure
   becomes a toast, which outlives the dialog and its row.
 - **No success toasts while the result is visible**: a save opens the
@@ -1274,13 +1270,13 @@ on its own and its markup with given state, without a backend
   | `<name>.view.tsx` | `<Name>View`: renders its props. No data or mutation hooks, no decisions, nothing from `@/api/`; hooks that only serve rendering (refs, the virtualizer, layout measurement) are allowed | Rendering it with given props |
   | `<name>.tsx` | `<Name>`, the component other code uses: `<NameView {...useName(props)} />` | Through the other two |
 
-  A component without behavior stays one file. Today the card form, the
-  shared `ConfirmDeleteButton`, `CollectionViewSwitch`,
-  `VirtualItemList` and the account module's `SessionEndingAlert` widget
-  are split; the frame, the preview, the card display,
-  the overview, the list and the grid (whose columns follow the window's width, which is
-  layout), the card's actions (whose delete binds `ConfirmDeleteButton` to
-  the card), the Markdown and the recent-change mark are not.
+  A component without behavior stays one file. Today the card form, the shared
+  `ConfirmDeleteButton`, `CollectionViewSwitch`, `VirtualItemList` and the
+  account module's `SessionEndingAlert` widget are split; the frame, the
+  preview, the card display, the overview, the list and the grid (whose columns
+  follow the window's width, which is layout), the card's actions (whose delete
+  binds `ConfirmDeleteButton` to the card), the Markdown and the recent-change
+  mark are not.
 - **The markup reads named values.** JSX may test a named value
   (`{saveError && …}`), choose between two elements or strings on one named
   value, map a list to one component per item, and call one function in a
@@ -1502,23 +1498,24 @@ Run `make` or `make help` to list every target.
 
 Air, Delve, goose, stringer and govulncheck are tracked as tools in the separate
 `backend/tools/go.mod` module, with checksums in `backend/tools/go.sum`. This
-keeps tool dependencies separate from the app's dependency graph. The devcontainer
-installs those pinned versions for editor and PATH access. Make targets use
-`go -C backend tool -modfile=tools/go.mod` to select them while running from
-`backend`. From that directory, run `go tool -modfile=tools/go.mod <tool>`, where
-`<tool>` is `air`, `dlv`, `goose`, `stringer` or `govulncheck`. The module also
-pins gotestsum, which the backend test targets run on CI only
-([Test summaries](#test-summaries)), and ShellCheck, which `make scripts-lint`
-runs ([Makefile and scripts](#makefile-and-scripts)). ShellCheck comes as a
-WebAssembly build (`github.com/wasilibs/go-shellcheck`, whose version matches
-ShellCheck's), so `go tool` runs it without a system package. The devcontainer
-installs neither.
+keeps tool dependencies separate from the app's dependency graph. The
+devcontainer installs those pinned versions for editor and PATH access. Make
+targets use `go -C backend tool -modfile=tools/go.mod` to select them while
+running from `backend`. From that directory, run
+`go tool -modfile=tools/go.mod <tool>`, where `<tool>` is `air`, `dlv`, `goose`,
+`stringer` or `govulncheck`. The module also pins gotestsum, which the backend
+test targets run on CI only ([Test summaries](#test-summaries)), and ShellCheck,
+which `make scripts-lint` runs ([Makefile and scripts](#makefile-and-scripts)).
+ShellCheck comes as a WebAssembly build (`github.com/wasilibs/go-shellcheck`,
+whose version matches ShellCheck's), so `go tool` runs it without a system
+package. The devcontainer installs neither.
 
 To update a tool, run `go -C backend/tools get -tool <package>@<version>`, then
-`go -C backend/tools mod tidy`, and commit both tool module files. Keep the goose
-CLI in `backend/tools/go.mod` and library in `backend/go.mod` on the same version;
-when updating goose, also run `go -C backend get github.com/pressly/goose/v3@<version>`
-and `go -C backend mod tidy`, and commit both app module files.
+`go -C backend/tools mod tidy`, and commit both tool module files. Keep the
+goose CLI in `backend/tools/go.mod` and library in `backend/go.mod` on the same
+version; when updating goose, also run
+`go -C backend get github.com/pressly/goose/v3@<version>` and
+`go -C backend mod tidy`, and commit both app module files.
 
 Each tool version has one source, which the devcontainer and CI both read:
 
@@ -1533,20 +1530,21 @@ Each tool version has one source, which the devcontainer and CI both read:
 | Vitest (`vitest`, `@vitest/browser-playwright`, `vitest-browser-react`) | Exact versions in `devDependencies` of `frontend/package.json`, locked in `frontend/package-lock.json`; browser mode drives the `playwright` that `@playwright/test` brings, so it uses the same Chromium | `make fe-deps` installs them, as does the devcontainer |
 
 To upgrade Go, change all three places in one commit. To upgrade the linter,
-change `GOLANGCI_LINT_VERSION` and run `make ci-lint-install`. To upgrade
-Node, change `engines.node` and the devcontainer's node feature in one commit,
-then rebuild the devcontainer. To upgrade ShellCheck, which can add checks,
-update `github.com/wasilibs/go-shellcheck` like any other tool and fix what
-`make scripts-lint` reports in the same change. To upgrade oxfmt, which can change formatting,
-change its pin, run `npm install` in `frontend/` and `make fe-fmt`, and
-commit the reformat on its own. To upgrade Oxlint, which can add rules, change
-the pins of `oxlint` and `oxlint-tsgolint` together, run `npm install` in
-`frontend/` and `make fe-lint`, and fix or configure what it reports in
-the same change. To upgrade Playwright, change its pin, run `npm install` and
-`make fe-deps` (which downloads the new browser once), and run both kinds
-of [browser test](#frontend-integration-and-end-to-end-tests) and `make fe-test-unit`. To upgrade Vitest,
-change the pins of `vitest` and `@vitest/browser-playwright` together (they
-release in lockstep), run `npm install` and `make fe-test-unit`.
+change `GOLANGCI_LINT_VERSION` and run `make ci-lint-install`. To upgrade Node,
+change `engines.node` and the devcontainer's node feature in one commit, then
+rebuild the devcontainer. To upgrade ShellCheck, which can add checks, update
+`github.com/wasilibs/go-shellcheck` like any other tool and fix what
+`make scripts-lint` reports in the same change. To upgrade oxfmt, which can
+change formatting, change its pin, run `npm install` in `frontend/` and
+`make fe-fmt`, and commit the reformat on its own. To upgrade Oxlint, which can
+add rules, change the pins of `oxlint` and `oxlint-tsgolint` together, run
+`npm install` in `frontend/` and `make fe-lint`, and fix or configure what it
+reports in the same change. To upgrade Playwright, change its pin, run
+`npm install` and `make fe-deps` (which downloads the new browser once), and run
+both kinds of [browser test](#frontend-integration-and-end-to-end-tests) and
+`make fe-test-unit`. To upgrade Vitest, change the pins of `vitest` and
+`@vitest/browser-playwright` together (they release in lockstep), run
+`npm install` and `make fe-test-unit`.
 
 The API type generator (`openapi-typescript`) needs TypeScript 5's JavaScript
 API, while the client app uses TypeScript 7, so it lives in its own package,
@@ -1570,7 +1568,7 @@ under its heading, in the order of the table.
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
 | `make/ci.mk` | `ci-` | What only CI runs: `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
 | `make/proj.mk` | none | What spans the areas: `help`, `check`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
-| `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test` and `scripts-lint` |
+| `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test`, `scripts-lint`, `line-width-check` and `line-width-check-test` |
 
 A target is named `<area>-<action>[-<variant>]`, such as `be-test-unit` or
 `db-migrate-up`; `logs` is the only target that is its area's name alone.
@@ -1602,7 +1600,8 @@ serve targets that share its logic: `scripts/be-test.sh` runs both
   `$(MAKE_COMMAND)`. Make runs any recipe line that names `$(MAKE)` even
   under `make -n`, so with `$(MAKE)` a dry run would run the script.
 
-`make scripts-lint`, part of `make check`, runs ShellCheck over `scripts/` and fails if a tracked `*.sh` file isn't `100755` in git.
+`make scripts-lint`, part of `make check`, runs ShellCheck over `scripts/` and
+fails if a tracked `*.sh` file isn't `100755` in git.
 
 ### Running without the backend
 
@@ -1628,15 +1627,15 @@ would otherwise keep answering them.
 
 Every scenario has one user, `user@example.com` with the password
 `correct horse battery staple`, and all but `logged-out` start logged in as
-them. The fake can't set the backend's HttpOnly session cookie, so its
-identity store simply remembers the current session, in the page's
-memory, like the cards: who it is for, when it started and its ID, from
-which `GET /api/sessions/current` and login's response compute its
-`expires_at` and `ends_at` as the backend does. The cards are scoped to who is logged in, as the backend's
-are: the card fake reads the user from the identity fake's store, answers
-`401 unauthenticated` when nobody is logged in, and shows a user only
-their own cards. A scenario's cards are the sample user's, so a user
-registered in the mock mode starts with none.
+them. The fake can't set the backend's HttpOnly session cookie, so its identity
+store simply remembers the current session, in the page's memory, like the
+cards: who it is for, when it started and its ID, from which
+`GET /api/sessions/current` and login's response compute its `expires_at` and
+`ends_at` as the backend does. The cards are scoped to who is logged in, as the
+backend's are: the card fake reads the user from the identity fake's store,
+answers `401 unauthenticated` when nobody is logged in, and shows a user only
+their own cards. A scenario's cards are the sample user's, so a user registered
+in the mock mode starts with none.
 
 Query parameters on the URL the app loads with choose the data:
 
@@ -1842,8 +1841,8 @@ Tests are split by build tag:
 | `make be-coverage` | `unit,integration,apidocs` | All backend tests with `-race`; writes `backend/coverage/coverage.out` and `backend/coverage/coverage.html`. Requires `DB_TEST_CONNECTION`. |
 
 Both test targets accept `PKG` (default `./...`, relative to `backend`) and
-`RUN` (a Go test name regex, default all tests). They use `-race`, `-count=1` and
-`-shuffle=on` to detect races and dependencies on test order.
+`RUN` (a Go test name regex, default all tests). They use `-race`, `-count=1`
+and `-shuffle=on` to detect races and dependencies on test order.
 
 ```sh
 make be-test-integration PKG=./internal/services/lcards/... RUN=TestCreate
@@ -1865,12 +1864,14 @@ Forward port 8000 in VS Code's **Ports** tab, then open the forwarded URL with
 
 The testing strategy is deliberate:
 
-- **Handler tests** (`handler_test.go`, unit) replace each step — bind, validate, store — through
-  function fields and interfaces, so every step is tested in isolation.
-- **Store tests** (`store_integration_test.go`, integration) run real SQL against a real database; stores
-  have no unit tests or mocks.
-- **API tests** (`api_test.go`, integration) drive the full router over HTTP with a real
-  client and database, covering routing, middleware and error handling.
+- **Handler tests** (`handler_test.go`, unit) replace each step — bind,
+  validate, store — through function fields and interfaces, so every step is
+  tested in isolation.
+- **Store tests** (`store_integration_test.go`, integration) run real SQL
+  against a real database; stores have no unit tests or mocks.
+- **API tests** (`api_test.go`, integration) drive the full router over HTTP
+  with a real client and database, covering routing, middleware and error
+  handling.
 - **Contract tests** fuzz the sanitizer against the validators, so sanitized
   input always passes the format checks.
 
@@ -1886,25 +1887,26 @@ func TestMain(m *testing.M) {
 ```
 
 Every response received through `testkit.Do` is validated against the OpenAPI
-spec (status, headers and body schema), so the implementation and the spec
-can't drift apart unnoticed. `identitytest.New(t, db)`
+spec (status, headers and body schema), so the implementation and the spec can't
+drift apart unnoticed. `identitytest.New(t, db)`
 (`internal/testkit/identitytest`) builds the identity service for tests from
-`identitytest.Config()`: cheap hashing, the default session timeouts, and
-login and registration limits no test reaches. `apitest.New(t, db, onError)`
-(`internal/testkit/apitest`) builds the API surface with every service on
-`db`, so a service's API test never imports another service; the identity
-API tests build their service from a changed `identitytest.Config()`, such as
-one with a low limit, and mount it with `apitest.NewWithIdentity`. They
-are their own packages because the services' store tests import `testkit`. A
-test in `internal/app/handler_integration_test.go` reads the operations from the spec
+`identitytest.Config()`: cheap hashing, the default session timeouts, and login
+and registration limits no test reaches. `apitest.New(t, db, onError)`
+(`internal/testkit/apitest`) builds the API surface with every service on `db`,
+so a service's API test never imports another service; the identity API tests
+build their service from a changed `identitytest.Config()`, such as one with a
+low limit, and mount it with `apitest.NewWithIdentity`. They are their own
+packages because the services' store tests import `testkit`. A test in
+`internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
-(`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a
-cross-site request, every operation that requires `sessionCookie`
+(`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a cross-site
+request, every operation that requires `sessionCookie`
 (`testkit.SessionOperations`) answers `401 unauthenticated` without one, and
 every open `/api/` operation (`testkit.OpenOperations`, the ones that declare
 `security: []` or `security: [{}, {sessionCookie: []}]`) answers a request
-without a session with anything but `401 unauthenticated`. Together the last two check that the spec and the
-routes agree on which routes require a session, in both directions.
+without a session with anything but `401 unauthenticated`. Together the last two
+check that the spec and the routes agree on which routes require a session, in
+both directions.
 
 #### Frontend unit tests
 
@@ -1955,15 +1957,15 @@ Test files and `src/test/` may import the fakes and MSW, except in
 `src/shared/`, which knows no service; every other boundary of the code
 next to them applies ([Boundaries](#boundaries)).
 
-**Each test is isolated.** After every test the fake's stores are emptied,
-the handlers a test added are removed, and TanStack Query takes the browser
-to be online again (`goOffline` in `src/test/online.ts` takes it offline).
+**Each test is isolated.** After every test the fake's stores are emptied, the
+handlers a test added are removed, and TanStack Query takes the browser to be
+online again (`goOffline` in `src/test/online.ts` takes it offline).
 `renderWithProviders(ui, { url })` and `renderHookWithProviders(hook)` in
-`src/test/render.tsx` render with a new query client with the app's
-defaults (retries without the delay), and, given a `url`, in a router, for
-a component that renders links. Everything
-renders in React's `StrictMode` and with the app's styles, as the app does. A test finds elements by
-role, label and text, as the Playwright tests do.
+`src/test/render.tsx` render with a new query client with the app's defaults
+(retries without the delay), and, given a `url`, in a router, for a component
+that renders links. Everything renders in React's `StrictMode` and with the
+app's styles, as the app does. A test finds elements by role, label and text, as
+the Playwright tests do.
 
 The mock mode stays out of these builds: `msw()` from `msw/vite` and
 `virtual:msw` are only in the app's config in the mock mode, which
@@ -1990,9 +1992,10 @@ project:
 | `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
 
 Both targets pass `ARGS` on to Playwright, for example
-`make fe-test-integration ARGS='--repeat-each=5'` or `make test-e2e ARGS='-g URL'`.
-Run a new or changed test with `--repeat-each=5` before opening a pull request;
-a test that fails only sometimes is a broken test.
+`make fe-test-integration ARGS='--repeat-each=5'` or
+`make test-e2e ARGS='-g URL'`. Run a new or changed test with `--repeat-each=5`
+before opening a pull request; a test that fails only sometimes is a broken
+test.
 
 **The budget: `make check` runs in under 5 minutes on CI**, the `make check`
 job from checkout to its end. The integration tests are its slowest step, a
@@ -2013,44 +2016,42 @@ afterwards, also when a test fails or the run is interrupted with Ctrl+C.
 
 Each kind has its own config, `frontend/playwright.integration.config.ts` and
 `frontend/playwright.e2e.config.ts`, with the shared settings in
-`frontend/tests/playwright.base.ts`. Playwright starts every web server a
-config declares, whichever project runs, so one config per kind is what keeps
-the integration tests from building or starting the Go server, and the end-to-end
-tests from starting Vite. Each starts its own server on a port that
-`make dev` doesn't use, and never reuses one already running. Both run
-Chromium's headless shell only, with every test in parallel, and no retries,
-so a flaky test fails instead of passing on its second try. Workers are
-Playwright's default of half the CPU cores, or `PLAYWRIGHT_WORKERS` when it
-is set, capped at one per GB of free memory: each worker's Chromium takes up
-to about 650 MB, and a renderer that runs out of memory crashes its page. CI
-sets `PLAYWRIGHT_WORKERS=3` for the integration tests: on its 4-core runner, 3
-workers ran them faster than 2 or 4. A failed test keeps its trace and
-screenshot; the HTML report is in `frontend/playwright-report/<kind>/`
-(`integration` or `e2e`), and
+`frontend/tests/playwright.base.ts`. Playwright starts every web server a config
+declares, whichever project runs, so one config per kind is what keeps the
+integration tests from building or starting the Go server, and the end-to-end
+tests from starting Vite. Each starts its own server on a port that `make dev`
+doesn't use, and never reuses one already running. Both run Chromium's headless
+shell only, with every test in parallel, and no retries, so a flaky test fails
+instead of passing on its second try. Workers are Playwright's default of half
+the CPU cores, or `PLAYWRIGHT_WORKERS` when it is set, capped at one per GB of
+free memory: each worker's Chromium takes up to about 650 MB, and a renderer
+that runs out of memory crashes its page. CI sets `PLAYWRIGHT_WORKERS=3` for the
+integration tests: on its 4-core runner, 3 workers ran them faster than 2 or 4.
+A failed test keeps its trace and screenshot; the HTML report is in
+`frontend/playwright-report/<kind>/` (`integration` or `e2e`), and
 `npx playwright show-report playwright-report/<kind> --host 0.0.0.0` in
 `frontend/` serves it on port 9323.
 
-**Integration tests** get a new page each, and with it a fresh fake, so they run in
-parallel and can rely on the scenario's data, totals included. The fake's
+**Integration tests** get a new page each, and with it a fresh fake, so they run
+in parallel and can rely on the scenario's data, totals included. The fake's
 state lives in the page, so a test moves between pages with the app's links;
-`page.goto` reloads the page and starts the fake over. Scenarios come from
-the URL (`/library/cards?scenario=empty`), and other states from inside the
-page: `deleteCardElsewhere` in `tests/support/cards.ts` deletes a card with
-a `fetch` the fake answers, as another tab would, so the page's copy no
-longer matches it. `context.setOffline(true)` makes the fake fail requests
-as the network would.
+`page.goto` reloads the page and starts the fake over. Scenarios come from the
+URL (`/library/cards?scenario=empty`), and other states from inside the page:
+`deleteCardElsewhere` in `tests/support/cards.ts` deletes a card with a `fetch`
+the fake answers, as another tab would, so the page's copy no longer matches it.
+`context.setOffline(true)` makes the fake fail requests as the network would.
 
-**Tests don't wait for real time to pass.** A test that checks what a page
-shows while a request is pending holds that request with `holdRequests` in
+**Tests don't wait for real time to pass.** A test that checks what a page shows
+while a request is pending holds that request with `holdRequests` in
 `tests/support/fetch.ts` and lets it through with `releaseRequests`, so the
 pending state lasts as long as the test looks at it; one that checks that
-nothing happens meanwhile, such as a request, watches for a few frames. Timers, such
-as a query's retries or the router's pending delay, run on Playwright's
-clock (`page.clock.install()` before `page.goto`), which the test moves on
-with `page.clock.fastForward` or, when it can't see when a timer starts,
+nothing happens meanwhile, such as a request, watches for a few frames. Timers,
+such as a query's retries or the router's pending delay, run on Playwright's
+clock (`page.clock.install()` before `page.goto`), which the test moves on with
+`page.clock.fastForward` or, when it can't see when a timer starts,
 `fastForwardUntil` in `tests/support/clock.ts`. A test that measures where
-something ends up emulates reduced motion, so nothing slides there first.
-The mock mode's `delay` URL parameter is for trying a slow server by hand.
+something ends up emulates reduced motion, so nothing slides there first. The
+mock mode's `delay` URL parameter is for trying a slow server by hand.
 
 **End-to-end tests** share one database and run in parallel. Each worker
 runs as its own user (see below), who sees only their own cards, but the
@@ -2067,22 +2068,21 @@ loads only its first page (100 cards), so a test deletes the cards it
 creates, which keeps the worker's own list short for its next tests.
 
 **End-to-end tests run logged in.** Specs import `test` and `expect` from
-`tests/support/accounts.ts`, not from `@playwright/test`. Its worker
-fixture registers a user per worker (`e2e-<uuid>@example.com`) through the
-worker's own browser context's request client, which keeps the
-`__Host-session` cookie over `http://localhost` as the browser does, and
-saves that context's logged-in state to a file in the test output folder;
-every test's context starts from it. The rule: **a test that ends its
-session, such as a logout test, uses a `freshAccount` of its own**, a user
-registered for that test alone, never the worker's account, whose session
-every later test in the worker shares. A test that logs in through the UI
-also uses a `freshAccount`, in a context without the saved state
-(`test.use({ storageState: { cookies: [], origins: [] } })`), as
-`tests/e2e/login.spec.ts` does. A test that registers through the UI
-uses a `uniqueAccount()`, which nobody has registered yet, in such a
-context too (`tests/e2e/register.spec.ts`). In integration tests, `?scenario=logged-out`
-starts logged out, and `logInThroughUi` in `tests/support/login.ts` logs in
-as the fake's user.
+`tests/support/accounts.ts`, not from `@playwright/test`. Its worker fixture
+registers a user per worker (`e2e-<uuid>@example.com`) through the worker's own
+browser context's request client, which keeps the `__Host-session` cookie over
+`http://localhost` as the browser does, and saves that context's logged-in state
+to a file in the test output folder; every test's context starts from it. The
+rule: **a test that ends its session, such as a logout test, uses a
+`freshAccount` of its own**, a user registered for that test alone, never the
+worker's account, whose session every later test in the worker shares. A test
+that logs in through the UI also uses a `freshAccount`, in a context without the
+saved state (`test.use({ storageState: { cookies: [], origins: [] } })`), as
+`tests/e2e/login.spec.ts` does. A test that registers through the UI uses a
+`uniqueAccount()`, which nobody has registered yet, in such a context too
+(`tests/e2e/register.spec.ts`). In integration tests, `?scenario=logged-out`
+starts logged out, and `logInThroughUi` in `tests/support/login.ts` logs in as
+the fake's user.
 
 **Locators** find elements the way users do: by role, label and text
 (`getByRole`, `getByLabel`, `getByText`). A test that fails because an element
@@ -2094,12 +2094,12 @@ window, so a test reaches an item by its position among all the cards
 title (`cardItem`), and scrolls the window (`scrollWindow`) to bring others
 in.
 
-**A new feature adds its tests** in the same pull request: [unit
-tests](#frontend-unit-tests) for its rules, state hooks and views, error
-paths included, next to them; integration tests only for its flows across
-pages, in `tests/integration/<feature>.spec.ts`, with the fake
-extended for what they need ([ADR 0032](docs/adr/0032-stateful-fake-backend-with-msw.md));
-an end-to-end test for its main success path, with uniquely named data, in
+**A new feature adds its tests** in the same pull request:
+[unit tests](#frontend-unit-tests) for its rules, state hooks and views, error
+paths included, next to them; integration tests only for its flows across pages,
+in `tests/integration/<feature>.spec.ts`, with the fake extended for what they
+need ([ADR 0032](docs/adr/0032-stateful-fake-backend-with-msw.md)); an
+end-to-end test for its main success path, with uniquely named data, in
 `tests/e2e/<feature>.spec.ts`; and steps both kinds share in `tests/support/`.
 Tests are TypeScript, type-checked by `make fe-typecheck` (with
 `frontend/tests/tsconfig.json`), and linted and formatted like the client app.
@@ -2192,6 +2192,8 @@ tooling is kept out of `go.mod`.
 | `make pr-title-check` | Fail if `PR_TITLE` breaks the pull request title format (`type: summary`, at most 64 characters). |
 | `make pr-title-check-test` | Run `pr-title-check` against a table of valid and invalid titles and fail on an unexpected result. |
 | `make scripts-lint` | Lint the shell scripts in `scripts/` with ShellCheck ([Makefile and scripts](#makefile-and-scripts)). |
+| `make line-width-check` | Fail if a Markdown line or a code comment runs past 80 columns ([Line width](#line-width)). |
+| `make line-width-check-test` | Run the line width check's tests. |
 | `make be-tidy-check` | Fail if the app or tool module's `go.mod` or `go.sum` needs tidying. |
 | `make be-generate-check` | Regenerate backend files and fail if generation changes tracked backend files. |
 | `make fe-api-types-check` | Regenerate the client app's API types and fail if they differ from the committed file. |
@@ -2209,16 +2211,18 @@ tooling is kept out of `go.mod`.
 | `make ci-test-summary` | Render the test suites' JUnit reports, written only on CI, as Markdown into the job summary ([Test summaries](#test-summaries)). |
 
 `make check` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
-`be-test-tags-check`, `pr-title-check-test`, `scripts-lint`, `be-lint`,
-`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`,
-`fe-lint`, `fe-test-unit`, `fe-test-integration`, `be-test-unit` and
-`be-test-integration` sequentially, stopping at
-the first failure. It needs the frontend dependencies and Playwright's
-Chromium (`make fe-deps`). The end-to-end tests (`make test-e2e`) aren't
-part of it; CI runs them in their own job.
+`be-test-tags-check`, `pr-title-check-test`, `scripts-lint`,
+`line-width-check-test`, `line-width-check`, `be-lint`, `be-tidy-check`,
+`be-generate-check`, `fe-api-types-check`, `fe-typecheck`, `fe-lint`,
+`fe-test-unit`, `fe-test-integration`, `be-test-unit` and
+`be-test-integration` sequentially, stopping at the first failure. It needs
+the frontend dependencies and Playwright's Chromium (`make fe-deps`). The
+end-to-end tests (`make test-e2e`) aren't part of it; CI runs them in their
+own job.
 
-`make be-generate-check` includes the committed OpenAPI bundle. It leaves regenerated
-files on disk for review and ignores pre-existing edits that generation leaves unchanged.
+`make be-generate-check` includes the committed OpenAPI bundle. It leaves
+regenerated files on disk for review and ignores pre-existing edits that
+generation leaves unchanged.
 
 Lint uses the `unit,integration,apidocs` build tags so tests are included.
 The alternate `script_none.go` build is intentionally omitted from linting.
@@ -2248,33 +2252,75 @@ later formatting-only commit adds its hash to the file.
 
 Oxlint lints the client app with type-aware rules, configured in
 `frontend/oxlint.config.ts` (ADR 0033, ADR 0037): the correctness and suspicious
-categories as errors, the promise and React hooks rules, `no-nested-ternary` (ADR 0042), and the module
-boundaries as `no-restricted-imports` per directory. Outside `src/api/`, code
-imports a service only through `@/api/<service>` (plus the shared files
-directly in `src/api/`), doesn't call `fetch` or import `openapi-fetch`,
-`useQuery`, `useMutation` and similar hooks, and only `src/mock/` imports the
-fakes. Modules, `src/shared/` and the code around them keep the boundaries
-of ADR 0035 ([Client app → Boundaries](#boundaries)). Inside `src/api/`, only the fakes themselves (`src/api/fake.ts` and the
-`fake/` folders) import the fakes, `msw` or `openapi-msw`, which keeps them out
-of the production bundle (ADR 0032). Everywhere, Phosphor icons come from their own modules, not the
-package's main entry ([UI components](#ui-components)). Every rule turned off carries its reason in the configuration.
+categories as errors, the promise and React hooks rules, `no-nested-ternary`
+(ADR 0042), and the module boundaries as `no-restricted-imports` per directory.
+Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
+the shared files directly in `src/api/`), doesn't call `fetch` or import
+`openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only
+`src/mock/` imports the fakes. Modules, `src/shared/` and the code around them
+keep the boundaries of ADR 0035 ([Client app → Boundaries](#boundaries)). Inside
+`src/api/`, only the fakes themselves (`src/api/fake.ts` and the `fake/`
+folders) import the fakes, `msw` or `openapi-msw`, which keeps them out of the
+production bundle (ADR 0032). Everywhere, Phosphor icons come from their own
+modules, not the package's main entry ([UI components](#ui-components)). Every
+rule turned off carries its reason in the configuration.
 
-The configuration is TypeScript so that each import restriction is written
-once: a named constant with its message and its ADR. An override replaces a
-rule's options instead of merging them, so each override lists, by name,
-every restriction that applies to its files, and `restrictImports` puts each
-in `paths` or `patterns`, keeping their order. A new boundary is one constant, added by name to
-each override that needs it. Keep the file a list of rules: plain constants
-and arrays, no loops or generated regexes. `make fe-typecheck` checks it
-against Oxlint's `defineConfig` types, and Node runs it by stripping the
-types, so it uses only syntax that strips (`erasableSyntaxOnly`). In the
+The configuration is TypeScript so that each import restriction is written once:
+a named constant with its message and its ADR. An override replaces a rule's
+options instead of merging them, so each override lists, by name, every
+restriction that applies to its files, and `restrictImports` puts each in
+`paths` or `patterns`, keeping their order. A new boundary is one constant,
+added by name to each override that needs it. Keep the file a list of rules:
+plain constants and arrays, no loops or generated regexes. `make fe-typecheck`
+checks it against Oxlint's `defineConfig` types, and Node runs it by stripping
+the types, so it uses only syntax that strips (`erasableSyntaxOnly`). In the
 devcontainer, the Oxc extension applies the same configuration through its
 `oxc.configPath` and `oxc.path.tsgolint` settings.
 
+#### Line width
+
+gofmt and oxfmt decide where code lines break, so `lll` is off in
+`backend/.golangci.yml`. No formatter rewraps prose or comments, though, so
+`make line-width-check` (part of `make check`) holds them to 80 columns. It
+runs `frontend/tools/line-width-check.ts` with Node, over the files git lists,
+tracked or untracked but not ignored, and reports each line as
+`path:line: N columns (max 80)`. It checks:
+
+- `*.md` files, as prose: every line, headings, HTML comments and ADR status
+  lines included;
+- `*.go`, `*.ts` and `*.tsx` files, only the lines that are wholly a comment:
+  those starting with `//`, `/*` or `{/*` (a JSX comment), and every line
+  inside a block comment, such as one starting with `*`. A comment after code
+  on the same line isn't checked: that line is code, and its layout is the
+  formatter's.
+
+It skips the generated files (`frontend/src/api/schema.gen.ts`,
+`frontend/src/routeTree.gen.ts` and `backend/internal/infra/apidocs/dist/`).
+Width counts characters (code points), so é, — and an emoji are one column
+each, and a tab advances to the next multiple of 4, as editors show Go's
+indentation.
+
+A line is exempt when it is:
+
+- in Markdown, inside a fenced code block (``` or ~~~, possibly indented) or a
+  table row;
+- one token that can't break: once its indentation and any list marker,
+  blockquote `>` or comment prefix are stripped, nothing left has whitespace,
+  as with a long URL, path or code span alone on its line. A line with any
+  space left is reported, even when only its last word straddles column 80;
+- a directive whose reason has to stay on one line: one containing
+  `oxlint-disable`, `eslint-disable` or `//nolint`, or starting with `//go:`,
+  `// @ts-` or `/// <reference`.
+
+Rewrap a reported line's whole paragraph rather than add an exemption. A link
+or a code span too long to fit on a line goes on a line of its own, or breaks
+inside its text when even that is too wide. `make line-width-check-test` runs
+the check's tests with Node's test runner.
+
 #### Exclusion policy
 
-Use `backend/.golangci.yml` for shared rules: generated files and bundled assets,
-standard exclusion presets, test fixtures, and package boundaries.
+Use `backend/.golangci.yml` for shared rules: generated files and bundled
+assets, standard exclusion presets, test fixtures, and package boundaries.
 
 For a one-off exception, place `//nolint:<linter> // <reason>` beside the code
 with the smallest practical scope. Name the linter and explain the deliberate
@@ -2356,13 +2402,13 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 #### Test summaries
 
 Each `ci.yml` job's summary, on the run's page, shows its test suites: in the
-`check` job **Frontend unit tests**, **Frontend integration tests**,
-**Backend unit tests**, **Backend unit tests (apidocs)** and **Backend
-integration tests**, and in the `e2e` job **End-to-end tests**. Each section has the numbers of passed,
-failed and skipped tests and the time, as the suite's report records it (for
-Vitest, the sum of its tests' durations rather than the run's), and names the
-failed tests. A suite that didn't run, because an earlier step
-failed, has no section.
+`check` job **Frontend unit tests**, **Frontend integration tests**, **Backend
+unit tests**, **Backend unit tests (apidocs)** and **Backend integration
+tests**, and in the `e2e` job **End-to-end tests**. Each section has the numbers
+of passed, failed and skipped tests and the time, as the suite's report records
+it (for Vitest, the sum of its tests' durations rather than the run's), and
+names the failed tests. A suite that didn't run, because an earlier step failed,
+has no section.
 
 The sections come from JUnit XML reports, which the suites write only on CI,
 so local output and files don't change:
@@ -2373,9 +2419,9 @@ so local output and files don't change:
 | Playwright | `CI` is set | `frontend/test-results/junit/playwright-<kind>.xml` (`integration` or `e2e`) |
 | Go tests | `GO_JUNIT=1` (the `check` job sets it) | `test-results/junit/go-<target>.xml` (`unit`, `unit-apidocs`, `integration`) |
 
-With `GO_JUNIT=1`, `make be-test-unit` and `make be-test-integration` run the tests
-through gotestsum (pinned in `backend/tools/go.mod`), which runs `go test` with
-the same flags and exit code and lists the failed tests' output after the
+With `GO_JUNIT=1`, `make be-test-unit` and `make be-test-integration` run the
+tests through gotestsum (pinned in `backend/tools/go.mod`), which runs `go test`
+with the same flags and exit code and lists the failed tests' output after the
 package lines. Both folders are ignored by git.
 
 After the tests, even when they failed, each job runs `make ci-test-summary`.

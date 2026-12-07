@@ -105,7 +105,8 @@ test("logged out, the library sends the visitor to log in, and back to the page 
   // app.
   await page.goBack();
 
-  // The heading reads "Log in" on both sides of Back, so the test waits for the URL.
+  // The heading reads "Log in" on both sides of Back, so the test waits for the
+  // URL.
   await expect(page).toHaveURL(
     (url) => url.pathname === "/account/login" && url.searchParams.get("redirect") === cardPath,
   );
