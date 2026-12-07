@@ -239,6 +239,19 @@ const widgetsInComponents: RestrictedPattern = {
   message: "Components don't render widgets; pages do (ADR 0036).",
 };
 
+// ---- A module's widgets (ADR 0036)
+
+// A widget reads its own query, with useQuery where suspending would be
+// wrong, or useSuspenseQuery; useQueries and useInfiniteQuery stay ruled
+// out, as everywhere (ADR 0030). It changes nothing itself: changes go
+// through the API layer's mutation hooks, which hold the query client.
+const queryWritesInWidgets: RestrictedPath = {
+  name: "@tanstack/react-query",
+  importNames: ["useQueryClient", "useQueries", "useInfiniteQuery", "useMutation"],
+  message:
+    "A widget reads its own query with useQuery or useSuspenseQuery and the API layer's query options, and changes data with the API layer's mutation hooks (ADR 0030, 0036).",
+};
+
 // ---- Component structure (ADR 0042)
 
 const modelMessage =
@@ -647,11 +660,57 @@ export default defineConfig({
       },
     },
     {
-      // A component's view (ADR 0042) renders its props: on top of the
-      // components' boundaries, nothing from the API layer, types included.
-      // A view's test (.view.test.tsx) isn't matched, and keeps the test
-      // override above.
-      files: ["src/modules/*/components/*.view.tsx"],
+      // A module's widgets (ADR 0036): a widget owns its query, so it may
+      // read one with useQuery or useSuspenseQuery, and handles its own
+      // loading and failure. It changes data only through the API layer's
+      // mutation hooks, so useMutation and useQueryClient stay ruled out.
+      // The module boundaries one folder down still apply. ADR 0036 sets no
+      // navigation rule for widgets, so the router's hooks stay allowed.
+      // Comes after the overrides above, so it applies to these files
+      // instead; a widget's view gets the views' override below.
+      files: ["src/modules/*/widgets/*"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryWritesInWidgets,
+          openapiFetchOutsideApi,
+          serviceIndexOnly,
+          fakesOnlyInMock,
+          noOtherModules,
+          noShellOrRoutes,
+          climbOutOfModuleOneDown,
+          ownIndexOneDown,
+          dotDotAfterFolder,
+          toastEntryOutsideShell,
+          toastOutsideShell,
+        ),
+      },
+    },
+    {
+      // A module's widget tests (ADR 0043).
+      files: ["src/modules/*/widgets/*.test.ts", "src/modules/*/widgets/*.test.tsx"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryWritesInWidgets,
+          openapiFetchOutsideApi,
+          serviceIndexOnlyInMock,
+          noOtherModules,
+          noShellOrRoutes,
+          climbOutOfModuleOneDown,
+          ownIndexOneDown,
+          dotDotAfterFolder,
+          toastEntryOutsideShell,
+          toastOutsideShell,
+        ),
+      },
+    },
+    {
+      // A component's or a widget's view (ADR 0042) renders its props: on
+      // top of the components' boundaries, nothing from the API layer, types
+      // included, and no data hooks. A view's test (.view.test.tsx) isn't
+      // matched, and keeps its folder's test override above.
+      files: ["src/modules/*/components/*.view.tsx", "src/modules/*/widgets/*.view.tsx"],
       rules: {
         "no-restricted-imports": restrictImports(
           phosphorMainEntry,

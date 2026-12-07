@@ -88,8 +88,8 @@ export function useRegister() {
 }
 
 // Logs out, and makes nobody the current user, with no current session,
-// as useLogIn does for its session. The reset runs before mutateAsync resolves, so a caller that
-// navigates after it finds nobody logged in.
+// as useLogIn does for its session. The reset runs before mutateAsync
+// resolves, so a caller that navigates after it finds nobody logged in.
 export function useLogOut() {
   const queryClient = useQueryClient();
 

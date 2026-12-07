@@ -1,4 +1,3 @@
-// oxlint-disable-next-line no-restricted-imports -- the alert must render without suspending: it shows above every page, which a pending session would hold back, and a failed one, such as a 401, would throw to the error page
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
@@ -33,7 +32,13 @@ export type SessionEndingAlertState =
   | ({ shown: true } & SessionEndingAlertViewProps);
 
 // Whether the alert that the session ends soon shows, and what it says
-// (ADR 0054). It shows when all of these hold:
+// (ADR 0054). A widget (ADR 0036): it reads its own query, and handles
+// its loading and failure by rendering nothing. It reads the session with
+// useQuery rather than useSuspenseQuery, so it never suspends: it shows
+// above every page, which a pending session would hold back, and a failed
+// one, such as a 401, would throw to the error page.
+//
+// It shows when all of these hold:
 // - the current session has loaded. A failed query shows nothing: a 401 is
 //   the session-end watcher's, and any other failure isn't the alert's to
 //   report;

@@ -1,7 +1,7 @@
 // The login page as its route renders it: the notice that the session
 // ended or ends soon, and the link to register, which keeps the redirect
-// but not the reason (ADR 0054). Logging in and where it leads are the Playwright
-// integration tests'.
+// but not the reason (ADR 0054). Logging in and where it leads are the
+// Playwright integration tests'.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {

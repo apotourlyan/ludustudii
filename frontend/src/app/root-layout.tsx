@@ -4,10 +4,9 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
 import { identityQueries, type User } from "@/api/identity";
-import { LogOutButton } from "@/modules/account";
+import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
-import { SessionEndingAlert } from "./session-ending-alert";
 import { useLoggedOut } from "./use-logged-out";
 import { useWatchForSessionEnd } from "./use-watch-for-session-end";
 
