@@ -274,8 +274,8 @@ func TestHandler_Success(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status: got %d, want 201", rec.Code)
 	}
-	if got := rec.Header().Get("Location"); got != "/api/users/me" {
-		t.Errorf("Location: got %q, want /api/users/me", got)
+	if got := rec.Header().Get("Location"); got != "/api/users/current" {
+		t.Errorf("Location: got %q, want /api/users/current", got)
 	}
 
 	if len(stored) != 1 {

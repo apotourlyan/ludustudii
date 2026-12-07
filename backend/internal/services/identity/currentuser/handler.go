@@ -1,6 +1,6 @@
-// Package me implements reading the current user: the user whose session
+// Package currentuser implements reading the current user: the user whose session
 // the request carries.
-package me
+package currentuser
 
 import (
 	"context"
@@ -21,7 +21,7 @@ type store interface {
 	GetUser(ctx context.Context, id string) (getUserResult, error)
 }
 
-// Handler serves the GET /api/users/me endpoint.
+// Handler serves the GET /api/users/current endpoint.
 type Handler struct {
 	store store
 }

@@ -18,7 +18,7 @@ import { createQueryClient } from "./query-client";
 function countCurrentUserRequests(): () => number {
   let count = 0;
   fakeBackend.use(
-    http.get("/api/users/me", () => {
+    http.get("/api/users/current", () => {
       count += 1;
       return undefined;
     }),
@@ -50,7 +50,7 @@ test("is undefined while logged out, asking again each time", async () => {
 
 test("rethrows any other failure", async () => {
   fakeBackend.use(
-    http.get("/api/users/me", () => HttpResponse.json({ code: "not_found" }, { status: 404 })),
+    http.get("/api/users/current", () => HttpResponse.json({ code: "not_found" }, { status: 404 })),
   );
 
   const failure = currentUserOrNone(createQueryClient());
@@ -70,7 +70,7 @@ function holdCurrentUserRequests(): { requests: () => number; release: () => voi
   let requests = 0;
   let held = Promise.withResolvers<void>();
   fakeBackend.use(
-    http.get("/api/users/me", async () => {
+    http.get("/api/users/current", async () => {
       requests += 1;
       await held.promise;
       return undefined;

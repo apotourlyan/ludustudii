@@ -195,7 +195,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/users/me": {
+    "/api/users/current": {
         parameters: {
             query?: never;
             header?: {
@@ -1349,7 +1349,7 @@ export interface operations {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     /** @description URL of the current user. */
-                    Location: "/api/users/me";
+                    Location: "/api/users/current";
                     "Set-Cookie": components["headers"]["SetSessionCookie"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;

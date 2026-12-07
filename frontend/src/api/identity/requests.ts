@@ -16,7 +16,7 @@ const client = createApiClient<paths>(apiBaseUrls.identity);
 // The user whose session the request carries. Fails with 401
 // unauthenticated without one.
 export function getCurrentUser(signal?: AbortSignal): Promise<User> {
-  return unwrap(client.GET("/api/users/me", { signal }));
+  return unwrap(client.GET("/api/users/current", { signal }));
 }
 
 // Creates an account and logs it in, which sets the session's cookie, and

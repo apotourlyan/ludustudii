@@ -4,7 +4,7 @@
 // flows depend on; a test that needs any other response, such as a 429,
 // overrides a handler.
 //
-// Operations: POST /api/users, GET /api/users/me, POST /api/sessions and
+// Operations: POST /api/users, GET /api/users/current, POST /api/sessions and
 // DELETE /api/sessions/current.
 
 import { createOpenApiHttp } from "openapi-msw";
@@ -41,12 +41,12 @@ export function identityHandlers(baseUrl: string, store: IdentityStore = identit
           });
         case "registered":
           return response(201).json(result.user, {
-            headers: { ...headers, Location: "/api/users/me" },
+            headers: { ...headers, Location: "/api/users/current" },
           });
       }
     }),
 
-    http.get("/api/users/me", ({ response }) => {
+    http.get("/api/users/current", ({ response }) => {
       const headers = requestIdHeader();
 
       const user = store.currentUser();

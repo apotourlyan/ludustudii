@@ -1534,7 +1534,7 @@
                 "required": true,
                 "schema": {
                   "enum": [
-                    "/api/users/me"
+                    "/api/users/current"
                   ],
                   "type": "string"
                 }
@@ -1573,7 +1573,7 @@
         ]
       }
     },
-    "/api/users/me": {
+    "/api/users/current": {
       "get": {
         "description": "The user whose session the request carries.",
         "operationId": "getCurrentUser",

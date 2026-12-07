@@ -88,8 +88,8 @@ func TestRegister(t *testing.T) {
 
 	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
-	if got := resp.Header.Get("Location"); got != "/api/users/me" {
-		t.Errorf("Location: got %q, want /api/users/me", got)
+	if got := resp.Header.Get("Location"); got != "/api/users/current" {
+		t.Errorf("Location: got %q, want /api/users/current", got)
 	}
 	var user struct{ ID, Email string }
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
@@ -614,9 +614,9 @@ func TestLogin_FieldErrors(t *testing.T) {
 	}
 }
 
-func me(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
+func currentUser(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
 	t.Helper()
-	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/users/me", Cookies: cookies})
+	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/users/current", Cookies: cookies})
 }
 
 // assertUnauthenticated checks that resp is a 401 unauthenticated without
@@ -631,7 +631,7 @@ func assertUnauthenticated(t *testing.T, resp testkit.Response) {
 
 // The session a registration starts reads the registered user, with the
 // email as registration stored it.
-func TestMe(t *testing.T) {
+func TestCurrentUser(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
 
@@ -642,7 +642,7 @@ func TestMe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp = me(t, srv, assertSessionCookie(t, resp))
+	resp = currentUser(t, srv, assertSessionCookie(t, resp))
 	testkit.AssertStatus(t, resp, http.StatusOK)
 	var user struct{ ID, Email string }
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
@@ -653,7 +653,7 @@ func TestMe(t *testing.T) {
 	}
 }
 
-func TestMe_WithoutValidSession(t *testing.T) {
+func TestCurrentUser_WithoutValidSession(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
 
@@ -664,12 +664,12 @@ func TestMe_WithoutValidSession(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assertUnauthenticated(t, me(t, srv, cookies...))
+			assertUnauthenticated(t, currentUser(t, srv, cookies...))
 		})
 	}
 }
 
-func TestMe_ExpiredSession(t *testing.T) {
+func TestCurrentUser_ExpiredSession(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
 	u := newAccount(t, srv)
@@ -682,12 +682,12 @@ func TestMe_ExpiredSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertUnauthenticated(t, me(t, srv, u.Session))
+	assertUnauthenticated(t, currentUser(t, srv, u.Session))
 }
 
 // A login replaces the session its request carried: the old cookie no
 // longer reads the user, and the new one does.
-func TestMe_AfterLogin(t *testing.T) {
+func TestCurrentUser_AfterLogin(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
 	u := newAccount(t, srv)
@@ -696,11 +696,11 @@ func TestMe_AfterLogin(t *testing.T) {
 	testkit.AssertStatus(t, resp, http.StatusCreated)
 	fresh := assertSessionCookie(t, resp)
 
-	assertUnauthenticated(t, me(t, srv, u.Session))
-	testkit.AssertStatus(t, me(t, srv, fresh), http.StatusOK)
+	assertUnauthenticated(t, currentUser(t, srv, u.Session))
+	testkit.AssertStatus(t, currentUser(t, srv, fresh), http.StatusOK)
 }
 
-func TestMe_Head(t *testing.T) {
+func TestCurrentUser_Head(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
 	u := newAccount(t, srv)
@@ -715,7 +715,7 @@ func TestMe_Head(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/users/me", Cookies: tt.cookies})
+			resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/users/current", Cookies: tt.cookies})
 			testkit.AssertStatus(t, resp, tt.status)
 			if len(resp.Body) != 0 {
 				t.Errorf("body: got %q, want none", resp.Body)
@@ -729,7 +729,7 @@ func TestMe_Head(t *testing.T) {
 
 // A session's use, recorded at most once a minute, moves its last use
 // forward and its idle expiry with it.
-func TestMe_ExtendsSessionWhileUsed(t *testing.T) {
+func TestCurrentUser_ExtendsSessionWhileUsed(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
 	u := newAccount(t, srv)
@@ -747,7 +747,7 @@ func TestMe_ExtendsSessionWhileUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	testkit.AssertStatus(t, me(t, srv, u.Session), http.StatusOK)
+	testkit.AssertStatus(t, currentUser(t, srv, u.Session), http.StatusOK)
 
 	var touchedAt, expiresAt time.Time
 	if err := db.QueryRowContext(t.Context(),
@@ -886,7 +886,7 @@ func TestLogout(t *testing.T) {
 	if hasSession(t, db, u.Session) {
 		t.Error("the session survived the logout")
 	}
-	assertUnauthenticated(t, me(t, srv, u.Session))
+	assertUnauthenticated(t, currentUser(t, srv, u.Session))
 }
 
 func TestLogout_WithoutCookie(t *testing.T) {
@@ -939,5 +939,5 @@ func TestLogout_KeepsOtherSessions(t *testing.T) {
 	if !hasSession(t, db, other) {
 		t.Error("another session of the user was deleted")
 	}
-	testkit.AssertStatus(t, me(t, srv, other), http.StatusOK)
+	testkit.AssertStatus(t, currentUser(t, srv, other), http.StatusOK)
 }

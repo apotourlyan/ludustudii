@@ -1,6 +1,6 @@
 //go:build unit
 
-package me
+package currentuser
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func (m *mockStore) GetUser(ctx context.Context, id string) (getUserResult, erro
 	return m.getUserFn(ctx, id)
 }
 
-// testContext returns a GET /api/users/me request whose context carries
+// testContext returns a GET /api/users/current request whose context carries
 // userID, anonymous when it is empty, and a recorder for the response.
 func testContext(t *testing.T, userID string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
@@ -33,7 +33,7 @@ func testContext(t *testing.T, userID string) (*http.Request, *httptest.Response
 	if userID != "" {
 		ctx = authn.WithUserID(ctx, userID)
 	}
-	return httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/users/me", nil), httptest.NewRecorder()
+	return httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/users/current", nil), httptest.NewRecorder()
 }
 
 // testHandler returns a Handler whose store fails the test unless setup

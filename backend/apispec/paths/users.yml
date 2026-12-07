@@ -1,4 +1,4 @@
-# Two path items: /api/users (users) and /api/users/me (me).
+# Two path items: /api/users (users) and /api/users/current (current).
 users:
   parameters:
     - $ref: '../components/parameters.yml#/RequestId'
@@ -32,7 +32,7 @@ users:
             required: true
             schema:
               type: string
-              enum: [/api/users/me]
+              enum: [/api/users/current]
         content:
           application/json:
             schema:
@@ -49,7 +49,7 @@ users:
         $ref: '../components/responses/errors.yml#/TooManyRequests'
       '500':
         $ref: '../components/responses/errors.yml#/UnexpectedError'
-me:
+current:
   parameters:
     - $ref: '../components/parameters.yml#/RequestId'
   get:

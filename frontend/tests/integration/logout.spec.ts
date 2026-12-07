@@ -62,7 +62,7 @@ test("logging out from a card's page lands on the login page, with nothing more 
   expect(requests).toContain("DELETE /api/sessions/current");
   expect(afterLogout.filter((request) => request.includes("/api/library/"))).toEqual([]);
   expect(afterLogout.filter((request) => !request.includes("/api/library/"))).toEqual([
-    "GET /api/users/me",
+    "GET /api/users/current",
   ]);
 });
 
@@ -90,7 +90,7 @@ test("after a logout, the ways in stay under the pointer, with nothing more aske
   await page.waitForTimeout(1000);
 
   const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(afterLogout).toEqual(["GET /api/users/me"]);
+  expect(afterLogout).toEqual(["GET /api/users/current"]);
   expect(await wasRemoved(page)).toBe(false);
 });
 
@@ -124,5 +124,5 @@ test("a failed logout keeps the user logged in, on the page, with a toast", asyn
   const navigation = page.getByRole("navigation");
   await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toBeVisible();
   await expect(navigation.getByRole("button", { name: "Log out" })).toBeEnabled();
-  expect(requests).not.toContain("GET /api/users/me");
+  expect(requests).not.toContain("GET /api/users/current");
 });

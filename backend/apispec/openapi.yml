@@ -71,8 +71,8 @@ paths:
     $ref: './paths/readyz.yml'
   /api/users:
     $ref: './paths/users.yml#/users'
-  /api/users/me:
-    $ref: './paths/users.yml#/me'
+  /api/users/current:
+    $ref: './paths/users.yml#/current'
   /api/sessions:
     $ref: './paths/sessions.yml#/sessions'
   /api/sessions/current:

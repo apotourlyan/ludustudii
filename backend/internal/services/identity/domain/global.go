@@ -7,7 +7,7 @@ import "errors"
 // URL paths of the identity resources.
 const (
 	UsersPath          = "/api/users"
-	CurrentUserPath    = UsersPath + "/me"
+	CurrentUserPath    = UsersPath + "/current"
 	SessionsPath       = "/api/sessions"
 	CurrentSessionPath = SessionsPath + "/current"
 )
