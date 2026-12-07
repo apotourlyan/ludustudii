@@ -4,6 +4,8 @@
 // device's clock; for a window of minutes, the difference between the two
 // doesn't matter, so nothing corrects for it.
 
+import { parseTimestamp } from "./timestamp";
+
 // The API's row timestamps (ADR 0040), as RFC 3339 strings.
 export type Timestamps = { created_at: string; updated_at: string };
 
@@ -30,10 +32,4 @@ export function recentChange(timestamps: Timestamps, now: number): RecentChange 
 
 function isWithinWindow(timestamp: string, now: number): boolean {
   return now - parseTimestamp(timestamp) < RECENT_CHANGE_WINDOW_MS;
-}
-
-// The API's RFC 3339 timestamps carry up to microseconds. Date.parse
-// guarantees only milliseconds, so the digits after them are dropped first.
-function parseTimestamp(timestamp: string): number {
-  return Date.parse(timestamp.replace(/(\.\d{3})\d+/, "$1"));
 }
