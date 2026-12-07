@@ -1,5 +1,5 @@
-// Package currentuser implements reading the current user: the user whose session
-// the request carries.
+// Package currentuser implements reading the current user: the user whose
+// session the request carries.
 package currentuser
 
 import (

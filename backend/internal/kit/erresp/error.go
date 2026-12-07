@@ -58,7 +58,8 @@ func InvalidCredentials() ErrorResponse {
 	}
 }
 
-// MethodNotAllowed returns the response for a method the route does not support.
+// MethodNotAllowed returns the response for a method the route does not
+// support.
 func MethodNotAllowed() ErrorResponse {
 	return ErrorResponse{
 		Code: CodeMethodNotAllowed,
@@ -102,7 +103,8 @@ func UnsupportedMediaType() ErrorResponse {
 	}
 }
 
-// Unexpected returns the response for a server-side failure; it carries no details.
+// Unexpected returns the response for a server-side failure; it carries no
+// details.
 func Unexpected() ErrorResponse {
 	return ErrorResponse{
 		Code: CodeUnexpected,

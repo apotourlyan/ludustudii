@@ -81,10 +81,9 @@ declare global {
   }
 }
 
-// Counts the requests for the list of cards (GET /api/library/cards) from inside
-// the page, and fails them as a network failure would once
-// failListRequests is called (see support/fetch.ts). Call it before
-// page.goto.
+// Counts the requests for the list of cards (GET /api/library/cards) from
+// inside the page, and fails them as a network failure would once
+// failListRequests is called (see support/fetch.ts). Call it before page.goto.
 export async function watchListRequests(page: Page): Promise<void> {
   await interceptFetch(page);
   await page.addInitScript(() => {

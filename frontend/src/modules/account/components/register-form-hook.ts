@@ -9,11 +9,11 @@ import { registerFormContext, registerFormFieldContext } from "./register-form-c
 import { RegisterFormEmailField } from "./register-form-email-field";
 import { RegisterFormPasswordField } from "./register-form-password-field";
 
-// The register form's setup (TanStack Form's composition API, ADR 0042),
-// built on the contexts in register-form-context.ts:
-// useRegisterFormInstance creates the register form, whose fields render
-// the form's field components
-// (`<form.AppField name="email">{(field) => <field.RegisterFormEmailField />}`).
+// The register form's setup (TanStack Form's composition API, ADR 0042), built
+// on the contexts in register-form-context.ts: useRegisterFormInstance creates
+// the register form, whose fields render the form's field components
+// (`<form.AppField name="email">{(field) =>
+// <field.RegisterFormEmailField />}`).
 export const { useAppForm: useRegisterFormInstance } = createFormHook({
   fieldContext: registerFormFieldContext,
   formContext: registerFormContext,

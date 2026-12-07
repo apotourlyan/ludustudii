@@ -10,7 +10,8 @@ import (
 
 // BindQueryInt parses the named query parameter as a canonical base-10 int.
 // Missing or empty values use defaultValue. Malformed or overflowing values
-// return a 400 validation_error with an invalid_integer field error, retaining the cause. Range validation is left to callers.
+// return a 400 validation_error with an invalid_integer field error, retaining
+// the cause. Range validation is left to callers.
 func BindQueryInt(r *http.Request, name string, defaultValue int) (int, error) {
 	val := r.URL.Query().Get(name)
 	if val == "" {

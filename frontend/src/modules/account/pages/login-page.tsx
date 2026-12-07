@@ -46,7 +46,8 @@ export function LoginPage() {
         <CardFooter>
           <p className="text-muted-foreground">
             No account yet?{" "}
-            {/* Keeps redirect and drops reason: the register page has no notice. */}
+            {/* Keeps redirect and drops reason: the register page has no
+                notice. */}
             <Link
               to="/account/register"
               search={{ redirect }}

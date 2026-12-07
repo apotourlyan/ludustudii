@@ -30,7 +30,8 @@ func NewProbes(state *State, onError httpkit.ErrorHandler) *Probes {
 // Mount reserves the probe paths for GET and HEAD, returning 405 for other
 // methods through onError rather than reaching a catch-all route.
 func (p *Probes) Mount(mux *http.ServeMux) {
-	// Reserve these exact paths for all methods so a catch-all cannot catch them.
+	// Reserve these exact paths for all methods so a catch-all cannot catch
+	// them.
 	mux.HandleFunc(LivenessPath, probeHandler(func(w http.ResponseWriter, r *http.Request) {
 		writeProbe(w, r, true)
 	}, p.onError))

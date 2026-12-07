@@ -1,7 +1,7 @@
-// What registering, logging in and logging out do to the query cache, against the fake
-// backend (ADR 0043): the session changes, and the user may, so nothing
-// cached for the last one stays, and the current user and session are the
-// new ones at once, or nobody, which the server confirms (ADR 0054).
+// What registering, logging in and logging out do to the query cache, against
+// the fake backend (ADR 0043): the session changes, and the user may, so
+// nothing cached for the last one stays, and the current user and session are
+// the new ones at once, or nobody, which the server confirms (ADR 0054).
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";

@@ -50,7 +50,8 @@ func clientWentAway(r *http.Request, err error) bool {
 	return errors.Is(err, context.Canceled) && r.Context().Err() != nil
 }
 
-// toStatusError maps the storage sentinel to HTTP; anything else must already be a StatusError.
+// toStatusError maps the storage sentinel to HTTP; anything else must already
+// be a StatusError.
 func toStatusError(err error) (*httpkit.StatusError, bool) {
 	if errors.Is(err, kit.ErrNotFound) {
 		return httpkit.ErrNotFound, true

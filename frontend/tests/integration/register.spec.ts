@@ -1,8 +1,8 @@
-// Registering in the client app against the fake backend (ADR 0054):
-// where a registration leads, the links between the login and register
-// pages, a taken email, the register page for a user who is already
-// logged in, and the navigation's ways in for a visitor who isn't. The logged-out scenario has the sample user, with nobody
-// logged in.
+// Registering in the client app against the fake backend (ADR 0054): where a
+// registration leads, the links between the login and register pages, a taken
+// email, the register page for a user who is already logged in, and the
+// navigation's ways in for a visitor who isn't. The logged-out scenario has the
+// sample user, with nobody logged in.
 
 import { expect, test, type Page } from "@playwright/test";
 

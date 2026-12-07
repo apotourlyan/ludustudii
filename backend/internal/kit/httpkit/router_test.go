@@ -47,7 +47,8 @@ func TestAPI(t *testing.T) {
 		{http.MethodGet, "/items/due", 200, "GET /items/due", "", nil},
 		{http.MethodDelete, "/items/1", 200, "DELETE /items/{id}", "", nil},
 		{http.MethodPut, "/items", 405, "", "GET, HEAD, POST", ErrMethodNotAllowed},
-		// PUT and DELETE /items/due reach the {id} handlers, so Allow lists them.
+		// PUT and DELETE /items/due reach the {id} handlers, so Allow lists
+		// them.
 		{http.MethodPost, "/items/due", 405, "", "DELETE, GET, HEAD, PUT", ErrMethodNotAllowed},
 		{http.MethodPatch, "/items/1", 405, "", "DELETE, GET, HEAD, PUT", ErrMethodNotAllowed},
 		{http.MethodHead, "/jobs", 405, "", "PATCH, POST", ErrMethodNotAllowed},

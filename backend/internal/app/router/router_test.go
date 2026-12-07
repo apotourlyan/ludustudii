@@ -110,7 +110,8 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 		level, route string
 	}{
 		{"panic", "/api/panic", 500, "ERROR", "GET /api/panic"},
-		// BodyLimit rejects a known oversized body before the mux matches a route.
+		// BodyLimit rejects a known oversized body before the mux matches a
+		// route.
 		{"body limit", "/api/committed", 413, "WARN", ""},
 		{"committed error", "/api/committed", 202, "INFO", "GET /api/committed"},
 	} {

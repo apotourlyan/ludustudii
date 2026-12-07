@@ -6,15 +6,16 @@ import { useDocumentTop } from "@/shared/lib/use-document-top";
 
 import type { VirtualItemListState } from "./virtual-item-list.state";
 
-// The items as a list named `label`, in rows of `columns` items of one
-// size, each rendered by renderItem, with only the rows near the window
-// rendered, and `keptRow` too. The page scrolls, with no scroll box of its
-// own. Every row is `rowHeight` tall with `gap` between rows and items, so
-// the virtualizer's estimate is exact and nothing is measured. `overscan` rows beyond each edge of the window stay
-// rendered, enough that the item after the focused one is always there to
-// tab to. initialScrollOffset is where the window is about to be scrolled,
-// such as the position Back restores, so the first render shows the rows
-// there. Takes at least one item: an empty list is its parent's to show.
+// The items as a list named `label`, in rows of `columns` items of one size,
+// each rendered by renderItem, with only the rows near the window rendered, and
+// `keptRow` too. The page scrolls, with no scroll box of its own. Every row is
+// `rowHeight` tall with `gap` between rows and items, so the virtualizer's
+// estimate is exact and nothing is measured. `overscan` rows beyond each edge
+// of the window stay rendered, enough that the item after the focused one is
+// always there to tab to. initialScrollOffset is where the window is about to
+// be scrolled, such as the position Back restores, so the first render shows
+// the rows there. Takes at least one item: an empty list is its parent's to
+// show.
 export function VirtualItemListView<Item extends { id: string }>({
   items,
   label,

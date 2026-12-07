@@ -19,7 +19,8 @@ export function RouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
   const queryErrorResetBoundary = useQueryErrorResetBoundary();
 
-  // Let queries that failed inside this boundary fetch again on the next render.
+  // Let queries that failed inside this boundary fetch again on the next
+  // render.
   useEffect(() => {
     queryErrorResetBoundary.reset();
   }, [queryErrorResetBoundary]);

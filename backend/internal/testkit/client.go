@@ -58,7 +58,8 @@ func Do(tb testing.TB, s *httptest.Server, o DoOpts) Response {
 	if o.Body != "" {
 		r = strings.NewReader(o.Body)
 		if o.Chunked {
-			// Hiding the reader's type stops NewRequest from setting ContentLength.
+			// Hiding the reader's type stops NewRequest from setting
+			// ContentLength.
 			r = io.MultiReader(r)
 		}
 	}

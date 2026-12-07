@@ -127,7 +127,8 @@ func TestStore_List_Pages(t *testing.T) {
 	}
 }
 
-// Exactly Limit rows left means no further page, which proves the Limit+1 check.
+// Exactly Limit rows left means no further page, which proves the Limit+1
+// check.
 func TestStore_List_ExactlyLimit(t *testing.T) {
 	t.Parallel()
 

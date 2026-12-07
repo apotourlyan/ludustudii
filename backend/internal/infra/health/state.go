@@ -1,4 +1,5 @@
-// Package health provides liveness and readiness probes with shared availability state.
+// Package health provides liveness and readiness probes with shared
+// availability state.
 package health
 
 import (
@@ -22,9 +23,10 @@ const (
 	stopping
 )
 
-// State tracks availability: available, unavailable, or stopping. Database pings
-// can move between available and unavailable; stopping is permanent. The mutex
-// protects state changes and their logs; database pings run without holding it.
+// State tracks availability: available, unavailable, or stopping. Database
+// pings can move between available and unavailable; stopping is permanent. The
+// mutex protects state changes and their logs; database pings run without
+// holding it.
 type State struct {
 	db    databasePinger
 	log   *slog.Logger
@@ -43,8 +45,9 @@ func (s *State) MarkStopping(ctx context.Context) {
 }
 
 // Check pings the database within one second and reports whether the instance
-// can receive traffic. Once stopping starts, Check returns false without pinging.
-// A canceled request returns false without changing availability or logging.
+// can receive traffic. Once stopping starts, Check returns false without
+// pinging. A canceled request returns false without changing availability or
+// logging.
 func (s *State) Check(ctx context.Context) bool {
 	if s.currentState() == stopping {
 		return false
@@ -74,9 +77,10 @@ func (s *State) currentState() state {
 	return s.state
 }
 
-// transition is the only place that changes health state and logs state changes.
-// Repeated states are silent. Stopping rejects all subsequent transitions,
-// including results of pings that were in flight when shutdown started.
+// transition is the only place that changes health state and logs state
+// changes. Repeated states are silent. Stopping rejects all subsequent
+// transitions, including results of pings that were in flight when shutdown
+// started.
 func (s *State) transition(ctx context.Context, next state, reason error) state {
 	s.mu.Lock()
 	defer s.mu.Unlock()

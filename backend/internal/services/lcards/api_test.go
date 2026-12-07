@@ -315,7 +315,8 @@ func TestList(t *testing.T) {
 		if len(got.Items) != 20 {
 			t.Fatalf("items: got %v, want %v", len(got.Items), 20)
 		}
-		// The cursor must be the last item on the page, not just any non-null value.
+		// The cursor must be the last item on the page, not just any non-null
+		// value.
 		if got.NextCursor == nil {
 			t.Fatalf("next_cursor: got %v, want %v", got.NextCursor, got.Items[19].ID)
 		}
@@ -552,8 +553,8 @@ func TestCreate(t *testing.T) {
 		testkit.AssertJSON(t, resp.Body, `{"code":"bind_error"}`)
 	})
 
-	// An empty body skips the media-type check (app/binder.go) and BindBody returns
-	// early, so the request reaches validation with zero-value fields.
+	// An empty body skips the media-type check (app/binder.go) and BindBody
+	// returns early, so the request reaches validation with zero-value fields.
 	t.Run("empty body", func(t *testing.T) {
 		t.Parallel()
 		srv, _, u := newServer(t)
