@@ -1,6 +1,6 @@
 // The login page as its route renders it: the notice that the session
-// ended, and the link to register, which keeps the redirect but not the
-// reason (ADR 0054). Logging in and where it leads are the Playwright
+// ended or ends soon, and the link to register, which keeps the redirect
+// but not the reason (ADR 0054). Logging in and where it leads are the Playwright
 // integration tests'.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -58,6 +58,21 @@ test("a session that ended shows the notice, and the focus is on the email", asy
   await expect.element(page.getByLabelText("Email")).toHaveFocus();
 });
 
+test("a session that ends soon shows the notice to renew it, and the focus is on the email", async () => {
+  await renderLoginPage("/account/login?reason=renew&redirect=%2Flibrary%2Fcards");
+
+  await expect.element(notice).toBeVisible();
+  await expect.element(notice.getByText("Start a new session", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      notice.getByText("Your session ends soon. Log in again to keep going without interruption.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+  await expect.element(page.getByLabelText("Email")).toHaveFocus();
+});
+
 test("without a reason, there is no notice", async () => {
   await renderLoginPage("/account/login?redirect=%2Flibrary%2Fcards");
 
@@ -73,10 +88,13 @@ test("an unknown reason shows no notice", async () => {
   expect(notice.elements()).toHaveLength(0);
 });
 
-test("the link to register keeps the redirect, and leaves the reason", async () => {
-  await renderLoginPage("/account/login?reason=session-ended&redirect=%2Flibrary%2Fcards");
+test.each(["session-ended", "renew"])(
+  "the link to register keeps the redirect, and leaves the reason %s",
+  async (reason) => {
+    await renderLoginPage(`/account/login?reason=${reason}&redirect=%2Flibrary%2Fcards`);
 
-  await expect
-    .element(page.getByRole("link", { name: "Register" }))
-    .toHaveAttribute("href", "/account/register?redirect=%2Flibrary%2Fcards");
-});
+    await expect
+      .element(page.getByRole("link", { name: "Register" }))
+      .toHaveAttribute("href", "/account/register?redirect=%2Flibrary%2Fcards");
+  },
+);

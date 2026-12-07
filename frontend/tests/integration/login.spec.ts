@@ -166,6 +166,28 @@ test("a user who is logged in is sent from the login page to the library", async
   expect(new URL(page.url()).pathname).toBe("/library/cards");
 });
 
+// The session-ending alert leads here to start a new session before the
+// current one ends.
+test("a logged-in user who comes to renew their session stays, and logging in leads on", async ({
+  page,
+}) => {
+  await page.goto(
+    `/account/login?reason=renew&redirect=${encodeURIComponent("/library/cards/new")}`,
+  );
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  const notice = page.getByRole("alert").filter({ hasText: "Start a new session" });
+  await expect(notice).toContainText(
+    "Your session ends soon. Log in again to keep going without interruption.",
+  );
+  await expect(page.getByLabel("Email")).toBeFocused();
+
+  await logInThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+  expect(new URL(page.url()).pathname).toBe("/library/cards/new");
+});
+
 test("Back doesn't return a logged-in user to the login page they were sent on from", async ({
   page,
 }) => {
