@@ -753,11 +753,12 @@ page's own `<h1>` stays its only one.
 | URL | Page | Shows |
 | --- | --- | --- |
 | `/account/login?redirect=<url>&reason=session-ended` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home. With `reason=session-ended`, a notice above the form says the session ended |
+| `/account/login?redirect=<url>&reason=renew` | `LoginPage` | The same, open to a logged-in user, who comes from the session-ending alert: a notice above the form says to start a new session, and logging in replaces the one that ends soon |
 | `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering, which logs the new user in, the page `redirect` names, if it is in the app, or home |
 
 The login page is a narrow column (`max-w-sm`), centered, holding one card:
 its header has the page's `<h1>`, "Log in", and its content the form,
-below the notice that the session ended when there is one
+below the notice that the session ended or ends soon, when there is one
 ([Logging in and out](#logging-in-and-out)). The
 form is a plain stack: Email, which has the focus when the page opens,
 then Password, each with its label above it and its error below it, then
@@ -825,8 +826,8 @@ wrong while trying to register."
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
 client app knows who is logged in and which pages need a user, and what
-happens when a session ends while the app is open. The alert before a
-session's absolute end comes later.
+happens when a session ends while the app is open, and warns before a
+session's absolute end.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
@@ -837,16 +838,28 @@ session's absolute end comes later.
   load, and checking it on each navigation reads the cache. A 401 is an
   error, so nothing is cached for it, and a logged-out visitor's next
   check asks again.
+- **The current session query**: `identityQueries.currentSession()`, `GET
+  /api/sessions/current`, the session with its `expires_at`, `ends_at`
+  and user, for the session-ending alert, below. It is
+  configured as the current user query is: never stale, never collected,
+  no refetch on focus, reconnect or mount. Its `ends_at` never changes,
+  and every request extends the session's idle timeout, so asking again
+  gains nothing.
 - **Logging in and registering clear the cache**: `useLogIn()` calls
-  `replaceCurrentUser` (`src/api/identity/mutations.ts`) in its
-  `onSuccess`, which removes every query but the current user's and every
-  mutation, then puts the response's user in the current user query, so
-  nothing cached for the last user shows for the next, and the next page
-  needs no request for the user. It keeps the current user's query rather
-  than calling `queryClient.clear()`, which would leave a mounted
-  observer, such as the navigation's, watching a removed query that never
-  sees the new user. `useRegister()` does the same with the user it
-  creates, since registering logs the new user in.
+  `replaceCurrentSession` (`src/api/identity/mutations.ts`) in its
+  `onSuccess`, which removes every query but the current user's and the
+  current session's, and every mutation, then puts the response, a
+  session, in the current session query and its user in the current user
+  query, so nothing cached for the last user shows for the next, and the
+  next page needs no request for either. It keeps those two queries
+  rather than calling `queryClient.clear()`, which would leave a mounted
+  observer, such as the navigation's of the user or the session-ending
+  alert's of the session, watching a removed query that never sees the
+  new one: after a login that renews the session, the alert would keep
+  the old session's end. `useRegister()` does the same with the user it
+  creates, since registering logs the new user in; its response is the
+  user alone, so it resets the current session query instead, and an
+  observer asks for the new session.
 - **Logging out**: the navigation's "Log out" button (`LogOutButton` in
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
@@ -854,12 +867,14 @@ session's absolute end comes later.
   later login leads home. A failure is an error toast in the shared
   wording ("Something went wrong while trying to log out."), and the user
   stays logged in and on the page; pressing the button again closes it.
-  `useLogOut()` resets the cache with the same `replaceCurrentUser`, but
-  resets the current user query to the server's 401 instead of seeding
-  it: the reset drops the user's data at once, and refetches for the
-  navigation, which still observes it, so the login route's check joins
-  that one request. The reset runs before the button calls back, so the
-  login route finds nobody logged in.
+  `useLogOut()` resets the cache with the same `replaceCurrentSession`,
+  but resets the current user query to the server's 401 instead of
+  seeding it: the reset drops the user's data at once, and refetches for
+  the navigation, which still observes it, so the login route's check
+  joins that one request. It resets the current session query without
+  asking again, since the answer can only be a 401 and its observer, the
+  session-ending alert, goes with the user. The reset runs before the
+  button calls back, so the login route finds nobody logged in.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces as the next request's
   `401 unauthenticated`. One hook reacts to it:
@@ -878,7 +893,7 @@ session's absolute end comes later.
     the cache is what tells a session that ended from one that never
     was.
   - **The reset, then the navigation**: the hook resets the cache
-    with `replaceCurrentUser(queryClient, undefined)`, as a logout does,
+    with `replaceCurrentSession(queryClient, undefined)`, as a logout does,
     so the login route's check finds nobody logged in. The 401s that
     follow, from several requests failing together, find no user, so it
     acts once. Then it navigates to `/account/login`, replacing the page
@@ -901,6 +916,45 @@ session's absolute end comes later.
     closes the action's last one, which is stale; and `RouteError`
     renders `RoutePending`, since the app is already on its way to the
     login page.
+- **The session-ending alert** warns before the session's absolute
+  end, which no use of the session moves
+  ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
+  `SessionEndingAlert` (`src/app/session-ending-alert.tsx`), which the
+  root layout renders between the navigation and `<main>` while a user is
+  logged in.
+  - **When**: in the last 24 hours before the current session's
+    `ends_at`, except on `/account/login`, where it leads. It's the
+    default `Alert` with the hourglass of the session-ended notice, as a
+    `role="status"`, since it's information, not an emergency: "Your
+    session ends today at 14:30. Log in again", and a "Dismiss" button.
+    The time is in the browser's locale and time zone, "today" or
+    "tomorrow" from `Intl.RelativeTimeFormat`, the time from
+    `Intl.DateTimeFormat`'s short style (`formatDayAndTime` in
+    `src/shared/lib/format-day-and-time.ts`). A failed session query
+    shows nothing: a 401 is the session-end watcher's.
+  - **Why `useNow`**: `useSessionEndingAlert`
+    (`session-ending-alert.state.ts`) reads the time from `useNow`, which
+    re-renders every minute from the device's clock, so the alert shows
+    on its own in a tab left open, within a minute of the window opening,
+    after the computer slept too. There's no timer of its own, and no
+    refetch of the session to notice the time: every request extends the
+    session's idle timeout, so polling would keep an idle tab's session
+    alive. At `ends_at` itself the alert goes, and nothing else happens:
+    the next request's 401 leads to the login page.
+  - **Dismissing** keeps the session's `id` in `localStorage`, under one
+    key, so a reload or another tab doesn't bring the alert back, and a
+    new session, which has another `id`, shows its own. A browser that
+    blocks storage keeps the dismissal in the tab until a reload, and
+    nothing breaks.
+  - **Renewing**: "Log in again" leads to
+    `/account/login?redirect=<the current URL>&reason=renew`. That page
+    stays open to a logged-in user who comes for that reason, and says
+    to start a new session. Logging in creates a new session, and the
+    server deletes the one the request carried, as every login does
+    ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
+    then the page goes back to `redirect`. The new session, seeded from
+    the login's response, ends in 30 days, so the alert is gone. Nothing
+    ends until the login succeeds, so leaving the page loses nothing.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
@@ -908,7 +962,9 @@ session's absolute end comes later.
   visitor was going to, its query string and fragment included, as
   `redirect`. Any other failure goes to the route's error page. The login
   and register routes use the same check the other way round: a
-  logged-in visitor is sent on to where its `redirect` leads. They skip
+  logged-in visitor is sent on to where its `redirect` leads, except on
+  the login page with `reason=renew`, which a logged-in user reaches from
+  the session-ending alert. They skip
   it on a preload, when the visitor hovers a link to them: the check is
   for the visit, and while logged out each check asks the server, since
   a 401 isn't cached. The router doesn't follow a redirect thrown during
@@ -1559,8 +1615,10 @@ would otherwise keep answering them.
 Every scenario has one user, `user@example.com` with the password
 `correct horse battery staple`, and all but `logged-out` start logged in as
 them. The fake can't set the backend's HttpOnly session cookie, so its
-identity store simply remembers who is logged in, in the page's memory,
-like the cards. The cards are scoped to who is logged in, as the backend's
+identity store simply remembers the current session, in the page's
+memory, like the cards: who it is for, when it started and its ID, from
+which `GET /api/sessions/current` and login's response compute its
+`expires_at` and `ends_at` as the backend does. The cards are scoped to who is logged in, as the backend's
 are: the card fake reads the user from the identity fake's store, answers
 `401 unauthenticated` when nobody is logged in, and shows a user only
 their own cards. A scenario's cards are the sample user's, so a user
@@ -1575,6 +1633,7 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=many` | 150 cards, more than one page |
 | `scenario=failing` | Every API request answers `500 unexpected_error` |
 | `scenario=logged-out` | The default scenario's cards, with nobody logged in |
+| `scenario=session-ending` | The default scenario's cards, in a session that started 29 days and 12 hours ago, so it ends in 12 hours and the session-ending alert shows at once. Its ID is the same on every load, so a dismissal survives a reload |
 | `delay=<ms>` | Adds that many milliseconds to every API response, for example `?scenario=many&delay=2000` |
 
 The fake's state lives in the page's memory: changes survive navigation
@@ -1913,7 +1972,7 @@ project:
 
 | Command | Tests | Runs against | Covers | Runs in |
 | --- | --- | --- | --- | --- |
-| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
+| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, the alert before a session's end, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
 | `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
 
 Both targets pass `ARGS` on to Playwright, for example
