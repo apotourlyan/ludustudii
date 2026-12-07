@@ -55,6 +55,7 @@ backend/
     │   │   ├── login/     # handler.go + store.go
     │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
     │   │   ├── me/        # handler.go + store.go: reads the current user
+    │   │   ├── currentsession/ # handler.go + store.go: reads the session the cookie carries
     │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
@@ -216,6 +217,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `POST` | `/api/users` | Register | `201` + `Location` header |
 | `GET` | `/api/users/me` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
+| `GET` | `/api/sessions/current` | Read the current session | `200` |
 | `DELETE` | `/api/sessions/current` | Log out | `204` + `Set-Cookie` header |
 | `GET` | `/api/library/cards` | List cards, newest first, keyset-paginated | `200` |
 | `POST` | `/api/library/cards` | Create a card | `201` + `Location` header |
@@ -360,7 +362,7 @@ Routing). The public routes are `POST /api/users` (register),
   hash before the session starts, so changing the parameters is safe. A
   failure to rehash fails the login like any other error, and no session
   is created. Every login creates a new session, sets the session cookie,
-  and answers with the session (`id`, `expires_at` and `user`) and
+  and answers with the session (`id`, `expires_at`, `ends_at` and `user`) and
   `Location: /api/sessions/current`. Before creating it, a successful login
   deletes the session its request carried, whoever it belongs to. A failure
   to delete fails the login, and a failed login leaves the carried session
@@ -408,7 +410,14 @@ Routing). The public routes are `POST /api/users` (register),
   ignoring a value that `token.Parse` rejects. The token appears in no
   response body, and the `sessions` table keeps only its SHA-256. A
   session expires `AUTH_SESSION_IDLE_TIMEOUT` after its last use, and no
-  later than `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation.
+  later than `AUTH_SESSION_ABSOLUTE_TIMEOUT` after its creation. A
+  `Session` in a response carries both: `expires_at`, the earlier of the
+  two, which every recorded use moves, and `ends_at`, the absolute end
+  (`SessionPolicy.EndsAt`), which never moves. `ends_at` isn't stored: it
+  follows from the session's `created_at`, which the database sets. The
+  client app warns before `ends_at` and not before `expires_at`, since
+  using the app pushes `expires_at` back but can't push back `ends_at`
+  ([ADR 0054](docs/adr/0054-client-app-authentication.md)).
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
   with `httpkit.Before` from `authenticate.Handler`. The handler looks up
@@ -444,6 +453,14 @@ Routing). The public routes are `POST /api/users` (register),
   `authn.UserID` check is a safeguard, so it never reads the store with an
   empty ID. The card handlers have the same safeguard, so a card store
   never runs without an owner.
+- **Reading the current session** (`GET /api/sessions/current`) answers
+  `200` with the session the request's cookie carries, as login answers it
+  (`id`, `expires_at`, `ends_at` and `user`), or `401 unauthenticated`
+  without a valid session. It runs after authentication, which may have
+  just recorded this use, so `expires_at` is the extended one. A session
+  deleted or expired since authentication ran also gets `401`. Registration
+  answers with the user, not the session, so after registering, this is
+  how a client reads the new session's `ends_at`.
 
 ### Probes
 
