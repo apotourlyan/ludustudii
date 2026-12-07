@@ -12,7 +12,8 @@ ProbeOK:
       example:
         status: ok
 ProbeUnavailable:
-  description: The instance should not receive traffic. No internal details are exposed.
+  description: |
+    The instance should not receive traffic. No internal details are exposed.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'

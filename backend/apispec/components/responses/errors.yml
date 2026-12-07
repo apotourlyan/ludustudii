@@ -1,5 +1,8 @@
 InvalidQuery:
-  description: Invalid query parameters return validation_error with field errors. Malformed or overflowing limits report invalid_integer; out-of-range limits report out_of_range; invalid cursor tokens report invalid_cursor.
+  description: |
+    Invalid query parameters return validation_error with field errors.
+    Malformed or overflowing limits report invalid_integer; out-of-range limits
+    report out_of_range; invalid cursor tokens report invalid_cursor.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
@@ -42,10 +45,10 @@ InvalidCreateInput:
                 code: max_length
 InvalidReplaceInput:
   description: |
-    An invalid path ID returns validation_error with id/invalid_uuid7 before body binding. Malformed
-    JSON, incompatible JSON types and unknown fields, including the card's
-    read-only created_at and updated_at, return bind_error. Empty bodies and
-    invalid field values return validation_error.
+    An invalid path ID returns validation_error with id/invalid_uuid7 before
+    body binding. Malformed JSON, incompatible JSON types and unknown fields,
+    including the card's read-only created_at and updated_at, return bind_error.
+    Empty bodies and invalid field values return validation_error.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
@@ -208,7 +211,8 @@ PayloadTooLarge:
       example:
         code: payload_too_large
 UnsupportedMediaType:
-  description: A nonempty request body was sent without Content-Type application/json.
+  description: |
+    A nonempty request body was sent without Content-Type application/json.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'
@@ -221,7 +225,9 @@ UnsupportedMediaType:
       example:
         code: unsupported_media_type
 UnexpectedError:
-  description: An unexpected server or storage error occurred. Internal details are not returned.
+  description: |
+    An unexpected server or storage error occurred. Internal details are not
+    returned.
   headers:
     X-Request-Id:
       $ref: '../headers.yml#/RequestId'

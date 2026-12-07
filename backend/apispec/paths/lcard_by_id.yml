@@ -31,7 +31,9 @@ head:
   tags: [Learning cards]
   operationId: headLearningCard
   summary: Get card response headers
-  description: Executes the get operation with the same ID validation, without a response body.
+  description: |
+    Executes the get operation with the same ID validation, without a response
+    body.
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
@@ -49,7 +51,9 @@ put:
   tags: [Learning cards]
   operationId: replaceLearningCard
   summary: Replace a learning card's title and description
-  description: Both fields must be supplied. This operation does not create a missing card. The last write wins, whatever the client read before.
+  description: |
+    Both fields must be supplied. This operation does not create a missing card.
+    The last write wins, whatever the client read before.
   requestBody:
     $ref: '../components/requestBodies.yml#/LearningCardInput'
   responses:

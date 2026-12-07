@@ -13,7 +13,8 @@ help:
 .PHONY: check
 
 ## check: Runs every gate a change must pass (fast to slow). Agents and CI run this.
-# Separate recursive calls preserve order and stop on failure, including with -j.
+# Separate recursive calls preserve order and stop on failure, including with
+# -j.
 check:
 	$(MAKE) versions-check
 	$(MAKE) be-fmt-check

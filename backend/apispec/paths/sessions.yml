@@ -21,7 +21,9 @@ sessions:
     security: []
     responses:
       '201':
-        description: Logged in. The body is the session; the token is only in the cookie; Location is the current session's URL.
+        description: |
+          Logged in. The body is the session; the token is only in the cookie;
+          Location is the current session's URL.
         headers:
           X-Request-Id:
             $ref: '../components/headers.yml#/RequestId'

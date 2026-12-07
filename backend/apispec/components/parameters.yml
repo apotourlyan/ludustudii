@@ -2,7 +2,9 @@ CardId:
   name: id
   in: path
   required: true
-  description: Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are case-insensitive.
+  description: |
+    Hyphenated UUIDv7 with the RFC 9562 variant. Hexadecimal letters are
+    case-insensitive.
   schema:
     type: string
     format: uuid
@@ -12,17 +14,20 @@ RequestId:
   name: X-Request-Id
   in: header
   description: |
-    Optional client-supplied request ID. The first value is reused unchanged only
-    if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
-    Missing, empty or invalid values are replaced with a random base32 ID without
-    rejecting the request. The selected ID is echoed in the X-Request-Id response
-    header and included in server logs.
+    Optional client-supplied request ID. The first value is reused unchanged
+    only if it contains 1–128 ASCII letters, digits, dots, underscores or
+    hyphens. Missing, empty or invalid values are replaced with a random base32
+    ID without rejecting the request. The selected ID is echoed in the
+    X-Request-Id response header and included in server logs.
   schema:
     type: string
 Limit:
   name: limit
   in: query
-  description: Page size in canonical decimal form, without leading zeros, a plus sign, or whitespace. Omitted or empty values use 20. Malformed or overflowing integers return validation_error with limit/invalid_integer.
+  description: |
+    Page size in canonical decimal form, without leading zeros, a plus sign, or
+    whitespace. Omitted or empty values use 20. Malformed or overflowing
+    integers return validation_error with limit/invalid_integer.
   schema:
     type: integer
     minimum: 1
@@ -31,6 +36,9 @@ Limit:
 Cursor:
   name: cursor
   in: query
-  description: Opaque pagination token from a previous page's next_cursor. Pass the value unchanged. Omit or send an empty value for the first page. Invalid tokens return validation_error with cursor/invalid_cursor.
+  description: |
+    Opaque pagination token from a previous page's next_cursor. Pass the value
+    unchanged. Omit or send an empty value for the first page. Invalid tokens
+    return validation_error with cursor/invalid_cursor.
   schema:
     type: string

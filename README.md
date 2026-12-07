@@ -2192,7 +2192,7 @@ tooling is kept out of `go.mod`.
 | `make pr-title-check` | Fail if `PR_TITLE` breaks the pull request title format (`type: summary`, at most 64 characters). |
 | `make pr-title-check-test` | Run `pr-title-check` against a table of valid and invalid titles and fail on an unexpected result. |
 | `make scripts-lint` | Lint the shell scripts in `scripts/` with ShellCheck ([Makefile and scripts](#makefile-and-scripts)). |
-| `make line-width-check` | Fail if a Markdown line or a code comment runs past 80 columns ([Line width](#line-width)). |
+| `make line-width-check` | Fail if a Markdown line, a line of the API spec or a comment runs past 80 columns ([Line width](#line-width)). |
 | `make line-width-check-test` | Run the line width check's tests. |
 | `make be-tidy-check` | Fail if the app or tool module's `go.mod` or `go.sum` needs tidying. |
 | `make be-generate-check` | Regenerate backend files and fail if generation changes tracked backend files. |
@@ -2288,11 +2288,21 @@ tracked or untracked but not ignored, and reports each line as
 
 - `*.md` files, as prose: every line, headings, HTML comments and ADR status
   lines included;
-- `*.go`, `*.ts` and `*.tsx` files, only the lines that are wholly a comment:
-  those starting with `//`, `/*` or `{/*` (a JSX comment), and every line
-  inside a block comment, such as one starting with `*`. A comment after code
-  on the same line isn't checked: that line is code, and its layout is the
-  formatter's.
+- the API spec's `*.yml` files (`backend/apispec/`): every line, not only the
+  comments, since its descriptions and summaries are what the API reference
+  shows. A description too long for one line is a block scalar
+  (`description: |`), whose line breaks the reference renders as spaces; a
+  summary stays one line, shortened if it doesn't fit;
+- in code and the other text files, only the lines that are wholly a comment:
+
+  | Files | Comment |
+  | --- | --- |
+  | `*.go`, `*.ts`, `*.tsx`, `*.css` | `//`, `/*` or `{/*` (a JSX comment), and every line inside a block comment, such as one starting with `*` |
+  | `*.yml`, `*.yaml`, `*.sh`, `*.mk`, files named `Makefile` | `#` |
+  | `*.sql` | `--` |
+
+  A comment after code on the same line isn't checked: that line is code, and
+  its layout is the formatter's.
 
 It skips the generated files (`frontend/src/api/schema.gen.ts`,
 `frontend/src/routeTree.gen.ts` and `backend/internal/infra/apidocs/dist/`).
@@ -2305,12 +2315,18 @@ A line is exempt when it is:
 - in Markdown, inside a fenced code block (``` or ~~~, possibly indented) or a
   table row;
 - one token that can't break: once its indentation and any list marker,
-  blockquote `>` or comment prefix are stripped, nothing left has whitespace,
-  as with a long URL, path or code span alone on its line. A line with any
-  space left is reported, even when only its last word straddles column 80;
+  blockquote `>` or comment prefix (`//`, `*`, `{/*`, `#` or `--`) are
+  stripped, and in the API spec any YAML key (such as `$ref:`) and sequence
+  dash, nothing left has whitespace, as with a long URL, path, code span,
+  `$ref` or example alone on its line. A line with any space left is reported,
+  even when only its last word straddles column 80;
 - a directive whose reason has to stay on one line: one containing
   `oxlint-disable`, `eslint-disable` or `//nolint`, or starting with `//go:`,
-  `// @ts-` or `/// <reference`.
+  `// @ts-`, `/// <reference`, `# shellcheck` or `# yaml-language-server:`;
+- a shebang (`#!`) on a file's first line;
+- in a Make file, a line starting with `##`. `make help` prints each one as a
+  line of its own, a target's `## name: description` and its `## ---- `
+  details alike, so wrapping one would break the help.
 
 Rewrap a reported line's whole paragraph rather than add an exemption. A link
 or a code span too long to fit on a line goes on a line of its own, or breaks

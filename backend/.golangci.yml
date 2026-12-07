@@ -10,10 +10,12 @@ linters:
   # staticcheck: Detects bugs and suggests code simplifications.
   # unused: Finds unused declarations.
   # Deliberately off (omitted from standard + enable):
-  # wrapcheck: Stores may return raw DB errors; handlers own logging and context.
+  # wrapcheck: Stores may return raw DB errors; handlers own logging and
+  #   context.
   # testpackage: In-package handler tests replace function-field seams.
   # gochecknoglobals: Package-level domain values are intentional.
-  # exhaustruct: Partial struct literals and zero-value defaults are intentional.
+  # exhaustruct: Partial struct literals and zero-value defaults are
+  #   intentional.
   # varnamelen: Short idiomatic names are fine in a clear scope.
   # wsl: Blank-line layout follows readability and the formatters.
   # nlreturn: Returns do not need mandatory preceding blank lines.
@@ -214,7 +216,8 @@ linters:
       # Security fixtures intentionally include unsafe inputs.
       - path: '_test\.go$'
         linters: [gosec]
-      # Environment access belongs to the configuration boundary and test harness.
+      # Environment access belongs to the configuration boundary and test
+      # harness.
       - path: 'internal/(infra/env|testkit)/'
         linters: [forbidigo]
         text: '^use of `os\.(Getenv|LookupEnv)`'

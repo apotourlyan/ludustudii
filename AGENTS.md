@@ -324,8 +324,8 @@ an archived record.
 
 Package boundaries (depguard), env access only in `internal/infra/env`, `slog`
 only for logging, formatting, tidy modules, a fresh spec bundle, test file
-names matching their build tags, shell scripts passing ShellCheck, and Markdown
-prose and code comments within 80 columns are all checked by `make check`.
-Resolve findings in the code while preserving these checks. For the width,
-rewrap rather than exempt; a line that can't break, such as a long URL, is
-exempt.
+names matching their build tags, shell scripts passing ShellCheck, and a width
+of 80 columns for Markdown, the API spec's text, and the comments in code,
+CSS, SQL, YAML, shell and Make files are all checked by `make check`. Resolve
+findings in the code while preserving these checks. For the width, rewrap
+rather than exempt; a line that can't break, such as a long URL, is exempt.

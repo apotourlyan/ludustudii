@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Renders the test suites' JUnit reports as Markdown (make ci-test-summary): into
-# GITHUB_STEP_SUMMARY on CI, else to stdout. One section per suite, in make
+# Renders the test suites' JUnit reports as Markdown (make ci-test-summary):
+# into GITHUB_STEP_SUMMARY on CI, else to stdout. One section per suite, in make
 # check's order, then the end-to-end tests. A missing report (its suite didn't
 # run) is skipped; one that can't be read gets a section that says so and fails
 # the script.

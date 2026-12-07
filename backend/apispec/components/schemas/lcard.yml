@@ -20,13 +20,16 @@ LearningCardInput:
       type: string
       minLength: 1
       maxLength: 200
-      description: Card title. Length is counted in code points of the canonical form.
+      description: |
+        Card title. Length is counted in code points of the canonical form.
       example: OpenAPI
     description:
       type: string
       minLength: 1
       maxLength: 2000
-      description: Card description. Length is counted in code points of the canonical form.
+      description: |
+        Card description. Length is counted in code points of the canonical
+        form.
       example: A specification for describing HTTP APIs.
 LearningCard:
   type: object
@@ -77,6 +80,6 @@ LearningCardPage:
       type: string
       nullable: true
       description: |
-        Opaque pagination token; null on the final page. Pass this value unchanged
-        as the cursor query parameter to fetch the next page. Clients must not
-        parse, construct, or rely on the token's format.
+        Opaque pagination token; null on the final page. Pass this value
+        unchanged as the cursor query parameter to fetch the next page. Clients
+        must not parse, construct, or rely on the token's format.

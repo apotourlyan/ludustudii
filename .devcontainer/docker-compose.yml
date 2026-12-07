@@ -27,7 +27,8 @@ services:
       - AUTH_LOGIN_ACCOUNT_LIMIT_COUNT=10000
       - AUTH_REGISTER_IP_LIMIT_COUNT=10000
       - CLAUDE_CONFIG_DIR=/root/.claude
-      # Where Playwright installs its browser, on a volume so a rebuild keeps it.
+      # Where Playwright installs its browser, on a volume so a rebuild keeps
+      # it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
     ports:
       - "127.0.0.1:8080:8080"

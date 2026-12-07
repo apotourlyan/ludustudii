@@ -1,6 +1,6 @@
-// Fails if a Markdown line or a code comment runs past 80 columns
-// (`make line-width-check`). Formatters lay out code, but none rewraps
-// prose or comments, so this check holds them to a width.
+// Fails if a Markdown line, a line of the API spec or a comment runs past
+// 80 columns (`make line-width-check`). Formatters lay out code, but none
+// rewraps prose or comments, so this check holds them to a width.
 //
 // Usage: node frontend/tools/line-width-check.ts, from the repository root.
 // It checks the files git lists, tracked or untracked but not ignored,
@@ -10,11 +10,15 @@
 //
 // What is checked:
 // - *.md files, as prose: every line, headings and HTML comments included.
-// - *.go, *.ts and *.tsx files: only the lines that are wholly a comment,
-//   whose first non-blank characters are //, /* or {/* (a JSX comment), and
-//   every line inside a block comment, such as one starting with *. A
-//   comment after code on the same line isn't checked: that line is code,
-//   and its layout is the formatter's.
+// - The API spec's *.yml files (backend/apispec/): every line, since its
+//   descriptions and summaries are what the API reference shows.
+// - The files in COMMENT_SYNTAX: only the lines that are wholly a comment.
+//   In *.go, *.ts, *.tsx and *.css, those whose first non-blank characters
+//   are //, /* or {/* (a JSX comment), and every line inside a block
+//   comment, such as one starting with *; in YAML, shell and Make files,
+//   those starting with #; in *.sql, those starting with --. A comment after
+//   code on the same line isn't checked: that line is code, and its layout
+//   is the formatter's.
 // - Not the generated files in GENERATED.
 //
 // Width: at most 80 columns, counted in characters (code points), not bytes
@@ -26,19 +30,24 @@
 //   indented, closed by a fence of the same character at least as long),
 //   and table rows (first non-blank character |).
 // - A line that can't break: after its indentation and any prefixes (a list
-//   marker such as -, * or 1., a blockquote >, or a comment prefix such as
-//   //, * or {/*) are stripped, and a closing */ or */}, what's left has no
+//   marker such as -, * or 1., a blockquote >, a comment prefix such as
+//   //, *, {/*, # or --, and in the API spec a YAML key such as $ref: or a
+//   sequence dash) are stripped, and a closing */ or */}, what's left has no
 //   whitespace. It's one token, such as a URL, a path or a long code span,
 //   so wrapping can't shorten it. A line with any space left is flagged,
 //   even when its last word only straddles column 80: it can break before
 //   that word.
 // - Directives, whose reason has to stay on one line: lines containing
 //   oxlint-disable, eslint-disable or //nolint, and lines starting with
-//   //go:, // @ts- or /// <reference.
+//   //go:, // @ts-, /// <reference, # shellcheck or # yaml-language-server:.
+// - A shebang (#!) on the first line.
+// - In Make files, every line starting with ##: `make help` prints each
+//   one, a target's `## name: description` and its `## ---- ` details, as a
+//   line of its own, so wrapping one would break the help.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { extname } from "node:path";
+import { basename, extname } from "node:path";
 
 export const MAX_COLUMNS = 80;
 const TAB_WIDTH = 4;
@@ -53,14 +62,55 @@ const GENERATED = [
 ];
 
 const PROSE_EXTENSIONS = new Set([".md"]);
-const CODE_EXTENSIONS = new Set([".go", ".ts", ".tsx"]);
+
+// The API spec, whose every line is checked, not only its comments.
+const SPEC_DIR = "backend/apispec/";
+const SPEC_EXTENSIONS = new Set([".yml"]);
+
+/** How a kind of file writes a comment. */
+interface CommentSyntax {
+  // What a line comment starts with.
+  line: string;
+  // Whether /* */ block comments (and JSX's {/* */}) are comments too.
+  block: boolean;
+  // Whether lines starting with ## are Make's help lines, which are exempt.
+  helpLines: boolean;
+}
+
+const SLASH: CommentSyntax = { line: "//", block: true, helpLines: false };
+const HASH: CommentSyntax = { line: "#", block: false, helpLines: false };
+const MAKE: CommentSyntax = { line: "#", block: false, helpLines: true };
+const DASH: CommentSyntax = { line: "--", block: false, helpLines: false };
+
+// The files whose comments are checked, by extension, or by name for a
+// file that has none.
+const COMMENT_SYNTAX = new Map<string, CommentSyntax>([
+  [".go", SLASH],
+  [".ts", SLASH],
+  [".tsx", SLASH],
+  [".css", SLASH],
+  [".yml", HASH],
+  [".yaml", HASH],
+  [".sh", HASH],
+  [".mk", MAKE],
+  ["Makefile", MAKE],
+  [".sql", DASH],
+]);
 
 const DIRECTIVE_ANYWHERE = ["oxlint-disable", "eslint-disable", "//nolint"];
-const DIRECTIVE_START = ["//go:", "// @ts-", "/// <reference"];
+const DIRECTIVE_START = [
+  "//go:",
+  "// @ts-",
+  "/// <reference",
+  "# shellcheck",
+  "# yaml-language-server:",
+];
 
 // A list marker, a blockquote or a comment prefix, with the whitespace
 // after it; stripped repeatedly, so "> - " and "// - " both go.
-const PREFIX = /^(?:[-*+]|\d+[.)]|>|\/\/|\/\*\*?|\{\/\*)(?:\s+|$)/;
+const PREFIX = /^(?:--|[-*+]|\d+[.)]|>|#+|\/\/|\/\*\*?|\{\/\*)(?:\s+|$)/;
+// In the API spec, also a YAML key, plain or quoted, such as $ref:.
+const YAML_KEY = /^(?:"[^"]*"|'[^']*'|[^\s"':]+):(?:\s+|$)/;
 const CLOSER = /\s*\*\/\}?$/;
 
 export interface Violation {
@@ -72,17 +122,27 @@ export interface Violation {
 /** Reports the lines of text, the content of path, that are too wide. */
 export function checkLines(path: string, text: string): Violation[] {
   const lines = text.split(/\r?\n/);
+  const spec = isSpec(path);
+  const syntax = commentSyntax(path);
   let checked: boolean[];
-  if (PROSE_EXTENSIONS.has(extname(path))) {
+  if (spec) {
+    checked = lines.map(() => true);
+  } else if (PROSE_EXTENSIONS.has(extname(path))) {
     checked = proseLines(lines);
-  } else if (CODE_EXTENSIONS.has(extname(path))) {
-    checked = commentLines(lines);
+  } else if (syntax !== undefined) {
+    checked = commentLines(lines, syntax);
   } else {
     return [];
   }
   const violations: Violation[] = [];
   lines.forEach((line, index) => {
-    if (!checked[index] || isDirective(line) || isOneToken(line)) {
+    if (
+      !checked[index] ||
+      (index === 0 && line.startsWith("#!")) ||
+      (syntax?.helpLines === true && line.startsWith("##")) ||
+      isDirective(line) ||
+      isOneToken(line, spec)
+    ) {
       return;
     }
     const width = columns(line);
@@ -129,9 +189,17 @@ function proseLines(lines: string[]): boolean[] {
   });
 }
 
-// Marks the code lines that are wholly a comment: a line comment, the
-// line a block comment opens on, and every line until it closes.
-function commentLines(lines: string[]): boolean[] {
+function isSpec(path: string): boolean {
+  return path.startsWith(SPEC_DIR) && SPEC_EXTENSIONS.has(extname(path));
+}
+
+function commentSyntax(path: string): CommentSyntax | undefined {
+  return COMMENT_SYNTAX.get(extname(path) || basename(path));
+}
+
+// Marks the lines that are wholly a comment: a line comment, and with block
+// comments, the line one opens on and every line until it closes.
+function commentLines(lines: string[], syntax: CommentSyntax): boolean[] {
   let inBlock = false;
   return lines.map((line) => {
     const trimmed = line.trimStart();
@@ -139,8 +207,11 @@ function commentLines(lines: string[]): boolean[] {
       inBlock = !trimmed.includes("*/");
       return true;
     }
-    if (trimmed.startsWith("//")) {
+    if (trimmed.startsWith(syntax.line)) {
       return true;
+    }
+    if (!syntax.block) {
+      return false;
     }
     const opener = ["/*", "{/*"].find((prefix) => trimmed.startsWith(prefix));
     if (opener !== undefined) {
@@ -159,11 +230,16 @@ function isDirective(line: string): boolean {
   );
 }
 
-function isOneToken(line: string): boolean {
+// yamlKeys: whether a YAML key is a prefix too, as in the API spec.
+function isOneToken(line: string, yamlKeys: boolean): boolean {
+  const strip = (text: string): string => {
+    const stripped = text.replace(PREFIX, "");
+    return yamlKeys ? stripped.replace(YAML_KEY, "") : stripped;
+  };
   let rest = line.trim();
-  for (let stripped = rest.replace(PREFIX, ""); stripped !== rest;) {
+  for (let stripped = strip(rest); stripped !== rest;) {
     rest = stripped;
-    stripped = rest.replace(PREFIX, "");
+    stripped = strip(rest);
   }
   rest = rest.replace(CLOSER, "");
   return !/\s/.test(rest);
@@ -173,7 +249,9 @@ function main(): void {
   const listed = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"].concat(
-      [...PROSE_EXTENSIONS, ...CODE_EXTENSIONS].map((extension) => `*${extension}`),
+      [...PROSE_EXTENSIONS, ...SPEC_EXTENSIONS, ...COMMENT_SYNTAX.keys()].map((key) =>
+        key.startsWith(".") ? `*${key}` : `:(glob)**/${key}`,
+      ),
     ),
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
