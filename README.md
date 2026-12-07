@@ -617,7 +617,7 @@ frontend/
 │   │   └── account/        # the pages open to anyone: login and register
 │   ├── routeTree.gen.ts    # generated from routes/ by the router's Vite plugin
 │   ├── modules/            # one folder per user activity
-│   │   ├── account/        # registering, logging in and out: the login and register pages, their forms and each form's own model in model/, and the logout button
+│   │   ├── account/        # registering, logging in and out: the login and register pages, their forms and each form's own model in model/, the logout button, and in widgets/ the session-ending alert, the app's first widget
 │   │   └── library/        # managing content: learning cards
 │   │       ├── index.ts    # the module's public surface: its pages, their load functions and search params validators
 │   │       ├── pages/      # one component per route (<page>.tsx), and beside it the load function that fills what it reads (<page>.load.ts) and, for a page with display state, its search params validator (<page>.search.ts)
@@ -919,9 +919,10 @@ session's absolute end.
 - **The session-ending alert** warns before the session's absolute
   end, which no use of the session moves
   ([ADR 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
-  `SessionEndingAlert` (`src/app/session-ending-alert.tsx`), which the
-  root layout renders between the navigation and `<main>` while a user is
-  logged in.
+  `SessionEndingAlert`, the account module's widget
+  (`modules/account/widgets/session-ending-alert.tsx`, exported from the
+  module's index), which the root layout renders between the navigation
+  and `<main>` while a user is logged in.
   - **When**: in the last 24 hours before the current session's
     `ends_at`, except on `/account/login`, where it leads. It's the
     default `Alert` with the hourglass of the session-ended notice, as a
@@ -1065,8 +1066,11 @@ decides what each kind of file in a module may do:
   shows its own loading and failure, behind its own Suspense and error
   boundary, or inline with `useQuery` where suspending would be wrong. A
   page renders widgets, and `src/app/` composes them across modules through
-  each module's index. The `widgets/` folder is created with the first
-  widget; none exists yet.
+  each module's index. A module's `widgets/` folder is created with its
+  first widget. The first is the account module's `SessionEndingAlert`,
+  which the root layout renders below the navigation: it reads the current
+  session with `useQuery`, and renders nothing while the session loads or
+  when reading it fails ([Logging in and out](#logging-in-and-out)).
 
 ### Forms
 
@@ -1206,15 +1210,23 @@ decides how the client app reports outcomes and waits.
   `src/modules/*/components/*` lists the module boundaries of its depth
   and adds these; `components/` is flat, since the override covers only
   files directly in it.
+- A module's `widgets/` own their query (ADR 0036): they may import
+  `useQuery` and `useSuspenseQuery`, while `useMutation`, `useQueryClient`,
+  `useQueries` and `useInfiniteQuery` stay ruled out, since a widget
+  changes data only through the API layer's mutation hooks. An override
+  for `src/modules/*/widgets/*` lists the module boundaries of its depth
+  and adds this; ADR 0036 sets no navigation rule for widgets, so the
+  router's hooks, such as `useLocation`, stay allowed.
 - A module's `model/` is plain TypeScript (ADR 0042): no `react` or
   `react-dom`, no `@tanstack/*`, no `@/shared/ui/` or
   `@/shared/components/`, none of the module's
   `components/`, `pages/` or `widgets/`, and from the API layer only
   `import type` (the rule's `allowTypeImports`). Its tests may also import
   the API layer's values and the fakes.
-- A component's view (`components/<name>.view.tsx`, ADR 0042) imports
-  nothing from `@/api/`, types included, and nothing from
-  `@tanstack/react-query`; its props type comes from its state hook.
+- A component's or a widget's view (`components/<name>.view.tsx` or
+  `widgets/<name>.view.tsx`, ADR 0042) imports nothing from `@/api/`,
+  types included, and nothing from `@tanstack/react-query`; its props type
+  comes from its state hook.
 - A page file exports only its component (`react/only-export-components`),
   which keeps its load function in its own `.load.ts` file. That a load
   file imports no UI is checked in review.
@@ -1253,7 +1265,8 @@ on its own and its markup with given state, without a backend
   TanStack, no UI and no components, and from the API layer only types;
   lint enforces it ([Boundaries](#boundaries)).
 - **A component with behavior is three files**, side by side in
-  `components/`, named by suffix like a page's `.load.ts`:
+  `components/`, or `widgets/` for a widget, named by suffix like a page's
+  `.load.ts`:
 
   | File | Holds | Tested by |
   | --- | --- | --- |
@@ -1262,8 +1275,9 @@ on its own and its markup with given state, without a backend
   | `<name>.tsx` | `<Name>`, the component other code uses: `<NameView {...useName(props)} />` | Through the other two |
 
   A component without behavior stays one file. Today the card form, the
-  shared `ConfirmDeleteButton`, `CollectionViewSwitch` and
-  `VirtualItemList` are split; the frame, the preview, the card display,
+  shared `ConfirmDeleteButton`, `CollectionViewSwitch`,
+  `VirtualItemList` and the account module's `SessionEndingAlert` widget
+  are split; the frame, the preview, the card display,
   the overview, the list and the grid (whose columns follow the window's width, which is
   layout), the card's actions (whose delete binds `ConfirmDeleteButton` to
   the card), the Markdown and the recent-change mark are not.
