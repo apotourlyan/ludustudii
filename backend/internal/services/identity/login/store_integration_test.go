@@ -122,6 +122,9 @@ func TestStore_CreateSession(t *testing.T) {
 	if !createdAt.Equal(updatedAt) {
 		t.Errorf("timestamps: created_at %v, updated_at %v; want equal", createdAt, updatedAt)
 	}
+	if !created.CreatedAt.Equal(createdAt) {
+		t.Errorf("created at: got %v, want the stored %v", created.CreatedAt, createdAt)
+	}
 }
 
 func TestStore_CreateSession_Constraints(t *testing.T) {

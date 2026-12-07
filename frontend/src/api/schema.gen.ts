@@ -133,7 +133,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the current session
+         * @description The session the request's cookie carries, with its user: when it
+         *     expires unless it is used, which this request may have extended, and
+         *     when it ends however it is used.
+         */
+        get: operations["getCurrentSession"];
         put?: never;
         post?: never;
         /**
@@ -146,7 +152,11 @@ export interface paths {
          */
         delete: operations["deleteCurrentSession"];
         options?: never;
-        head?: never;
+        /**
+         * Read current session response headers
+         * @description Executes the get operation, without a response body.
+         */
+        head: operations["headCurrentSession"];
         patch?: never;
         trace?: never;
     };
@@ -417,6 +427,14 @@ export interface components {
             password: string;
         };
         Session: {
+            /**
+             * Format: date-time
+             * @description When the session ends however it is used, as an RFC 3339 timestamp in
+             *     UTC: the absolute timeout after its creation. Unlike `expires_at`, it
+             *     never moves.
+             * @example 2026-12-28T09:30:00.123456Z
+             */
+            readonly ends_at: string;
             /**
              * Format: date-time
              * @description When the session expires unless it is used, as an RFC 3339 timestamp in
@@ -1217,6 +1235,40 @@ export interface operations {
             500: components["responses"]["UnexpectedError"];
         };
     };
+    getCurrentSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged only
+                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
+                 *     Missing, empty or invalid values are replaced with a random base32 ID without
+                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
+                 *     header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current session. The token is only in the cookie. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["UnexpectedError"];
+        };
+    };
     deleteCurrentSession: {
         parameters: {
             query?: never;
@@ -1248,6 +1300,30 @@ export interface operations {
             403: components["responses"]["CrossOriginRequest"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["UnexpectedError"];
+        };
+    };
+    headCurrentSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged only
+                 *     if it contains 1–128 ASCII letters, digits, dots, underscores or hyphens.
+                 *     Missing, empty or invalid values are replaced with a random base32 ID without
+                 *     rejecting the request. The selected ID is echoed in the X-Request-Id response
+                 *     header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HeadSuccess"];
+            401: components["responses"]["HeadUnauthenticated"];
+            413: components["responses"]["HeadPayloadTooLarge"];
+            500: components["responses"]["HeadUnexpectedError"];
         };
     };
     registerUser: {

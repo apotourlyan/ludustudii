@@ -32,10 +32,12 @@ const (
 
 // The fixed clock of the test Handler. Under its policy (newPolicy with the
 // default timeouts), a new session expires after the idle timeout, at
-// expiresAt.
+// expiresAt. The succeeding store creates it at createdAt, a moment after
+// the clock, as the database would, so it ends 30 days after createdAt.
 var (
 	start     = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	expiresAt = time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	createdAt = time.Date(2026, 11, 28, 9, 0, 0, 5000, time.UTC)
 )
 
 // newPolicy returns the session policy for the timeouts, failing the test if
@@ -226,7 +228,7 @@ func unknown(m *mocks) {
 
 // succeed makes every step succeed: the user exists, the password matches,
 // its hash is current, a carried session is deleted and the new session is
-// stored as given.
+// stored as given, created at createdAt.
 func succeed(m *mocks) {
 	m.store.findFn = func(_ context.Context, email string) (findUserResult, error) {
 		return findUserResult{ID: userID, Email: email, PasswordHash: storedHash}, nil
@@ -235,7 +237,7 @@ func succeed(m *mocks) {
 	m.hasher.needsRehashFn = func(string) bool { return false }
 	m.store.deleteFn = func(context.Context, []byte) error { return nil }
 	m.store.createFn = func(_ context.Context, n createSessionParams) (createSessionResult, error) {
-		return createSessionResult{ID: sessionID, ExpiresAt: n.ExpiresAt}, nil
+		return createSessionResult{ID: sessionID, ExpiresAt: n.ExpiresAt, CreatedAt: createdAt}, nil
 	}
 }
 
@@ -588,7 +590,7 @@ func TestHandler_Success(t *testing.T) {
 	}
 
 	assertJSON(t, rec.Body.Bytes(),
-		`{"id":"`+sessionID+`","expires_at":"2026-12-05T09:00:00Z","user":{"id":"`+userID+`","email":"user@example.com"}}`)
+		`{"id":"`+sessionID+`","expires_at":"2026-12-05T09:00:00Z","ends_at":"2026-12-28T09:00:00.000005Z","user":{"id":"`+userID+`","email":"user@example.com"}}`)
 }
 
 // A current hash is checked for a rehash but not rehashed: the hasher
@@ -899,8 +901,9 @@ func TestHandler_CreateSessionError(t *testing.T) {
 	}
 }
 
-// The response's expires_at is in UTC, whatever the store's time zone.
-func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
+// The response's expires_at and ends_at are in UTC, whatever the store's
+// time zone, and ends_at is the absolute timeout after the stored creation.
+func TestHandler_Success_TimesUTC(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, `{}`)
@@ -908,7 +911,11 @@ func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
 		succeed(m)
 		m.store.createFn = func(context.Context, createSessionParams) (createSessionResult, error) {
 			east := time.FixedZone("UTC+2", 2*60*60)
-			return createSessionResult{ID: sessionID, ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east)}, nil
+			return createSessionResult{
+				ID:        sessionID,
+				ExpiresAt: time.Date(2026, 12, 5, 11, 0, 0, 123456000, east),
+				CreatedAt: time.Date(2026, 11, 28, 11, 0, 0, 654321000, east),
+			}, nil
 		}
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -916,12 +923,16 @@ func TestHandler_Success_ExpiresAtUTC(t *testing.T) {
 	}
 	var got struct {
 		ExpiresAt string `json:"expires_at"`
+		EndsAt    string `json:"ends_at"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
 	if want := "2026-12-05T09:00:00.123456Z"; got.ExpiresAt != want {
 		t.Errorf("expires_at: got %q, want %q", got.ExpiresAt, want)
+	}
+	if want := "2026-12-28T09:00:00.654321Z"; got.EndsAt != want {
+		t.Errorf("ends_at: got %q, want %q, the absolute timeout after the creation", got.EndsAt, want)
 	}
 }
 

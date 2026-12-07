@@ -84,6 +84,30 @@ func TestSessionPolicy_ExpiresAt(t *testing.T) {
 	}
 }
 
+// A session ends the absolute timeout after its creation, whatever the idle
+// timeout.
+func TestSessionPolicy_EndsAt(t *testing.T) {
+	t.Parallel()
+
+	created := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name   string
+		policy SessionPolicy
+		want   time.Time
+	}{
+		{"absolute longer than idle", SessionPolicy{idleTimeout: 7 * day, absoluteTimeout: 30 * day}, created.Add(30 * day)},
+		{"absolute shorter than idle", SessionPolicy{idleTimeout: time.Hour, absoluteTimeout: time.Minute}, created.Add(time.Minute)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.policy.EndsAt(created); !got.Equal(tt.want) {
+				t.Errorf("ends at: got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // The session cookie is one a browser accepts under the __Host- prefix, with
 // the absolute timeout as its lifetime.
 func TestSessionPolicy_NeedsTouch(t *testing.T) {

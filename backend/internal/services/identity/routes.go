@@ -3,6 +3,7 @@ package identity
 import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/authenticate"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/currentsession"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/login"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/logout"
@@ -15,6 +16,7 @@ import (
 //	POST   /api/users             register and log in (register), public
 //	GET    /api/users/me          the current user (me)
 //	POST   /api/sessions          log in (login), public
+//	GET    /api/sessions/current  the current session (currentsession)
 //	DELETE /api/sessions/current  log out (logout), public
 //
 // GET also serves HEAD. Public routes are open to anonymous requests; the
@@ -27,10 +29,12 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 	})
 	lo := logout.NewHandler(logout.NewStore(s.db))
 	m := me.NewHandler(me.NewStore(s.db))
+	cs := currentsession.NewHandler(currentsession.NewStore(s.db), s.policy)
 
 	api.HandlePublicFunc("POST "+domain.UsersPath, r.Handle)
 	api.HandleFunc("GET "+domain.CurrentUserPath, m.Handle)
 	api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
+	api.HandleFunc("GET "+domain.CurrentSessionPath, cs.Handle)
 	api.HandlePublicFunc("DELETE "+domain.CurrentSessionPath, lo.Handle)
 }
 

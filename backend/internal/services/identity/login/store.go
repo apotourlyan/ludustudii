@@ -43,6 +43,7 @@ type createSessionParams struct {
 type createSessionResult struct {
 	ID        string
 	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 // Store reads users, updates their password hashes, and deletes and creates
@@ -70,12 +71,13 @@ func (s *Store) FindUser(ctx context.Context, email string) (findUserResult, err
 }
 
 // CreateSession inserts a session; the database generates its ID and
-// creation time. The expiry it returns is the stored one, to the microsecond.
+// creation time, which it returns. The expiry it returns is the stored one,
+// to the microsecond.
 func (s *Store) CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error) {
 	var out createSessionResult
 	err := s.db.
 		QueryRowContext(ctx, createSessionSQL, p.UserID, p.TokenHash, p.LastSeenAt, p.ExpiresAt).
-		Scan(&out.ID, &out.ExpiresAt)
+		Scan(&out.ID, &out.ExpiresAt, &out.CreatedAt)
 	if err != nil {
 		return createSessionResult{}, fmt.Errorf("create session: %w", err)
 	}

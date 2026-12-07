@@ -22,6 +22,7 @@ test("a login with the right pair makes the user current, and returns a session"
     session: {
       id: expect.any(String),
       expires_at: expect.any(String),
+      ends_at: expect.any(String),
       user: { id: expect.any(String), email: SAMPLE_EMAIL },
     },
   });

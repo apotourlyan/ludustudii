@@ -28,6 +28,7 @@ type userResponse struct {
 type response struct {
 	ID        string       `json:"id"`
 	ExpiresAt time.Time    `json:"expires_at"`
+	EndsAt    time.Time    `json:"ends_at"`
 	User      userResponse `json:"user"`
 }
 
@@ -197,7 +198,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
 	w.Header().Set("Location", domain.CurrentSessionPath)
 
-	return httpkit.JSON(w, http.StatusCreated, toResp(u, s))
+	return httpkit.JSON(w, http.StatusCreated, toResp(u, s, h.policy.EndsAt(s.CreatedAt)))
 }
 
 func bind(r *http.Request, i any) error {
@@ -219,12 +220,13 @@ func sanitize(req *request) {
 	req.Password = sanitizer.Normalize(req.Password)
 }
 
-// toResp returns the session with its user, with the expiry in UTC, which
-// JSON encodes as RFC 3339.
-func toResp(u findUserResult, s createSessionResult) response {
+// toResp returns the session with its user and its end, endsAt, with its
+// expiry and end in UTC, which JSON encodes as RFC 3339.
+func toResp(u findUserResult, s createSessionResult, endsAt time.Time) response {
 	return response{
 		ID:        s.ID,
 		ExpiresAt: s.ExpiresAt.UTC(),
+		EndsAt:    endsAt.UTC(),
 		User:      userResponse{ID: u.ID, Email: u.Email},
 	}
 }

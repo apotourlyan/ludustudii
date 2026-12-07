@@ -9,7 +9,7 @@ SessionId:
 Session:
   type: object
   additionalProperties: false
-  required: [id, expires_at, user]
+  required: [id, expires_at, ends_at, user]
   properties:
     id:
       $ref: '#/SessionId'
@@ -22,5 +22,14 @@ Session:
         UTC: the idle timeout after its last use, and no later than the
         absolute timeout after its creation.
       example: '2026-12-05T09:30:00.123456Z'
+    ends_at:
+      type: string
+      format: date-time
+      readOnly: true
+      description: |
+        When the session ends however it is used, as an RFC 3339 timestamp in
+        UTC: the absolute timeout after its creation. Unlike `expires_at`, it
+        never moves.
+      example: '2026-12-28T09:30:00.123456Z'
     user:
       $ref: 'user.yml#/User'

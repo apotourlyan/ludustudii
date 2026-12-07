@@ -308,6 +308,7 @@ func TestLogin(t *testing.T) {
 	var s struct {
 		ID        string    `json:"id"`
 		ExpiresAt time.Time `json:"expires_at"`
+		EndsAt    time.Time `json:"ends_at"`
 		User      struct{ ID, Email string }
 	}
 	if err := json.Unmarshal(resp.Body, &s); err != nil {
@@ -318,6 +319,9 @@ func TestLogin(t *testing.T) {
 	}
 	if want := before.Add(7 * 24 * time.Hour); s.ExpiresAt.Before(want.Add(-time.Minute)) || s.ExpiresAt.After(want.Add(time.Minute)) {
 		t.Errorf("expires_at: got %v, want about %v", s.ExpiresAt, want)
+	}
+	if want := before.Add(30 * 24 * time.Hour); s.EndsAt.Before(want.Add(-time.Minute)) || s.EndsAt.After(want.Add(time.Minute)) {
+		t.Errorf("ends_at: got %v, want about %v", s.EndsAt, want)
 	}
 
 	// The cookie's token is stored only as its hash, for the user, with the
@@ -757,6 +761,98 @@ func TestMe_ExtendsSessionWhileUsed(t *testing.T) {
 	if want := touchedAt.Add(env.DefaultAuthSessionIdleTimeout); !expiresAt.Equal(want) {
 		t.Errorf("expires_at: got %v, want %v, the idle timeout after the use", expiresAt, want)
 	}
+}
+
+func currentSession(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
+	t.Helper()
+	return testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/sessions/current", Cookies: cookies})
+}
+
+// session is a Session as the API answers it.
+type session struct {
+	ID        string    `json:"id"`
+	ExpiresAt time.Time `json:"expires_at"`
+	EndsAt    time.Time `json:"ends_at"`
+	User      struct{ ID, Email string }
+}
+
+func decodeSession(t *testing.T, resp testkit.Response) session {
+	t.Helper()
+	var s session
+	if err := json.Unmarshal(resp.Body, &s); err != nil {
+		t.Fatalf("decode %s: %v", resp.Body, err)
+	}
+	return s
+}
+
+// The session a login starts reads back as the login answered it: the same
+// session, end and user, with an expiry that reading it can only extend.
+func TestCurrentSession_AfterLogin(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	resp := login(t, srv, credentials(u.Email, u.Password))
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	loggedIn := decodeSession(t, resp)
+
+	resp = currentSession(t, srv, assertSessionCookie(t, resp))
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	got := decodeSession(t, resp)
+	if got.ID != loggedIn.ID || !got.EndsAt.Equal(loggedIn.EndsAt) {
+		t.Errorf("session: got %s ending %v, want %s ending %v", got.ID, got.EndsAt, loggedIn.ID, loggedIn.EndsAt)
+	}
+	if got.ExpiresAt.Before(loggedIn.ExpiresAt) {
+		t.Errorf("expires_at: got %v, want no earlier than the login's %v", got.ExpiresAt, loggedIn.ExpiresAt)
+	}
+	if got.User != loggedIn.User || got.User.ID != u.ID {
+		t.Errorf("user: got %+v, want %+v", got.User, loggedIn.User)
+	}
+}
+
+// The session a registration starts is readable with the registration's
+// cookie, and ends the absolute timeout after the registration.
+func TestCurrentSession_AfterRegistration(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+
+	before := time.Now()
+	u := newAccount(t, srv)
+
+	resp := currentSession(t, srv, u.Session)
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	got := decodeSession(t, resp)
+	if got.User.ID != u.ID || got.User.Email != u.Email {
+		t.Errorf("user: got %+v, want %s %s", got.User, u.ID, u.Email)
+	}
+	if _, expiresAt := storedSession(t, db, u.Session); !got.ExpiresAt.Equal(expiresAt) {
+		t.Errorf("expires_at: got %v, want the stored %v", got.ExpiresAt, expiresAt)
+	}
+	if want := before.Add(30 * 24 * time.Hour); got.EndsAt.Before(want.Add(-time.Minute)) || got.EndsAt.After(want.Add(time.Minute)) {
+		t.Errorf("ends_at: got %v, want about %v", got.EndsAt, want)
+	}
+}
+
+func TestCurrentSession_Head(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodHead, Path: "/api/sessions/current", Cookies: []*http.Cookie{u.Session}})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	if len(resp.Body) != 0 {
+		t.Errorf("body: got %q, want none", resp.Body)
+	}
+}
+
+// After a logout, the cookie no longer reads the session.
+func TestCurrentSession_AfterLogout(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := newAccount(t, srv)
+
+	assertLoggedOut(t, logout(t, srv, u.Session))
+	assertUnauthenticated(t, currentSession(t, srv, u.Session))
 }
 
 func logout(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) testkit.Response {
