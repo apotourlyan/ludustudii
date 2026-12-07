@@ -620,7 +620,8 @@
 }
 
 /* Kept for backwards compatibility. Unlayered, so it still wins over other
-   utilities on a plain .shimmer element. Variants are handled in the utility. */
+   utilities on a plain .shimmer element. Variants are handled in the
+   utility. */
 @media (prefers-reduced-motion: reduce) {
   .shimmer {
     animation: none;

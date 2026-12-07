@@ -5,7 +5,8 @@
 .PHONY: pr-title-check pr-title-check-test
 
 # Pull requests are squash-merged, so a title becomes a commit subject on main.
-# These are the only copies of the title rules; CI (pr-title.yml) runs the check.
+# These are the only copies of the title rules; CI (pr-title.yml) runs the
+# check.
 PR_TITLE_TYPES := feat fix refactor test docs build ci dev
 # Squash merging appends " (#N)"; 64 keeps the subject within 72 characters
 # for pull request numbers up to four digits.

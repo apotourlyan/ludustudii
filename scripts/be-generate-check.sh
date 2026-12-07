@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fails if go generate changes tracked backend files (make be-generate-check). It
-# compares checksums of every tracked file under BACKEND_DIR before and after,
-# so edits made before the run don't count unless generation changes them. The
-# regenerated files stay on disk for review.
+# Fails if go generate changes tracked backend files (make be-generate-check).
+# It compares checksums of every tracked file under BACKEND_DIR before and
+# after, so edits made before the run don't count unless generation changes
+# them. The regenerated files stay on disk for review.
 #
 # Environment: BACKEND_DIR.
 set -euo pipefail

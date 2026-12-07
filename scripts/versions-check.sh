@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Fails if a tool version disagrees with its single source (make versions-check).
-# Go: BACKEND_DIR/go.mod is the source for the devcontainer's golang: image tag
-# (any -variant suffix ignored) and BACKEND_DIR/tools/go.mod. golangci-lint: the
-# installed binary must match GOLANGCI_LINT_VERSION, compared without a leading v.
-# Node: engines.node in FRONTEND_DIR/package.json (for example 26.x) is the
-# source for the major version of the devcontainer's node feature and the
-# installed node. Every mismatch is reported before the script fails; a
-# missing tool or file reads as an empty version.
+# Fails if a tool version disagrees with its single source (make
+# versions-check). Go: BACKEND_DIR/go.mod is the source for the devcontainer's
+# golang: image tag (any -variant suffix ignored) and BACKEND_DIR/tools/go.mod.
+# golangci-lint: the installed binary must match GOLANGCI_LINT_VERSION, compared
+# without a leading v. Node: engines.node in FRONTEND_DIR/package.json (for
+# example 26.x) is the source for the major version of the devcontainer's node
+# feature and the installed node. Every mismatch is reported before the script
+# fails; a missing tool or file reads as an empty version.
 #
 # Environment: BACKEND_DIR, FRONTEND_DIR and GOLANGCI_LINT_VERSION.
 set -euo pipefail
