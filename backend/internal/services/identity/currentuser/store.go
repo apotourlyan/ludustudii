@@ -1,4 +1,4 @@
-package me
+package currentuser
 
 import (
 	"context"

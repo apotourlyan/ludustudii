@@ -26,7 +26,7 @@ const currentUser = identityQueries.currentUser().queryKey;
 function holdCurrentUserRequests(): { hold: () => void; release: () => void } {
   let held: PromiseWithResolvers<void> | undefined;
   fakeBackend.use(
-    http.get("/api/users/me", async () => {
+    http.get("/api/users/current", async () => {
       await held?.promise;
       return undefined;
     }),

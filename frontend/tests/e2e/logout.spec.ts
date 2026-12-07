@@ -25,6 +25,6 @@ test("logging out ends the session, and the library sends the visitor to log in"
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect(page).toHaveURL(/\/account\/login\?redirect=%2Flibrary%2Fcards(%3F|$)/);
 
-  const currentUser = await page.request.get("/api/users/me");
+  const currentUser = await page.request.get("/api/users/current");
   expect(currentUser.status()).toBe(401);
 });

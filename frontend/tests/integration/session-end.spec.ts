@@ -109,7 +109,7 @@ test("after landing on the login page, the app asks who is logged in at most onc
   await page.waitForTimeout(1000);
 
   const afterEnd = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(afterEnd.filter((request) => request === "GET /api/users/me").length).toBeLessThanOrEqual(
-    1,
-  );
+  expect(
+    afterEnd.filter((request) => request === "GET /api/users/current").length,
+  ).toBeLessThanOrEqual(1);
 });

@@ -207,7 +207,7 @@ test.describe("the navigation", () => {
 
     // The route's check asks before the page renders.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
-    expect(requests).toEqual(["GET /api/users/me"]);
+    expect(requests).toEqual(["GET /api/users/current"]);
     await expect(navigation.getByRole("link", { name: "Register" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -221,7 +221,7 @@ test.describe("the navigation", () => {
       const { promise, resolve } = Promise.withResolvers<void>();
       window.releaseCurrentUser = resolve;
       window.fetchInterceptors!.push(({ url, method, pass }) => {
-        if (method !== "GET" || url.pathname !== "/api/users/me") {
+        if (method !== "GET" || url.pathname !== "/api/users/current") {
           return undefined;
         }
         return promise.then(pass);
