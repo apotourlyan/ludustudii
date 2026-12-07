@@ -56,6 +56,46 @@ sessions:
 current:
   parameters:
     - $ref: '../components/parameters.yml#/RequestId'
+  get:
+    tags: [Identity]
+    operationId: readCurrentSession
+    summary: Read the current session
+    description: |
+      The session the request's cookie carries, with its user: when it
+      expires unless it is used, which this request may have extended, and
+      when it ends however it is used.
+    responses:
+      '200':
+        description: The current session. The token is only in the cookie.
+        headers:
+          X-Request-Id:
+            $ref: '../components/headers.yml#/RequestId'
+          Cache-Control:
+            $ref: '../components/headers.yml#/CacheControlNoStore'
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/session.yml#/Session'
+      '401':
+        $ref: '../components/responses/errors.yml#/Unauthenticated'
+      '413':
+        $ref: '../components/responses/errors.yml#/PayloadTooLarge'
+      '500':
+        $ref: '../components/responses/errors.yml#/UnexpectedError'
+  head:
+    tags: [Identity]
+    operationId: headCurrentSession
+    summary: Read current session response headers
+    description: Executes the get operation, without a response body.
+    responses:
+      '200':
+        $ref: '../components/responses/head.yml#/HeadSuccess'
+      '401':
+        $ref: '../components/responses/head.yml#/HeadUnauthenticated'
+      '413':
+        $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
+      '500':
+        $ref: '../components/responses/head.yml#/HeadUnexpectedError'
   delete:
     tags: [Identity]
     operationId: deleteCurrentSession

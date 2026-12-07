@@ -1438,6 +1438,65 @@
           "Identity"
         ]
       },
+      "get": {
+        "description": "The session the request's cookie carries, with its user: when it\nexpires unless it is used, which this request may have extended, and\nwhen it ends however it is used.\n",
+        "operationId": "readCurrentSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "The current session. The token is only in the cookie.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/UnexpectedError"
+          }
+        },
+        "summary": "Read the current session",
+        "tags": [
+          "Identity"
+        ]
+      },
+      "head": {
+        "description": "Executes the get operation, without a response body.",
+        "operationId": "headCurrentSession",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HeadSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/HeadUnauthenticated"
+          },
+          "413": {
+            "$ref": "#/components/responses/HeadPayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadUnexpectedError"
+          }
+        },
+        "summary": "Read current session response headers",
+        "tags": [
+          "Identity"
+        ]
+      },
       "parameters": [
         {
           "$ref": "#/components/parameters/RequestId"
