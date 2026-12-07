@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-11-18
 - Tags: back-end, front-end, api, database
-- Supersedes: [0010](archive/0010-optimistic-concurrency-with-etag-and-if-match.md)
+- Supersedes:
+  [0010](archive/0010-optimistic-concurrency-with-etag-and-if-match.md)
 
 ## Context
 

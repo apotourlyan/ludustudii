@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-11-06
 - Tags: back-end, operations, observability
-- Consolidates: [0023](archive/0023-liveness-and-readiness-probes.md), [0024](archive/0024-json-errors-for-unsupported-probe-methods.md)
+- Consolidates: [0023](archive/0023-liveness-and-readiness-probes.md),
+  [0024](archive/0024-json-errors-for-unsupported-probe-methods.md)
 
 ## Context
 

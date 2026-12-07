@@ -12,4 +12,7 @@
 
 ## Follow-ups
 
-<!-- Issues created while working on this change, one `- <label>: #N` per line (for example `- bug: #4`), or "None". -->
+<!--
+Issues created while working on this change, one `- <label>: #N` per line
+(for example `- bug: #4`), or "None".
+-->

@@ -1,6 +1,8 @@
 # 0048. Request limits for login and registration
 
-- Status: Accepted, Amended by [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) (how the client IP is keyed: an IPv6 address by its /64 network)
+- Status: Accepted, Amended by
+  [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) (how the client IP
+  is keyed: an IPv6 address by its /64 network)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 

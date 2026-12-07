@@ -1,6 +1,8 @@
 # 0054. Client app authentication
 
-- Status: Accepted, path renamed 2026-12-07 (GET /api/users/me is now GET /api/users/current, to match /api/sessions/current), amended 2026-12-07 (the login page stays open to a logged-in user who comes to renew their session)
+- Status: Accepted, path renamed 2026-12-07 (GET /api/users/me is now GET
+  /api/users/current, to match /api/sessions/current), amended 2026-12-07 (the
+  login page stays open to a logged-in user who comes to renew their session)
 - Date: 2026-12-05
 - Tags: front-end, security, ux
 

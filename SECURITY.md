@@ -5,10 +5,10 @@
 Please don't report security vulnerabilities in public issues, pull
 requests or discussions.
 
-Report them privately through GitHub instead:
-[Security → Report a vulnerability](https://github.com/apotourlyan/ludustudii/security/advisories/new).
-Include what you found, how to reproduce it, and what an attacker could do
-with it.
+Report them privately through GitHub instead: [Security → Report a
+vulnerability](https://github.com/apotourlyan/ludustudii/security/advisories/new).
+Include what you found, how to reproduce it, and what an attacker could do with
+it.
 
 Once the problem is confirmed, it's fixed on `main`, and the advisory is
 published after the fix.

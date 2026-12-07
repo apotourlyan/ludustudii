@@ -12,11 +12,11 @@ backend source paths and `PKG` values below are relative to `backend/`.
 - Every commit must pass `make check`. Verify it once, before pushing, with
   `git rebase -x 'make check' origin/main` (see "Commits"). `make check` needs
   `DB_TEST_CONNECTION` (set in the devcontainer).
-- CI runs `make check` on every push and pull request (`.github/workflows/ci.yml`).
-  A failing CI run means the change isn't done.
-- While iterating, use focused tests, for example:
-  `make be-test-unit PKG=./internal/services/lcards/... RUN='TestHandler_Handle'`.
-  Use the same `PKG` and `RUN` options with `be-test-integration`.
+- CI runs `make check` on every push and pull request
+  (`.github/workflows/ci.yml`). A failing CI run means the change isn't done.
+- While iterating, use focused tests, for example: `make be-test-unit
+  PKG=./internal/services/lcards/... RUN='TestHandler_Handle'`. Use the same
+  `PKG` and `RUN` options with `be-test-integration`.
 - Keep the OpenAPI spec, code and tests together in the same change.
 
 ## Git workflow
@@ -138,41 +138,42 @@ Follow the structure in `internal/services/lcards`, using `lcards/create` as
 the reference slice.
 
 1. Spec first: add or extend a file in `backend/apispec/paths/`, reusing
-   `components/` for schemas, parameters and responses. Run `make be-api-bundle`.
-   Learning material's paths live under `/api/library/`, mirroring the client
-   app's `/library` routes; identity's stay at the top level. Operations
-   require a session by default; one that doesn't declares `security: []`.
-   An operation that uses a session when one is present but doesn't need it
-   declares `security: [{}, {sessionCookie: []}]` (logout), and counts as
-   open.
+   `components/` for schemas, parameters and responses. Run
+   `make be-api-bundle`. Learning material's paths live under `/api/library/`,
+   mirroring the client app's `/library` routes; identity's stay at the top
+   level. Operations require a session by default; one that doesn't declares
+   `security: []`. An operation that uses a session when one is present but
+   doesn't need it declares `security: [{}, {sessionCookie: []}]` (logout), and
+   counts as open.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
 3. Shared rules, limits and constants go in `<svc>/domain/`.
 4. One subpackage per endpoint with `handler.go` and `store.go`. The handler
    binds, sanitizes, validates, then calls the store through a small interface.
-   Each store query lives in `<slice>/<name>.sql` with a placeholder header comment
-   and is embedded with `//go:embed`; no inline SQL strings in stores.
+   Each store query lives in `<slice>/<name>.sql` with a placeholder header
+   comment and is embedded with `//go:embed`; no inline SQL strings in stores.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
    `authn.UserID` in the handler and filters on `owner_id` in every query;
-   someone else's row is not found. Its store and API tests include a
-   second user.
+   someone else's row is not found. Its store and API tests include a second
+   user.
 5. Register each route in the service's `RegisterRoutes` method in
-   `<svc>/routes.go`: build the handler from the service's dependencies and
-   call `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
+   `<svc>/routes.go`: build the handler from the service's dependencies and call
+   `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
    `api.HandlePublicFunc` (open, matching `security: []` in the spec) on the
-   `*httpkit.API` it receives, one call per method and path. Always include
-   the method; GET also serves HEAD. The API turns the mux's 404 and 405
-   (with its `Allow`) into the JSON error shape. A new endpoint dependency goes in the service's
-   `Service` and `New` (see "Service structure"), not in `RegisterRoutes`'
-   signature.
+   `*httpkit.API` it receives, one call per method and path. Always include the
+   method; GET also serves HEAD. The API turns the mux's 404 and 405 (with its
+   `Allow`) into the JSON error shape. A new endpoint dependency goes in the
+   service's `Service` and `New` (see "Service structure"), not in
+   `RegisterRoutes`' signature.
 6. Test each layer using the existing patterns:
-   - `handler_test.go` (`//go:build unit`): isolate binding, validation and store
-     behavior using the existing function fields and interfaces.
-   - `store_integration_test.go` (`//go:build integration`): real SQL against a `testkit`
-     database. No store mocks or store unit tests.
+   - `handler_test.go` (`//go:build unit`): isolate binding, validation and
+     store behavior using the existing function fields and interfaces.
+   - `store_integration_test.go` (`//go:build integration`): real SQL against a
+     `testkit` database. No store mocks or store unit tests.
    - `api_test.go` in the service package (`//go:build integration`): mount the
-     API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`) and
-     drive it through `testkit.Do`, which validates every response against the spec.
+     API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`)
+     and drive it through `testkit.Do`, which validates every response against
+     the spec.
    - A package with integration tests needs `TestMain` calling `testkit.Run`.
    - When changing validation or normalization rules, extend the domain unit
      tests and sanitizer/validator fuzz contracts in `<svc>/contract/`.
@@ -293,8 +294,8 @@ Surfaces and startup).
 - Errors reach clients only through the shared error shape in `README.md`
   (Backend → API, error response format and codes). Add any new error code to
   that table and to the spec.
-- Regenerate `internal/infra/apidocs/dist/openapi.json` with `make be-api-bundle`
-  rather than editing it by hand.
+- Regenerate `internal/infra/apidocs/dist/openapi.json` with
+  `make be-api-bundle` rather than editing it by hand.
 - Add a new migration when the schema changes. Squashing migrations belonging
   to one feature or editing existing migrations is permitted only after asking
   the user and receiving approval. Agents never do either on their own; they

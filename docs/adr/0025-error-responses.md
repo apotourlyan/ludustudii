@@ -3,7 +3,9 @@
 - Status: Accepted
 - Date: 2026-11-06
 - Tags: back-end, front-end, api
-- Consolidates: [0007](archive/0007-one-json-error-shape-with-machine-readable-codes.md), [0024](archive/0024-json-errors-for-unsupported-probe-methods.md)
+- Consolidates:
+  [0007](archive/0007-one-json-error-shape-with-machine-readable-codes.md),
+  [0024](archive/0024-json-errors-for-unsupported-probe-methods.md)
 
 ## Context
 

@@ -57,9 +57,10 @@ Two constraints shape the answer:
 - **The owner isn't in the API.** Every resource a user can see is theirs,
   so an `owner_id` field would always be the caller's own ID. It's added
   when something can show another user's resource.
-- **Lists stay keyset-paginated on the ID** ([0011](0011-canonical-ids-and-keyset-pagination.md)),
-  within the owner's rows. An index on `(owner_id, id)` serves the list and
-  its cursor, and lookups by `id` keep the primary key.
+- **Lists stay keyset-paginated on the ID**
+  ([0011](0011-canonical-ids-and-keyset-pagination.md)), within the owner's
+  rows. An index on `(owner_id, id)` serves the list and its cursor, and lookups
+  by `id` keep the primary key.
 - **Existing cards are deleted** by the migration that adds `owner_id`, as
   a `NOT NULL` column with no default. Nothing deployed holds cards, and
   there's no owner to give them. The `Down` drops the column and its index

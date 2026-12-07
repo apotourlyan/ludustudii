@@ -6,15 +6,16 @@
 
 ## Context
 
-The binary serves four things over HTTP: probes, the JSON API, the optional
-API reference and the client app ([0001](0001-single-binary-services-as-packages.md),
+The binary serves four things over HTTP: probes, the JSON API, the optional API
+reference and the client app
+([0001](0001-single-binary-services-as-packages.md),
 [0003](0003-self-contained-server-binary.md),
 [0027](0027-liveness-and-readiness-probes.md)). Startup used to build all of
 them in one function and route them through one constructor that took every
-dependency at once: logger, client app, reference, database and readiness
-state. Each part therefore depended on the others' setup. API tests had to
-load the client app, and extracting a part, as 0001 plans, would have meant
-untangling the startup code first.
+dependency at once: logger, client app, reference, database and readiness state.
+Each part therefore depended on the others' setup. API tests had to load the
+client app, and extracting a part, as 0001 plans, would have meant untangling
+the startup code first.
 
 ## Decision
 
