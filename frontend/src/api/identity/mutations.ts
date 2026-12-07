@@ -1,75 +1,100 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { identityQueries } from "./queries";
-import { logIn, logOut, register, type User } from "./requests";
+import { logIn, logOut, register, type Session, type User } from "./requests";
 
-// Makes the user the current one in the cache, or nobody when user is
-// undefined, as registering, logging in and logging out do. The user changes, so the cache is
-// cleared first: no data cached for the last user may show for the next
-// (ADR 0054).
+// What the cache learns of a new session: after a login, the session with
+// its user; after a registration, only the user; and after a logout or a
+// session's end, nothing, since nobody is logged in.
+export type NewSession = { session: Session } | { user: User } | undefined;
+
+// Makes the new session the current one in the cache, its user the
+// current user, or nobody, as registering, logging in and logging out do.
+// The session changes, and the user may, so the cache is cleared first: no
+// data cached for the last user may show for the next (ADR 0054).
 //
-// Every query but the current user's is removed, and the current user's
-// then replaced, rather than calling queryClient.clear(): that would
-// remove the current user's query too, and a mounted observer of it, such
-// as the navigation's, would keep watching the removed query and never
-// see the next user. The mutations go too, since their variables are the
-// last user's input.
+// Every query but the current user's and the current session's is
+// removed, and those two then replaced, rather than calling
+// queryClient.clear(): that would remove them too, and a mounted observer
+// of either, such as the navigation's of the user, or the session-ending
+// alert's of the session, would keep watching a removed query and never
+// see the new one; after a login that renews the session, the alert would
+// keep the old one's end. The mutations go too, since their variables are
+// the last user's input.
 //
-// With a user, the current user's data is the user, so the next page
-// needs no request for it. Without one, the query is reset rather than
-// given data: nobody logged in is a 401, an error with nothing cached,
-// which setQueryData can't store. The reset drops the last user's data at
-// once, and refetches for the observers still watching, so the server
-// confirms the 401 with one request, which the next page's own read of
-// the current user joins. It isn't awaited: the logout is done once the
-// last user's data is gone, whatever the refetch answers.
+// Each of the two is seeded with what the new session tells, so the next
+// page needs no request for it, and reset otherwise:
+// - a login seeds both, the session being login's response;
+// - a registration seeds the user and resets the session, which its
+//   response doesn't carry, so an observer asks for it;
+// - a logout or a session's end resets both.
+// Nobody logged in is a 401, an error with nothing cached, which
+// setQueryData can't store. A reset drops the last data at once, and
+// refetches for the observers still watching: the server confirms the
+// user's 401 with one request, which the next page's own read joins. It
+// isn't awaited: the logout is done once the last user's data is gone,
+// whatever the refetch answers. With nobody logged in, the session is
+// reset without asking again: it can only be a 401, and its observer, the
+// session-ending alert, goes with the user.
 //
 // The hook that watches for a session that ends while the app is open
 // (useWatchForSessionEnd, in src/app/use-watch-for-session-end.ts) uses
-// it too, without a user, as a logout does (ADR 0054).
-export function replaceCurrentUser(queryClient: QueryClient, user: User | undefined) {
-  const queryKey = identityQueries.currentUser().queryKey;
-  const currentUserHash = hashKey(queryKey);
-  queryClient.removeQueries({ predicate: (query) => query.queryHash !== currentUserHash });
+// it too, with nothing, as a logout does (ADR 0054).
+export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
+  const userKey = identityQueries.currentUser().queryKey;
+  const sessionKey = identityQueries.currentSession().queryKey;
+  const kept = new Set([hashKey(userKey), hashKey(sessionKey)]);
+  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
   queryClient.getMutationCache().clear();
+
+  const session = next && "session" in next ? next.session : undefined;
+  const user = next && "user" in next ? next.user : session?.user;
   if (user) {
-    queryClient.setQueryData(queryKey, user);
+    queryClient.setQueryData(userKey, user);
   } else {
-    void queryClient.resetQueries({ queryKey, exact: true });
+    void queryClient.resetQueries({ queryKey: userKey, exact: true });
+  }
+  if (session) {
+    queryClient.setQueryData(sessionKey, session);
+  } else if (user) {
+    void queryClient.resetQueries({ queryKey: sessionKey, exact: true });
+  } else {
+    queryClient.getQueryCache().find({ queryKey: sessionKey, exact: true })?.reset();
   }
 }
 
-// Logs in, and makes the session's user the current one. The cache is
-// reset in the mutation's own onSuccess, which runs even if the component
-// that started the login has unmounted.
+// Logs in, and makes the new session and its user the current ones. The
+// cache is reset in the mutation's own onSuccess, which runs even if the
+// component that started the login has unmounted.
 export function useLogIn() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logIn,
-    onSuccess: (session) => replaceCurrentUser(queryClient, session.user),
+    onSuccess: (session) => replaceCurrentSession(queryClient, { session }),
   });
 }
 
 // Registers, which logs the new user in, and makes the new user the
-// current one, as useLogIn does for the session's user.
+// current one, as useLogIn does; the new session is asked for, since the
+// response is only the user.
 export function useRegister() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: register,
-    onSuccess: (user) => replaceCurrentUser(queryClient, user),
+    onSuccess: (user) => replaceCurrentSession(queryClient, { user }),
   });
 }
 
-// Logs out, and makes nobody the current user, as useLogIn does for its
-// user. The reset runs before mutateAsync resolves, so a caller that
+// Logs out, and makes nobody the current user, with no current session,
+// as useLogIn does for its session. The reset runs before mutateAsync resolves, so a caller that
 // navigates after it finds nobody logged in.
 export function useLogOut() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logOut,
-    onSuccess: () => replaceCurrentUser(queryClient, undefined),
+    onSuccess: () => replaceCurrentSession(queryClient, undefined),
   });
 }

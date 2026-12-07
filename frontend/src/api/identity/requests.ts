@@ -8,8 +8,11 @@ type Schemas = components["schemas"];
 export type User = Schemas["User"];
 export type LogInRequest = Schemas["LoginRequest"];
 export type RegisterRequest = Schemas["RegisterRequest"];
+// A session, with its user: when it expires unless it's used, and when it
+// ends however it's used.
+export type Session = Schemas["Session"];
 // The session a login created, with its user.
-export type LogInResponse = Schemas["Session"];
+export type LogInResponse = Session;
 
 const client = createApiClient<paths>(apiBaseUrls.identity);
 
@@ -17,6 +20,12 @@ const client = createApiClient<paths>(apiBaseUrls.identity);
 // unauthenticated without one.
 export function getCurrentUser(signal?: AbortSignal): Promise<User> {
   return unwrap(client.GET("/api/users/current", { signal }));
+}
+
+// The session the request carries, with its user. Fails with 401
+// unauthenticated without one.
+export function getCurrentSession(signal?: AbortSignal): Promise<Session> {
+  return unwrap(client.GET("/api/sessions/current", { signal }));
 }
 
 // Creates an account and logs it in, which sets the session's cookie, and

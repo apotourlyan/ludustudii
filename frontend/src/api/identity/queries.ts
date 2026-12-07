@@ -1,12 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { getCurrentUser } from "./requests";
+import { getCurrentSession, getCurrentUser } from "./requests";
 
 // Every key starts with the backend service name, so one resource has one
 // cache entry whichever screen reads it.
 export const identityKeys = {
   all: ["identity"] as const,
   currentUser: () => [...identityKeys.all, "current-user"] as const,
+  currentSession: () => [...identityKeys.all, "current-session"] as const,
 };
 
 export const identityQueries = {
@@ -20,6 +21,22 @@ export const identityQueries = {
     queryOptions({
       queryKey: identityKeys.currentUser(),
       queryFn: ({ signal }) => getCurrentUser(signal),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      retryOnMount: false,
+    }),
+  // The session the app uses, for when it ends (ADR 0054). Configured as
+  // the current user is, and replaced with it after logging in, registering
+  // and logging out. Its ends_at never changes, and every request extends
+  // the session's idle timeout, so asking again gains nothing and would
+  // keep an idle tab's session alive: it never goes stale and is never
+  // collected, and doesn't refetch on focus, reconnect or mount.
+  currentSession: () =>
+    queryOptions({
+      queryKey: identityKeys.currentSession(),
+      queryFn: ({ signal }) => getCurrentSession(signal),
       staleTime: Infinity,
       gcTime: Infinity,
       refetchOnWindowFocus: false,
