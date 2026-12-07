@@ -70,17 +70,16 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	return httpkit.JSON(w, http.StatusOK, h.toResp(s))
+	return httpkit.JSON(w, http.StatusOK, toResp(s, h.policy.EndsAt(s.CreatedAt)))
 }
 
-// toResp returns the session with its user, with its expiry and its end, by
-// the policy from its stored creation, in UTC, which JSON encodes as RFC
-// 3339.
-func (h *Handler) toResp(s findSessionResult) response {
+// toResp returns the session with its user and its end, endsAt, with its
+// expiry and end in UTC, which JSON encodes as RFC 3339.
+func toResp(s findSessionResult, endsAt time.Time) response {
 	return response{
 		ID:        s.ID,
 		ExpiresAt: s.ExpiresAt.UTC(),
-		EndsAt:    h.policy.EndsAt(s.CreatedAt).UTC(),
+		EndsAt:    endsAt.UTC(),
 		User:      userResponse{ID: s.UserID, Email: s.UserEmail},
 	}
 }

@@ -198,7 +198,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
 	w.Header().Set("Location", domain.CurrentSessionPath)
 
-	return httpkit.JSON(w, http.StatusCreated, h.toResp(u, s))
+	return httpkit.JSON(w, http.StatusCreated, toResp(u, s, h.policy.EndsAt(s.CreatedAt)))
 }
 
 func bind(r *http.Request, i any) error {
@@ -220,14 +220,13 @@ func sanitize(req *request) {
 	req.Password = sanitizer.Normalize(req.Password)
 }
 
-// toResp returns the session with its user, with its expiry and its end, by
-// the policy from its stored creation, in UTC, which JSON encodes as RFC
-// 3339.
-func (h *Handler) toResp(u findUserResult, s createSessionResult) response {
+// toResp returns the session with its user and its end, endsAt, with its
+// expiry and end in UTC, which JSON encodes as RFC 3339.
+func toResp(u findUserResult, s createSessionResult, endsAt time.Time) response {
 	return response{
 		ID:        s.ID,
 		ExpiresAt: s.ExpiresAt.UTC(),
-		EndsAt:    h.policy.EndsAt(s.CreatedAt).UTC(),
+		EndsAt:    endsAt.UTC(),
 		User:      userResponse{ID: u.ID, Email: u.Email},
 	}
 }
