@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 
 import { Card, CardContent } from "@/shared/ui/card";
 
+import { LEARNING_CARD_NOT_FOUND } from "../model/learning-card-error-message";
+
 // Shown for a card ID that doesn't exist, or that can't be one.
 export function LearningCardNotFoundPage() {
   return (
@@ -9,7 +11,7 @@ export function LearningCardNotFoundPage() {
       <h1 className="mb-6 text-xl font-semibold">Card not found</h1>
       <Card>
         <CardContent className="space-y-3">
-          <p>This card doesn't exist. It may have been deleted.</p>
+          <p>{LEARNING_CARD_NOT_FOUND}</p>
           {/* Exact, so it isn't marked as the current page on the card's URL
               below it. */}
           <Link
