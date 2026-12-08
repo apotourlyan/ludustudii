@@ -132,6 +132,9 @@ reader can follow in order, one feature at a time.
   `//go:build integration`.
 - Service API tests are the exception: keep `api_test.go` with
   `//go:build integration`.
+- Each test package's `TestMain` goes in `main_test.go` with
+  `//go:build unit || integration`, its only `TestMain` (see "Adding an
+  endpoint", step 6).
 
 Keep the build tags: filenames identify the test scope, while tags select
 the suite that Make runs. `make check` fails when a name and tag disagree.
@@ -178,7 +181,12 @@ the reference slice.
      API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`)
      and drive it through `testkit.Do`, which validates every response against
      the spec.
-   - A package with integration tests needs `TestMain` calling `testkit.Run`.
+   - Every test package, a new slice's included, needs a `main_test.go`
+     with its `TestMain`: `os.Exit(testkit.Run(m))` when it has
+     integration tests, `os.Exit(leakcheck.Run(m))` otherwise. Its tests
+     fail when they leave goroutines running; shut down and wait for what
+     a test starts rather than adding a goleak ignore. `make check` fails
+     when the file is missing.
    - When changing validation or normalization rules, extend the domain unit
      tests and sanitizer/validator fuzz contracts in `<svc>/contract/`.
 7. Client app: if it calls the endpoint, run `make fe-api-types`, then add or
@@ -324,8 +332,9 @@ an archived record.
 
 Package boundaries (depguard), env access only in `internal/infra/env`, `slog`
 only for logging, formatting, tidy modules, a fresh spec bundle, test file
-names matching their build tags, shell scripts passing ShellCheck, and a width
-of 80 columns for Markdown, the API spec's text, and the comments in code,
-CSS, SQL, YAML, shell and Make files are all checked by `make check`. Resolve
+names matching their build tags, a `TestMain` in every test package, shell
+scripts passing ShellCheck, and a width of 80 columns for Markdown, the API
+spec's text, and the comments in code, CSS, SQL, YAML, shell and Make files
+are all checked by `make check`. Resolve
 findings in the code while preserving these checks. For the width, rewrap
 rather than exempt; a line that can't break, such as a long URL, is exempt.
