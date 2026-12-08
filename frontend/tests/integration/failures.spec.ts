@@ -32,7 +32,7 @@ test("a slow server shows the pending page first", async ({ page }) => {
   await page.clock.install();
   await page.goto("/library/cards");
 
-  const pending = page.getByRole("status").filter({ hasText: "Loading..." });
+  const pending = page.getByRole("status").filter({ hasText: "Loading…" });
   await fastForwardUntil(page, () => expect(pending).toBeVisible({ timeout: 100 }));
   await releaseRequests(page);
   await expect(cardItems(page)).toHaveCount(8);

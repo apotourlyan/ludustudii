@@ -44,11 +44,11 @@ test("open, it asks to confirm with its title and description, and the confirm b
 test("while deleting, both buttons are disabled and the label says so", async () => {
   await render(
     <ConfirmDeleteButtonView
-      {...props({ open: true, deleting: true, confirmLabel: "Deleting..." })}
+      {...props({ open: true, deleting: true, confirmLabel: "Deleting…" })}
     />,
   );
 
   const dialog = page.getByRole("alertdialog");
-  await expect.element(dialog.getByRole("button", { name: "Deleting..." })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Deleting…" })).toBeDisabled();
   await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
 });

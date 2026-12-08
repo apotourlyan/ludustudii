@@ -66,7 +66,7 @@ export function LearningCardFormView({
             {(field) => (
               <field.LearningCardFormTextField
                 className="min-h-5"
-                placeholder="Enter title..."
+                placeholder="Enter title…"
                 maxLength={title.maxLength}
                 aria-invalid={title.invalid}
                 onFocus={title.onFocus}
@@ -83,7 +83,7 @@ export function LearningCardFormView({
               // does when the preview is the taller of the two.
               <field.LearningCardFormTextField
                 className="h-full min-h-50"
-                placeholder="Enter description..."
+                placeholder="Enter description…"
                 maxLength={description.maxLength}
                 aria-invalid={description.invalid}
                 onFocus={description.onFocus}

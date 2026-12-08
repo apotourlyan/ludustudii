@@ -33,12 +33,12 @@ export const LEARNING_CARD_FORM_TEXT = {
   create: {
     action: "create the card",
     submit: "Create card",
-    submitting: "Creating...",
+    submitting: "Creating…",
   },
   edit: {
     action: "save your edits",
     submit: "Save card",
-    submitting: "Saving...",
+    submitting: "Saving…",
   },
 } as const satisfies Record<
   LearningCardFormMode,

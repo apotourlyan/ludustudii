@@ -1448,7 +1448,7 @@ export function LearningCardFormView({ form, title, preview, submitLabel, /* …
         title={fieldSection(
           title,
           <form.AppField name="title" validators={title.validators}>
-            {(field) => <field.LearningCardFormTextField placeholder="Enter title..." aria-invalid={title.invalid} /* … */ />}
+            {(field) => <field.LearningCardFormTextField placeholder="Enter title…" aria-invalid={title.invalid} /* … */ />}
           </form.AppField>,
         )}
         /* … */

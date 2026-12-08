@@ -22,8 +22,8 @@ const validationError = (fieldErrors: ApiFieldError[]) =>
 
 test("words each mode", () => {
   expect(LEARNING_CARD_FORM_TEXT).toEqual({
-    create: { action: "create the card", submit: "Create card", submitting: "Creating..." },
-    edit: { action: "save your edits", submit: "Save card", submitting: "Saving..." },
+    create: { action: "create the card", submit: "Create card", submitting: "Creating…" },
+    edit: { action: "save your edits", submit: "Save card", submitting: "Saving…" },
   });
 });
 

@@ -68,7 +68,7 @@ export function useConfirmDeleteButton({
     onOpenChange: handleOpenChange,
     onConfirm: () => void confirmDelete(),
     deleting,
-    confirmLabel: deleting ? "Deleting..." : "Delete",
+    confirmLabel: deleting ? "Deleting…" : "Delete",
   };
 }
 

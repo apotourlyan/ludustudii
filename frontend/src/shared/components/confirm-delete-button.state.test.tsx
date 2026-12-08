@@ -117,7 +117,7 @@ test("while deleting, the dialog stays open and the button says so", async () =>
   await button.act(() => button.result.current.onConfirm());
   await expect
     .poll(() => button.result.current)
-    .toMatchObject({ deleting: true, confirmLabel: "Deleting..." });
+    .toMatchObject({ deleting: true, confirmLabel: "Deleting…" });
   await button.act(() => button.result.current.onOpenChange(false));
   expect(button.result.current.open).toBe(true);
 
