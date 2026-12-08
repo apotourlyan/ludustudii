@@ -1,10 +1,13 @@
 import { errorMessage, type FailureWording } from "@/shared/lib/error-message";
 
+// What the user reads about a card that doesn't exist.
+export const LEARNING_CARD_NOT_FOUND = "This card doesn't exist. It may have been deleted.";
+
 // What a failure means for a learning card. Failures that aren't about the
 // card, such as the network, get the shared wording.
 const cardFailureWording: FailureWording = (failure) => {
   if (failure.status === 404) {
-    return "This card doesn't exist. It may have been deleted.";
+    return LEARNING_CARD_NOT_FOUND;
   }
   return undefined;
 };

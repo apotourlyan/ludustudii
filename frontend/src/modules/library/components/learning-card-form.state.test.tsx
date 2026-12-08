@@ -186,8 +186,8 @@ function holdSaves() {
 
 describe("the submit button", () => {
   test.each([
-    { mode: "create", card: undefined, label: "Create card", saving: "Creating..." },
-    { mode: "edit", card: makeCard(), label: "Save card", saving: "Saving..." },
+    { mode: "create", card: undefined, label: "Create card", saving: "Creating…" },
+    { mode: "edit", card: makeCard(), label: "Save card", saving: "Saving…" },
   ])("in $mode mode reads $label, and $saving while saving", async ({ card, label, saving }) => {
     if (card) {
       cardStore.seed(owner, [card]);

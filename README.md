@@ -1377,7 +1377,7 @@ on its own and its markup with given state, without a backend
   `GridCard`. Form fields are components bound to the form with TanStack
   Form's composition API: `learning-card-form-hook.ts` sets up the card
   form with `createFormHook`. `useLearningCardFormInstance` creates the
-  form, and its fields render `LearningCardTextField` through
+  form, and its fields render `LearningCardFormTextField` through
   `form.AppField`. The contexts that bind them are in
   `learning-card-form-context.ts`: the setup imports the field components,
   which read the contexts, so with the contexts in the setup the two would
@@ -1448,7 +1448,7 @@ export function LearningCardFormView({ form, title, preview, submitLabel, /* …
         title={fieldSection(
           title,
           <form.AppField name="title" validators={title.validators}>
-            {(field) => <field.LearningCardTextField placeholder="Enter title..." aria-invalid={title.invalid} /* … */ />}
+            {(field) => <field.LearningCardFormTextField placeholder="Enter title…" aria-invalid={title.invalid} /* … */ />}
           </form.AppField>,
         )}
         /* … */
