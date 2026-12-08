@@ -1,7 +1,8 @@
 {
   // The browser tests (ADR 0034). They run in Node, and their
   // page.evaluate callbacks in the browser, so both Node's and the DOM's
-  // types apply. Checked by `make fe-typecheck`.
+  // types apply. Checked by `make fe-typecheck`; the solution file,
+  // ../tsconfig.json, references it.
   "compilerOptions": {
     "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.tests.tsbuildinfo",
     "target": "ES2025",

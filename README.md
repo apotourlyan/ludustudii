@@ -2102,7 +2102,9 @@ need ([ADR 0032](docs/adr/0032-stateful-fake-backend-with-msw.md)); an
 end-to-end test for its main success path, with uniquely named data, in
 `tests/e2e/<feature>.spec.ts`; and steps both kinds share in `tests/support/`.
 Tests are TypeScript, type-checked by `make fe-typecheck` (with
-`frontend/tests/tsconfig.json`), and linted and formatted like the client app.
+`frontend/tests/tsconfig.json`, one of the
+[TypeScript projects](#typescript-projects)), and linted and formatted like the
+client app.
 
 `make fe-deps` installs Chromium's headless shell in the version the
 locked `@playwright/test` expects; it does nothing when that version is
@@ -2197,7 +2199,7 @@ tooling is kept out of `go.mod`.
 | `make be-tidy-check` | Fail if the app or tool module's `go.mod` or `go.sum` needs tidying. |
 | `make be-generate-check` | Regenerate backend files and fail if generation changes tracked backend files. |
 | `make fe-api-types-check` | Regenerate the client app's API types and fail if they differ from the committed file. |
-| `make fe-typecheck` | Type-check the client app, its Vite config and the browser tests. |
+| `make fe-typecheck` | Type-check the client app, its configs and tools, and the browser tests, with `tsc -b` ([TypeScript projects](#typescript-projects)). |
 | `make fe-fmt` | Format the client app with oxfmt. |
 | `make fe-fmt-check` | Fail if any file of the client app needs formatting. |
 | `make fe-lint` | Lint the client app with Oxlint, type-aware; warnings and unused disable directives fail. |
@@ -2276,6 +2278,40 @@ checks it against Oxlint's `defineConfig` types, and Node runs it by stripping
 the types, so it uses only syntax that strips (`erasableSyntaxOnly`). In the
 devcontainer, the Oxc extension applies the same configuration through its
 `oxc.configPath` and `oxc.path.tsgolint` settings.
+
+#### TypeScript projects
+
+`frontend/tsconfig.json` is a solution file: it has no files of its own and
+references the client app's three TypeScript projects, each with the settings
+its code runs under:
+
+- `tsconfig.app.json`: the client app's code, `src/`, which runs in the
+  browser;
+- `tsconfig.node.json`: what runs in Node only: `vite.config.ts`,
+  `vitest.config.ts`, `oxlint.config.ts`, the Playwright configs, and the CI
+  test summary script and the line width check in `tools/`, listed by name;
+- `tests/tsconfig.json`: the browser tests, with Node's and the DOM's types.
+
+`make fe-typecheck` and `npm run build` check all three with `tsc -b`, which
+keeps its build state in `frontend/node_modules/.tmp/`. Oxlint's type-aware
+rules, which run through tsgolint, find each file's project through the
+references, as the editor does. tsgolint reads only files named
+`tsconfig.json`: a file no referenced project includes is linted in a program
+tsgolint infers, without its project's settings, and linting it alone, as the
+Oxc extension does, can report what `make fe-lint` doesn't. A new file outside
+`src/` and `tests/` goes in one project, usually `tsconfig.node.json`'s
+`include`. To check that every file has one, run from `frontend/`:
+
+```sh
+OXC_LOG=debug npx oxlint . 2>&1 | grep 'Unmatched files'
+```
+
+It must report `Unmatched files: 0`.
+
+The solution file also keeps the `@/` alias in `compilerOptions.paths`, the
+same as `tsconfig.app.json`'s, for `npx shadcn add`: it reads the alias from
+`tsconfig.json` only, and without it doesn't place components in
+`src/shared/ui/`.
 
 #### Line width
 
