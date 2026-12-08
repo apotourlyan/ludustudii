@@ -40,7 +40,8 @@ type Options struct {
 // a signal it calls OnDrain, keeps serving for the drain delay, then
 // shuts the server down within the shutdown timeout. A second signal during
 // draining or shutdown terminates the process immediately. The background
-// tasks run until the server has stopped.
+// tasks run until the server has stopped. Run returns the error the server
+// failed with, even during draining, joined with any shutdown error.
 func Run(srv *http.Server, opts Options) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -48,15 +49,9 @@ func Run(srv *http.Server, opts Options) error {
 	stopTasks := startTasks(opts.Tasks)
 	defer stopTasks()
 
-	errChan := make(chan error, 1)
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errChan <- fmt.Errorf("http server error: %w", err)
-		}
-	}()
-
+	serveErr := serve(srv)
 	select {
-	case err := <-errChan:
+	case err := <-serveErr:
 		return err
 	case <-ctx.Done():
 		// Restore default signal handling, so a second signal terminates.
@@ -64,8 +59,31 @@ func Run(srv *http.Server, opts Options) error {
 		slog.Info("Shutting down HTTP server...")
 	}
 
+	return stopServing(srv, serveErr, opts)
+}
+
+// serve starts srv in its own goroutine. The returned channel receives the
+// error the server fails with, if any, and closes once the server has
+// stopped serving, including after Shutdown.
+func serve(srv *http.Server) <-chan error {
+	serveErr := make(chan error, 1)
+	go func() {
+		defer close(serveErr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- fmt.Errorf("http server error: %w", err)
+		}
+	}()
+	return serveErr
+}
+
+// stopServing drains and shuts the server down, then waits for serveErr to
+// close. Shutdown makes the server stop serving, so the wait ends. It returns
+// the server's failure, such as one during the drain delay, joined with the
+// shutdown error.
+func stopServing(server shutter, serveErr <-chan error, opts Options) error {
 	drain(opts.OnDrain, opts.DrainDelay)
-	return shutdown(context.Background(), srv, opts.ShutdownTimeout)
+	err := shutdown(context.Background(), server, opts.ShutdownTimeout)
+	return errors.Join(<-serveErr, err)
 }
 
 // drain lets load balancers move traffic away before shutdown: onDrain makes

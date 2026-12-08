@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,4 +105,123 @@ func TestStartTasks(t *testing.T) {
 func TestStartTasks_None(t *testing.T) {
 	t.Parallel()
 	startTasks(nil)()
+}
+
+// stopped returns a shutter that closes serveErr, as a server stops serving
+// when shut down, then returns err.
+func stopped(serveErr chan error, err error) shutter {
+	return shutdownFunc(func(context.Context) error {
+		close(serveErr)
+		return err
+	})
+}
+
+func TestStopServing_ListenerErrorDuringDrain(t *testing.T) {
+	t.Parallel()
+	want := errors.New("accept failed")
+	serveErr := make(chan error, 1)
+	shutdowns := 0
+	server := shutdownFunc(func(context.Context) error {
+		shutdowns++
+		return nil
+	})
+	err := stopServing(server, serveErr, Options{
+		OnDrain: func(context.Context) {
+			// The listener fails and the server stops serving.
+			serveErr <- want
+			close(serveErr)
+		},
+		DrainDelay:      10 * time.Millisecond,
+		ShutdownTimeout: time.Second,
+	})
+	if !errors.Is(err, want) {
+		t.Fatalf("stopServing error: %v, want %v", err, want)
+	}
+	if shutdowns != 1 {
+		t.Errorf("Shutdown calls: %d, want 1", shutdowns)
+	}
+}
+
+func TestStopServing_JoinsListenerAndShutdownErrors(t *testing.T) {
+	t.Parallel()
+	listenErr := errors.New("accept failed")
+	shutdownErr := errors.New("shutdown failed")
+	serveErr := make(chan error, 1)
+	serveErr <- listenErr
+	err := stopServing(stopped(serveErr, shutdownErr), serveErr, Options{ShutdownTimeout: time.Second})
+	if !errors.Is(err, listenErr) || !errors.Is(err, shutdownErr) {
+		t.Fatalf("stopServing error: %v, want both %v and %v", err, listenErr, shutdownErr)
+	}
+}
+
+func TestStopServing_CleanStop(t *testing.T) {
+	t.Parallel()
+	serveErr := make(chan error, 1)
+	err := stopServing(stopped(serveErr, nil), serveErr, Options{ShutdownTimeout: time.Second})
+	if err != nil {
+		t.Fatalf("stopServing error: %v, want nil", err)
+	}
+}
+
+// receive returns the next value from ch and whether ch was still open,
+// failing the test if neither arrives in time.
+func receive(t *testing.T, ch <-chan error) (error, bool) {
+	t.Helper()
+	select {
+	case err, ok := <-ch:
+		return err, ok
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve channel neither sent nor closed")
+		return nil, false
+	}
+}
+
+func TestServe_ClosesAfterShutdown(t *testing.T) {
+	t.Parallel()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Addr: addr, Handler: http.NotFoundHandler()}
+	serveErr := serve(srv)
+
+	// Shut down only once the server is serving.
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", addr)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server didn't start listening: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := srv.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err, ok := receive(t, serveErr); ok {
+		t.Fatalf("serve sent %v after Shutdown, want the channel closed", err)
+	}
+}
+
+func TestServe_ListenError(t *testing.T) {
+	t.Parallel()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	serveErr := serve(&http.Server{Addr: ln.Addr().String()})
+
+	if err, ok := receive(t, serveErr); !ok || err == nil {
+		t.Fatalf("serve sent %v (open: %v), want the listen error", err, ok)
+	}
+	if err, ok := receive(t, serveErr); ok {
+		t.Fatalf("serve sent %v after its error, want the channel closed", err)
+	}
 }
