@@ -4,15 +4,16 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { identityQueries, replaceCurrentSession } from "@/api/identity";
+import { announceSessionChange, identityQueries, replaceCurrentSession } from "@/api/identity";
 
 // Watches for a session that ends while the app is open (ADR 0054): at its
 // idle or absolute timeout, or on a logout in another tab. The app learns
 // it from the next request that answers 401 unauthenticated, and this is
 // the one place that reacts: no call site reports that failure itself
 // (ADR 0041). It resets the cache as a logout does, then leads to the
-// login page. The root layout runs it, the one component inside both the
-// router and the query client that stays mounted for the whole app.
+// login page, and tells the app's other tabs. The root layout runs it, the
+// one component inside both the router and the query client that stays
+// mounted for the whole app.
 //
 // It counts a failed query or mutation when all of these hold:
 // - the error is 401 unauthenticated; login's invalid_credentials is a
@@ -60,6 +61,9 @@ export function useWatchForSessionEnd(): void {
         search: { redirect: router.latestLocation.href, reason: "session-ended" },
         replace: true,
       });
+      // The session ended for every tab, since they share it: the others
+      // are told, so they leave the user's pages together with this one.
+      announceSessionChange("logged-out");
     }
 
     const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {

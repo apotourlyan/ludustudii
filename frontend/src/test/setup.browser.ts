@@ -17,6 +17,20 @@ import "../styles/global.css";
 // As main.tsx renders the app.
 configure({ reactStrictMode: true });
 
+// Vitest runs the browser test files side by side, in pages of one origin,
+// where a BroadcastChannel reaches every channel of its name: one file's
+// login would reach another's listener for the app's tabs
+// (src/api/identity/session-channel.ts). Each file's channels get a name
+// of their own, the app's with a suffix, so they reach only each other.
+// Assigned rather than stubbed, so vi.unstubAllGlobals keeps it.
+const NativeBroadcastChannel = globalThis.BroadcastChannel;
+const fileChannelSuffix = crypto.randomUUID();
+globalThis.BroadcastChannel = class extends NativeBroadcastChannel {
+  constructor(name: string) {
+    super(`${name}:${fileChannelSuffix}`);
+  }
+};
+
 beforeAll(async () => {
   // Everything that isn't an API request, such as the modules Vite serves,
   // passes through; unhandledApiHandlers catches the API requests.
