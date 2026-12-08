@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +18,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/google/uuid"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 // newServer serves the API surface alone on a new database and returns it,
 // the database, and a user registered on it, whom the tests act as.

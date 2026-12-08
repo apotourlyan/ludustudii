@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -16,10 +15,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 const hash = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
 

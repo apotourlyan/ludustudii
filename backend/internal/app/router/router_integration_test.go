@@ -6,14 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
-
-func TestMain(m *testing.M) { os.Exit(testkit.Run(m)) }
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)

@@ -185,6 +185,13 @@ linters:
           deny:
             - pkg: golang.org/x/time
               desc: only kit/ratelimit uses golang.org/x/time (rate limits, ADR 0048)
+        # Test packages check for leaked goroutines through one package, so
+        # they all check the same way.
+        goleak:
+          files: ["$all", "!**/internal/testkit/leakcheck/*.go"]
+          deny:
+            - pkg: go.uber.org/goleak
+              desc: check for leaked goroutines through testkit/leakcheck (leakcheck.Run or testkit.Run)
         # testkit's own packages exist only for tests, so they may build on
         # each other (apitest uses identitytest); production code may not
         # import any of them.

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,10 +24,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 const cookieName = "__Host-session"
 

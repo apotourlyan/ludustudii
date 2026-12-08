@@ -5,7 +5,6 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -14,10 +13,6 @@ import (
 	"github.com/apotourlyan/ludustudii/migrations"
 	"github.com/pressly/goose/v3"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 // schemaObjects lists everything in the public schema other than goose's own
 // bookkeeping (goose_db_version, its sequence, pkey index and constraints),

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -26,8 +25,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 	"github.com/getkin/kin-openapi/openapi3"
 )
-
-func TestMain(m *testing.M) { os.Exit(testkit.Run(m)) }
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
