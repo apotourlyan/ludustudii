@@ -71,16 +71,16 @@ func TestAPI(t *testing.T) {
 	}
 }
 
-// ReportUnmatched serves matched requests through the mux and reports its 404
+// ServeMux serves matched requests through the mux and reports its 404
 // and 405. The mux's redirects to cleaned paths and its 400 for "*" pass
 // through, even where the cleaned path matches no pattern for the method.
-func TestReportUnmatched(t *testing.T) {
+func TestServeMux(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /items", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("POST /items", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	var gotErr error
-	handler := ReportUnmatched(mux, func(w http.ResponseWriter, _ *http.Request, err error) {
+	handler := ServeMux(mux, func(w http.ResponseWriter, _ *http.Request, err error) {
 		gotErr = err
 		w.WriteHeader(StatusCode(err))
 	})

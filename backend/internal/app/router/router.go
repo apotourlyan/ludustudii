@@ -36,10 +36,11 @@ type QuietSurface interface {
 
 // New mounts surfaces on one root mux and wraps it with recovery, request IDs,
 // request logging and the body limit, reporting errors to onError. Each
-// request's logging context includes its request_id attribute. A request that
-// matches no surface is reported to onError as httpkit.ErrNotFound, or as
-// httpkit.ErrMethodNotAllowed with the mux's Allow header, so every subset of
-// surfaces answers it in the shared error shape.
+// request's logging context includes its request_id attribute. The root mux is
+// served with httpkit.ServeMux, because http.ServeMux has no hook for its own
+// 404 and 405: a request that matches no surface goes to onError as
+// httpkit.ErrNotFound, or as httpkit.ErrMethodNotAllowed with the mux's Allow
+// header, so every subset of surfaces answers it in the shared error shape.
 func New(log *slog.Logger, onError httpkit.ErrorHandler, surfaces ...Surface) http.Handler {
 	mux := http.NewServeMux()
 	quiet := map[string]struct{}{}
@@ -51,7 +52,7 @@ func New(log *slog.Logger, onError httpkit.ErrorHandler, surfaces ...Surface) ht
 			}
 		}
 	}
-	return withMiddleware(log, onError, quiet, httpkit.ReportUnmatched(mux, onError))
+	return withMiddleware(log, onError, quiet, httpkit.ServeMux(mux, onError))
 }
 
 // ErrorHandler returns the central error handler, which writes the shared JSON
