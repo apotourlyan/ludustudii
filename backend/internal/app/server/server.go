@@ -49,16 +49,7 @@ func Run(srv *http.Server, opts Options) error {
 	stopTasks := startTasks(opts.Tasks)
 	defer stopTasks()
 
-	// serveErr receives the server's failure, if any, and closes once the
-	// server has stopped serving.
-	serveErr := make(chan error, 1)
-	go func() {
-		defer close(serveErr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- fmt.Errorf("http server error: %w", err)
-		}
-	}()
-
+	serveErr := serve(srv)
 	select {
 	case err := <-serveErr:
 		return err
@@ -69,6 +60,20 @@ func Run(srv *http.Server, opts Options) error {
 	}
 
 	return stopServing(srv, serveErr, opts)
+}
+
+// serve starts srv in its own goroutine. The returned channel receives the
+// error the server fails with, if any, and closes once the server has
+// stopped serving, including after Shutdown.
+func serve(srv *http.Server) <-chan error {
+	serveErr := make(chan error, 1)
+	go func() {
+		defer close(serveErr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- fmt.Errorf("http server error: %w", err)
+		}
+	}()
+	return serveErr
 }
 
 // stopServing drains and shuts the server down, then waits for serveErr to

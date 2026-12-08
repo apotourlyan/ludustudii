@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -158,5 +160,68 @@ func TestStopServing_CleanStop(t *testing.T) {
 	err := stopServing(stopped(serveErr, nil), serveErr, Options{ShutdownTimeout: time.Second})
 	if err != nil {
 		t.Fatalf("stopServing error: %v, want nil", err)
+	}
+}
+
+// receive returns the next value from ch and whether ch was still open,
+// failing the test if neither arrives in time.
+func receive(t *testing.T, ch <-chan error) (error, bool) {
+	t.Helper()
+	select {
+	case err, ok := <-ch:
+		return err, ok
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve channel neither sent nor closed")
+		return nil, false
+	}
+}
+
+func TestServe_ClosesAfterShutdown(t *testing.T) {
+	t.Parallel()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Addr: addr, Handler: http.NotFoundHandler()}
+	serveErr := serve(srv)
+
+	// Shut down only once the server is serving.
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", addr)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server didn't start listening: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := srv.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err, ok := receive(t, serveErr); ok {
+		t.Fatalf("serve sent %v after Shutdown, want the channel closed", err)
+	}
+}
+
+func TestServe_ListenError(t *testing.T) {
+	t.Parallel()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	serveErr := serve(&http.Server{Addr: ln.Addr().String()})
+
+	if err, ok := receive(t, serveErr); !ok || err == nil {
+		t.Fatalf("serve sent %v (open: %v), want the listen error", err, ok)
+	}
+	if err, ok := receive(t, serveErr); ok {
+		t.Fatalf("serve sent %v after its error, want the channel closed", err)
 	}
 }
