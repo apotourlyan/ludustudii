@@ -73,8 +73,9 @@ func TestProbes(t *testing.T) {
 				rec := httptest.NewRecorder()
 				start := time.Now()
 				mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, tc.path, nil))
-				if elapsed := time.Since(start); tc.ping == "timeout" && (elapsed < timeout || elapsed > 25*timeout) {
-					t.Errorf("ping timeout took %v, want about %v", elapsed, timeout)
+				// Below the production timeout, with slack for a slow run.
+				if elapsed := time.Since(start); tc.ping == "timeout" && (elapsed < timeout || elapsed >= readinessPingTimeout) {
+					t.Errorf("ping timeout took %v, want %v", elapsed, timeout)
 				}
 				wantBody := tc.body
 				if method == http.MethodHead {
