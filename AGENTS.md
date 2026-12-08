@@ -186,7 +186,7 @@ the reference slice.
      integration tests, `os.Exit(leakcheck.Run(m))` otherwise. Its tests
      fail when they leave goroutines running; shut down and wait for what
      a test starts rather than adding a goleak ignore. `make check` fails
-     when the file is missing.
+     when the file is missing or its `TestMain` is anything else.
    - When changing validation or normalization rules, extend the domain unit
      tests and sanitizer/validator fuzz contracts in `<svc>/contract/`.
 7. Client app: if it calls the endpoint, run `make fe-api-types`, then add or
@@ -332,9 +332,9 @@ an archived record.
 
 Package boundaries (depguard), env access only in `internal/infra/env`, `slog`
 only for logging, formatting, tidy modules, a fresh spec bundle, test file
-names matching their build tags, a `TestMain` in every test package, shell
-scripts passing ShellCheck, and a width of 80 columns for Markdown, the API
-spec's text, and the comments in code, CSS, SQL, YAML, shell and Make files
-are all checked by `make check`. Resolve
-findings in the code while preserving these checks. For the width, rewrap
-rather than exempt; a line that can't break, such as a long URL, is exempt.
+names matching their build tags, a leak-checking `TestMain` in every test
+package, shell scripts passing ShellCheck, and a width of 80 columns for
+Markdown, the API spec's text, and the comments in code, CSS, SQL, YAML, shell
+and Make files are all checked by `make check`. Resolve findings in the code
+while preserving these checks. For the width, rewrap rather than exempt; a
+line that can't break, such as a long URL, is exempt.

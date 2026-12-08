@@ -1992,7 +1992,10 @@ Packages with integration tests call `testkit.Run`, which closes the template
 database before the check. The others call `leakcheck.Run`
 (`internal/testkit/leakcheck`). Both check with `go.uber.org/goleak`, which only
 `leakcheck` imports. `make be-test-main-check` (part of `make check`) fails when
-a test package has no `main_test.go` with a `TestMain`.
+a test package has no `main_test.go`, or its `TestMain` is anything but
+`os.Exit(testkit.Run(m))` or `os.Exit(leakcheck.Run(m))` (`os.Exit(Run(m))` in
+`testkit` and `leakcheck` themselves), such as `os.Exit(m.Run())`, which skips
+the check.
 
 goleak's ignore list is empty. Ignore a goroutine only when it belongs to a
 library and can't be shut down, since an ignored goroutine goes unchecked.
@@ -2286,7 +2289,7 @@ tooling is kept out of `go.mod`.
 | `make be-fmt` | Format Go source with gofumpt and goimports. |
 | `make be-fmt-check` | Fail if any Go file needs formatting. |
 | `make be-test-tags-check` | Fail if a backend test file's name and build tag disagree. |
-| `make be-test-main-check` | Fail if a backend test package has no `main_test.go` with its `TestMain` ([Goroutine leak check](#goroutine-leak-check)). |
+| `make be-test-main-check` | Fail if a backend test package has no `main_test.go` whose `TestMain` runs the leak check ([Goroutine leak check](#goroutine-leak-check)). |
 | `make pr-title-check` | Fail if `PR_TITLE` breaks the pull request title format (`type: summary`, at most 64 characters). |
 | `make pr-title-check-test` | Run `pr-title-check` against a table of valid and invalid titles and fail on an unexpected result. |
 | `make scripts-lint` | Lint the shell scripts in `scripts/` with ShellCheck ([Makefile and scripts](#makefile-and-scripts)). |

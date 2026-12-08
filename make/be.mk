@@ -114,7 +114,7 @@ be-fmt-check:
 be-test-tags-check:
 	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-tags-check.sh
 
-## be-test-main-check: Fails if a backend test package has no main_test.go with its TestMain
+## be-test-main-check: Fails if a backend test package has no main_test.go whose TestMain runs the leak check
 be-test-main-check:
 	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-main-check.sh
 
