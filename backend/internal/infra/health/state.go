@@ -28,15 +28,23 @@ const (
 // mutex protects state changes and their logs; database pings run without
 // holding it.
 type State struct {
-	db    databasePinger
-	log   *slog.Logger
-	mu    sync.Mutex
-	state state
+	db  databasePinger
+	log *slog.Logger
+	// pingTimeout bounds each readiness ping. NewState sets it to
+	// readinessPingTimeout; tests in this package shorten it.
+	pingTimeout time.Duration
+	mu          sync.Mutex
+	state       state
 }
 
 // NewState returns an available State for a database connected during startup.
 func NewState(log *slog.Logger, db databasePinger) *State {
-	return &State{db: db, log: log, state: available}
+	return &State{
+		db:          db,
+		log:         log,
+		pingTimeout: readinessPingTimeout,
+		state:       available,
+	}
 }
 
 // MarkStopping permanently marks the instance unavailable before HTTP shutdown.
@@ -53,7 +61,7 @@ func (s *State) Check(ctx context.Context) bool {
 		return false
 	}
 
-	pingCtx, cancel := context.WithTimeout(ctx, readinessPingTimeout)
+	pingCtx, cancel := context.WithTimeout(ctx, s.pingTimeout)
 	defer cancel()
 	err := s.db.PingContext(pingCtx)
 	// An abandoned probe does not establish whether the database is available.

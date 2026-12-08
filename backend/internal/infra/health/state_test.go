@@ -11,11 +11,34 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func stateLogger(t *testing.T, logs *bytes.Buffer) *slog.Logger {
 	t.Helper()
 	return slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+func TestNewState_PingsWithinOneSecond(t *testing.T) {
+	t.Parallel()
+	var deadline time.Time
+	state := NewState(slog.New(slog.DiscardHandler), pingFunc(func(ctx context.Context) error {
+		var ok bool
+		if deadline, ok = ctx.Deadline(); !ok {
+			t.Fatal("ping has no deadline")
+		}
+		return nil
+	}))
+	// The deadline is set one second after a moment between before and
+	// after, so these bounds hold however slowly the check runs.
+	before := time.Now()
+	if !state.Check(t.Context()) {
+		t.Fatal("successful ping reported unavailable")
+	}
+	after := time.Now()
+	if deadline.Before(before.Add(time.Second)) || deadline.After(after.Add(time.Second)) {
+		t.Fatalf("ping deadline %v after the check started, want one second", deadline.Sub(before))
+	}
 }
 
 func TestState_RequestCanceledDuringPing(t *testing.T) {

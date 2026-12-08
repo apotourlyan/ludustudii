@@ -39,12 +39,18 @@ func TestProbes(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			t.Run(tc.name+"/"+method, func(t *testing.T) {
 				t.Parallel()
+				// Only the timeout case shortens the timeout, so a ping that
+				// returns at once can't outlast its deadline on a slow run.
+				timeout := readinessPingTimeout
+				if tc.ping == "timeout" {
+					timeout = 10 * time.Millisecond
+				}
 				calls := 0
 				state := NewState(slog.New(slog.DiscardHandler), pingFunc(func(ctx context.Context) error {
 					calls++
 					deadline, ok := ctx.Deadline()
-					if !ok || time.Until(deadline) > time.Second {
-						t.Error("ping must have a deadline within one second")
+					if !ok || time.Until(deadline) > timeout {
+						t.Errorf("ping must have a deadline within %v", timeout)
 					}
 					switch tc.ping {
 					case "fail":
@@ -56,6 +62,7 @@ func TestProbes(t *testing.T) {
 						return nil
 					}
 				}))
+				state.pingTimeout = timeout
 				if tc.stopping {
 					state.MarkStopping(t.Context())
 				}
@@ -66,8 +73,9 @@ func TestProbes(t *testing.T) {
 				rec := httptest.NewRecorder()
 				start := time.Now()
 				mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, tc.path, nil))
-				if tc.ping == "timeout" && time.Since(start) > 2*time.Second {
-					t.Error("ping timeout took too long")
+				// Below the production timeout, with slack for a slow run.
+				if elapsed := time.Since(start); tc.ping == "timeout" && (elapsed < timeout || elapsed >= readinessPingTimeout) {
+					t.Errorf("ping timeout took %v, want %v", elapsed, timeout)
 				}
 				wantBody := tc.body
 				if method == http.MethodHead {
