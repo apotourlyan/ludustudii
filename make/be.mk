@@ -106,11 +106,15 @@ be-fmt:
 be-fmt-check:
 	cd $(BACKEND_DIR) && golangci-lint fmt --diff
 
-.PHONY: be-test-tags-check be-tidy-check be-generate-check
+.PHONY: be-test-tags-check be-test-main-check be-tidy-check be-generate-check
 
 ## be-test-tags-check: Fails if a backend test file's name and build tag disagree
 be-test-tags-check:
 	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-tags-check.sh
+
+## be-test-main-check: Fails if a backend test package has no main_test.go with its TestMain
+be-test-main-check:
+	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-main-check.sh
 
 ## be-tidy-check: Fails if app or tool go.mod/go.sum files are not tidy
 be-tidy-check:
