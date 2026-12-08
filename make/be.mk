@@ -59,9 +59,11 @@ be-test-integration:
 		scripts/be-test.sh integration
 
 ## be-coverage: Runs all backend tests and writes coverage profile and HTML report to backend/coverage/ (requires DB_TEST_CONNECTION)
+# The race detector's exit pause is off, as in scripts/be-test.sh, which says
+# why.
 be-coverage: $(SPA_EMBED_DIR)/index.html $(SCALAR_EMBED)
 	@mkdir -p $(BACKEND_DIR)/coverage
-	go -C $(BACKEND_DIR) test -tags=unit,integration,apidocs -race -count=1 -coverpkg=./... -coverprofile=coverage/coverage.out ./...
+	GORACE="atexit_sleep_ms=0$${GORACE:+ $$GORACE}" go -C $(BACKEND_DIR) test -tags=unit,integration,apidocs -race -count=1 -coverpkg=./... -coverprofile=coverage/coverage.out ./...
 	go -C $(BACKEND_DIR) tool cover -html=coverage/coverage.out -o coverage/coverage.html
 	@echo "Serve from the repository root: python3 -m http.server 8000 --directory backend/coverage"
 
@@ -106,11 +108,15 @@ be-fmt:
 be-fmt-check:
 	cd $(BACKEND_DIR) && golangci-lint fmt --diff
 
-.PHONY: be-test-tags-check be-tidy-check be-generate-check
+.PHONY: be-test-tags-check be-test-main-check be-tidy-check be-generate-check
 
 ## be-test-tags-check: Fails if a backend test file's name and build tag disagree
 be-test-tags-check:
 	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-tags-check.sh
+
+## be-test-main-check: Fails if a backend test package has no main_test.go whose TestMain runs the leak check
+be-test-main-check:
+	@BACKEND_DIR='$(BACKEND_DIR)' scripts/be-test-main-check.sh
 
 ## be-tidy-check: Fails if app or tool go.mod/go.sum files are not tidy
 be-tidy-check:

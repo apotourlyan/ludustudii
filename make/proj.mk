@@ -20,6 +20,7 @@ check:
 	$(MAKE) be-fmt-check
 	$(MAKE) fe-fmt-check
 	$(MAKE) be-test-tags-check
+	$(MAKE) be-test-main-check
 	$(MAKE) pr-title-check-test
 	$(MAKE) scripts-lint
 	$(MAKE) line-width-check-test

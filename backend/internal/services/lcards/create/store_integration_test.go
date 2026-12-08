@@ -5,7 +5,6 @@ package create
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +14,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 // owner is the user whose cards the tests create.
 const owner = "019a0000-0000-7000-8000-000000000001"

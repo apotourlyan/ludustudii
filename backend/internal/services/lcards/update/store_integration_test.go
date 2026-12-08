@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,10 +15,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
-
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
 
 // owner and other are the two users whose cards the tests keep apart.
 const (

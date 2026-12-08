@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/testkit/leakcheck"
 	"github.com/apotourlyan/ludustudii/migrations"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -27,7 +28,8 @@ var getTemplate func() (*Template, error)
 
 // Run configures a shared migrated template database created lazily on the
 // first call to NewDB, runs the test suite, closes the template if one was
-// created, and returns the exit code of m.Run. Call it from TestMain:
+// created, then checks for goroutines the tests left running
+// (leakcheck.Check), and returns the exit code. Call it from TestMain:
 //
 //	func TestMain(m *testing.M) {
 //		os.Exit(testkit.Run(m))
@@ -39,15 +41,14 @@ func Run(m *testing.M) int {
 		tmpl = t
 		return t, err
 	})
-	defer func() {
-		getTemplate = nil
-		if tmpl != nil {
-			if err := tmpl.Close(); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-			}
+	code := m.Run()
+	getTemplate = nil
+	if tmpl != nil {
+		if err := tmpl.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 		}
-	}()
-	return m.Run()
+	}
+	return leakcheck.Check(code)
 }
 
 // NewDB returns a connection to an isolated, migrated database copy that is

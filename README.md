@@ -1607,7 +1607,7 @@ under its heading, in the order of the table.
 | File | Prefix | Holds |
 | --- | --- | --- |
 | `Makefile` | | `SHELL`, the variables more than one area uses, among them the golangci-lint pin, and the `include` lines |
-| `make/be.mk` | `be-` | The Go server: `be-api-bundle` (the OpenAPI spec's bundle), the embedded placeholders, its tests and coverage, `be-build`, lint and formatting, `be-test-tags-check`, `be-tidy-check`, `be-generate-check` and `be-tools-vuln` |
+| `make/be.mk` | `be-` | The Go server: `be-api-bundle` (the OpenAPI spec's bundle), the embedded placeholders, its tests and coverage, `be-build`, lint and formatting, `be-test-tags-check`, `be-test-main-check`, `be-tidy-check`, `be-generate-check` and `be-tools-vuln` |
 | `make/fe.mk` | `fe-` | The client app: `fe-deps`, `fe-api-types`, its checks and tests, `fe-build` and `fe-vuln` |
 | `make/db.mk` | `db-` | Migrations and `db-shell` |
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
@@ -1879,9 +1879,12 @@ together:
 
 Unit tests use `<name>_test.go`; integration tests use
 `<name>_integration_test.go`. Service API tests keep `api_test.go` as the
-exception. Filenames identify the scope; retain the `unit` and `integration`
-build tags to select which suite runs. `make be-test-tags-check` (part of
-`make check`) fails when a test file's name and build tag disagree.
+exception. Every test package has a `main_test.go` with its `TestMain`, tagged
+`unit || integration` so it serves both suites ([Goroutine leak
+check](#goroutine-leak-check)). Filenames identify the scope; retain the `unit`
+and `integration` build tags to select which suite runs.
+`make be-test-tags-check` (part of `make check`) fails when a test file's name
+and build tag disagree.
 
 Tests are split by build tag:
 
@@ -1894,7 +1897,11 @@ Tests are split by build tag:
 
 Both test targets accept `PKG` (default `./...`, relative to `backend`) and
 `RUN` (a Go test name regex, default all tests). They use `-race`, `-count=1`
-and `-shuffle=on` to detect races and dependencies on test order.
+and `-shuffle=on` to detect races and dependencies on test order. The race
+detector's exit pause is off (`GORACE=atexit_sleep_ms=0`, in `be-coverage`
+too), which saves about a second per package ([Goroutine leak
+check](#goroutine-leak-check) says why that's safe). A `GORACE` you set comes
+after it, so your options win.
 
 ```sh
 make be-test-integration PKG=./internal/services/lcards/... RUN=TestCreate
@@ -1930,13 +1937,8 @@ The testing strategy is deliberate:
 `testkit` makes integration tests isolated and parallel-safe: on first use it
 creates a template database on `DB_TEST_CONNECTION` and migrates it, then gives
 every test its own `CREATE DATABASE ... TEMPLATE` clone, dropped when the test
-ends. Packages with integration tests opt in from `TestMain`:
-
-```go
-func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
-}
-```
+ends. Packages with integration tests opt in by calling `testkit.Run` from
+`TestMain` ([Goroutine leak check](#goroutine-leak-check)).
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec can't
@@ -1959,6 +1961,50 @@ every open `/api/` operation (`testkit.OpenOperations`, the ones that declare
 without a session with anything but `401 unauthenticated`. Together the last two
 check that the spec and the routes agree on which routes require a session, in
 both directions.
+
+##### Goroutine leak check
+
+A goroutine still running after a package's tests is a server, job runner or
+task that a test stopped without waiting for. Every test package fails when
+its tests pass but leave one running, and prints its stack. The check runs from
+the package's only `TestMain`, in `main_test.go`. A package can have only one
+`TestMain` per build, and `be-coverage` builds with both tags, so the file is
+tagged for both suites:
+
+```go
+//go:build unit || integration
+
+package create
+
+import (
+	"os"
+	"testing"
+
+	"github.com/apotourlyan/ludustudii/internal/testkit"
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(testkit.Run(m))
+}
+```
+
+Packages with integration tests call `testkit.Run`, which closes the template
+database before the check. The others call `leakcheck.Run`
+(`internal/testkit/leakcheck`). Both check with `go.uber.org/goleak`, which only
+`leakcheck` imports. `make be-test-main-check` (part of `make check`) fails when
+a test package has no `main_test.go`, or its `TestMain` is anything but
+`os.Exit(testkit.Run(m))` or `os.Exit(leakcheck.Run(m))` (`os.Exit(Run(m))` in
+`testkit` and `leakcheck` themselves), such as `os.Exit(m.Run())`, which skips
+the check.
+
+goleak's ignore list is empty. Ignore a goroutine only when it belongs to a
+library and can't be shut down, since an ignored goroutine goes unchecked.
+Shut down what a test starts, and wait for it, instead.
+
+The check is why the race detector's exit pause is off. The pause only gave
+goroutines still running after the tests time to race, and the check leaves
+none. While goleak retries, goroutines that are still exiting run under the
+race detector, so a race during shutdown is still reported.
 
 #### Frontend unit tests
 
@@ -2243,6 +2289,7 @@ tooling is kept out of `go.mod`.
 | `make be-fmt` | Format Go source with gofumpt and goimports. |
 | `make be-fmt-check` | Fail if any Go file needs formatting. |
 | `make be-test-tags-check` | Fail if a backend test file's name and build tag disagree. |
+| `make be-test-main-check` | Fail if a backend test package has no `main_test.go` whose `TestMain` runs the leak check ([Goroutine leak check](#goroutine-leak-check)). |
 | `make pr-title-check` | Fail if `PR_TITLE` breaks the pull request title format (`type: summary`, at most 64 characters). |
 | `make pr-title-check-test` | Run `pr-title-check` against a table of valid and invalid titles and fail on an unexpected result. |
 | `make scripts-lint` | Lint the shell scripts in `scripts/` with ShellCheck ([Makefile and scripts](#makefile-and-scripts)). |
@@ -2265,10 +2312,10 @@ tooling is kept out of `go.mod`.
 | `make ci-test-summary` | Render the test suites' JUnit reports, written only on CI, as Markdown into the job summary ([Test summaries](#test-summaries)). |
 
 `make check` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
-`be-test-tags-check`, `pr-title-check-test`, `scripts-lint`,
-`line-width-check-test`, `line-width-check`, `be-lint`, `be-tidy-check`,
-`be-generate-check`, `fe-api-types-check`, `fe-typecheck`, `fe-lint`,
-`fe-test-unit`, `fe-test-integration`, `be-test-unit` and
+`be-test-tags-check`, `be-test-main-check`, `pr-title-check-test`,
+`scripts-lint`, `line-width-check-test`, `line-width-check`, `be-lint`,
+`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`,
+`fe-lint`, `fe-test-unit`, `fe-test-integration`, `be-test-unit` and
 `be-test-integration` sequentially, stopping at the first failure. It needs
 the frontend dependencies and Playwright's Chromium (`make fe-deps`). The
 end-to-end tests (`make test-e2e`) aren't part of it; CI runs them in their

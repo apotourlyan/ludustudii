@@ -12,11 +12,18 @@
 # which the summary after them lists, without the skipped tests. The report
 # names packages relative to the module and leaves out those without tests.
 #
+# The race detector's exit pause is off (GORACE=atexit_sleep_ms=0): it only
+# gave goroutines still running after the tests time to race, and every test
+# package fails when one is still running (leakcheck). A GORACE from the
+# caller comes after it, so its options still apply.
+#
 # Arguments: the suite, unit or integration.
 # Environment: BACKEND_DIR, PKG (package patterns, space-separated), RUN (a
 # go test -run pattern; blank runs every test), GO_JUNIT and JUNIT_DIR
-# (relative to the repository root).
+# (relative to the repository root), GORACE.
 set -euo pipefail
+
+export GORACE="atexit_sleep_ms=0${GORACE:+ $GORACE}"
 
 suite=${1-}
 case $suite in
