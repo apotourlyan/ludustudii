@@ -30,7 +30,7 @@ fe-api-types-check:
 		[ "$$before" = "$$(sha256sum < $(API_TYPES))" ] || \
 		{ echo "fe-api-types-check: $(API_TYPES) is stale; run 'make fe-api-types' and commit the regenerated output"; exit 1; }
 
-## fe-typecheck: Type-checks the client app, its Vite config and the browser tests
+## fe-typecheck: Type-checks the client app, its configs and tools, and the browser tests
 fe-typecheck:
 	@[ -d $(FRONTEND_DIR)/node_modules ] || \
 		{ echo "fe-typecheck: $(FRONTEND_DIR) dependencies missing; run 'make fe-deps'" >&2; exit 1; }

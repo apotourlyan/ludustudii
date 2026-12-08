@@ -1,21 +1,20 @@
 {
+  // Every TypeScript project in the client app (see each for what it
+  // covers). Type-checked together by `make fe-typecheck` (tsc -b), and
+  // what oxlint's type-aware rules and the editor use to find each file's
+  // project.
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tests/tsconfig.json" }
+  ],
+  // Only for `npx shadcn add`, which reads the @/ alias from this file and
+  // not from the referenced projects. tsconfig.app.json has the same paths
+  // for the code.
   "compilerOptions": {
-    "target": "ES2025",
-    "lib": ["ES2025", "DOM"],
-    "moduleResolution": "bundler",
-    "jsx": "react-jsx",
-    "types": ["vite/client"],
-    "noEmit": true,
-    "skipLibCheck": true,
-
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noUncheckedIndexedAccess": true,
-    "noFallthroughCasesInSwitch": true,
-
     "paths": {
       "@/*": ["./src/*"]
     }
-  },
-  "include": ["src"]
+  }
 }
