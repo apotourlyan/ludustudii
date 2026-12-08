@@ -9,8 +9,8 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "vite --mode mock",
-    "build": "tsc -p . && tsc -p tsconfig.node.json && vite build",
-    "typecheck": "tsc -p . && tsc -p tsconfig.node.json && tsc -p tests",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --list-different",
     "lint": "oxlint",

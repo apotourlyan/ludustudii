@@ -1,10 +1,11 @@
 {
-  // vite.config.ts, vitest.config.ts, oxlint.config.ts, the CI test
-  // summary script and the line width check with its tests, which run in
-  // Node only. Checked by `make fe-typecheck`. Node runs oxlint.config.ts,
-  // the script and the check by stripping their types, so they may use only
-  // syntax that strips (ADR 0037).
+  // vite.config.ts, vitest.config.ts, oxlint.config.ts, the Playwright
+  // configs, the CI test summary script and the line width check with its
+  // tests, which run in Node only. Checked by `make fe-typecheck`. Node runs
+  // oxlint.config.ts, the script and the check by stripping their types, so
+  // they may use only syntax that strips (ADR 0037).
   "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "target": "ES2025",
     "lib": ["ES2025"],
     "module": "ESNext",
@@ -26,6 +27,8 @@
     "vite.config.ts",
     "vitest.config.ts",
     "oxlint.config.ts",
+    "playwright.e2e.config.ts",
+    "playwright.integration.config.ts",
     "tools/junit-summary.ts",
     "tools/line-width-check.ts",
     "tools/line-width-check.test.ts"
