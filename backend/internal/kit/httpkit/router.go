@@ -9,6 +9,7 @@ import "net/http"
 // the mux's plain-text bodies with ErrNotFound and ErrMethodNotAllowed.
 type API struct {
 	mux       *http.ServeMux
+	handler   http.Handler
 	onError   ErrorHandler
 	public    Middleware
 	protected Middleware
@@ -46,8 +47,10 @@ func NewAPI(cfg APIConfig) *API {
 	}
 	route := Chain(cfg.Route...)
 	protected := Chain(cfg.Protected...)
+	mux := http.NewServeMux()
 	return &API{
-		mux:       http.NewServeMux(),
+		mux:       mux,
+		handler:   ReportUnmatched(mux, cfg.OnError),
 		onError:   cfg.OnError,
 		public:    route,
 		protected: func(next http.Handler) http.Handler { return route(protected(next)) },
@@ -70,22 +73,32 @@ func (a *API) HandlePublicFunc(pattern string, h HandlerFunc) {
 }
 
 // ServeHTTP dispatches the request through the mux, which sets the matched
-// pattern and path values. When no pattern matches, it runs the mux's own
-// 404 or 405 handler against a probe to read the status and Allow header,
-// then reports the matching error instead of the mux's text body.
+// pattern and path values, and reports unmatched requests like
+// ReportUnmatched.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h, pattern := a.mux.Handler(r); pattern == "" {
-		p := &probe{header: http.Header{}}
-		h.ServeHTTP(p, r)
-		if p.status == http.StatusMethodNotAllowed {
-			w.Header().Set("Allow", p.header.Get("Allow"))
-			a.onError(w, r, ErrMethodNotAllowed)
+	a.handler.ServeHTTP(w, r)
+}
+
+// ReportUnmatched returns a handler that dispatches requests through mux, which
+// sets the matched pattern and path values. When no pattern matches, it runs
+// the mux's own 404 or 405 handler against a probe to read the status and
+// Allow header, then reports ErrNotFound, or ErrMethodNotAllowed with that
+// Allow header, to onError instead of writing the mux's text body.
+func ReportUnmatched(mux *http.ServeMux, onError ErrorHandler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h, pattern := mux.Handler(r); pattern == "" {
+			p := &probe{header: http.Header{}}
+			h.ServeHTTP(p, r)
+			if p.status == http.StatusMethodNotAllowed {
+				w.Header().Set("Allow", p.header.Get("Allow"))
+				onError(w, r, ErrMethodNotAllowed)
+				return
+			}
+			onError(w, r, ErrNotFound)
 			return
 		}
-		a.onError(w, r, ErrNotFound)
-		return
-	}
-	a.mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // probe records the status and headers a handler writes and discards its body.

@@ -71,6 +71,46 @@ func TestAPI(t *testing.T) {
 	}
 }
 
+// ReportUnmatched serves matched requests through the mux and reports the
+// rest, keeping the mux's redirects to cleaned paths.
+func TestReportUnmatched(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /items", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("POST /items", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	var gotErr error
+	handler := ReportUnmatched(mux, func(w http.ResponseWriter, _ *http.Request, err error) {
+		gotErr = err
+		w.WriteHeader(StatusCode(err))
+	})
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		pattern      string
+		allow        string
+		err          error
+	}{
+		{http.MethodGet, "/items", 204, "GET /items", "", nil},
+		{http.MethodGet, "/x/../items", 307, "GET /items", "", nil},
+		{http.MethodPut, "/items", 405, "", "GET, HEAD, POST", ErrMethodNotAllowed},
+		{http.MethodGet, "/nope", 404, "", "", ErrNotFound},
+	} {
+		gotErr = nil
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+		handler.ServeHTTP(rec, r)
+		if rec.Code != tc.status || r.Pattern != tc.pattern {
+			t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.path, rec.Code, r.Pattern, tc.status, tc.pattern)
+		}
+		if got := rec.Header().Get("Allow"); got != tc.allow {
+			t.Errorf("%s %s Allow: %q, want %q", tc.method, tc.path, got, tc.allow)
+		}
+		if !errors.Is(gotErr, tc.err) {
+			t.Errorf("%s %s error: %v, want %v", tc.method, tc.path, gotErr, tc.err)
+		}
+	}
+}
+
 func TestAPI_PathValues(t *testing.T) {
 	t.Parallel()
 	var deckID, cardID string
