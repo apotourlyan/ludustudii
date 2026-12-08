@@ -2292,15 +2292,17 @@ its code runs under:
   test summary script and the line width check in `tools/`, listed by name;
 - `tests/tsconfig.json`: the browser tests, with Node's and the DOM's types.
 
-`make fe-typecheck` and `npm run build` check all three with `tsc -b`, which
-keeps its build state in `frontend/node_modules/.tmp/`. Oxlint's type-aware
-rules, which run through tsgolint, find each file's project through the
-references, as the editor does. tsgolint reads only files named
-`tsconfig.json`: a file no referenced project includes is linted in a program
-tsgolint infers, without its project's settings, and linting it alone, as the
-Oxc extension does, can report what `make fe-lint` doesn't. A new file outside
-`src/` and `tests/` goes in one project, usually `tsconfig.node.json`'s
-`include`. To check that every file has one, run from `frontend/`:
+`make fe-typecheck` checks all three (`tsc -b`). `npm run build` checks only
+the app's (`tsc -b tsconfig.app.json`), because a build doesn't need the
+tools' or the tests' dependencies. `tsc -b` keeps its build state in
+`frontend/node_modules/.tmp/`. Oxlint's type-aware rules, which run through
+tsgolint, find each file's project through the references, as the editor does.
+tsgolint reads only files named `tsconfig.json`: a file no referenced project
+includes is linted in a program tsgolint infers, without its project's
+settings, and linting it alone, as the Oxc extension does, can report what
+`make fe-lint` doesn't. A new file outside `src/` and `tests/` goes in one
+project, usually `tsconfig.node.json`'s `include`. To check that every file
+has one, run from `frontend/`:
 
 ```sh
 OXC_LOG=debug npx oxlint . 2>&1 | grep 'Unmatched files'
