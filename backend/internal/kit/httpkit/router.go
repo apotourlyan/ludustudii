@@ -9,7 +9,6 @@ import "net/http"
 // the mux's plain-text bodies with ErrNotFound and ErrMethodNotAllowed.
 type API struct {
 	mux       *http.ServeMux
-	handler   http.Handler
 	onError   ErrorHandler
 	public    Middleware
 	protected Middleware
@@ -47,10 +46,8 @@ func NewAPI(cfg APIConfig) *API {
 	}
 	route := Chain(cfg.Route...)
 	protected := Chain(cfg.Protected...)
-	mux := http.NewServeMux()
 	return &API{
-		mux:       mux,
-		handler:   ReportUnmatched(mux, cfg.OnError),
+		mux:       http.NewServeMux(),
 		onError:   cfg.OnError,
 		public:    route,
 		protected: func(next http.Handler) http.Handler { return route(protected(next)) },
@@ -76,7 +73,7 @@ func (a *API) HandlePublicFunc(pattern string, h HandlerFunc) {
 // pattern and path values, and reports unmatched requests like
 // ReportUnmatched.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.handler.ServeHTTP(w, r)
+	ReportUnmatched(a.mux, a.onError).ServeHTTP(w, r)
 }
 
 // ReportUnmatched returns a handler that dispatches requests through mux, which
