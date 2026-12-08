@@ -11,11 +11,31 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func stateLogger(t *testing.T, logs *bytes.Buffer) *slog.Logger {
 	t.Helper()
 	return slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+func TestNewState_PingsWithinOneSecond(t *testing.T) {
+	t.Parallel()
+	var remaining time.Duration
+	state := NewState(slog.New(slog.DiscardHandler), pingFunc(func(ctx context.Context) error {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("ping has no deadline")
+		}
+		remaining = time.Until(deadline)
+		return nil
+	}))
+	if !state.Check(t.Context()) {
+		t.Fatal("successful ping reported unavailable")
+	}
+	if remaining > time.Second || remaining < 900*time.Millisecond {
+		t.Fatalf("ping deadline in %v, want one second", remaining)
+	}
 }
 
 func TestState_RequestCanceledDuringPing(t *testing.T) {
