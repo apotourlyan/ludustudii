@@ -207,11 +207,11 @@ describe("the submit button", () => {
     expect(form.result.current).toMatchObject({ submitLabel: label, submitDisabled: false });
   });
 
-  test("is disabled while a field is invalid", async () => {
+  test("stays enabled while a field is invalid", async () => {
     const form = await renderForm();
     await fill(form, "", "A description");
 
-    expect(form.result.current.submitDisabled).toBe(true);
+    expect(form.result.current.submitDisabled).toBe(false);
     expect(form.result.current.title).toMatchObject({
       errors: [{ message: "Title is required" }],
       invalid: true,

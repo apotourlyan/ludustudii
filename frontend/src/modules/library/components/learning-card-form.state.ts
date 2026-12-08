@@ -175,7 +175,6 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
 
   // Saving: the form is submitting, or its request is in flight.
   const saving = useSelector(form.store, (state) => state.isSubmitting) || target.saving;
-  const canSubmit = useSelector(form.store, (state) => state.canSubmit);
   const title = useFieldProps(form, "title", focus);
   const description = useFieldProps(form, "description", focus);
 
@@ -190,7 +189,7 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
     preview: { title: title.value, description: description.value },
     cancelLink,
     submitLabel: saving ? text.submitting : text.submit,
-    submitDisabled: !canSubmit || saving,
+    submitDisabled: saving,
   };
 }
 

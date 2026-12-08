@@ -127,14 +127,40 @@ async function openForm(mode: "create" | "edit") {
     const rendered = await renderForm();
     await title.fill("Photosynthesis");
     await description.fill("Plants make sugar from light.");
-    return { ...rendered, submit: page.getByRole("button", { name: "Create card" }) };
+    return {
+      ...rendered,
+      submit: page.getByRole("button", { name: "Create card" }),
+    };
   }
   const card = makeCard({ title: "Mitochondria" });
   cardStore.seed(owner, [card]);
   const rendered = await renderForm(card);
   await expect.element(title).toHaveValue("Mitochondria");
   await title.fill("Mitochondrion");
-  return { ...rendered, submit: page.getByRole("button", { name: "Save card" }) };
+  return {
+    ...rendered,
+    submit: page.getByRole("button", { name: "Save card" }),
+  };
+}
+
+// The form, creating a card, with a title filled and then cleared, so it
+// shows its error before any submit, and a valid description, which has
+// the focus. Returns its submit button.
+async function openWithEmptiedTitle() {
+  const rendered = await renderForm();
+  await title.fill("Photosynthesis");
+  await title.fill("");
+  await description.fill("Plants make sugar from light.");
+  await expect.element(page.getByText(TITLE_REQUIRED, { exact: true })).toBeVisible();
+  return {
+    ...rendered,
+    submit: page.getByRole("button", { name: "Create card" }),
+  };
+}
+
+// The cards the sample user owns, as the fake stores them.
+function storedCards(): LearningCard[] {
+  return cardStore.list(owner, { limit: 10 }).items;
 }
 
 for (const mode of ["create", "edit"] as const) {
@@ -154,7 +180,8 @@ for (const mode of ["create", "edit"] as const) {
       expect(page.getByRole("alert").elements()).toHaveLength(2);
       expect(notified()).toEqual([]);
       expect(page.getByText(SAVE_FAILED).elements()).toHaveLength(0);
-      await expect.element(submit).toBeDisabled();
+      // The button stays enabled: pressing it shows what's wrong.
+      await expect.element(submit).toBeEnabled();
     });
 
     test("changing the title clears its error, not the description's", async () => {
@@ -175,16 +202,13 @@ for (const mode of ["create", "edit"] as const) {
       await expect.element(title).toHaveAttribute("aria-invalid", "false");
       await expect.element(page.getByText(DESCRIPTION_TOO_LONG, { exact: true })).toBeVisible();
       await expect.element(description).toHaveAttribute("aria-invalid", "true");
-      // The description's error still blocks the submit; the field's own
-      // checks still run on change.
-      await expect.element(submit).toBeDisabled();
+      // The field's own checks still run on change.
       await title.fill("");
       await expect.element(page.getByText(TITLE_REQUIRED, { exact: true })).toBeVisible();
 
       await title.fill("Photosynthesis 3");
       await description.fill("Changed.");
       await expect.poll(() => page.getByRole("alert").elements()).toHaveLength(0);
-      await expect.element(submit).toBeEnabled();
     });
 
     test("what the form can't place shows as a toast and in the console", async () => {
@@ -247,6 +271,43 @@ describe("focus after a failed submit", () => {
     await page.getByRole("button", { name: "Create card" }).click();
 
     await expect.element(description).toHaveFocus();
+  });
+
+  test("a field made invalid before the submit gets the focus, and nothing is sent", async () => {
+    const { submit, onSaved } = await openWithEmptiedTitle();
+
+    await submit.click();
+
+    await expect.element(title).toHaveFocus();
+    expect(storedCards()).toEqual([]);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  test("pressing again focuses the field again, and nothing is sent", async () => {
+    const { submit, onSaved } = await openWithEmptiedTitle();
+    await submit.click();
+    await expect.element(title).toHaveFocus();
+    await description.click();
+
+    await submit.click();
+
+    await expect.element(title).toHaveFocus();
+    await expect.element(page.getByText(TITLE_REQUIRED, { exact: true })).toBeVisible();
+    expect(storedCards()).toEqual([]);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  test("fixing the field, then pressing, creates the card", async () => {
+    const { submit, onSaved } = await openWithEmptiedTitle();
+    await submit.click();
+    await expect.element(title).toHaveFocus();
+
+    await title.fill("Photosynthesis");
+    await submit.click();
+
+    await expect.poll(() => onSaved.mock.calls.length).toBe(1);
+    const [{ id }] = onSaved.mock.calls[0]!;
+    expect(cardStore.get(owner, id)).toMatchObject({ title: "Photosynthesis" });
   });
 
   test("an API error on the description alone focuses the description", async () => {
@@ -326,7 +387,10 @@ describe("a save that fails", () => {
 // The last write wins (ADR 0039): saving replaces a change made elsewhere
 // since the form loaded the card, with nothing to resolve.
 test("saving a card changed elsewhere replaces the other change", async () => {
-  const card = makeCard({ title: "Mitochondria", description: "The cell's powerhouse." });
+  const card = makeCard({
+    title: "Mitochondria",
+    description: "The cell's powerhouse.",
+  });
   cardStore.seed(owner, [card]);
   const { onSaved } = await renderForm(card);
   await expect.element(title).toHaveValue("Mitochondria");
