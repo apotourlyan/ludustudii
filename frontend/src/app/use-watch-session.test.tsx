@@ -305,3 +305,18 @@ test("another tab's login sends the login page on to its redirect", async () => 
   await expect.poll(() => router.state.location.href).toBe("/library/cards");
   expect(announced()).toEqual([]);
 });
+
+test("after the hook unmounts, another tab's logout does nothing", async () => {
+  const watching = await renderWatching();
+  const { queryClient, unmount } = watching;
+  await loggedIn(queryClient);
+  await unmount();
+  identityStore.logOut();
+  const done = received();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await done;
+  expectStayed(watching);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});

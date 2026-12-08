@@ -87,17 +87,23 @@ export function useWatchSession(): void {
       }
     });
     const unsubscribeTabs = onSessionChange((kind) => {
-      if (kind === "logged-out") {
-        if (hasUser()) {
-          sendToLogin(queryClient, router);
-        }
-        return;
+      switch (kind) {
+        case "logged-in":
+          // The reset comes first, so the route checks ask for the new user
+          // rather than read the last one from the cache. A failure shows on
+          // the route's error page, so nothing waits for the checks.
+          replaceCurrentSession(queryClient, undefined);
+          void router.invalidate();
+          return;
+        case "logged-out":
+          if (hasUser()) {
+            sendToLogin(queryClient, router);
+          }
+          return;
+        default:
+          // Compile time only: onSessionChange drops any other message.
+          kind satisfies never;
       }
-      // The reset comes first, so the route checks ask for the new user
-      // rather than read the last one from the cache. A failure shows on
-      // the route's error page, so nothing waits for the checks.
-      replaceCurrentSession(queryClient, undefined);
-      void router.invalidate();
     });
 
     return () => {
