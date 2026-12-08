@@ -61,13 +61,14 @@ func Run() (err error) {
 		// bundle is missing, as in a checkout without frontend dependencies.
 		// A binary built without the apidocs tag fails to start instead, since
 		// enabling the reference for it is a deployment mistake.
-		docs, err = apidocs.Load()
+		d, err := apidocs.Load()
 		switch {
 		case errors.Is(err, apidocs.ErrScriptNotEmbedded):
 			slog.Warn("API reference disabled", "error", err)
 		case err != nil:
 			return fmt.Errorf("load api docs: %w", err)
 		default:
+			docs = d
 			slog.Info("API reference enabled", "path", apidocs.Path)
 		}
 	}
