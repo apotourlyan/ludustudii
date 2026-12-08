@@ -178,6 +178,11 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
   sorted alphabetically, across every pattern that matches the path). An `/api`
   path never reaches the SPA.
+- **Requests no surface claims** are reported the same way by the shared router
+  (`httpkit.ReportUnmatched` on the root mux), so a composition without the SPA,
+  such as the API alone in the service API tests, still answers them with
+  `not_found` or `method_not_allowed`. With the SPA mounted, its catch-all
+  claims them first.
 - **Probes** reserve `/livez` and `/readyz` outside the API and the SPA. GET
   also serves HEAD; other methods receive JSON `405 method_not_allowed` with
   `Allow: GET, HEAD`.
