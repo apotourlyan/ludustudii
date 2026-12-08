@@ -156,5 +156,7 @@ absolute timeout, on logout in another tab, or when the server deletes it.
   the query cache. That's the shell's job (0035).
 - The backend gains `GET /api/sessions/current` and the session's `ends_at`
   before the alert exists.
-- A logout in one tab reaches another tab on its next request, not at
-  once. Telling other tabs right away (`BroadcastChannel`) can come later.
+- A login or a logout in one tab reaches the app's other tabs at once,
+  over a `BroadcastChannel` that carries only the kind of change. Without
+  `BroadcastChannel`, a tab learns of it from its next request's 401, as
+  before.
