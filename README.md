@@ -1132,9 +1132,9 @@ of the card form's setup, `learning-card-form-hook.ts`
   name map. `learningCardSaveFailure` in `model/learning-card-form.ts`
   turns that into what the card form does: the codes per field, the toast,
   and what to log. The form puts the codes in the field's `onServer` error,
-  so `canSubmit`, the invalid look and the error rendering are TanStack
-  Form's own. A field's server error clears when its value changes, not when it
-  loses focus (`keepServerErrorsOnBlur` in
+  so the invalid look and the error rendering are TanStack Form's own. A
+  field's server error clears when its value changes, not when it loses
+  focus (`keepServerErrorsOnBlur` in
   `src/shared/lib/keep-server-errors-on-blur.ts`, the form's
   `validationLogic`).
 - **A form reports a failed submit with `useFormFailure(form, fields,
@@ -1436,7 +1436,7 @@ export function useLearningCardForm({ card, cancel, onSaved }: LearningCardFormP
     form, formRef, onSubmit, cancel, title, description,
     preview: { title: title.value, description: description.value },
     submitLabel: saving ? text.submitting : text.submit,
-    submitDisabled: !canSubmit || saving,
+    submitDisabled: saving,
   };
 }
 
