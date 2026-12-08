@@ -59,9 +59,11 @@ be-test-integration:
 		scripts/be-test.sh integration
 
 ## be-coverage: Runs all backend tests and writes coverage profile and HTML report to backend/coverage/ (requires DB_TEST_CONNECTION)
+# The race detector's exit pause is off, as in scripts/be-test.sh, which says
+# why.
 be-coverage: $(SPA_EMBED_DIR)/index.html $(SCALAR_EMBED)
 	@mkdir -p $(BACKEND_DIR)/coverage
-	go -C $(BACKEND_DIR) test -tags=unit,integration,apidocs -race -count=1 -coverpkg=./... -coverprofile=coverage/coverage.out ./...
+	GORACE="atexit_sleep_ms=0$${GORACE:+ $$GORACE}" go -C $(BACKEND_DIR) test -tags=unit,integration,apidocs -race -count=1 -coverpkg=./... -coverprofile=coverage/coverage.out ./...
 	go -C $(BACKEND_DIR) tool cover -html=coverage/coverage.out -o coverage/coverage.html
 	@echo "Serve from the repository root: python3 -m http.server 8000 --directory backend/coverage"
 
