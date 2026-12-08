@@ -1,36 +1,52 @@
-// What the hook that watches for a session's end counts, and where it
-// leads, against the fake backend (ADR 0043): a 401 unauthenticated from
-// any request but the current user's own, while a user is cached, resets
-// the cache and navigates once to the login page, with where the user was
-// as its redirect, and tells the app's other tabs once; anything else does
-// nothing (ADR 0054).
+// What the hook that watches the session does, against the fake backend
+// (ADR 0043), for each of its two sources (ADR 0054):
+// - a 401 unauthenticated from any request but the current user's own,
+//   while a user is cached, resets the cache and navigates once to the
+//   login page, with where the user was as its redirect, and tells the
+//   app's other tabs once; anything else does nothing.
+// - another tab's logout leads a tab that shows a user to the login page,
+//   and another tab's login has the router check the new session; the tab
+//   never announces either back. A second channel stands in for the other
+//   tab (src/test/session-channel.ts). Each test's fake is the session
+//   both tabs share, as the server is: the test changes it as the other
+//   tab's login or logout does, then announces it.
 
 import type { QueryClient } from "@tanstack/react-query";
-import type { AnyRouter } from "@tanstack/react-router";
+import { type AnyRouter, redirect } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import { identityQueries } from "@/api/identity";
+import { identityQueries, onSessionChange } from "@/api/identity";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
 import { fakeBackend } from "@/test/fake-backend";
-import { renderHookWithProviders } from "@/test/render";
-import { watchAnnouncements } from "@/test/session-channel";
+import { renderHookWithProviders, type RouteCheck } from "@/test/render";
+import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
-import { useWatchForSessionEnd } from "./use-watch-for-session-end";
+import { currentUserOrNone } from "./current-user";
+import { useWatchSession } from "./use-watch-session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 
-// Where the user is when the session ends, search params included.
+// Where the user is when the session changes, search params included.
 const START = "/library/cards?view=grid";
 
-// Renders the hook in a router at START, and counts the router's
-// navigations and the tab's announcements from then on.
-async function renderWatching() {
-  const rendered = await renderHookWithProviders(() => useWatchForSessionEnd(), { url: START });
+// Renders the hook in a router at `url`, after the route check, if any,
+// and counts the router's navigations and the tab's announcements from
+// then on. Its result is a card's delete mutation, for a test of a
+// mutation's 401.
+async function renderWatching(url = START, beforeLoad?: RouteCheck) {
+  const rendered = await renderHookWithProviders(
+    () => {
+      useWatchSession();
+      return useDeleteLearningCard();
+    },
+    { url, beforeLoad },
+  );
   return {
     ...rendered,
     navigations: countNavigations(rendered.router),
@@ -100,6 +116,8 @@ function expectStayed({
   expect(announced()).toEqual([]);
 }
 
+// A 401 from a request.
+
 test("a card query that fails with 401 resets the cache and leads to the login page", async () => {
   const watching = await renderWatching();
   const { queryClient } = watching;
@@ -113,21 +131,14 @@ test("a card query that fails with 401 resets the cache and leads to the login p
 });
 
 test("a mutation that fails with 401 resets the cache and leads to the login page", async () => {
-  const { act, queryClient, result, router } = await renderHookWithProviders(
-    () => {
-      useWatchForSessionEnd();
-      return useDeleteLearningCard();
-    },
-    { url: START },
-  );
-  const navigations = countNavigations(router);
-  const announced = watchAnnouncements();
+  const watching = await renderWatching();
+  const { act, queryClient, result } = watching;
   const card = await loggedIn(queryClient);
   identityStore.logOut();
 
   await act(() => result.current.mutateAsync({ id: card.id }).catch(() => {}));
 
-  await expectSentToLogIn({ router, queryClient, navigations, announced });
+  await expectSentToLogIn(watching);
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
 });
 
@@ -212,4 +223,85 @@ test("after the hook unmounts, a 401 does nothing", async () => {
   expect(queryClient.getQueryState(lcardKeys.lists())?.status).toBe("error");
   expectStayed(watching);
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});
+
+// Another tab's announcement.
+
+// Resolves once the tab has received the next change another tab
+// announces. The hook subscribed first, and one message reaches every
+// listener on the tab's channel in turn, so by then the hook has followed
+// it.
+function received(): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = onSessionChange(() => {
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+test("another tab's logout, with a user cached, resets the cache and leads to the login page", async () => {
+  const { queryClient, router, announced } = await renderWatching();
+  await loggedIn(queryClient);
+  identityStore.logOut();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await expect.poll(() => router.state.location.pathname).toBe("/account/login");
+  expect(router.state.location.search).toEqual({ redirect: START, reason: "session-ended" });
+  expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
+  expect(announced()).toEqual([]);
+});
+
+// The tab has no user's pages to leave, and may be on the login page.
+test("another tab's logout, with no user cached, does nothing", async () => {
+  const { queryClient, router, announced } = await renderWatching();
+  queryClient.setQueryData(lcardKeys.lists(), []);
+  const done = received();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await done;
+  expect(router.state.location.href).toBe(START);
+  expect(queryClient.getQueryData(lcardKeys.lists())).toEqual([]);
+  expect(announced()).toEqual([]);
+});
+
+test("another tab's login resets the cache, and the route checks run again", async () => {
+  const check = vi.fn<RouteCheck>();
+  const { queryClient, router, announced } = await renderWatching(START, check);
+  await loggedIn(queryClient);
+  expect(check).toHaveBeenCalledTimes(1);
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => check).toHaveBeenCalledTimes(2);
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
+  expect(router.state.location.href).toBe(START);
+  expect(announced()).toEqual([]);
+});
+
+// The login route's check, as src/routes/account/login.tsx has it: a user
+// who is logged in goes on to where the redirect leads.
+const loginRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
+  if (location.pathname === "/account/login" && (await currentUserOrNone(queryClient))) {
+    throw redirect({
+      href: redirectOrHome(new URLSearchParams(location.searchStr).get("redirect")),
+    });
+  }
+};
+
+test("another tab's login sends the login page on to its redirect", async () => {
+  const { router, announced } = await renderWatching(
+    "/account/login?redirect=%2Flibrary%2Fcards",
+    loginRouteCheck,
+  );
+  expect(router.state.location.pathname).toBe("/account/login");
+  logInSampleUser();
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => router.state.location.href).toBe("/library/cards");
+  expect(announced()).toEqual([]);
 });

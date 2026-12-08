@@ -876,13 +876,13 @@ session's absolute end.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces as the next request's
   `401 unauthenticated`. One hook reacts to it:
-  - **What counts**: `useWatchForSessionEnd`
-    (`src/app/use-watch-for-session-end.ts`), which the root layout runs,
-    as the one component inside both the router and the query client
-    that stays mounted for the whole app. In an effect, it subscribes to
-    the query cache's and the mutation cache's events, rather than
-    setting `onError` on them, so the query client stays as
-    `createQueryClient` builds it, and unsubscribes on cleanup. A failed
+  - **What counts**: `useWatchSession` (`src/app/use-watch-session.ts`),
+    which the root layout runs, as the one component inside both the
+    router and the query client that stays mounted for the whole app. In
+    one effect, it subscribes to the query cache's and the mutation
+    cache's events, rather than setting `onError` on them, so the query
+    client stays as `createQueryClient` builds it, and to the other tabs'
+    announcements (below), and unsubscribes from all three on cleanup. A failed
     query or mutation counts when its error is that 401
     (`isUnauthenticated`; login's `invalid_credentials` is the form's
     own), it isn't the current user query's own failure, and the current
@@ -931,28 +931,28 @@ session's absolute end.
   - **Who announces**: `useLogIn` and `useRegister` announce `logged-in`
     in their `onSuccess`, after the reset, a renewal from the
     session-ending alert included; `useLogOut` announces `logged-out`, and
-    so does the session-end watcher, after its reset, so every tab leaves
-    together when a session times out.
-  - **Who follows**: `useFollowSessionChanges`
-    (`src/app/use-follow-session-changes.ts`), which the root layout runs
-    next to the watcher, and which subscribes in an effect. On
-    `logged-out`, a tab that shows a user does what the watcher does,
-    through the same function, `sendToLoginAfterSessionEnd`
-    (`src/app/send-to-login-after-session-end.ts`): it resets the cache and
-    goes to the login page with `redirect` and `reason=session-ended`,
-    replacing the page in the history. The session did end, so the notice
-    is true. A tab with no user ignores it. On `logged-in`, the tab resets
+    so does `useWatchSession` on a 401, after its reset, so every tab
+    leaves together when a session times out.
+  - **Who follows**: `useWatchSession` too, which hears the other tabs'
+    announcements in the same effect as the 401s. On `logged-out`, a tab
+    that shows a user does what it does on a 401, with the same local
+    function: it resets the cache and goes to the login page with
+    `redirect` and `reason=session-ended`, replacing the page in the
+    history. The session did end, so the notice is true. A tab with no
+    user ignores it. On `logged-in`, the tab resets
     the cache the same way, then calls `router.invalidate()`, so the route
     checks and loaders run again with the new session: the login page goes
     on to its `redirect`, a page loads again for the new user, who may be
     another account, and the session-ending alert reads the new session.
   - **Followers never announce**: they call `replaceCurrentSession` and the
-    router directly, not the mutation hooks or the watcher's handler, which
-    announce. Otherwise each follower would announce back, and the tabs
-    would follow each other's echoes.
+    router directly, not the mutation hooks, which announce, and only a
+    401, the tab's own finding, announces `logged-out`. Otherwise each
+    follower would announce back, and the tabs would follow each other's
+    echoes.
   - **Best effort**: without `BroadcastChannel`, announcing and listening
     do nothing, and a tab learns of the change as before: another tab's
-    logout reaches it as its next request's 401, which the watcher handles.
+    logout reaches it as its next request's 401, which `useWatchSession`
+    handles.
 - **The session-ending alert** warns before the session's absolute end, which no
   use of the session moves ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
