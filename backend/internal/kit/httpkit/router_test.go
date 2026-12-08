@@ -71,8 +71,9 @@ func TestAPI(t *testing.T) {
 	}
 }
 
-// ReportUnmatched serves matched requests through the mux and reports the
-// rest, keeping the mux's redirects to cleaned paths.
+// ReportUnmatched serves matched requests through the mux and reports its 404
+// and 405. The mux's redirects to cleaned paths and its 400 for "*" pass
+// through, even where the cleaned path matches no pattern for the method.
 func TestReportUnmatched(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
@@ -92,6 +93,9 @@ func TestReportUnmatched(t *testing.T) {
 	}{
 		{http.MethodGet, "/items", 204, "GET /items", "", nil},
 		{http.MethodGet, "/x/../items", 307, "GET /items", "", nil},
+		{http.MethodPut, "/x/../items", 307, "", "", nil},
+		{http.MethodGet, "/nope//", 307, "", "", nil},
+		{http.MethodOptions, "*", 400, "", "", nil},
 		{http.MethodPut, "/items", 405, "", "GET, HEAD, POST", ErrMethodNotAllowed},
 		{http.MethodGet, "/nope", 404, "", "", ErrNotFound},
 	} {

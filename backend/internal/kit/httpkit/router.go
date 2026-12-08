@@ -78,21 +78,25 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // ReportUnmatched returns a handler that dispatches requests through mux, which
 // sets the matched pattern and path values. When no pattern matches, it runs
-// the mux's own 404 or 405 handler against a probe to read the status and
-// Allow header, then reports ErrNotFound, or ErrMethodNotAllowed with that
-// Allow header, to onError instead of writing the mux's text body.
+// the handler the mux picked against a probe to read the status and Allow
+// header. A 404 or 405 is reported to onError as ErrNotFound, or as
+// ErrMethodNotAllowed with that Allow header, instead of the mux's text body.
+// Anything else, such as the mux's redirect to a cleaned path, which has no
+// pattern when the cleaned path doesn't match either, is served by the mux.
 func ReportUnmatched(mux *http.ServeMux, onError ErrorHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h, pattern := mux.Handler(r); pattern == "" {
 			p := &probe{header: http.Header{}}
 			h.ServeHTTP(p, r)
-			if p.status == http.StatusMethodNotAllowed {
+			switch p.status {
+			case http.StatusMethodNotAllowed:
 				w.Header().Set("Allow", p.header.Get("Allow"))
 				onError(w, r, ErrMethodNotAllowed)
 				return
+			case http.StatusNotFound:
+				onError(w, r, ErrNotFound)
+				return
 			}
-			onError(w, r, ErrNotFound)
-			return
 		}
 		mux.ServeHTTP(w, r)
 	})
