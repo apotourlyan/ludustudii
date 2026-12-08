@@ -38,9 +38,10 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // reset without asking again: it can only be a 401, and its observer, the
 // session-ending alert, goes with the user.
 //
-// The hook that watches for a session that ends while the app is open
-// (useWatchForSessionEnd, in src/app/use-watch-for-session-end.ts) uses
-// it too, with nothing, as a logout does (ADR 0054).
+// The app uses it too, with nothing, as a logout does (ADR 0054), when a
+// session ends while it is open (sendToLoginAfterSessionEnd, in
+// src/app/send-to-login-after-session-end.ts), and when another tab logs
+// in (useFollowSessionChanges, in src/app/use-follow-session-changes.ts).
 export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
   const userKey = identityQueries.currentUser().queryKey;
   const sessionKey = identityQueries.currentSession().queryKey;

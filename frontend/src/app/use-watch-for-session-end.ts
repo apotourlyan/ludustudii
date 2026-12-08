@@ -4,7 +4,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { announceSessionChange, identityQueries, replaceCurrentSession } from "@/api/identity";
+import { announceSessionChange, identityQueries } from "@/api/identity";
+
+import { sendToLoginAfterSessionEnd } from "./send-to-login-after-session-end";
 
 // Watches for a session that ends while the app is open (ADR 0054): at its
 // idle or absolute timeout, or on a logout in another tab. The app learns
@@ -47,22 +49,11 @@ export function useWatchForSessionEnd(): void {
       ) {
         return;
       }
-      // The reset comes first, so the login route's beforeLoad finds
-      // nobody logged in and doesn't send the user back.
-      replaceCurrentSession(queryClient, undefined);
-      // The login page, with where the user was as its redirect, so
-      // logging in returns there. The router's latestLocation is where a
-      // navigation under way is going, such as the page whose loader found
-      // the session ended, and otherwise where the user is. The page where
-      // the session ended is replaced in the history: Back from the login
-      // page would only lead to it, and from there back to the login page.
-      void router.navigate({
-        to: "/account/login",
-        search: { redirect: router.latestLocation.href, reason: "session-ended" },
-        replace: true,
-      });
+      sendToLoginAfterSessionEnd(queryClient, router);
       // The session ended for every tab, since they share it: the others
       // are told, so they leave the user's pages together with this one.
+      // The tabs that follow don't tell anyone again
+      // (use-follow-session-changes.ts).
       announceSessionChange("logged-out");
     }
 

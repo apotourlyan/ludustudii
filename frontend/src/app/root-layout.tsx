@@ -7,6 +7,7 @@ import { identityQueries, type User } from "@/api/identity";
 import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
+import { useFollowSessionChanges } from "./use-follow-session-changes";
 import { useLoggedOut } from "./use-logged-out";
 import { useWatchForSessionEnd } from "./use-watch-for-session-end";
 
@@ -84,9 +85,11 @@ function NavigationWaysIn() {
 // While a user is logged in, the alert that their session ends soon shows
 // between the navigation and the page, in its last 24 hours. The layout
 // also watches for a session that ends while the app is open, and leads
-// to the login page when one does (ADR 0054).
+// to the login page when one does, and follows the logins and logouts of
+// the app's other tabs (ADR 0054).
 export function RootLayout() {
   useWatchForSessionEnd();
+  useFollowSessionChanges();
   const { data: user } = useQuery(identityQueries.currentUser());
   const loggedOut = useLoggedOut();
 
