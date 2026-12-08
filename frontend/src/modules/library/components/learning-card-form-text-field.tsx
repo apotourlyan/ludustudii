@@ -2,9 +2,9 @@ import type { ComponentProps, FocusEvent } from "react";
 
 import { Textarea } from "@/shared/ui/textarea";
 
-import { useLearningCardFieldContext } from "./learning-card-form-context";
+import { useLearningCardFormFieldContext } from "./learning-card-form-context";
 
-type LearningCardTextFieldProps = Pick<
+type LearningCardFormTextFieldProps = Pick<
   ComponentProps<"textarea">,
   "className" | "placeholder" | "maxLength" | "aria-invalid" | "onFocus" | "onBlur"
 >;
@@ -14,8 +14,8 @@ type LearningCardTextFieldProps = Pick<
 // field's name, so its label points at it and the form can focus it,
 // holding the field's value. Leaving it marks the field blurred, then calls
 // onBlur.
-export function LearningCardTextField({ onBlur, ...props }: LearningCardTextFieldProps) {
-  const field = useLearningCardFieldContext();
+export function LearningCardFormTextField({ onBlur, ...props }: LearningCardFormTextFieldProps) {
+  const field = useLearningCardFormFieldContext();
 
   function handleBlur(event: FocusEvent<HTMLTextAreaElement>) {
     field.handleBlur();

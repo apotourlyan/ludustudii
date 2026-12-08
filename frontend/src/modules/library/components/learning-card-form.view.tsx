@@ -64,7 +64,7 @@ export function LearningCardFormView({
           title,
           <form.AppField name="title" validators={title.validators}>
             {(field) => (
-              <field.LearningCardTextField
+              <field.LearningCardFormTextField
                 className="min-h-5"
                 placeholder="Enter title..."
                 maxLength={title.maxLength}
@@ -81,7 +81,7 @@ export function LearningCardFormView({
             {(field) => (
               // Fills its row, so it ends where the preview's description
               // does when the preview is the taller of the two.
-              <field.LearningCardTextField
+              <field.LearningCardFormTextField
                 className="h-full min-h-50"
                 placeholder="Enter description..."
                 maxLength={description.maxLength}

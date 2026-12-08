@@ -5,22 +5,25 @@ import {
 } from "@tanstack/react-form";
 
 import type { LearningCardField } from "../model/learning-card-fields";
-import { learningCardFieldContext, learningCardFormContext } from "./learning-card-form-context";
-import { LearningCardTextField } from "./learning-card-text-field";
+import {
+  learningCardFormFieldContext,
+  learningCardFormContext,
+} from "./learning-card-form-context";
+import { LearningCardFormTextField } from "./learning-card-form-text-field";
 
 // The card form's setup (TanStack Form's composition API, ADR 0042), built
 // on the contexts in learning-card-form-context.ts:
 // useLearningCardFormInstance creates the card form, whose fields render
-// the form's field components
-// (`<form.AppField name="title">{(field) => <field.LearningCardTextField />}`).
+// the form's field components (`<form.AppField name="title">{(field) =>
+// <field.LearningCardFormTextField />}`).
 //
 // The contexts are in a file of their own because this one imports the
 // field components, which read their field through the contexts: with the
 // contexts here, the two files would import each other.
 export const { useAppForm: useLearningCardFormInstance } = createFormHook({
-  fieldContext: learningCardFieldContext,
+  fieldContext: learningCardFormFieldContext,
   formContext: learningCardFormContext,
-  fieldComponents: { LearningCardTextField },
+  fieldComponents: { LearningCardFormTextField },
   formComponents: {},
 });
 
