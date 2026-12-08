@@ -634,7 +634,7 @@ frontend/
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
 │   └── styles/             # Tailwind theme and the ejected shadcn CSS
 ├── tests/                  # Playwright's browser tests: integration/, e2e/ and shared support/
-└── tools/                  # the API type generator, with its own pinned TypeScript 5
+└── tools/                  # the API type generator with its own pinned TypeScript 5, the line width check and the CI test summary script
 ```
 
 - **`src/app/`** is the only code that may combine several modules, such as
