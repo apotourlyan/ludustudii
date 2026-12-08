@@ -173,11 +173,17 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   identity service's authentication, built with `httpkit.Before` from
   `authenticate.Handler`, and `Protected` holds
   `httpkit.Before(authn.Require, onError)` (see Accounts).
-- **Unknown API paths and methods** are decided by the API mux. `httpkit.API`
-  runs the mux's own 404 or 405 handler against a probe and reports
-  `not_found`, or `method_not_allowed` with the mux's `Allow` header (methods
-  sorted alphabetically, across every pattern that matches the path). An `/api`
-  path never reaches the SPA.
+- **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
+  has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
+  `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
+  and reports `not_found`, or `method_not_allowed` with the mux's `Allow`
+  header (methods sorted alphabetically, across every pattern that matches the
+  path). An `/api` path never reaches the SPA.
+- **Requests no surface claims** are reported the same way by the shared
+  router, which serves the root mux with `httpkit.ServeMux`, so a composition
+  without the SPA, such as the API alone in the service API tests, still
+  answers them with `not_found` or `method_not_allowed`. With the SPA mounted,
+  its catch-all claims them first.
 - **Probes** reserve `/livez` and `/readyz` outside the API and the SPA. GET
   also serves HEAD; other methods receive JSON `405 method_not_allowed` with
   `Allow: GET, HEAD`.

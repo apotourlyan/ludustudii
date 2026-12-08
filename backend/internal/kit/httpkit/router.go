@@ -69,23 +69,39 @@ func (a *API) HandlePublicFunc(pattern string, h HandlerFunc) {
 	a.mux.Handle(pattern, a.public(Adapt(h, a.onError)))
 }
 
-// ServeHTTP dispatches the request through the mux, which sets the matched
-// pattern and path values. When no pattern matches, it runs the mux's own
-// 404 or 405 handler against a probe to read the status and Allow header,
-// then reports the matching error instead of the mux's text body.
+// ServeHTTP serves the request through the API's mux with ServeMux, so the
+// mux's 404 and 405 go to the API's ErrorHandler.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h, pattern := a.mux.Handler(r); pattern == "" {
-		p := &probe{header: http.Header{}}
-		h.ServeHTTP(p, r)
-		if p.status == http.StatusMethodNotAllowed {
-			w.Header().Set("Allow", p.header.Get("Allow"))
-			a.onError(w, r, ErrMethodNotAllowed)
-			return
+	ServeMux(a.mux, a.onError).ServeHTTP(w, r)
+}
+
+// ServeMux returns a handler that serves requests through mux, like mux itself,
+// except that the mux's own 404 and 405 go to onError as ErrNotFound, or as
+// ErrMethodNotAllowed with the mux's Allow header, instead of its plain-text
+// bodies. http.ServeMux has no hook for those answers, so the handler asks the
+// mux first (mux.Handler). When no pattern matches, it runs the handler the
+// mux picked against a probe to read the status and Allow header. Anything
+// other than a 404 or 405, such as the mux's redirect to a cleaned path, which
+// has no pattern when the cleaned path doesn't match either, is served by the
+// mux. Matched requests go through mux.ServeHTTP, which sets the pattern and
+// path values on the request.
+func ServeMux(mux *http.ServeMux, onError ErrorHandler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h, pattern := mux.Handler(r); pattern == "" {
+			p := &probe{header: http.Header{}}
+			h.ServeHTTP(p, r)
+			switch p.status {
+			case http.StatusMethodNotAllowed:
+				w.Header().Set("Allow", p.header.Get("Allow"))
+				onError(w, r, ErrMethodNotAllowed)
+				return
+			case http.StatusNotFound:
+				onError(w, r, ErrNotFound)
+				return
+			}
 		}
-		a.onError(w, r, ErrNotFound)
-		return
-	}
-	a.mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // probe records the status and headers a handler writes and discards its body.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
@@ -78,6 +79,43 @@ func TestHandler_MethodNotAllowed(t *testing.T) {
 		{"OPTIONS", "/api/library/cards", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD, POST", ""},
 		{"PATCH", "/api/library/cards/id", 405, "{\"code\":\"method_not_allowed\"}\n", "DELETE, GET, HEAD, PUT", ""},
 	})
+}
+
+// Without the client app's catch-all, the router reports the requests no
+// surface claims in the shared error shape.
+func TestHandler_UnmatchedWithoutClientApp(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	onError := router.ErrorHandler(log)
+	docs := &apidocs.Docs{Page: staticfile.File{ContentType: "text/html", Bytes: []byte("reference")}}
+	apiOnly := router.New(log, onError, api.New(identitytest.New(t, nil), lcards.New(nil), onError))
+	docsOnly := router.New(log, onError, apidocs.NewHandler(docs))
+	for _, tc := range []struct {
+		name         string
+		handler      http.Handler
+		method, path string
+		status       int
+		body, allow  string
+	}{
+		{"API only", apiOnly, "GET", "/anything", 404, "{\"code\":\"not_found\"}\n", ""},
+		{"API only", apiOnly, "GET", "/livez", 404, "{\"code\":\"not_found\"}\n", ""},
+		{"reference only", docsOnly, "POST", "/docs", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"},
+		{"reference only", docsOnly, "POST", "/docs/", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"},
+		{"reference only", docsOnly, "POST", "/docs/openapi.json", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"},
+		{"reference only", docsOnly, "POST", "/docs/scalar.js", 405, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"},
+	} {
+		t.Run(tc.name+" "+tc.method+" "+tc.path, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
+			if rec.Code != tc.status || rec.Body.String() != tc.body {
+				t.Fatalf("response: %d %q, want %d %q", rec.Code, rec.Body.String(), tc.status, tc.body)
+			}
+			if got := rec.Header().Get("Allow"); got != tc.allow {
+				t.Errorf("Allow: %q, want %q", got, tc.allow)
+			}
+		})
+	}
 }
 
 type handlerResponseCase struct {

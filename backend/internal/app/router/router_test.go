@@ -58,7 +58,7 @@ func TestNew_MountsSurfaces(t *testing.T) {
 		{"/a", "INFO", "GET /a", http.StatusOK},
 		{"/b", "INFO", "GET /b", http.StatusOK},
 		{"/quiet", "DEBUG", "GET /quiet", http.StatusOK},
-		// No surface claims the path, so the root mux answers.
+		// No surface claims the path, so the router reports not_found.
 		{"/none", "WARN", "", http.StatusNotFound},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -86,6 +86,38 @@ func TestNew_MountsSurfaces(t *testing.T) {
 			records := requestRecords(t, logs.String())
 			if len(records) != 1 || records[0]["level"] != tc.level || records[0]["route"] != tc.route {
 				t.Fatalf("request records: %v, want one at %s for route %q", records, tc.level, tc.route)
+			}
+		})
+	}
+}
+
+// A request no surface claims gets the shared error shape, with the mux's
+// Allow header when patterns on its path take other methods.
+func TestNew_UnmatchedRequests(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	handler := New(log, ErrorHandler(log), testSurface{paths: []string{"/a"}})
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		body, allow  string
+	}{
+		{http.MethodGet, "/none", http.StatusNotFound, "{\"code\":\"not_found\"}\n", ""},
+		{http.MethodHead, "/none", http.StatusNotFound, "", ""},
+		{http.MethodPost, "/a", http.StatusMethodNotAllowed, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
+			if rec.Code != tc.status || rec.Body.String() != tc.body {
+				t.Fatalf("response: %d %q, want %d %q", rec.Code, rec.Body.String(), tc.status, tc.body)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type: %q, want application/json", got)
+			}
+			if got := rec.Header().Get("Allow"); got != tc.allow {
+				t.Errorf("Allow: %q, want %q", got, tc.allow)
 			}
 		})
 	}
