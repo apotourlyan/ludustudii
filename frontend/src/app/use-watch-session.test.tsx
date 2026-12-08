@@ -1,0 +1,322 @@
+// What the hook that watches the session does, against the fake backend
+// (ADR 0043), for each of its two sources (ADR 0054):
+// - a 401 unauthenticated from any request but the current user's own,
+//   while a user is cached, resets the cache and navigates once to the
+//   login page, with where the user was as its redirect, and tells the
+//   app's other tabs once; anything else does nothing.
+// - another tab's logout leads a tab that shows a user to the login page,
+//   and another tab's login has the router check the new session; the tab
+//   never announces either back. A second channel stands in for the other
+//   tab (src/test/session-channel.ts). Each test's fake is the session
+//   both tabs share, as the server is: the test changes it as the other
+//   tab's login or logout does, then announces it.
+
+import type { QueryClient } from "@tanstack/react-query";
+import { type AnyRouter, redirect } from "@tanstack/react-router";
+import { http, HttpResponse } from "msw";
+import { expect, test, vi } from "vitest";
+
+import { identityQueries, onSessionChange } from "@/api/identity";
+import { logInSampleUser } from "@/api/identity/fake/factories";
+import { identityStore } from "@/api/identity/fake/store";
+import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
+import { makeCard } from "@/api/lcards/fake/factories";
+import { cardStore } from "@/api/lcards/fake/store";
+import { redirectOrHome } from "@/shared/lib/safe-redirect";
+import { fakeBackend } from "@/test/fake-backend";
+import { renderHookWithProviders, type RouteCheck } from "@/test/render";
+import { anotherTab, watchAnnouncements } from "@/test/session-channel";
+
+import { currentUserOrNone } from "./current-user";
+import { useWatchSession } from "./use-watch-session";
+
+const currentUserKey = identityQueries.currentUser().queryKey;
+
+// Where the user is when the session changes, search params included.
+const START = "/library/cards?view=grid";
+
+// Renders the hook in a router at `url`, after the route check, if any,
+// and counts the router's navigations and the tab's announcements from
+// then on. Its result is a card's delete mutation, for a test of a
+// mutation's 401.
+async function renderWatching(url = START, beforeLoad?: RouteCheck) {
+  const rendered = await renderHookWithProviders(
+    () => {
+      useWatchSession();
+      return useDeleteLearningCard();
+    },
+    { url, beforeLoad },
+  );
+  return {
+    ...rendered,
+    navigations: countNavigations(rendered.router),
+    announced: watchAnnouncements(),
+  };
+}
+
+// The number of times the router's history has changed since the call.
+function countNavigations(router: AnyRouter): () => number {
+  let count = 0;
+  router.history.subscribe(() => {
+    count += 1;
+  });
+  return () => count;
+}
+
+// Logs the sample user in, with a card of theirs, and caches the user and
+// the list of cards, as the app has them on the overview.
+async function loggedIn(queryClient: QueryClient) {
+  const card = makeCard();
+  cardStore.seed(logInSampleUser(), [card]);
+  await queryClient.query(identityQueries.currentUser());
+  await queryClient.query(lcardQueries.list());
+  return card;
+}
+
+// Fetches the list of cards, even when the cache has it fresh, and
+// ignores its failure, without retrying, so it fails at once.
+function fetchFailing(queryClient: QueryClient) {
+  return queryClient.query({ ...lcardQueries.list(), staleTime: 0, retry: false }).catch(() => {});
+}
+
+// The router went, once, to the login page that says the session ended,
+// with START as its redirect, the cache holds nothing of the user's, and
+// the other tabs were told, once.
+async function expectSentToLogIn({
+  router,
+  queryClient,
+  navigations,
+  announced,
+}: {
+  router: AnyRouter;
+  queryClient: QueryClient;
+  navigations: () => number;
+  announced: () => unknown[];
+}) {
+  await expect.poll(() => router.state.location.pathname).toBe("/account/login");
+  expect(router.state.location.search).toEqual({ redirect: START, reason: "session-ended" });
+  expect(navigations()).toBe(1);
+  expect(announced()).toEqual([{ kind: "logged-out" }]);
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
+  expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
+}
+
+// The router stayed where it was, and the other tabs weren't told.
+function expectStayed({
+  router,
+  navigations,
+  announced,
+}: {
+  router: AnyRouter;
+  navigations: () => number;
+  announced: () => unknown[];
+}) {
+  expect(navigations()).toBe(0);
+  expect(router.state.location.href).toBe(START);
+  expect(announced()).toEqual([]);
+}
+
+// A 401 from a request.
+
+test("a card query that fails with 401 resets the cache and leads to the login page", async () => {
+  const watching = await renderWatching();
+  const { queryClient } = watching;
+  const card = await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await queryClient.query(lcardQueries.detail(card.id)).catch(() => {});
+
+  await expectSentToLogIn(watching);
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBeUndefined();
+});
+
+test("a mutation that fails with 401 resets the cache and leads to the login page", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient, result } = watching;
+  const card = await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await act(() => result.current.mutateAsync({ id: card.id }).catch(() => {}));
+
+  await expectSentToLogIn(watching);
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+});
+
+test("two queries that fail with 401 together navigate once", async () => {
+  const watching = await renderWatching();
+  const { queryClient } = watching;
+  const card = await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await Promise.all([
+    queryClient.query(lcardQueries.detail(card.id)).catch(() => {}),
+    queryClient.refetchQueries({ queryKey: lcardKeys.lists() }),
+  ]);
+
+  await expectSentToLogIn(watching);
+});
+
+// It means nobody is logged in, which the routes and the navigation
+// handle. A refetch that fails keeps the user it had, so only the query's
+// identity tells it apart.
+test("the current user query's own 401 does nothing", async () => {
+  const watching = await renderWatching();
+  const { queryClient } = watching;
+  await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await queryClient.refetchQueries({ queryKey: currentUserKey, exact: true });
+
+  expect(queryClient.getQueryState(currentUserKey)?.status).toBe("error");
+  expectStayed(watching);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeDefined();
+});
+
+// Only a session that existed can end.
+test("a 401 with no user cached does nothing", async () => {
+  const watching = await renderWatching();
+  const { queryClient } = watching;
+
+  await fetchFailing(queryClient);
+
+  expect(queryClient.getQueryState(lcardKeys.lists())?.status).toBe("error");
+  expectStayed(watching);
+});
+
+test.each([
+  {
+    why: "invalid_credentials, a 401 with another code",
+    response: () => HttpResponse.json({ code: "invalid_credentials" }, { status: 401 }),
+  },
+  {
+    why: "a 404",
+    response: () => HttpResponse.json({ code: "not_found" }, { status: 404 }),
+  },
+  {
+    why: "a 500",
+    response: () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 }),
+  },
+  { why: "a network failure", response: () => HttpResponse.error() },
+])("$why does nothing", async ({ response }) => {
+  const watching = await renderWatching();
+  const { queryClient } = watching;
+  await loggedIn(queryClient);
+  fakeBackend.use(http.get("/api/library/cards", response));
+
+  await fetchFailing(queryClient);
+
+  expect(queryClient.getQueryState(lcardKeys.lists())?.status).toBe("error");
+  expectStayed(watching);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});
+
+test("after the hook unmounts, a 401 does nothing", async () => {
+  const watching = await renderWatching();
+  const { queryClient, unmount } = watching;
+  await loggedIn(queryClient);
+  await unmount();
+  identityStore.logOut();
+
+  await fetchFailing(queryClient);
+
+  expect(queryClient.getQueryState(lcardKeys.lists())?.status).toBe("error");
+  expectStayed(watching);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});
+
+// Another tab's announcement.
+
+// Resolves once the tab has received the next change another tab
+// announces. The hook subscribed first, and one message reaches every
+// listener on the tab's channel in turn, so by then the hook has followed
+// it.
+function received(): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = onSessionChange(() => {
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+test("another tab's logout, with a user cached, resets the cache and leads to the login page", async () => {
+  const { queryClient, router, announced } = await renderWatching();
+  await loggedIn(queryClient);
+  identityStore.logOut();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await expect.poll(() => router.state.location.pathname).toBe("/account/login");
+  expect(router.state.location.search).toEqual({ redirect: START, reason: "session-ended" });
+  expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
+  expect(announced()).toEqual([]);
+});
+
+// The tab has no user's pages to leave, and may be on the login page.
+test("another tab's logout, with no user cached, does nothing", async () => {
+  const { queryClient, router, announced } = await renderWatching();
+  queryClient.setQueryData(lcardKeys.lists(), []);
+  const done = received();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await done;
+  expect(router.state.location.href).toBe(START);
+  expect(queryClient.getQueryData(lcardKeys.lists())).toEqual([]);
+  expect(announced()).toEqual([]);
+});
+
+test("another tab's login resets the cache, and the route checks run again", async () => {
+  const check = vi.fn<RouteCheck>();
+  const { queryClient, router, announced } = await renderWatching(START, check);
+  await loggedIn(queryClient);
+  expect(check).toHaveBeenCalledTimes(1);
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => check).toHaveBeenCalledTimes(2);
+  expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
+  expect(router.state.location.href).toBe(START);
+  expect(announced()).toEqual([]);
+});
+
+// The login route's check, as src/routes/account/login.tsx has it: a user
+// who is logged in goes on to where the redirect leads.
+const loginRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
+  if (location.pathname === "/account/login" && (await currentUserOrNone(queryClient))) {
+    throw redirect({
+      href: redirectOrHome(new URLSearchParams(location.searchStr).get("redirect")),
+    });
+  }
+};
+
+test("another tab's login sends the login page on to its redirect", async () => {
+  const { router, announced } = await renderWatching(
+    "/account/login?redirect=%2Flibrary%2Fcards",
+    loginRouteCheck,
+  );
+  expect(router.state.location.pathname).toBe("/account/login");
+  logInSampleUser();
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => router.state.location.href).toBe("/library/cards");
+  expect(announced()).toEqual([]);
+});
+
+test("after the hook unmounts, another tab's logout does nothing", async () => {
+  const watching = await renderWatching();
+  const { queryClient, unmount } = watching;
+  await loggedIn(queryClient);
+  await unmount();
+  identityStore.logOut();
+  const done = received();
+
+  anotherTab().post({ kind: "logged-out" });
+
+  await done;
+  expectStayed(watching);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});

@@ -8,7 +8,9 @@ import {
   createMemoryHistory,
   type AnyRouter,
   createRootRoute,
+  createRootRouteWithContext,
   createRouter,
+  type ParsedLocation,
   RouterProvider,
 } from "@tanstack/react-router";
 import { createContext, Suspense, type ReactNode } from "react";
@@ -60,6 +62,21 @@ export async function renderWithProviders(
   return Object.assign(screen, { queryClient });
 }
 
+// A route check, as a route's beforeLoad has, with the router's context,
+// which holds the query client, as the app's does.
+export type RouteCheck = (options: {
+  context: { queryClient: QueryClient };
+  location: ParsedLocation;
+}) => void | Promise<void>;
+
+export interface RenderHookWithProvidersOptions extends RenderWithProvidersOptions {
+  // With `url`, the check the router runs before each load of the hook's
+  // page, which is the router's only route: on the first load, on every
+  // navigation, and when the router is invalidated. It can throw a
+  // redirect, as an app route's check does.
+  beforeLoad?: RouteCheck;
+}
+
 // Renders the hook with a new query client, for a hook that reads queries
 // or calls mutations, and in a router when `url` is given, for a hook that
 // reads the router or navigates. A hook that suspends, reading a query,
@@ -71,14 +88,14 @@ export async function renderHookWithProviders<Result>(
 ): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient }>;
 export async function renderHookWithProviders<Result>(
   hook: () => Result,
-  options: Required<RenderWithProvidersOptions>,
+  options: RenderHookWithProvidersOptions & { url: string },
 ): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient; router: AnyRouter }>;
 export async function renderHookWithProviders<Result>(
   hook: () => Result,
-  { url }: RenderWithProvidersOptions = {},
+  { url, beforeLoad }: RenderHookWithProvidersOptions = {},
 ): Promise<RenderHookResult<Result, undefined> & { queryClient: QueryClient; router?: AnyRouter }> {
   const queryClient = createTestQueryClient();
-  const router = url === undefined ? undefined : await hookRouter(url);
+  const router = url === undefined ? undefined : await hookRouter(url, queryClient, beforeLoad);
   const rendered = await renderHook(hook, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>
@@ -99,14 +116,21 @@ export async function renderHookWithProviders<Result>(
 // so the router is made once and each render of the hook reaches it.
 const HookSlot = createContext<ReactNode>(null);
 
-// A router at `url`, loaded, whose only page renders the hook.
-async function hookRouter(url: string): Promise<AnyRouter> {
+// A router at `url`, loaded, whose only page renders the hook, after
+// `beforeLoad`, if any. Its context holds the query client.
+async function hookRouter(
+  url: string,
+  queryClient: QueryClient,
+  beforeLoad?: RouteCheck,
+): Promise<AnyRouter> {
   const router = createRouter({
-    routeTree: createRootRoute({
+    routeTree: createRootRouteWithContext<{ queryClient: QueryClient }>()({
+      beforeLoad,
       component: () => (
         <HookSlot.Consumer>{(hook) => <Suspense>{hook}</Suspense>}</HookSlot.Consumer>
       ),
     }),
+    context: { queryClient },
     history: createMemoryHistory({ initialEntries: [url] }),
   });
   await router.load();

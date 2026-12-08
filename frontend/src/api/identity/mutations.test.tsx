@@ -1,7 +1,8 @@
 // What registering, logging in and logging out do to the query cache, against
 // the fake backend (ADR 0043): the session changes, and the user may, so
 // nothing cached for the last one stays, and the current user and session are
-// the new ones at once, or nobody, which the server confirms (ADR 0054).
+// the new ones at once, or nobody, which the server confirms (ADR 0054). Each
+// tells the app's other tabs once it succeeds (session-channel.ts).
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -9,6 +10,7 @@ import { expect, test } from "vitest";
 
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
+import { watchAnnouncements } from "@/test/session-channel";
 
 import { requestIdHeader } from "../fake/http";
 import { ApiError, isUnauthenticated } from "../http";
@@ -87,8 +89,19 @@ test("a login that renews the session shows its new end to an observer of the se
   expect(renewed.user).toEqual(old.user);
 });
 
-test("a failed login leaves the cache alone", async () => {
+test("a login announces it to the other tabs, once", async () => {
   identityStore.seed([sampleUser()]);
+  const announced = watchAnnouncements();
+  const { act, result } = await renderHookWithProviders(() => useLogIn());
+
+  await act(() => result.current.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }));
+
+  expect(announced()).toEqual([{ kind: "logged-in" }]);
+});
+
+test("a failed login leaves the cache alone, and announces nothing", async () => {
+  identityStore.seed([sampleUser()]);
+  const announced = watchAnnouncements();
   const { act, queryClient, result } = await renderHookWithProviders(() => useLogIn());
   queryClient.setQueryData(lcardKeys.lists(), []);
 
@@ -100,6 +113,7 @@ test("a failed login leaves the cache alone", async () => {
 
   expect(queryClient.getQueryData(lcardKeys.lists())).toEqual([]);
   expect(queryClient.getQueryData(identityQueries.currentUser().queryKey)).toBeUndefined();
+  expect(announced()).toEqual([]);
 });
 
 // The navigation watches the current user while the login page is open,
@@ -164,8 +178,18 @@ test("a registration has an observer of the current session ask for the new one"
   expect(result.current.session.data?.user.email).toBe(NEW_EMAIL);
 });
 
-test("a failed registration leaves the cache alone", async () => {
+test("a registration announces a login to the other tabs, once", async () => {
+  const announced = watchAnnouncements();
+  const { act, result } = await renderHookWithProviders(() => useRegister());
+
+  await act(() => result.current.mutateAsync({ email: NEW_EMAIL, password: NEW_PASSWORD }));
+
+  expect(announced()).toEqual([{ kind: "logged-in" }]);
+});
+
+test("a failed registration leaves the cache alone, and announces nothing", async () => {
   identityStore.seed([sampleUser()]);
+  const announced = watchAnnouncements();
   const { act, queryClient, result } = await renderHookWithProviders(() => useRegister());
   queryClient.setQueryData(lcardKeys.lists(), []);
 
@@ -178,6 +202,7 @@ test("a failed registration leaves the cache alone", async () => {
   expect(result.current.error).toBeInstanceOf(ApiError);
   expect(queryClient.getQueryData(lcardKeys.lists())).toEqual([]);
   expect(queryClient.getQueryData(identityQueries.currentUser().queryKey)).toBeUndefined();
+  expect(announced()).toEqual([]);
 });
 
 // The navigation watches the current user while the register page is
@@ -267,8 +292,18 @@ test("a logout resets the current session, without asking for it again", async (
   expect(sessionRequests()).toBe(0);
 });
 
-test("a failed logout leaves the cache alone", async () => {
+test("a logout announces it to the other tabs, once", async () => {
+  const { act, result } = await renderLoggedIn();
+  const announced = watchAnnouncements();
+
+  await act(() => result.current.logOut.mutateAsync());
+
+  expect(announced()).toEqual([{ kind: "logged-out" }]);
+});
+
+test("a failed logout leaves the cache alone, and announces nothing", async () => {
   const { act, queryClient, result } = await renderLoggedIn();
+  const announced = watchAnnouncements();
   fakeBackend.use(
     http.delete("/api/sessions/current", () =>
       HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
@@ -285,4 +320,5 @@ test("a failed logout leaves the cache alone", async () => {
   });
   expect(queryClient.getMutationCache().getAll()).toHaveLength(2);
   expect(result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
+  expect(announced()).toEqual([]);
 });

@@ -1,10 +1,11 @@
 // The render helpers and the fake backend that the browser tests share:
 // queries reach the fake, links work in the router, a hook can navigate
-// in one, and nothing carries over from one test to the next. The tests
+// in one, whose check runs on every load, and nothing carries over from
+// one test to the next. The tests
 // run in this order.
 
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
+import { Link, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
@@ -89,6 +90,31 @@ test("a hook in a router reads the router and navigates in it", async () => {
 
   await expect.poll(() => result.current.pathname).toBe("/library/cards/new");
   expect(router.state.location.pathname).toBe("/library/cards/new");
+});
+
+test("a hook's router runs its check, with the query client, on every load", async () => {
+  const seen: { pathname: string; queryClient: QueryClient }[] = [];
+  const { act, queryClient, result, router } = await renderHookWithProviders(() => useNavigate(), {
+    url: "/library/cards/new",
+    beforeLoad: ({ context, location }) => {
+      seen.push({ pathname: location.pathname, queryClient: context.queryClient });
+      if (location.pathname === "/library") {
+        throw redirect({ to: "/library/cards" });
+      }
+    },
+  });
+
+  await act(() => result.current({ to: "/library" }));
+  await act(() => router.invalidate());
+
+  expect(router.state.location.pathname).toBe("/library/cards");
+  expect(seen.map(({ pathname }) => pathname)).toEqual([
+    "/library/cards/new",
+    "/library",
+    "/library/cards",
+    "/library/cards",
+  ]);
+  expect(seen.every((load) => load.queryClient === queryClient)).toBe(true);
 });
 
 test("a test changes what the fake answers", async () => {

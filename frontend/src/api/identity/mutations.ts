@@ -2,6 +2,7 @@ import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstac
 
 import { identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
+import { announceSessionChange } from "./session-channel";
 
 // What the cache learns of a new session: after a login, the session with
 // its user; after a registration, only the user; and after a logout or a
@@ -37,9 +38,10 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // reset without asking again: it can only be a 401, and its observer, the
 // session-ending alert, goes with the user.
 //
-// The hook that watches for a session that ends while the app is open
-// (useWatchForSessionEnd, in src/app/use-watch-for-session-end.ts) uses
-// it too, with nothing, as a logout does (ADR 0054).
+// The hook that watches the session (useWatchSession, in
+// src/app/use-watch-session.ts) uses it too, with nothing, as a logout does
+// (ADR 0054): when a session ends while the app is open, and when another
+// tab logs in.
 export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
   const userKey = identityQueries.currentUser().queryKey;
   const sessionKey = identityQueries.currentSession().queryKey;
@@ -65,36 +67,47 @@ export function replaceCurrentSession(queryClient: QueryClient, next: NewSession
 
 // Logs in, and makes the new session and its user the current ones. The
 // cache is reset in the mutation's own onSuccess, which runs even if the
-// component that started the login has unmounted.
+// component that started the login has unmounted. Then the other tabs are
+// told, so they follow the new session (session-channel.ts).
 export function useLogIn() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logIn,
-    onSuccess: (session) => replaceCurrentSession(queryClient, { session }),
+    onSuccess: (session) => {
+      replaceCurrentSession(queryClient, { session });
+      announceSessionChange("logged-in");
+    },
   });
 }
 
 // Registers, which logs the new user in, and makes the new user the
 // current one, as useLogIn does; the new session is asked for, since the
-// response is only the user.
+// response is only the user. The other tabs are told of the login.
 export function useRegister() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: register,
-    onSuccess: (user) => replaceCurrentSession(queryClient, { user }),
+    onSuccess: (user) => {
+      replaceCurrentSession(queryClient, { user });
+      announceSessionChange("logged-in");
+    },
   });
 }
 
 // Logs out, and makes nobody the current user, with no current session,
 // as useLogIn does for its session. The reset runs before mutateAsync
 // resolves, so a caller that navigates after it finds nobody logged in.
+// The other tabs are told, so they leave the user's pages too.
 export function useLogOut() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logOut,
-    onSuccess: () => replaceCurrentSession(queryClient, undefined),
+    onSuccess: () => {
+      replaceCurrentSession(queryClient, undefined);
+      announceSessionChange("logged-out");
+    },
   });
 }

@@ -1,0 +1,134 @@
+// oxlint-disable-next-line no-restricted-imports -- the hook reads no data: it subscribes to the query client's caches and resets them, which only the client gives access to
+import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { type AnyRouter, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
+
+import { isUnauthenticated } from "@/api/http";
+import {
+  announceSessionChange,
+  identityQueries,
+  onSessionChange,
+  replaceCurrentSession,
+} from "@/api/identity";
+
+// Watches for the session changing without this tab changing it (ADR
+// 0054), from either of two sources, and follows:
+// - the server: the session ended, at its idle or absolute timeout, or on
+//   a logout in another tab, and the tab learns it from the next request
+//   that answers 401 unauthenticated. This is the one place that reacts:
+//   no call site reports that failure itself (ADR 0041). It resets the
+//   cache as a logout does, leads to the login page, and tells the app's
+//   other tabs.
+// - another tab, which announces its login or logout on the session
+//   channel (session-channel.ts in src/api/identity/). All tabs share the
+//   session cookie, so a login or a logout in one is one in every tab, and
+//   this tab follows at once rather than on its next request:
+//   - a logout, or a session that ended there: if this tab shows a user,
+//     it leads to the login page as on a 401. A tab with no user has
+//     nothing to leave.
+//   - a login or a registration, a renewal included: it resets the cache,
+//     then has the router run its route checks and loaders again, which
+//     ask for the new session. The login page goes on to its redirect, a
+//     page loads again for the new user, who may be another account, and
+//     the session-ending alert reads the new session.
+//
+// A 401 counts as the session ending when all of these hold:
+// - the error is 401 unauthenticated; login's invalid_credentials is a
+//   401 too, but the form's own error (ADR 0053);
+// - it isn't the current user query's own failure, which means nobody is
+//   logged in, for the routes and the navigation to handle;
+// - the current user query has a user. Only a session that existed can
+//   end, which tells "it ended" from "there was none". It also makes the
+//   hook act once: the first 401 resets the user, so the ones that
+//   follow, from several queries failing together, find no user.
+//
+// The tab where the session changes announces it; the others follow, and
+// never announce it again. A 401 is this tab's own finding, so it
+// announces; following another tab's announcement doesn't, and calls
+// replaceCurrentSession and the router directly rather than the mutation
+// hooks, which announce: each follower would announce back, and every tab
+// would follow every other's echo.
+//
+// The root layout runs it, the one component inside both the router and
+// the query client that stays mounted for the whole app. It subscribes to
+// the caches' events in an effect rather than setting onError on the
+// QueryCache and MutationCache, so the query client stays as
+// createQueryClient builds it, and each test makes its own (ADR 0043).
+// The effect's cleanup unsubscribes from the caches and the channel; under
+// React's strict mode, it subscribes, unsubscribes and subscribes again,
+// which leaves one subscription to each.
+export function useWatchSession(): void {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+
+  useEffect(() => {
+    const currentUserKey = identityQueries.currentUser().queryKey;
+    const currentUserHash = hashKey(currentUserKey);
+    const hasUser = () => queryClient.getQueryData(currentUserKey) !== undefined;
+
+    function failed(error: unknown, queryHash?: string) {
+      if (!isUnauthenticated(error) || queryHash === currentUserHash || !hasUser()) {
+        return;
+      }
+      sendToLogin(queryClient, router);
+      // The session ended for every tab, since they share it: the others
+      // are told, so they leave the user's pages together with this one.
+      announceSessionChange("logged-out");
+    }
+
+    const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") {
+        failed(event.action.error, event.query.queryHash);
+      }
+    });
+    const unsubscribeMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") {
+        failed(event.action.error);
+      }
+    });
+    const unsubscribeTabs = onSessionChange((kind) => {
+      switch (kind) {
+        case "logged-in":
+          // The reset comes first, so the route checks ask for the new user
+          // rather than read the last one from the cache. A failure shows on
+          // the route's error page, so nothing waits for the checks.
+          replaceCurrentSession(queryClient, undefined);
+          void router.invalidate();
+          return;
+        case "logged-out":
+          if (hasUser()) {
+            sendToLogin(queryClient, router);
+          }
+          return;
+        default:
+          // Compile time only: onSessionChange drops any other message.
+          kind satisfies never;
+      }
+    });
+
+    return () => {
+      unsubscribeQueries();
+      unsubscribeMutations();
+      unsubscribeTabs();
+    };
+  }, [queryClient, router]);
+}
+
+// Resets the cache as a logout does, then leads to the login page, which
+// says the session ended.
+function sendToLogin(queryClient: QueryClient, router: AnyRouter): void {
+  // The reset comes first, so the login route's beforeLoad finds nobody
+  // logged in and doesn't send the user back.
+  replaceCurrentSession(queryClient, undefined);
+  // The login page, with where the user was as its redirect, so logging in
+  // returns there. The router's latestLocation is where a navigation under
+  // way is going, such as the page whose loader found the session ended,
+  // and otherwise where the user is. The page where the session ended is
+  // replaced in the history: Back from the login page would only lead to
+  // it, and from there back to the login page.
+  void router.navigate({
+    to: "/account/login",
+    search: { redirect: router.latestLocation.href, reason: "session-ended" },
+    replace: true,
+  });
+}
