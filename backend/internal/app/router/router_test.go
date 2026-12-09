@@ -4,11 +4,14 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +194,72 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 			}
 			if rec.Body.Len() != 0 && tc.name == "committed error" {
 				t.Fatal("committed error changed body")
+			}
+		})
+	}
+}
+
+// What a route's middleware adds to the request's log attribute set, as the
+// API does with the session, reaches every record of the request: the
+// handler error's and the recovered panic's, which the error handler logs
+// outside the route, and the summary, which the request logger writes
+// after them all (ADR 0056).
+func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, path string
+		status     int
+		records    []string
+	}{
+		{"success", "/api/ok", http.StatusOK, []string{"request"}},
+		{"handler error", "/api/error", http.StatusInternalServerError, []string{"Unhandled error", "request"}},
+		{"panic", "/api/panic", http.StatusInternalServerError, []string{"Unhandled error", "request"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			onError := ErrorHandler(log)
+			api := httpkit.NewAPI(httpkit.APIConfig{
+				OnError: onError,
+				Route: []httpkit.Middleware{func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						logging.AddAttrs(r.Context(), slog.String("user_id", "u"), slog.String("session_id", "s"))
+						// Pass on a new request, as authentication does.
+						next.ServeHTTP(w, r.WithContext(context.WithoutCancel(r.Context())))
+					})
+				}},
+				Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+			})
+			api.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
+				w.WriteHeader(http.StatusOK)
+				return nil
+			})
+			api.HandleFunc("GET /api/error", func(http.ResponseWriter, *http.Request) error { return errors.New("boom") })
+			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
+			rec := httptest.NewRecorder()
+			withMiddleware(log, onError, nil, api).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+			if rec.Code != tc.status {
+				t.Fatalf("status: %d, want %d", rec.Code, tc.status)
+			}
+
+			var msgs []string
+			for line := range strings.Lines(logs.String()) {
+				var record map[string]any
+				if err := json.Unmarshal([]byte(line), &record); err != nil {
+					t.Fatal(err)
+				}
+				msgs = append(msgs, fmt.Sprint(record["msg"]))
+				if record["user_id"] != "u" || record["session_id"] != "s" || record["request_id"] != rec.Header().Get("X-Request-Id") {
+					t.Errorf("record %q: got user_id %v, session_id %v, request_id %v; want u, s and the response's",
+						record["msg"], record["user_id"], record["session_id"], record["request_id"])
+				}
+			}
+			if !slices.Equal(msgs, tc.records) {
+				t.Errorf("records: got %q, want %q", msgs, tc.records)
 			}
 		})
 	}

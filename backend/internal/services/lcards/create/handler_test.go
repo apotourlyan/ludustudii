@@ -18,8 +18,11 @@ import (
 )
 
 // ownerID is the user every request carries unless a test makes it
-// anonymous.
-const ownerID = "019a0000-0000-7000-8000-000000000001"
+// anonymous, in the session sessionID.
+const (
+	ownerID   = "019a0000-0000-7000-8000-000000000001"
+	sessionID = "019a0000-0000-7000-8000-000000000002"
+)
 
 type mockStore struct {
 	createFn func(ctx context.Context, p createParams) (row, error)
@@ -31,7 +34,7 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 
 func testContext(t *testing.T, body []byte) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodPost, "/api/library/cards", bytes.NewReader(body))
+	req := httptest.NewRequestWithContext(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: ownerID}), http.MethodPost, "/api/library/cards", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	return req, rec

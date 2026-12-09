@@ -5,9 +5,11 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -586,5 +588,120 @@ func TestHandler_APIIgnoresInvalidSessionCookie(t *testing.T) {
 			})
 			testkit.AssertStatus(t, resp, http.StatusNoContent)
 		})
+	}
+}
+
+// Every record of an API request that carries a session names the session
+// and its user, by their IDs alone: the summary, the record of a handler's
+// error and the logout's. A request without one, such as a login or a
+// registration, names neither (ADR 0056).
+func TestHandler_APILogsTheSession(t *testing.T) {
+	t.Parallel()
+	var logs syncBuffer
+	level := new(slog.LevelVar)
+	level.Set(slog.LevelDebug) // A handler's expected errors log at debug.
+	log, err := logging.New(logging.Options{Level: level, Format: logging.FormatJSON, Output: &logs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onError := router.ErrorHandler(log)
+	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, testkit.NewDB(t), onError)))
+	t.Cleanup(srv.Close)
+
+	const (
+		email    = "user@example.com"
+		password = "correct horse battery staple"
+	)
+	creds := fmt.Sprintf(`{"email":%q,"password":%q}`, email, password)
+	// do sends o with the request ID id, which tells its records apart.
+	do := func(id string, o testkit.DoOpts, status int) testkit.Response {
+		t.Helper()
+		o.Headers = http.Header{"X-Request-Id": {id}}
+		resp := testkit.Do(t, srv, o)
+		testkit.AssertStatus(t, resp, status)
+		return resp
+	}
+	registered := do("register", testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: creds,
+	}, http.StatusCreated)
+	loggedIn := do("login", testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/sessions", ContentType: "application/json", Body: creds,
+	}, http.StatusCreated)
+	var session struct {
+		ID   string `json:"id"`
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(loggedIn.Body, &session); err != nil {
+		t.Fatalf("unmarshal login: %v\n%s", err, loggedIn.Body)
+	}
+	cookie := loggedIn.Cookie(sessionCookieName)
+	if cookie == nil {
+		t.Fatal("login set no session cookie")
+	}
+	withSession := []*http.Cookie{cookie}
+	do("current", testkit.DoOpts{Method: http.MethodGet, Path: sessionlessPath, Cookies: withSession}, http.StatusOK)
+	do("missing-card", testkit.DoOpts{
+		Method: http.MethodGet, Path: "/api/library/cards/019a0000-0000-7000-8000-000000000001", Cookies: withSession,
+	}, http.StatusNotFound)
+	do("anonymous", testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"}, http.StatusUnauthorized)
+	do("logout", testkit.DoOpts{Method: http.MethodDelete, Path: sessionlessPath, Cookies: withSession}, http.StatusNoContent)
+	srv.Close() // waits for the handlers to return, so every record is written
+
+	// Whether each request's records name the session, and the records each
+	// writes.
+	want := map[string]struct {
+		session bool
+		msgs    []string
+	}{
+		"register":     {false, []string{"request"}},
+		"login":        {false, []string{"request"}},
+		"current":      {true, []string{"request"}},
+		"missing-card": {true, []string{"Request failed", "request"}},
+		"anonymous":    {false, []string{"Request failed", "request"}},
+		"logout":       {true, []string{"request"}},
+	}
+	got := map[string][]string{}
+	for line := range strings.Lines(logs.String()) {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("unmarshal %q: %v", line, err)
+		}
+		id, _ := rec["request_id"].(string)
+		w, ok := want[id]
+		if !ok {
+			continue // Not a request's record, such as the jobs'.
+		}
+		got[id] = append(got[id], fmt.Sprint(rec["msg"]))
+		if w.session {
+			if rec["user_id"] != session.User.ID || rec["session_id"] != session.ID {
+				t.Errorf("%s %q: got user_id %v, session_id %v; want %s, %s",
+					id, rec["msg"], rec["user_id"], rec["session_id"], session.User.ID, session.ID)
+			}
+			continue
+		}
+		for _, key := range []string{"user_id", "session_id"} {
+			if v, ok := rec[key]; ok {
+				t.Errorf("%s %q: got %s %v; want none", id, rec["msg"], key, v)
+			}
+		}
+	}
+	for id, w := range want {
+		if !slices.Equal(got[id], w.msgs) {
+			t.Errorf("%s records: got %q, want %q", id, got[id], w.msgs)
+		}
+	}
+
+	regCookie := registered.Cookie(sessionCookieName)
+	if regCookie == nil {
+		t.Fatal("registration set no session cookie")
+	}
+	for name, secret := range map[string]string{
+		"email": email, "password": password, "registration's token": regCookie.Value, "login's token": cookie.Value,
+	} {
+		if strings.Contains(logs.String(), secret) {
+			t.Errorf("the logs contain the %s %q", name, secret)
+		}
 	}
 }

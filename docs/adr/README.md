@@ -95,3 +95,4 @@ Records in force. Superseded records are kept as history in
 | [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | Form-level errors for rules about the whole form | Accepted | front-end, forms, ux, accessibility |
 | [0054](0054-client-app-authentication.md) | Client app authentication | Accepted | front-end, security, ux |
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
+| [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |

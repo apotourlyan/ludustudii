@@ -6,8 +6,10 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 
+	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
@@ -26,17 +28,19 @@ type Surface struct {
 // handler errors to onError. Every response is Cache-Control: no-store,
 // unsafe requests from other origins get 403 cross_origin_request, and each
 // route runs behind the identity service's authentication, so a handler
-// finds the session's user through authn.UserID. Every route requires a
-// session unless its service registers it as public (HandlePublicFunc): a
-// request without one gets 401 unauthenticated before the handler runs.
+// finds the session's user through authn.UserID, and every record logged
+// for a request with a session, its summary included, names the user and
+// the session (ADR 0056). Every route requires a session unless its service
+// registers it as public (HandlePublicFunc): a request without one gets 401
+// unauthenticated before the handler runs.
 func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
-	// log (see httpkit.NewAPI). It resolves the user and never rejects;
+	// log (see httpkit.NewAPI). It resolves the session and never rejects;
 	// Protected rejects a request without one on the routes that need it.
 	api := httpkit.NewAPI(httpkit.APIConfig{
 		OnError:   onError,
-		Route:     []httpkit.Middleware{id.Authenticate(onError)},
+		Route:     []httpkit.Middleware{id.Authenticate(onError), logSession},
 		Protected: []httpkit.Middleware{httpkit.Before(authn.Require, onError)},
 	})
 	id.RegisterRoutes(api)
@@ -55,4 +59,20 @@ func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandl
 func (s *Surface) Mount(mux *http.ServeMux) {
 	mux.Handle(Prefix, s.handler)
 	mux.Handle(Prefix+"/", s.handler)
+}
+
+// logSession adds the user_id and session_id of the request's session to
+// its log attribute set (logging.AddAttrs), which every record written for
+// the request carries from then on: the summary too, although it's written
+// outside the API, on a context that never sees the session (ADR 0056). A
+// request without a session gets neither attribute. It only logs the IDs,
+// never the token or the email, and never rejects a request.
+func logSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if s, ok := authn.CurrentSession(ctx); ok {
+			logging.AddAttrs(ctx, slog.String("user_id", s.UserID), slog.String("session_id", s.ID))
+		}
+		next.ServeHTTP(w, r)
+	})
 }

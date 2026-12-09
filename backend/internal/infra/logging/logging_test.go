@@ -4,9 +4,12 @@ package logging
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -43,15 +46,22 @@ func oneRecord(t *testing.T, buf *bytes.Buffer) map[string]any {
 	return recs[0]
 }
 
-func TestWithAttrs(t *testing.T) {
+// withAttrs returns a context carrying a new set that holds attrs.
+func withAttrs(t *testing.T, attrs ...slog.Attr) context.Context {
+	t.Helper()
+	ctx := WithAttrSet(t.Context())
+	AddAttrs(ctx, attrs...)
+	return ctx
+}
+
+func TestAttrSet(t *testing.T) {
 	t.Parallel()
 
-	t.Run("attrs from ctx appear on records", func(t *testing.T) {
+	t.Run("attrs from the set appear on records", func(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
-		ctx := WithAttrs(t.Context(), slog.String("request_id", "abc"))
-		log.InfoContext(ctx, "msg", "k", "v")
+		log.InfoContext(withAttrs(t, slog.String("request_id", "abc")), "msg", "k", "v")
 
 		rec := oneRecord(t, buf)
 		if rec["request_id"] != "abc" {
@@ -62,7 +72,7 @@ func TestWithAttrs(t *testing.T) {
 		}
 	})
 
-	t.Run("no attrs in ctx", func(t *testing.T) {
+	t.Run("no set in ctx", func(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
@@ -74,53 +84,92 @@ func TestWithAttrs(t *testing.T) {
 		}
 	})
 
-	t.Run("nested calls accumulate", func(t *testing.T) {
+	// What a step inside the request adds, on a context derived from the
+	// one that carries the set, appears on later records written with the
+	// set's own context, but not on earlier ones.
+	t.Run("later adds appear on later records", func(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
-		ctx := WithAttrs(t.Context(), slog.String("a", "1"))
-		ctx = WithAttrs(ctx, slog.String("b", "2"))
-		log.InfoContext(ctx, "msg")
+		outer := withAttrs(t, slog.String("a", "1"))
+		log.InfoContext(outer, "before")
+		inner, cancel := context.WithCancel(outer)
+		defer cancel()
+		AddAttrs(inner, slog.String("b", "2"))
+		log.InfoContext(outer, "after")
 
-		rec := oneRecord(t, buf)
-		if rec["a"] != "1" || rec["b"] != "2" {
-			t.Errorf("attrs: got a=%v b=%v, want a=1 b=2", rec["a"], rec["b"])
+		recs := records(t, buf)
+		if len(recs) != 2 {
+			t.Fatalf("records: got %d, want 2\n%s", len(recs), buf.String())
+		}
+		if recs[0]["a"] != "1" {
+			t.Errorf("before a: got %v, want 1", recs[0]["a"])
+		}
+		if _, ok := recs[0]["b"]; ok {
+			t.Errorf("before b: got %v, want absent", recs[0]["b"])
+		}
+		if recs[1]["a"] != "1" || recs[1]["b"] != "2" {
+			t.Errorf("after: got a=%v b=%v, want a=1 b=2", recs[1]["a"], recs[1]["b"])
 		}
 	})
 
-	t.Run("sibling contexts do not alias", func(t *testing.T) {
+	t.Run("adds to a ctx without a set are ignored", func(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
-		// Three appends leave the parent's slice with len 3 and cap 4, so an
-		// unclipped append would write both siblings into the same slot.
-		parent := WithAttrs(t.Context(), slog.String("parent", "p"))
-		parent = WithAttrs(parent, slog.String("parent2", "p2"))
-		parent = WithAttrs(parent, slog.String("parent3", "p3"))
+		AddAttrs(t.Context(), slog.String("a", "1"))
+		log.InfoContext(t.Context(), "msg")
 
-		left := WithAttrs(parent, slog.String("side", "left"))
-		right := WithAttrs(parent, slog.String("side", "right"))
+		if rec := oneRecord(t, buf); rec["a"] != nil {
+			t.Errorf("a: got %v, want absent", rec["a"])
+		}
+	})
 
-		log.InfoContext(left, "left")
-		log.InfoContext(right, "right")
-		log.InfoContext(parent, "parent")
+	t.Run("a new set replaces the one in ctx", func(t *testing.T) {
+		t.Parallel()
+		log, buf := newJSONLogger(t, nil)
+
+		outer := withAttrs(t, slog.String("a", "1"))
+		inner := WithAttrSet(outer)
+		AddAttrs(inner, slog.String("b", "2"))
+		log.InfoContext(inner, "inner")
+		log.InfoContext(outer, "outer")
 
 		recs := records(t, buf)
-		if len(recs) != 3 {
-			t.Fatalf("records: got %d, want 3\n%s", len(recs), buf.String())
+		if len(recs) != 2 {
+			t.Fatalf("records: got %d, want 2\n%s", len(recs), buf.String())
 		}
-		if recs[0]["side"] != "left" {
-			t.Errorf("left side: got %v, want %q", recs[0]["side"], "left")
+		if recs[0]["a"] != nil || recs[0]["b"] != "2" {
+			t.Errorf("inner: got a=%v b=%v, want b=2 alone", recs[0]["a"], recs[0]["b"])
 		}
-		if recs[1]["side"] != "right" {
-			t.Errorf("right side: got %v, want %q", recs[1]["side"], "right")
+		if recs[1]["a"] != "1" || recs[1]["b"] != nil {
+			t.Errorf("outer: got a=%v b=%v, want a=1 alone", recs[1]["a"], recs[1]["b"])
 		}
-		if _, ok := recs[2]["side"]; ok {
-			t.Errorf("parent side: got %v, want absent", recs[2]["side"])
+	})
+
+	// Adds and records from several goroutines at once neither race (the
+	// suite runs with -race) nor lose an attribute.
+	t.Run("concurrent adds", func(t *testing.T) {
+		t.Parallel()
+		log, buf := newJSONLogger(t, nil)
+
+		ctx := WithAttrSet(t.Context())
+		const n = 16
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() {
+				AddAttrs(ctx, slog.Int(fmt.Sprintf("k%d", i), i))
+				log.InfoContext(ctx, "during")
+			})
 		}
-		for i, rec := range recs {
-			if rec["parent"] != "p" || rec["parent2"] != "p2" || rec["parent3"] != "p3" {
-				t.Errorf("record %d parent attrs: got %v %v %v", i, rec["parent"], rec["parent2"], rec["parent3"])
+		wg.Wait()
+		buf.Reset()
+		log.InfoContext(ctx, "after")
+
+		rec := oneRecord(t, buf)
+		for i := range n {
+			if k := fmt.Sprintf("k%d", i); rec[k] != float64(i) {
+				t.Errorf("%s: got %v, want %d", k, rec[k], i)
 			}
 		}
 	})
@@ -133,7 +182,7 @@ func TestHandler_WithAttrsWithGroup(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
-		ctx := WithAttrs(t.Context(), slog.String("request_id", "abc"))
+		ctx := withAttrs(t, slog.String("request_id", "abc"))
 		log.With("component", "x").InfoContext(ctx, "msg")
 
 		rec := oneRecord(t, buf)
@@ -149,7 +198,7 @@ func TestHandler_WithAttrsWithGroup(t *testing.T) {
 		t.Parallel()
 		log, buf := newJSONLogger(t, nil)
 
-		ctx := WithAttrs(t.Context(), slog.String("request_id", "abc"))
+		ctx := withAttrs(t, slog.String("request_id", "abc"))
 		log.WithGroup("g").InfoContext(ctx, "msg", "k", "v")
 
 		rec := oneRecord(t, buf)
@@ -200,7 +249,7 @@ func TestNew(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx := WithAttrs(t.Context(), slog.String("request_id", "abc"))
+			ctx := withAttrs(t, slog.String("request_id", "abc"))
 			log.InfoContext(ctx, "hello")
 
 			out := buf.String()
