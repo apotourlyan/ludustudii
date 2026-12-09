@@ -110,7 +110,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	ctx := r.Context()
 	for _, rep := range req.Reports {
-		h.log.LogAttrs(ctx, slog.LevelError, "client error", slog.Attr{Key: "client", Value: rep.logValue()})
+		h.log.LogAttrs(ctx, slog.LevelError, "client error", slog.Attr{Key: "client", Value: reportLogValue(rep)})
 	}
 	return httpkit.NoContent(w, http.StatusAccepted)
 }
@@ -181,10 +181,10 @@ func validateTrailEntry(field string, e trailEntry) error {
 	return errors.Join(errs...)
 }
 
-// logValue returns the report's fields as a group with their JSON names,
-// leaving out the optional ones it doesn't have. The trail is a list of
-// objects, each with only the fields its entry has.
-func (rep report) logValue() slog.Value {
+// reportLogValue returns the report's fields as a group with their JSON
+// names, leaving out the optional ones it doesn't have. The trail is a list
+// of objects, each with only the fields its entry has.
+func reportLogValue(rep report) slog.Value {
 	attrs := []slog.Attr{
 		slog.String("kind", rep.Kind),
 		slog.String("message", rep.Message),
@@ -211,16 +211,16 @@ func (rep report) logValue() slog.Value {
 	}
 	trail := make([]map[string]any, 0, len(rep.Trail))
 	for _, e := range rep.Trail {
-		trail = append(trail, e.logValue())
+		trail = append(trail, trailEntryLogValue(e))
 	}
 	attrs = append(attrs, slog.Any("trail", trail))
 	return slog.GroupValue(attrs...)
 }
 
-// logValue returns the entry's fields that it has, keyed by their JSON
-// names. A map, unlike the entry, leaves out absent fields in both log
+// trailEntryLogValue returns the entry's fields that it has, keyed by their
+// JSON names. A map, unlike the entry, leaves out absent fields in both log
 // formats.
-func (e trailEntry) logValue() map[string]any {
+func trailEntryLogValue(e trailEntry) map[string]any {
 	m := map[string]any{"at": e.At, "kind": e.Kind}
 	for k, v := range map[string]string{
 		"route":      e.Route,
