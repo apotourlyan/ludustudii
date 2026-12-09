@@ -632,26 +632,6 @@ func TestSatisfies(t *testing.T) {
 	}
 }
 
-func TestMaxItems(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		n        int
-		wantCode string
-	}{
-		{name: "none", n: 0},
-		{name: "at max", n: 10},
-		{name: "over max", n: 11, wantCode: CodeMaxLength},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assertCheck(t, MaxItems("field", tt.n, 10), tt.wantCode, ErrMaxLength)
-		})
-	}
-}
-
 func TestRequiredTime(t *testing.T) {
 	t.Parallel()
 
@@ -668,27 +648,6 @@ func TestRequiredTime(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			assertCheck(t, RequiredTime("field", tt.val), tt.wantCode, ErrRequired)
-		})
-	}
-}
-
-func TestMinItems(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		n        int
-		wantCode string
-	}{
-		{name: "none", n: 0, wantCode: CodeMinLength},
-		{name: "under min", n: 1, wantCode: CodeMinLength},
-		{name: "at min", n: 2},
-		{name: "over min", n: 10},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assertCheck(t, MinItems("field", tt.n, 2), tt.wantCode, ErrMinLength)
 		})
 	}
 }
@@ -854,4 +813,91 @@ func TestNilOrPointer(t *testing.T) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
+}
+
+func TestMinItems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		items    []int
+		wantCode string
+	}{
+		{name: "nil", items: nil, wantCode: CodeMinLength},
+		{name: "under min", items: []int{1}, wantCode: CodeMinLength},
+		{name: "at min", items: []int{1, 2}},
+		{name: "over min", items: []int{1, 2, 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, MinItems("field", tt.items, 2), tt.wantCode, ErrMinLength)
+		})
+	}
+}
+
+func TestMaxItems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		items    []string
+		wantCode string
+	}{
+		{name: "nil", items: nil},
+		{name: "under max", items: []string{"a"}},
+		{name: "at max", items: []string{"a", "b"}},
+		{name: "over max", items: []string{"a", "b", "c"}, wantCode: CodeMaxLength},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, MaxItems("field", tt.items, 2), tt.wantCode, ErrMaxLength)
+		})
+	}
+}
+
+func TestMaxProperties(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		m        map[string]int
+		wantCode string
+	}{
+		{name: "nil", m: nil},
+		{name: "under max", m: map[string]int{"a": 1}},
+		{name: "at max", m: map[string]int{"a": 1, "b": 2}},
+		{name: "over max", m: map[string]int{"a": 1, "b": 2, "c": 3}, wantCode: CodeMaxLength},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, MaxProperties("field", tt.m, 2), tt.wantCode, ErrMaxLength)
+		})
+	}
+}
+
+func TestFirst(t *testing.T) {
+	t.Parallel()
+
+	errA, errB := errors.New("a"), errors.New("b")
+	tests := []struct {
+		name string
+		errs []error
+		want error
+	}{
+		{name: "nothing", errs: nil, want: nil},
+		{name: "all pass", errs: []error{nil, nil}, want: nil},
+		{name: "only failure", errs: []error{nil, errB}, want: errB},
+		{name: "first of several", errs: []error{nil, errA, nil, errB}, want: errA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := First(tt.errs...); got != tt.want { //nolint:errorlint // First returns one of its arguments as is.
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
 }

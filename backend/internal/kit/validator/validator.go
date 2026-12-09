@@ -173,22 +173,46 @@ func RequiredTime(field string, t time.Time) error {
 	return nil
 }
 
-// MinItems checks that a list or map of n items has at least min. It
-// reports CodeMinLength, as for a string too short.
-func MinItems(field string, n, min int) error {
-	if n < min {
+// MinItems checks that items has at least min. It reports CodeMinLength, as
+// for a string too short.
+func MinItems[T any](field string, items []T, min int) error {
+	if n := len(items); n < min {
 		return NewFieldError(field, CodeMinLength,
 			fmt.Errorf("%q %d/%d: %w", field, n, min, ErrMinLength))
 	}
 	return nil
 }
 
-// MaxItems checks that a list or map of n items has at most max. It reports
-// CodeMaxLength, as for a string too long.
-func MaxItems(field string, n, max int) error {
+// MaxItems checks that items has at most max. It reports CodeMaxLength, as
+// for a string too long.
+func MaxItems[T any](field string, items []T, max int) error {
+	return maxCount(field, len(items), max)
+}
+
+// MaxProperties checks that m has at most max keys, like the spec's
+// maxProperties. It reports CodeMaxLength, as MaxItems does.
+func MaxProperties[V any](field string, m map[string]V, max int) error {
+	return maxCount(field, len(m), max)
+}
+
+// maxCount reports CodeMaxLength for field when n is more than max.
+func maxCount(field string, n, max int) error {
 	if n > max {
 		return NewFieldError(field, CodeMaxLength,
 			fmt.Errorf("%q %d/%d: %w", field, n, max, ErrMaxLength))
+	}
+	return nil
+}
+
+// First returns the first of errs that isn't nil, and nil when there is
+// none. Its arguments, the checks, are all evaluated before it runs, so it
+// suits pure, cheap checks on one field where only the first failure
+// should be reported, such as a required value that is also too long.
+func First(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

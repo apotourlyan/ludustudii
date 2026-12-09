@@ -118,10 +118,9 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 // validate checks every field of req against its limits, returning every
 // failure joined.
 func validate(req request) error {
-	n := len(req.Reports)
 	return errors.Join(
-		validator.MinItems("reports", n, domain.MinReports),
-		validator.MaxItems("reports", n, domain.MaxReports),
+		validator.MinItems("reports", req.Reports, domain.MinReports),
+		validator.MaxItems("reports", req.Reports, domain.MaxReports),
 		validator.Each("reports", req.Reports, validateReport),
 	)
 }
@@ -135,9 +134,12 @@ func validateReport(field string, rep report) error {
 		validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
 		validator.MaxLength(f("route"), rep.Route, domain.RouteMaxLength),
 		validator.UUID(f("app_load_id"), rep.AppLoadID),
-		validateAppVersion(f("app_version"), rep.AppVersion),
+		validator.First(
+			validator.Required(f("app_version"), rep.AppVersion),
+			validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
+		),
 		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
-		validator.MaxItems(f("trail"), len(rep.Trail), domain.MaxTrailEntries),
+		validator.MaxItems(f("trail"), rep.Trail, domain.MaxTrailEntries),
 		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
 		validator.Each(f("trail"), rep.Trail, validateTrailEntry),
 	}
@@ -160,7 +162,7 @@ func validateTrailEntry(field string, e trailEntry) error {
 		validator.RequiredTime(f("at"), e.At),
 		validator.OneOf(f("kind"), e.Kind, domain.TrailKinds),
 		validator.MaxLength(f("route"), e.Route, domain.RouteMaxLength),
-		validator.MaxItems(f("params"), len(e.Params), domain.MaxParams),
+		validator.MaxProperties(f("params"), e.Params, domain.MaxParams),
 		validator.MaxLength(f("method"), e.Method, domain.MethodMaxLength),
 		validator.MaxLength(f("path"), e.Path, domain.PathMaxLength),
 		validator.EmptyOrSatisfies(f("request_id"), e.RequestID, httpkit.ValidRequestID,
@@ -177,13 +179,6 @@ func validateTrailEntry(field string, e trailEntry) error {
 		errs = append(errs, validator.OneOf(f("change"), e.Change, domain.SessionChanges))
 	}
 	return errors.Join(errs...)
-}
-
-func validateAppVersion(field, val string) error {
-	if err := validator.Required(field, val); err != nil {
-		return err
-	}
-	return validator.MaxLength(field, val, domain.AppVersionMaxLength)
 }
 
 // logValue returns the report's fields as a group with their JSON names,
