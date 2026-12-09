@@ -57,15 +57,23 @@ type limiter interface {
 
 // Handler serves the POST /api/client-errors endpoint.
 type Handler struct {
-	log    *slog.Logger
-	limits limiter
-	now    func() time.Time
+	log      *slog.Logger
+	limits   limiter
+	now      func() time.Time
+	bind     func(r *http.Request, i any) error
+	validate func(req request) error
 }
 
 // NewHandler returns a Handler that writes reports to log and limits the
 // requests that send them by l, on the system clock.
 func NewHandler(log *slog.Logger, l limiter) *Handler {
-	return &Handler{log: log, limits: l, now: time.Now}
+	return &Handler{
+		log:      log,
+		limits:   l,
+		now:      time.Now,
+		bind:     bind,
+		validate: validate,
+	}
 }
 
 // Handle logs a batch of client error reports. First, before reading the
@@ -101,10 +109,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxBodyBytes)
 
 	var req request
-	if err := httpkit.BindJSON(r, &req); err != nil {
+	if err := h.bind(r, &req); err != nil {
 		return err
 	}
-	if err := validate(req); err != nil {
+	if err := h.validate(req); err != nil {
 		return httpkit.Validation(err)
 	}
 
@@ -113,6 +121,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		h.log.LogAttrs(ctx, slog.LevelError, "client error", slog.Attr{Key: "client", Value: reportLogValue(rep)})
 	}
 	return httpkit.NoContent(w, http.StatusAccepted)
+}
+
+func bind(r *http.Request, i any) error {
+	return httpkit.BindJSON(r, i)
 }
 
 // validate checks every field of req against its limits, returning every

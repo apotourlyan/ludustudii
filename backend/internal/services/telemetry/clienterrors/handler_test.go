@@ -284,8 +284,12 @@ func TestHandler_OverALimit(t *testing.T) {
 	t.Parallel()
 	l := &fakeLimits{allow: false, wait: 1500 * time.Millisecond}
 	h, logs := testHandler(l)
+	h.bind = func(*http.Request, any) error {
+		t.Fatal("the body was read")
+		return nil
+	}
 
-	err := h.Handle(httptest.NewRecorder(), newRequest(t, []byte(`not json`)))
+	err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, minimalReport())))
 	se, ok := errors.AsType[*httpkit.StatusError](err)
 	if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
 		t.Fatalf("error: got %v, want 429 too_many_requests", err)
