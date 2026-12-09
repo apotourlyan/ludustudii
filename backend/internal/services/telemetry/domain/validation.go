@@ -2,12 +2,8 @@ package domain
 
 import (
 	"errors"
-	"fmt"
-	"slices"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/google/uuid"
 )
 
 // MaxBodyBytes is the largest body a batch of client error reports may have:
@@ -43,42 +39,12 @@ var (
 	SessionChanges = []string{"ended", "changed"}
 )
 
-// Errors that the checks below wrap in a *validator.FieldError.
-var (
-	ErrNotAllowed       = errors.New("is not an allowed value")
-	ErrInvalidUUID      = errors.New("is not a canonical uuid")
-	ErrInvalidRequestID = errors.New("is not a valid request id")
-)
+// ErrInvalidRequestID reports a request ID that the X-Request-Id header
+// wouldn't carry.
+var ErrInvalidRequestID = errors.New("is not a valid request id")
 
-// ValidateOneOf checks that val is one of allowed, reporting
-// validator.CodeInvalidFormat for field otherwise.
-func ValidateOneOf(field, val string, allowed []string) error {
-	if !slices.Contains(allowed, val) {
-		return validator.NewFieldError(field, validator.CodeInvalidFormat,
-			fmt.Errorf("%q: %w", field, ErrNotAllowed))
-	}
-	return nil
-}
-
-// ValidateUUID checks that val is a UUID of any version in canonical form,
-// lowercase and hyphenated, reporting validator.CodeInvalidFormat for field
-// otherwise.
-func ValidateUUID(field, val string) error {
-	id, err := uuid.Parse(val)
-	if err != nil || id.String() != val {
-		return validator.NewFieldError(field, validator.CodeInvalidFormat,
-			fmt.Errorf("%q: %w", field, ErrInvalidUUID))
-	}
-	return nil
-}
-
-// ValidateRequestID checks that val, when not empty, is a request ID as the
-// X-Request-Id header carries it (httpkit.ValidRequestID), reporting
-// validator.CodeInvalidFormat for field otherwise.
-func ValidateRequestID(field, val string) error {
-	if val != "" && !httpkit.ValidRequestID(val) {
-		return validator.NewFieldError(field, validator.CodeInvalidFormat,
-			fmt.Errorf("%q: %w", field, ErrInvalidRequestID))
-	}
-	return nil
+// ValidOptionalRequestID reports whether val is empty or a request ID as the
+// X-Request-Id header carries it (httpkit.ValidRequestID).
+func ValidOptionalRequestID(val string) bool {
+	return val == "" || httpkit.ValidRequestID(val)
 }

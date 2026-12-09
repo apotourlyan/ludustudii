@@ -5,6 +5,8 @@ import "errors"
 // Sentinel errors wrapped by FieldError, one per check.
 var (
 	ErrInvalidUUID7      = errors.New("is invalid uuid v7")
+	ErrInvalidUUID       = errors.New("is not a canonical uuid")
+	ErrNotAllowed        = errors.New("is not an allowed value")
 	ErrUntrimmed         = errors.New("contains leading or trailing whitespace")
 	ErrNormalized        = errors.New("is not normalized")
 	ErrRequired          = errors.New("is required")

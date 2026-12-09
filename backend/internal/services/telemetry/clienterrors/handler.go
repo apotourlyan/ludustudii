@@ -124,7 +124,7 @@ func validate(req request) error {
 		return validator.NewFieldError("reports", validator.CodeRequired,
 			fmt.Errorf(`"reports": %w`, validator.ErrRequired))
 	}
-	errs := []error{maxItems("reports", n, domain.MaxReports)}
+	errs := []error{validator.MaxItems("reports", n, domain.MaxReports)}
 	for i, rep := range req.Reports {
 		errs = append(errs, validateReport(fmt.Sprintf("reports[%d]", i), rep))
 	}
@@ -134,21 +134,21 @@ func validate(req request) error {
 func validateReport(field string, rep report) error {
 	f := func(name string) string { return field + "." + name }
 	errs := []error{
-		domain.ValidateOneOf(f("kind"), rep.Kind, domain.ReportKinds),
+		validator.OneOf(f("kind"), rep.Kind, domain.ReportKinds),
 		validator.MaxLength(f("message"), rep.Message, domain.MessageMaxLength),
 		validator.MaxLength(f("stack"), rep.Stack, domain.StackMaxLength),
-		requiredTime(f("occurred_at"), rep.OccurredAt),
+		validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
 		validator.MaxLength(f("route"), rep.Route, domain.RouteMaxLength),
-		domain.ValidateUUID(f("app_load_id"), rep.AppLoadID),
+		validator.UUID(f("app_load_id"), rep.AppLoadID),
 		validateAppVersion(f("app_version"), rep.AppVersion),
 		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
-		maxItems(f("trail"), len(rep.Trail), domain.MaxTrailEntries),
+		validator.MaxItems(f("trail"), len(rep.Trail), domain.MaxTrailEntries),
 	}
 	if fr := rep.FailedRequest; fr != nil {
 		errs = append(errs,
 			validator.IntRange(f("failed_request.status"), fr.Status, domain.MinStatus, domain.MaxStatus),
 			validator.MaxLength(f("failed_request.code"), fr.Code, domain.CodeMaxLength),
-			domain.ValidateRequestID(f("failed_request.request_id"), fr.RequestID),
+			validRequestID(f("failed_request.request_id"), fr.RequestID),
 		)
 	}
 	for i, e := range rep.Trail {
@@ -160,13 +160,13 @@ func validateReport(field string, rep report) error {
 func validateTrailEntry(field string, e trailEntry) error {
 	f := func(name string) string { return field + "." + name }
 	errs := []error{
-		requiredTime(f("at"), e.At),
-		domain.ValidateOneOf(f("kind"), e.Kind, domain.TrailKinds),
+		validator.RequiredTime(f("at"), e.At),
+		validator.OneOf(f("kind"), e.Kind, domain.TrailKinds),
 		validator.MaxLength(f("route"), e.Route, domain.RouteMaxLength),
-		maxItems(f("params"), len(e.Params), domain.MaxParams),
+		validator.MaxItems(f("params"), len(e.Params), domain.MaxParams),
 		validator.MaxLength(f("method"), e.Method, domain.MethodMaxLength),
 		validator.MaxLength(f("path"), e.Path, domain.PathMaxLength),
-		domain.ValidateRequestID(f("request_id"), e.RequestID),
+		validRequestID(f("request_id"), e.RequestID),
 		validator.MaxLength(f("message"), e.Message, domain.NoticeMaxLength),
 	}
 	for name, val := range e.Params {
@@ -176,7 +176,7 @@ func validateTrailEntry(field string, e trailEntry) error {
 		errs = append(errs, validator.IntRange(f("status"), *e.Status, domain.MinStatus, domain.MaxStatus))
 	}
 	if e.Change != "" {
-		errs = append(errs, domain.ValidateOneOf(f("change"), e.Change, domain.SessionChanges))
+		errs = append(errs, validator.OneOf(f("change"), e.Change, domain.SessionChanges))
 	}
 	return errors.Join(errs...)
 }
@@ -188,24 +188,11 @@ func validateAppVersion(field, val string) error {
 	return validator.MaxLength(field, val, domain.AppVersionMaxLength)
 }
 
-// requiredTime reports validator.CodeRequired for field when t is the zero
-// time, as an absent or null timestamp binds.
-func requiredTime(field string, t time.Time) error {
-	if t.IsZero() {
-		return validator.NewFieldError(field, validator.CodeRequired,
-			fmt.Errorf("%q: %w", field, validator.ErrRequired))
-	}
-	return nil
-}
-
-// maxItems reports validator.CodeMaxLength for field when a list or map of
-// n items has more than max.
-func maxItems(field string, n, max int) error {
-	if n > max {
-		return validator.NewFieldError(field, validator.CodeMaxLength,
-			fmt.Errorf("%q %d/%d: %w", field, n, max, validator.ErrMaxLength))
-	}
-	return nil
+// validRequestID checks that val, an optional request ID, is empty or one
+// the X-Request-Id header would carry.
+func validRequestID(field, val string) error {
+	return validator.Satisfies(field, val, domain.ValidOptionalRequestID,
+		validator.CodeInvalidFormat, domain.ErrInvalidRequestID)
 }
 
 // logValue returns the report's fields as a group with their JSON names,

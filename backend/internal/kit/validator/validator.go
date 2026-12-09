@@ -6,7 +6,9 @@ package validator
 import (
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -37,15 +39,47 @@ func EmptyOrUUID7(field, val string) error {
 }
 
 // UUID7 checks that val is a UUID version 7 (RFC 9562 variant) in canonical
-// form: lowercase and hyphenated, without braces or a urn:uuid: prefix.
+// form, as UUID checks it.
 func UUID7(field, val string) error {
-	id, err := uuid.Parse(val)
-	if err != nil ||
-		id.String() != val ||
-		id.Version() != 7 ||
-		id.Variant() != uuid.RFC4122 {
+	id, ok := canonicalUUID(val)
+	if !ok || id.Version() != 7 || id.Variant() != uuid.RFC4122 {
 		return NewFieldError(field, CodeInvalidUUID7,
 			fmt.Errorf("%q: %w", field, ErrInvalidUUID7))
+	}
+	return nil
+}
+
+// UUID checks that val is a UUID of any version in canonical form:
+// lowercase and hyphenated, without braces or a urn:uuid: prefix.
+func UUID(field, val string) error {
+	if _, ok := canonicalUUID(val); !ok {
+		return NewFieldError(field, CodeInvalidFormat,
+			fmt.Errorf("%q: %w", field, ErrInvalidUUID))
+	}
+	return nil
+}
+
+// canonicalUUID parses val and reports whether it is a UUID in canonical
+// form, which is how the parsed UUID prints.
+func canonicalUUID(val string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(val)
+	return id, err == nil && id.String() == val
+}
+
+// OneOf checks that val is one of allowed.
+func OneOf[T comparable](field string, val T, allowed []T) error {
+	if !slices.Contains(allowed, val) {
+		return NewFieldError(field, CodeInvalidFormat,
+			fmt.Errorf("%q: %w", field, ErrNotAllowed))
+	}
+	return nil
+}
+
+// Satisfies checks val with valid, a rule of the caller's, and reports code
+// for field, wrapping err, when valid(val) is false.
+func Satisfies[T any](field string, val T, valid func(T) bool, code string, err error) error {
+	if !valid(val) {
+		return NewFieldError(field, code, fmt.Errorf("%q: %w", field, err))
 	}
 	return nil
 }
@@ -84,6 +118,26 @@ func Required(field, val string) error {
 	if val == "" {
 		return NewFieldError(field, CodeRequired,
 			fmt.Errorf("%q: %w", field, ErrRequired))
+	}
+	return nil
+}
+
+// RequiredTime checks that t is not the zero time, which is how an absent
+// or null timestamp binds.
+func RequiredTime(field string, t time.Time) error {
+	if t.IsZero() {
+		return NewFieldError(field, CodeRequired,
+			fmt.Errorf("%q: %w", field, ErrRequired))
+	}
+	return nil
+}
+
+// MaxItems checks that a list or map of n items has at most max. It reports
+// CodeMaxLength, as for a string too long.
+func MaxItems(field string, n, max int) error {
+	if n > max {
+		return NewFieldError(field, CodeMaxLength,
+			fmt.Errorf("%q %d/%d: %w", field, n, max, ErrMaxLength))
 	}
 	return nil
 }

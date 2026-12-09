@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEmptyOrUUID7(t *testing.T) {
@@ -519,6 +520,154 @@ func TestNoControlCharacters(t *testing.T) {
 			if !errors.Is(err, ErrInvalidCharacters) {
 				t.Errorf("err: got %v, want %v", err, ErrInvalidCharacters)
 			}
+		})
+	}
+}
+
+// assertCheck fails the test unless err is nil when code is empty, or a
+// *FieldError for "field" with code that wraps sentinel and reads
+// "\"field\"" first, like the other checks' errors.
+func assertCheck(t *testing.T, err error, code string, sentinel error) {
+	t.Helper()
+	if code == "" {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		return
+	}
+	fe, ok := errors.AsType[*FieldError](err)
+	if !ok {
+		t.Fatalf("error: got %v, want *FieldError", err)
+	}
+	if fe.Field != "field" || fe.Code != code {
+		t.Errorf("field error: got %s/%s, want field/%s", fe.Field, fe.Code, code)
+	}
+	if !errors.Is(err, sentinel) {
+		t.Errorf("err: got %v, want %v", err, sentinel)
+	}
+	if !strings.HasPrefix(err.Error(), `"field"`) {
+		t.Errorf("message: got %q, want it to start with the quoted field", err)
+	}
+}
+
+func TestUUID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "version 4", val: "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f"},
+		{name: "version 7", val: "0192f3a4-5b6c-7d8e-9f01-23456789abcd"},
+		{name: "nil uuid", val: "00000000-0000-0000-0000-000000000000"},
+		{name: "uppercase", val: "3F2C8A4E-1B7D-4C2E-9A6F-0D5E7B8C9A1F", wantCode: CodeInvalidFormat},
+		{name: "braces", val: "{3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f}", wantCode: CodeInvalidFormat},
+		{name: "urn prefix", val: "urn:uuid:3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f", wantCode: CodeInvalidFormat},
+		{name: "without hyphens", val: "3f2c8a4e1b7d4c2e9a6f0d5e7b8c9a1f", wantCode: CodeInvalidFormat},
+		{name: "too short", val: "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1", wantCode: CodeInvalidFormat},
+		{name: "empty", val: "", wantCode: CodeInvalidFormat},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, UUID("field", tt.val), tt.wantCode, ErrInvalidUUID)
+		})
+	}
+}
+
+func TestOneOf(t *testing.T) {
+	t.Parallel()
+
+	allowed := []string{"ended", "changed"}
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "first", val: "ended"},
+		{name: "last", val: "changed"},
+		{name: "empty", val: "", wantCode: CodeInvalidFormat},
+		{name: "other case", val: "Ended", wantCode: CodeInvalidFormat},
+		{name: "untrimmed", val: "ended ", wantCode: CodeInvalidFormat},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, OneOf("field", tt.val, allowed), tt.wantCode, ErrNotAllowed)
+		})
+	}
+
+	t.Run("other types", func(t *testing.T) {
+		t.Parallel()
+		assertCheck(t, OneOf("field", 2, []int{1, 2}), "", ErrNotAllowed)
+		assertCheck(t, OneOf("field", 3, []int{1, 2}), CodeInvalidFormat, ErrNotAllowed)
+	})
+
+	t.Run("nothing allowed", func(t *testing.T) {
+		t.Parallel()
+		assertCheck(t, OneOf("field", "ended", nil), CodeInvalidFormat, ErrNotAllowed)
+	})
+}
+
+func TestSatisfies(t *testing.T) {
+	t.Parallel()
+
+	errOdd := errors.New("is odd")
+	even := func(n int) bool { return n%2 == 0 }
+	tests := []struct {
+		name     string
+		val      int
+		wantCode string
+	}{
+		{name: "satisfied", val: 4},
+		{name: "zero satisfied", val: 0},
+		{name: "not satisfied", val: 3, wantCode: "odd"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, Satisfies("field", tt.val, even, "odd", errOdd), tt.wantCode, errOdd)
+		})
+	}
+}
+
+func TestMaxItems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		n        int
+		wantCode string
+	}{
+		{name: "none", n: 0},
+		{name: "at max", n: 10},
+		{name: "over max", n: 11, wantCode: CodeMaxLength},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, MaxItems("field", tt.n, 10), tt.wantCode, ErrMaxLength)
+		})
+	}
+}
+
+func TestRequiredTime(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		val      time.Time
+		wantCode string
+	}{
+		{name: "set", val: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC)},
+		{name: "unix epoch", val: time.Unix(0, 0)},
+		{name: "zero", val: time.Time{}, wantCode: CodeRequired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, RequiredTime("field", tt.val), tt.wantCode, ErrRequired)
 		})
 	}
 }
