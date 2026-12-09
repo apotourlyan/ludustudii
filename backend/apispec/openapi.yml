@@ -6,7 +6,8 @@ info:
     name: MIT
     url: https://opensource.org/licenses/MIT
   description: |
-    Backend API for accounts, sessions and learning cards.
+    Backend API for accounts, sessions, learning cards and client app error
+    reports.
 
     Sessions are carried in the __Host-session cookie (HttpOnly, Secure,
     SameSite=Lax, Path=/), which registration (POST /api/users) and login
@@ -19,18 +20,19 @@ info:
     invalid_credentials. Neither sends WWW-Authenticate, since cookie
     sessions have no registered scheme. The open operations are
     registration (POST /api/users), login (POST /api/sessions), logout
-    (DELETE /api/sessions/current), which uses the session when one is
-    present, the probes (/livez and /readyz) and, for now, every learning
+    (DELETE /api/sessions/current) and client error reports
+    (POST /api/client-errors), which use the session when one is present,
+    the probes (/livez and /readyz) and, for now, every learning
     card operation: the cards stay open until they have an owner. Unknown
     paths and methods answer 404 and 405 whether or not the request
     carries a session.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
-    cross_origin_request. Login and registration are rate limited, and
-    answer 429 with code too_many_requests and Retry-After when over a
-    limit. No /api response may be cached: every one carries Cache-Control:
-    no-store.
+    cross_origin_request. Login, registration and client error reports are
+    rate limited, and answer 429 with code too_many_requests and Retry-After
+    when over a limit. No /api response may be cached: every one carries
+    Cache-Control: no-store.
 
     Requests with JSON bodies must use Content-Type: application/json
     (type and subtype are case-insensitive; media-type parameters are accepted).
@@ -41,9 +43,10 @@ info:
     normalized to NFC but never trimmed. Length limits count Unicode code
     points after this sanitization.
 
-    Request bodies are limited to 1,048,576 bytes (1 MiB). Oversized bodies
-    return 413 with code payload_too_large, whether the size is declared in
-    Content-Length or only discovered while reading a chunked body.
+    Request bodies are limited to 1,048,576 bytes (1 MiB), and client error
+    reports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code
+    payload_too_large, whether the size is declared in Content-Length or
+    only discovered while reading a chunked body.
 
     Every response includes X-Request-Id, reusing the incoming header when
     provided or generating an ID otherwise. /api, /api/library and unknown
@@ -63,6 +66,8 @@ tags:
   - name: Learning cards
     description: |
       Create, read, replace, and delete the current user's learning cards.
+  - name: Telemetry
+    description: Report the client app's failures to the server's log.
   - name: Operations
     description: Process liveness and instance readiness outside the JSON API.
 paths:
@@ -82,6 +87,8 @@ paths:
     $ref: './paths/lcards.yml'
   /api/library/cards/{id}:
     $ref: './paths/lcard_by_id.yml'
+  /api/client-errors:
+    $ref: './paths/client_errors.yml'
 components:
   securitySchemes:
     sessionCookie:
@@ -120,6 +127,8 @@ components:
       $ref: './components/requestBodies.yml#/RegisterRequest'
     LoginRequest:
       $ref: './components/requestBodies.yml#/LoginRequest'
+    ClientErrorReports:
+      $ref: './components/requestBodies.yml#/ClientErrorReports'
   schemas:
     ProbeStatus:
       $ref: './components/schemas/probe.yml#/ProbeStatus'
@@ -147,6 +156,16 @@ components:
       $ref: './components/schemas/session.yml#/SessionId'
     Session:
       $ref: './components/schemas/session.yml#/Session'
+    ClientErrorReports:
+      $ref: './components/schemas/client_error.yml#/ClientErrorReports'
+    ClientErrorReport:
+      $ref: './components/schemas/client_error.yml#/ClientErrorReport'
+    ClientFailedRequest:
+      $ref: './components/schemas/client_error.yml#/ClientFailedRequest'
+    ClientTrailEntry:
+      $ref: './components/schemas/client_error.yml#/ClientTrailEntry'
+    ClientRequestId:
+      $ref: './components/schemas/client_error.yml#/ClientRequestId'
     ErrorResponse:
       $ref: './components/schemas/errors.yml#/ErrorResponse'
     FieldError:

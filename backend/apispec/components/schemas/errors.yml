@@ -40,7 +40,10 @@ FieldError:
         (email) and required, invalid_characters, min_length or max_length
         (password); login reports required or max_length (email, password).
         Query parameters report invalid_integer or out_of_range (limit) and
-        invalid_cursor (cursor). Path IDs report invalid_uuid7 (id).
+        invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
+        error reports report required, max_length, out_of_range or
+        invalid_format, naming a field by its path, such as
+        reports[0].trail[2].message.
         untrimmed and not_normalized are reserved: fields are canonicalized
         before validation, so these codes are not currently returned.
       enum:

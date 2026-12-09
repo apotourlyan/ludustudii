@@ -100,6 +100,53 @@
       }
     },
     "requestBodies": {
+      "ClientErrorReports": {
+        "content": {
+          "application/json": {
+            "example": {
+              "reports": [
+                {
+                  "app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+                  "app_version": "1.0.0",
+                  "count": 1,
+                  "failed_request": {
+                    "code": "unexpected_error",
+                    "request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+                    "status": 500
+                  },
+                  "kind": "server",
+                  "message": "Request failed with status 500",
+                  "occurred_at": "2026-12-09T09:30:00.123Z",
+                  "route": "/library/cards/$id",
+                  "trail": [
+                    {
+                      "at": "2026-12-09T09:29:58.004Z",
+                      "kind": "navigation",
+                      "params": {
+                        "id": "019a0000-0000-7000-8000-000000000001"
+                      },
+                      "route": "/library/cards/$id"
+                    },
+                    {
+                      "at": "2026-12-09T09:30:00.120Z",
+                      "kind": "response",
+                      "method": "GET",
+                      "path": "/api/library/cards/{id}",
+                      "request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+                      "status": 500
+                    }
+                  ]
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ClientErrorReports"
+            }
+          }
+        },
+        "description": "A batch of 1 to 10 error reports from the client app. Fields are logged\nas sent, without normalization; only their limits are validated.\nOmitted or null fields are treated as empty or zero. Unknown JSON\nproperties, at any depth, are rejected with bind_error.\n",
+        "required": true
+      },
       "LearningCardInput": {
         "content": {
           "application/json": {
@@ -689,6 +736,211 @@
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
         "type": "string"
       },
+      "ClientErrorReport": {
+        "additionalProperties": false,
+        "description": "One failure in the client app (ADR 0057), with what happened before it.\nIt never carries what the user entered, the user or the session.\n",
+        "properties": {
+          "app_load_id": {
+            "description": "Canonical lowercase, hyphenated UUID, made when the app loaded. The\nreports of one load share it.\n",
+            "example": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "app_version": {
+            "example": "1.0.0",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "count": {
+            "description": "How many times the client saw this failure.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "failed_request": {
+            "$ref": "#/components/schemas/ClientFailedRequest"
+          },
+          "kind": {
+            "description": "uncaught: an uncaught error; rejection: a rejected promise nobody\nhandled; route: an error a route showed on its error page; server: a\nserver error (5xx) a query or mutation ended with; contract: a\nresponse that means the client and the API disagree.\n",
+            "enum": [
+              "uncaught",
+              "rejection",
+              "route",
+              "server",
+              "contract"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "example": "Cannot read properties of undefined (reading 'title')",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the failure occurred, as an RFC 3339 timestamp.",
+            "example": "2026-12-09T09:30:00.123Z",
+            "format": "date-time",
+            "type": "string"
+          },
+          "route": {
+            "description": "The route pattern the failure occurred on.",
+            "example": "/library/cards/$id",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "stack": {
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "trail": {
+            "description": "What happened before the failure, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ClientTrailEntry"
+            },
+            "maxItems": 30,
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "message",
+          "occurred_at",
+          "route",
+          "app_load_id",
+          "app_version",
+          "count",
+          "trail"
+        ],
+        "type": "object"
+      },
+      "ClientErrorReports": {
+        "additionalProperties": false,
+        "properties": {
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/ClientErrorReport"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "reports"
+        ],
+        "type": "object"
+      },
+      "ClientFailedRequest": {
+        "additionalProperties": false,
+        "description": "The failed API response the report is about, if any.",
+        "properties": {
+          "code": {
+            "example": "unexpected_error",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/ClientRequestId"
+          },
+          "status": {
+            "example": 500,
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ClientRequestId": {
+        "description": "The X-Request-Id of a response: 1 to 128 ASCII letters, digits, dots,\nunderscores or hyphens.\n",
+        "example": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9._-]+$",
+        "type": "string"
+      },
+      "ClientTrailEntry": {
+        "additionalProperties": false,
+        "description": "One thing that happened before a failure: a navigation (route and\nparams), an API response (method, path, status and request_id), a\nnotification shown (message) or the session ending or changing\n(change). Every field but at and kind is optional, whatever the kind.\n",
+        "properties": {
+          "at": {
+            "description": "When it happened, as an RFC 3339 timestamp.",
+            "example": "2026-12-09T09:29:58.004Z",
+            "format": "date-time",
+            "type": "string"
+          },
+          "change": {
+            "enum": [
+              "ended",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "navigation",
+              "response",
+              "notification",
+              "session"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "The notification shown.",
+            "example": "Couldn't save the card.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "method": {
+            "example": "GET",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "description": "The route's params, which are IDs.",
+            "example": {
+              "id": "019a0000-0000-7000-8000-000000000001"
+            },
+            "maxProperties": 10,
+            "type": "object"
+          },
+          "path": {
+            "description": "The path template of the API request.",
+            "example": "/api/library/cards/{id}",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/ClientRequestId"
+          },
+          "route": {
+            "description": "The route pattern navigated to.",
+            "example": "/library/cards/$id",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "status": {
+            "example": 404,
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "kind"
+        ],
+        "type": "object"
+      },
       "CreatedLearningCard": {
         "additionalProperties": false,
         "properties": {
@@ -745,7 +997,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required, invalid_characters, min_length or max_length\n(password); login reports required or max_length (email, password).\nQuery parameters report invalid_integer or out_of_range (limit) and\ninvalid_cursor (cursor). Path IDs report invalid_uuid7 (id).\nuntrimmed and not_normalized are reserved: fields are canonicalized\nbefore validation, so these codes are not currently returned.\n",
+            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required, invalid_characters, min_length or max_length\n(password); login reports required or max_length (email, password).\nQuery parameters report invalid_integer or out_of_range (limit) and\ninvalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client\nerror reports report required, max_length, out_of_range or\ninvalid_format, naming a field by its path, such as\nreports[0].trail[2].message.\nuntrimmed and not_normalized are reserved: fields are canonicalized\nbefore validation, so these codes are not currently returned.\n",
             "enum": [
               "invalid_uuid7",
               "invalid_cursor",
@@ -996,7 +1248,7 @@
     }
   },
   "info": {
-    "description": "Backend API for accounts, sessions and learning cards.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which registration (POST /api/users) and login\n(POST /api/sessions) set and logout (DELETE /api/sessions/current)\nexpires. The token never appears in a response body. Every operation\nrequires a valid session, and answers 401 with code unauthenticated\nwithout one, unless it is open: it declares security: [], or\nsecurity: [{}, {sessionCookie: []}] when it uses a session if one is\npresent but doesn't need it. A failed login answers 401 with code\ninvalid_credentials. Neither sends WWW-Authenticate, since cookie\nsessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout\n(DELETE /api/sessions/current), which uses the session when one is\npresent, the probes (/livez and /readyz) and, for now, every learning\ncard operation: the cards stay open until they have an owner. Unknown\npaths and methods answer 404 and 405 whether or not the request\ncarries a session.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login and registration are rate limited, and\nanswer 429 with code too_many_requests and Retry-After when over a\nlimit. No /api response may be cached: every one carries Cache-Control:\nno-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB). Oversized bodies\nreturn 413 with code payload_too_large, whether the size is declared in\nContent-Length or only discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
+    "description": "Backend API for accounts, sessions, learning cards and client app error\nreports.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which registration (POST /api/users) and login\n(POST /api/sessions) set and logout (DELETE /api/sessions/current)\nexpires. The token never appears in a response body. Every operation\nrequires a valid session, and answers 401 with code unauthenticated\nwithout one, unless it is open: it declares security: [], or\nsecurity: [{}, {sessionCookie: []}] when it uses a session if one is\npresent but doesn't need it. A failed login answers 401 with code\ninvalid_credentials. Neither sends WWW-Authenticate, since cookie\nsessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout\n(DELETE /api/sessions/current) and client error reports\n(POST /api/client-errors), which use the session when one is present,\nthe probes (/livez and /readyz) and, for now, every learning\ncard operation: the cards stay open until they have an owner. Unknown\npaths and methods answer 404 and 405 whether or not the request\ncarries a session.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login, registration and client error reports are\nrate limited, and answer 429 with code too_many_requests and Retry-After\nwhen over a limit. No /api response may be cached: every one carries\nCache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB), and client error\nreports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code\npayload_too_large, whether the size is declared in Content-Length or\nonly discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
     "license": {
       "name": "MIT",
       "url": "https://opensource.org/licenses/MIT"
@@ -1006,6 +1258,112 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/api/client-errors": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RequestId"
+        }
+      ],
+      "post": {
+        "description": "Takes a batch of 1 to 10 error reports from the client app and writes\neach as one error-level log record, its fields under a client group.\nThe record names the user and the session of the request's own session,\nif it has one; a report never names them itself. Nothing is stored.\n\nOpen without a session, since failures happen while logged out too; it\nuses the session when one is present. Every request counts against a\nlimit per user, for a request with a session, or per client IP (an IPv6\naddress by its /64), for one without, checked before anything else, and\nthen against a limit for the whole server. Past either, it answers 429\ntoo_many_requests with Retry-After and drops the reports; a refused\nrequest uses up neither limit. A request counts once, whatever its\nnumber of reports. Its body is limited to 65,536 bytes (64 KiB).\n",
+        "operationId": "reportClientErrors",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ClientErrorReports"
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. The reports are logged. No response body.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "binding": {
+                    "value": {
+                      "code": "bind_error"
+                    }
+                  },
+                  "validation": {
+                    "value": {
+                      "code": "validation_error",
+                      "errors": [
+                        {
+                          "code": "max_length",
+                          "field": "reports[0].message"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (an\nempty batch, a missing timestamp or app version), max_length (a\nstring, or a list of reports, trail entries or params, longer than\nits maximum), out_of_range (a count or status) or invalid_format (a\nkind, change, app load ID or request ID). A field is named by its\npath, such as reports[0].trail[2].message.\n",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/CrossOriginRequest"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": "payload_too_large"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request body exceeds the 64 KiB limit of this operation.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStoreOptional"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/UnexpectedError"
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Report client app errors",
+        "tags": [
+          "Telemetry"
+        ]
+      }
+    },
     "/api/library/cards": {
       "get": {
         "description": "Returns the current user's cards ordered by descending UUIDv7 ID\n(newest first), using keyset pagination. Another user's cards are never\nlisted. Pass next_cursor from the preceding response to retrieve cards\nwith smaller IDs. The cursor need not identify an existing card. An\nempty limit or cursor is treated as omitted.\n",
@@ -1749,6 +2107,10 @@
     {
       "description": "Create, read, replace, and delete the current user's learning cards.\n",
       "name": "Learning cards"
+    },
+    {
+      "description": "Report the client app's failures to the server's log.",
+      "name": "Telemetry"
     },
     {
       "description": "Process liveness and instance readiness outside the JSON API.",

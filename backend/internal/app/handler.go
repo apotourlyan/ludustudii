@@ -11,6 +11,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
+	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
 )
 
 // parts are what this binary serves. Run loads them from the environment;
@@ -18,6 +19,7 @@ import (
 type parts struct {
 	identity  *identity.Service
 	lcards    *lcards.Service
+	telemetry *telemetry.Service
 	readiness *health.State
 	clientApp *spa.ClientApp
 	docs      *apidocs.Docs // nil when the API reference is disabled
@@ -36,7 +38,7 @@ func newHandler(log *slog.Logger, p parts) http.Handler {
 	onError := router.ErrorHandler(log)
 	surfaces := []router.Surface{
 		health.NewProbes(p.readiness, onError),
-		api.New(p.identity, p.lcards, onError),
+		api.New(p.identity, p.lcards, p.telemetry, onError),
 	}
 	if p.docs != nil {
 		surfaces = append(surfaces, apidocs.NewHandler(p.docs))

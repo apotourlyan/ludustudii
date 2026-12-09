@@ -14,6 +14,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
+	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
 )
 
 // Prefix is the path every API route lives under.
@@ -33,7 +34,7 @@ type Surface struct {
 // the session (ADR 0056). Every route requires a session unless its service
 // registers it as public (HandlePublicFunc): a request without one gets 401
 // unauthenticated before the handler runs.
-func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandler) *Surface {
+func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
 	// log (see httpkit.NewAPI). It resolves the session and never rejects;
@@ -45,6 +46,7 @@ func New(id *identity.Service, cards *lcards.Service, onError httpkit.ErrorHandl
 	})
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
+	tel.RegisterRoutes(api)
 	return &Surface{
 		handler: httpkit.Chain(
 			httpkit.NoStore(),

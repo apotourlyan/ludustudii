@@ -45,7 +45,7 @@ func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB
 	}
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWithIdentity(id, db, onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{Identity: id})))
 	t.Cleanup(srv.Close)
 	return srv, db
 }

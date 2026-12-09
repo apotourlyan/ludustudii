@@ -58,7 +58,7 @@ func TestContractConventions(t *testing.T) {
 				for mediaType, media := range op.RequestBody.Value.Content {
 					where := fmt.Sprintf("%s %s request %s", method, path, mediaType)
 					walkObjects(where, media.Schema, inputs, func(where string, s *openapi3.Schema) {
-						if s.AdditionalProperties.Has == nil || *s.AdditionalProperties.Has || s.AdditionalProperties.Schema != nil {
+						if !closed(s) {
 							t.Errorf("%s must declare additionalProperties: false", where)
 						}
 					})
@@ -68,7 +68,7 @@ func TestContractConventions(t *testing.T) {
 				for mediaType, media := range resp.Value.Content {
 					where := fmt.Sprintf("%s %s %s %s", method, path, status, mediaType)
 					walkObjects(where, media.Schema, outputs, func(where string, s *openapi3.Schema) {
-						if s.AdditionalProperties.Has == nil || *s.AdditionalProperties.Has || s.AdditionalProperties.Schema != nil {
+						if !closed(s) {
 							t.Errorf("%s must declare additionalProperties: false", where)
 						}
 					})
@@ -76,6 +76,18 @@ func TestContractConventions(t *testing.T) {
 			}
 		}
 	}
+}
+
+// closed reports whether the object schema s accepts no property it doesn't
+// declare: additionalProperties: false. A map, an object without properties
+// whose additionalProperties is the schema of its values, has no fields to
+// close; walkObjects checks its values on their own.
+func closed(s *openapi3.Schema) bool {
+	ap := s.AdditionalProperties
+	if len(s.Properties) == 0 && ap.Schema != nil {
+		return true
+	}
+	return ap.Has != nil && !*ap.Has && ap.Schema == nil
 }
 
 // walkObjects calls check once for every object schema reachable from ref,

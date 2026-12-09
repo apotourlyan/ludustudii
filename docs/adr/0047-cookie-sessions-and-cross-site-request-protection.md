@@ -1,6 +1,8 @@
 # 0047. Cookie sessions and cross-site request protection
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0057](0057-client-app-error-reports.md) (POST /api/client-errors is open
+  without a session)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 

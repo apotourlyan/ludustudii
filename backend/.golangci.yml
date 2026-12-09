@@ -159,6 +159,11 @@ linters:
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/lcards
               desc: services don't import each other
+        telemetry:
+          files: ["**/internal/services/**/*.go", "!**/internal/services/telemetry/**"]
+          deny:
+            - pkg: github.com/apotourlyan/ludustudii/internal/services/telemetry
+              desc: services don't import each other
         # Services declare jobs through the kit/jobs contract, and only the
         # composition root wires in the subsystem, which knows no service
         # (ADR 0051). Service tests may build a runner to check their

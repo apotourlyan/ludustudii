@@ -60,15 +60,19 @@ backend/
     │   │   ├── currentsession/ # handler.go + store.go: reads the session the cookie carries
     │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
-    │   └── lcards/        # learning cards: New builds the service, one subpackage per endpoint
-    │       ├── domain/    # shared rules, limits and constants
-    │       ├── create/    # handler.go + store.go
-    │       ├── get/
-    │       ├── list/
-    │       ├── update/
-    │       └── remove/
+    │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint
+    │   │   ├── domain/    # shared rules, limits and constants
+    │   │   ├── create/    # handler.go + store.go
+    │   │   ├── get/
+    │   │   ├── list/
+    │   │   ├── update/
+    │   │   └── remove/
+    │   └── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
+    │       ├── domain/    # the limits of a report
+    │       └── clienterrors/ # handler.go + limits.go: logs reports; no store, nothing is stored
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
-        ├── apitest/       # the API surface with every service, for service API tests
+        ├── apitest/       # the API surface with every service, for service API tests; the test
+        │                  # telemetry configuration, with generous limits
         └── identitytest/  # the identity service with cheap hashing and generous limits
 ```
 
@@ -121,9 +125,11 @@ reference and the database, and builds every service with its `New`. It maps the
 `AUTH_` variables to an `identity.Config` and passes it to `identity.New`, which
 builds the password hasher and the session policy (`password.NewHasher` and
 `domain.NewSessionPolicy` check their bounds); `lcards.New` needs only the
-database. The API surface takes the built services and only calls their
-`RegisterRoutes`, so neither it nor the composition root reaches into a
-service's internals. `newHandler` (`internal/app/handler.go`) builds the
+database. It maps the `TELEMETRY_` variables, with the logger, to a
+`telemetry.Config` and passes it to `telemetry.New`, which builds the limiters
+of client error reports. The API surface takes the built services and only
+calls their `RegisterRoutes`, so neither it nor the composition root reaches
+into a service's internals. `newHandler` (`internal/app/handler.go`) builds the
 surfaces and mounts them, and `server.Run` owns the process lifecycle: serving,
 draining and graceful shutdown. It also runs the background tasks in
 `server.Options.Tasks`, each in its own goroutine, without knowing what they
@@ -230,6 +236,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `GET` | `/api/library/cards/{id}` | Get a card | `200` |
 | `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `204` |
 | `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
+| `POST` | `/api/client-errors` | Report client app errors | `202` |
 
 `HEAD` is supported wherever `GET` is. The OpenAPI spec in `backend/apispec`
 is the source of truth; the notes below summarize it. The document's
@@ -238,7 +245,8 @@ cookie), so every operation requires a session unless it declares
 `security: []`, as the open ones do: registration, login, and the probes,
 which are outside `/api`. Every learning card route requires a session. An
 operation that uses a session when one is present but doesn't need it
-declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
+declares `security: [{}, {sessionCookie: []}]` (logout and client error
+reports), and counts as open.
 
 - **Paths**: learning material lives under `/api/library/`, mirroring the
   client app's `/library` routes. Identity stays at the top level
@@ -247,8 +255,8 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   it, whichever service owns them. `/api/library` itself isn't a resource
   and answers `404 not_found`.
 - **Requests** with a body must use `Content-Type: application/json` (otherwise
-  `415`). Bodies are limited to 1 MiB (`413`). Unknown JSON fields are rejected
-  with `400 bind_error`.
+  `415`). Bodies are limited to 1 MiB, and client error reports to 64 KiB
+  (`413`). Unknown JSON fields are rejected with `400 bind_error`.
 - **Cards belong to the user who created them**
   ([ADR 0055](docs/adr/0055-resources-belong-to-the-user-who-created-them.md)).
   The owner is the session's user, never a request field, and isn't in any
@@ -307,16 +315,17 @@ declares `security: [{}, {sessionCookie: []}]` (logout), and counts as open.
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
   | `not_found` | 404 | Unknown card, or a card of another user's, or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
-  | `payload_too_large` | 413 | Body over 1 MiB |
+  | `payload_too_large` | 413 | Body over 1 MiB, or over 64 KiB for client error reports |
   | `unsupported_media_type` | 415 | Body is not `application/json` |
-  | `too_many_requests` | 429 | A login or registration over a rate limit, with a `Retry-After` header in whole seconds |
+  | `too_many_requests` | 429 | A login, registration or client error report over a rate limit, with a `Retry-After` header in whole seconds |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
 
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
   (invalid path ID), `invalid_cursor` (invalid pagination token),
-  `invalid_format` (an email that isn't an address in RFC 5322 syntax),
-  `invalid_characters` (a password with a control character or
+  `invalid_format` (an email that isn't an address in RFC 5322 syntax, or a
+  client error report's kind, session change, app load ID or request ID
+  that isn't one), `invalid_characters` (a password with a control character or
   U+FFFD), `taken` (an email that has an account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
@@ -469,6 +478,38 @@ Routing). The public routes are `POST /api/users` (register),
   answers with the user, not the session, so after registering, this is
   how a client reads the new session's `ends_at`.
 
+#### Client error reports
+
+The `telemetry` service takes the client app's failures and writes them to
+the server's log
+([ADR 0057](docs/adr/0057-client-app-error-reports.md)); nothing is stored.
+
+- **Reporting** (`POST /api/client-errors`) is public, since failures
+  happen while logged out too, and uses the session when the request has
+  one. It takes a batch of 1 to 10 reports and answers `202` without a
+  body. Each field has its limits in the spec, checked as sent: nothing is
+  normalized. A field error names the field by its path, such as
+  `reports[0].trail[2].message`. The handler limits the body to 64 KiB,
+  under the server-wide 1 MiB.
+- **Each report is one record** at `ERROR` with the message `client error`
+  and the report's fields under a `client` group, by their JSON names, the
+  trail as a list of objects and absent fields left out. It's written with
+  the request's context, so it carries the request's `request_id`, and its
+  `user_id` and `session_id` when it has a session: a report never names a
+  user itself. `make logs-errors` shows them.
+- **Three limits** bound what anyone can write to the log. A request counts
+  once, whatever its number of reports: against a limit per user when it
+  has a session, or per client network (`httpkit.ClientNetwork`) when it
+  hasn't, and then against one limit for the whole server. Both are checked
+  before either takes a token, under one lock, so a request either limit
+  refuses uses up neither, and concurrent requests can't pass on one token.
+  Every request counts, malformed ones too. Past a limit, the endpoint
+  answers `429 too_many_requests` with `Retry-After` and logs none of the
+  reports. The server-wide limit logs one `WARN` when it starts refusing
+  and one `INFO` with the number it refused (`refused`) when it allows
+  again, not a record per refusal. The `TELEMETRY_CLIENT_ERRORS_` variables
+  set the limits (see Configuration).
+
 ### Probes
 
 `internal/infra/health` owns the probes surface (`health.Probes`) and the
@@ -585,6 +626,12 @@ required ones.
 | `AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD` | `15m` | Period of the per-account limit on failed logins, positive |
 | `AUTH_REGISTER_IP_LIMIT_COUNT` | `5` | Registrations allowed per client IP each `AUTH_REGISTER_IP_LIMIT_PERIOD`, at least 1 |
 | `AUTH_REGISTER_IP_LIMIT_PERIOD` | `1h` | Period of the per-IP registration limit, positive |
+| `TELEMETRY_CLIENT_ERRORS_USER_LIMIT_COUNT` | `10` | Requests of client error reports allowed per user each `TELEMETRY_CLIENT_ERRORS_USER_LIMIT_PERIOD`, at least 1 |
+| `TELEMETRY_CLIENT_ERRORS_USER_LIMIT_PERIOD` | `1m` | Period of the per-user limit on client error reports, positive |
+| `TELEMETRY_CLIENT_ERRORS_IP_LIMIT_COUNT` | `10` | Requests of client error reports without a session allowed per client IP each `TELEMETRY_CLIENT_ERRORS_IP_LIMIT_PERIOD`, at least 1 |
+| `TELEMETRY_CLIENT_ERRORS_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP limit on client error reports, positive |
+| `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_COUNT` | `300` | Requests of client error reports allowed for the whole server each `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD`, at least 1 |
+| `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD` | `1m` | Period of the server-wide limit on client error reports, positive |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
@@ -594,8 +641,9 @@ under the new parameters at its user's next login. The `AUTH_ARGON2_`,
 `AUTH_LOGIN_` and `AUTH_REGISTER_` defaults are production values; the
 devcontainer, the end-to-end tests (`frontend/playwright.e2e.config.ts`) and
 `identitytest.Config` set cheap hashing and generous login and registration
-limits. The connection string is logged at startup with its password
-redacted.
+limits. The `TELEMETRY_` defaults are production values too, and
+`apitest.TelemetryConfig` sets limits no test reaches. The connection string
+is logged at startup with its password redacted.
 
 ## Client app
 
@@ -1950,7 +1998,9 @@ and registration limits no test reaches. `apitest.New(t, db, onError)`
 (`internal/testkit/apitest`) builds the API surface with every service on `db`,
 so a service's API test never imports another service; the identity API tests
 build their service from a changed `identitytest.Config()`, such as one with a
-low limit, and mount it with `apitest.NewWithIdentity`. They are their own
+low limit, and mount it with `apitest.NewWith`, which builds the services a
+test doesn't pass; the telemetry API tests do the same with
+`apitest.TelemetryConfig()`, generous limits by default. They are their own
 packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
@@ -2261,6 +2311,9 @@ included: the API adds them to the request's log attribute set right after
 authentication, and the summary, written last, has what was added
 ([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). Login
 and registration start without a session, so their records have neither.
+A client error report is one `ERROR` record with the message `client error`
+and the reporting request's IDs (see
+[Client error reports](#client-error-reports)).
 A request whose client went away before any response was written is recorded
 with status `499` ("client closed request") at `INFO`; 499 is never sent
 ([ADR 0050](docs/adr/0050-client-disconnects-are-not-errors.md)).
