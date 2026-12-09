@@ -200,32 +200,37 @@ func reportLogValue(rep report) slog.Value {
 	attrs := []slog.Attr{
 		slog.String("kind", rep.Kind),
 		slog.String("message", rep.Message),
-	}
-	if rep.Stack != "" {
-		attrs = append(attrs, slog.String("stack", rep.Stack))
-	}
-	attrs = append(attrs,
 		slog.Time("occurred_at", rep.OccurredAt),
 		slog.String("route", rep.Route),
 		slog.String("app_load_id", rep.AppLoadID),
 		slog.String("app_version", rep.AppVersion),
 		slog.Int("count", rep.Count),
-	)
+	}
+	if rep.Stack != "" {
+		attrs = append(attrs, slog.String("stack", rep.Stack))
+	}
 	if fr := rep.FailedRequest; fr != nil {
-		fa := []slog.Attr{slog.Int("status", fr.Status)}
-		if fr.Code != "" {
-			fa = append(fa, slog.String("code", fr.Code))
-		}
-		if fr.RequestID != "" {
-			fa = append(fa, slog.String("request_id", fr.RequestID))
-		}
-		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: slog.GroupValue(fa...)})
+		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: failedRequestLogValue(*fr)})
 	}
 	trail := make([]map[string]any, 0, len(rep.Trail))
 	for _, e := range rep.Trail {
 		trail = append(trail, trailEntryLogValue(e))
 	}
 	attrs = append(attrs, slog.Any("trail", trail))
+	return slog.GroupValue(attrs...)
+}
+
+// failedRequestLogValue returns the failed request's fields as a group with
+// their JSON names: its status always, and its code and request ID when it
+// has them.
+func failedRequestLogValue(fr failedRequest) slog.Value {
+	attrs := []slog.Attr{slog.Int("status", fr.Status)}
+	if fr.Code != "" {
+		attrs = append(attrs, slog.String("code", fr.Code))
+	}
+	if fr.RequestID != "" {
+		attrs = append(attrs, slog.String("request_id", fr.RequestID))
+	}
 	return slog.GroupValue(attrs...)
 }
 
