@@ -133,6 +133,15 @@ func EmptyOrSatisfies(field, val string, valid func(string) bool, code string, e
 	return Satisfies(field, val, valid, code, err)
 }
 
+// NilOrPointer accepts a nil v without calling check, and otherwise checks
+// the value v points to with check, passing field through.
+func NilOrPointer[T any](field string, v *T, check func(field string, v T) error) error {
+	if v == nil {
+		return nil
+	}
+	return check(field, *v)
+}
+
 // Each checks every item with check, naming item i field[i], such as
 // "reports[2]". It returns the failures joined, nil when all pass.
 func Each[T any](field string, items []T, check func(field string, item T) error) error {

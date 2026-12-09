@@ -138,17 +138,20 @@ func validateReport(field string, rep report) error {
 		validateAppVersion(f("app_version"), rep.AppVersion),
 		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
 		validator.MaxItems(f("trail"), len(rep.Trail), domain.MaxTrailEntries),
+		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
+		validator.Each(f("trail"), rep.Trail, validateTrailEntry),
 	}
-	if fr := rep.FailedRequest; fr != nil {
-		errs = append(errs,
-			validator.IntRange(f("failed_request.status"), fr.Status, domain.MinStatus, domain.MaxStatus),
-			validator.MaxLength(f("failed_request.code"), fr.Code, domain.CodeMaxLength),
-			validator.EmptyOrSatisfies(f("failed_request.request_id"), fr.RequestID, httpkit.ValidRequestID,
-				validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
-		)
-	}
-	errs = append(errs, validator.Each(f("trail"), rep.Trail, validateTrailEntry))
 	return errors.Join(errs...)
+}
+
+func validateFailedRequest(field string, fr failedRequest) error {
+	f := func(name string) string { return field + "." + name }
+	return errors.Join(
+		validator.IntRange(f("status"), fr.Status, domain.MinStatus, domain.MaxStatus),
+		validator.MaxLength(f("code"), fr.Code, domain.CodeMaxLength),
+		validator.EmptyOrSatisfies(f("request_id"), fr.RequestID, httpkit.ValidRequestID,
+			validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
+	)
 }
 
 func validateTrailEntry(field string, e trailEntry) error {

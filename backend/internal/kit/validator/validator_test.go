@@ -814,3 +814,44 @@ func TestEachValue(t *testing.T) {
 		}
 	})
 }
+
+func TestNilOrPointer(t *testing.T) {
+	t.Parallel()
+
+	errCheck := errors.New("check failed")
+
+	t.Run("nil passes without calling check", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		check := func(string, int) error { called = true; return errCheck }
+		if err := NilOrPointer[int]("field", nil, check); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if called {
+			t.Error("check was called for nil")
+		}
+	})
+	t.Run("non-nil passes field and value through", func(t *testing.T) {
+		t.Parallel()
+		v := 42
+		var gotField string
+		var gotVal int
+		check := func(field string, val int) error {
+			gotField, gotVal = field, val
+			return errCheck
+		}
+		if err := NilOrPointer("field", &v, check); !errors.Is(err, errCheck) {
+			t.Errorf("error: got %v, want check's error", err)
+		}
+		if gotField != "field" || gotVal != 42 {
+			t.Errorf("check got %q, %d; want field, 42", gotField, gotVal)
+		}
+	})
+	t.Run("non-nil returns nil when check passes", func(t *testing.T) {
+		t.Parallel()
+		v := "ok"
+		if err := NilOrPointer("field", &v, func(string, string) error { return nil }); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+}
