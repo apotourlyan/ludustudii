@@ -1,10 +1,6 @@
 package domain
 
-import (
-	"errors"
-
-	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-)
+import "errors"
 
 // MaxBodyBytes is the largest body a batch of client error reports may have:
 // 64 KiB, well below the server-wide limit, since anyone may send one.
@@ -40,11 +36,5 @@ var (
 )
 
 // ErrInvalidRequestID reports a request ID that the X-Request-Id header
-// wouldn't carry.
+// wouldn't carry (httpkit.ValidRequestID).
 var ErrInvalidRequestID = errors.New("is not a valid request id")
-
-// ValidOptionalRequestID reports whether val is empty or a request ID as the
-// X-Request-Id header carries it (httpkit.ValidRequestID).
-func ValidOptionalRequestID(val string) bool {
-	return val == "" || httpkit.ValidRequestID(val)
-}

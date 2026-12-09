@@ -486,8 +486,8 @@ export interface components {
              *     (password); login reports required or max_length (email, password).
              *     Query parameters report invalid_integer or out_of_range (limit) and
              *     invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
-             *     error reports report required, max_length, out_of_range or
-             *     invalid_format, naming a field by its path, such as
+             *     error reports report required, min_length, max_length, out_of_range
+             *     or invalid_format, naming a field by its path, such as
              *     reports[0].trail[2].message.
              *     untrimmed and not_normalized are reserved: fields are canonicalized
              *     before validation, so these codes are not currently returned.
@@ -1202,12 +1202,12 @@ export interface operations {
             /**
              * @description Malformed JSON, incompatible JSON types (such as a timestamp that
              *     isn't RFC 3339) and unknown fields, at any depth, return bind_error.
-             *     A field out of its limits returns validation_error: required (an
-             *     empty batch, a missing timestamp or app version), max_length (a
-             *     string, or a list of reports, trail entries or params, longer than
-             *     its maximum), out_of_range (a count or status) or invalid_format (a
-             *     kind, change, app load ID or request ID). A field is named by its
-             *     path, such as reports[0].trail[2].message.
+             *     A field out of its limits returns validation_error: required (a
+             *     missing timestamp or app version), min_length (an empty batch),
+             *     max_length (a string, or a list of reports, trail entries or
+             *     params, longer than its maximum), out_of_range (a count or status)
+             *     or invalid_format (a kind, change, app load ID or request ID). A
+             *     field is named by its path, such as reports[0].trail[2].message.
              */
             400: {
                 headers: {

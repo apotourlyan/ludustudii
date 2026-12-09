@@ -4,7 +4,6 @@ package clienterrors
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -120,15 +119,11 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 // failure joined.
 func validate(req request) error {
 	n := len(req.Reports)
-	if n < domain.MinReports {
-		return validator.NewFieldError("reports", validator.CodeRequired,
-			fmt.Errorf(`"reports": %w`, validator.ErrRequired))
-	}
-	errs := []error{validator.MaxItems("reports", n, domain.MaxReports)}
-	for i, rep := range req.Reports {
-		errs = append(errs, validateReport(fmt.Sprintf("reports[%d]", i), rep))
-	}
-	return errors.Join(errs...)
+	return errors.Join(
+		validator.MinItems("reports", n, domain.MinReports),
+		validator.MaxItems("reports", n, domain.MaxReports),
+		validator.Each("reports", req.Reports, validateReport),
+	)
 }
 
 func validateReport(field string, rep report) error {
@@ -148,12 +143,11 @@ func validateReport(field string, rep report) error {
 		errs = append(errs,
 			validator.IntRange(f("failed_request.status"), fr.Status, domain.MinStatus, domain.MaxStatus),
 			validator.MaxLength(f("failed_request.code"), fr.Code, domain.CodeMaxLength),
-			validRequestID(f("failed_request.request_id"), fr.RequestID),
+			validator.EmptyOrSatisfies(f("failed_request.request_id"), fr.RequestID, httpkit.ValidRequestID,
+				validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
 		)
 	}
-	for i, e := range rep.Trail {
-		errs = append(errs, validateTrailEntry(fmt.Sprintf("%s.trail[%d]", field, i), e))
-	}
+	errs = append(errs, validator.Each(f("trail"), rep.Trail, validateTrailEntry))
 	return errors.Join(errs...)
 }
 
@@ -166,11 +160,12 @@ func validateTrailEntry(field string, e trailEntry) error {
 		validator.MaxItems(f("params"), len(e.Params), domain.MaxParams),
 		validator.MaxLength(f("method"), e.Method, domain.MethodMaxLength),
 		validator.MaxLength(f("path"), e.Path, domain.PathMaxLength),
-		validRequestID(f("request_id"), e.RequestID),
+		validator.EmptyOrSatisfies(f("request_id"), e.RequestID, httpkit.ValidRequestID,
+			validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
 		validator.MaxLength(f("message"), e.Message, domain.NoticeMaxLength),
-	}
-	for name, val := range e.Params {
-		errs = append(errs, validator.MaxLength(f("params."+name), val, domain.ParamMaxLength))
+		validator.EachValue(f("params"), e.Params, func(field, val string) error {
+			return validator.MaxLength(field, val, domain.ParamMaxLength)
+		}),
 	}
 	if e.Status != nil {
 		errs = append(errs, validator.IntRange(f("status"), *e.Status, domain.MinStatus, domain.MaxStatus))
@@ -186,13 +181,6 @@ func validateAppVersion(field, val string) error {
 		return err
 	}
 	return validator.MaxLength(field, val, domain.AppVersionMaxLength)
-}
-
-// validRequestID checks that val, an optional request ID, is empty or one
-// the X-Request-Id header would carry.
-func validRequestID(field, val string) error {
-	return validator.Satisfies(field, val, domain.ValidOptionalRequestID,
-		validator.CodeInvalidFormat, domain.ErrInvalidRequestID)
 }
 
 // logValue returns the report's fields as a group with their JSON names,

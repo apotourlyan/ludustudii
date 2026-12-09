@@ -671,3 +671,146 @@ func TestRequiredTime(t *testing.T) {
 		})
 	}
 }
+
+func TestMinItems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		n        int
+		wantCode string
+	}{
+		{name: "none", n: 0, wantCode: CodeMinLength},
+		{name: "under min", n: 1, wantCode: CodeMinLength},
+		{name: "at min", n: 2},
+		{name: "over min", n: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, MinItems("field", tt.n, 2), tt.wantCode, ErrMinLength)
+		})
+	}
+}
+
+func TestEmptyOrSatisfies(t *testing.T) {
+	t.Parallel()
+
+	errBad := errors.New("is bad")
+	t.Run("empty passes without calling valid", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		valid := func(string) bool { called = true; return false }
+		assertCheck(t, EmptyOrSatisfies("field", "", valid, "bad", errBad), "", errBad)
+		if called {
+			t.Error("valid was called for an empty value")
+		}
+	})
+	t.Run("satisfied", func(t *testing.T) {
+		t.Parallel()
+		valid := func(v string) bool { return v == "good" }
+		assertCheck(t, EmptyOrSatisfies("field", "good", valid, "bad", errBad), "", errBad)
+	})
+	t.Run("not satisfied", func(t *testing.T) {
+		t.Parallel()
+		valid := func(v string) bool { return v == "good" }
+		assertCheck(t, EmptyOrSatisfies("field", "other", valid, "bad", errBad), "bad", errBad)
+	})
+}
+
+// fieldsOf returns the field and code of each *FieldError joined in err, in
+// order, as "field: code".
+func fieldsOf(t *testing.T, err error) []string {
+	t.Helper()
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("error: got %v, want joined errors", err)
+	}
+	var got []string
+	for _, e := range joined.Unwrap() {
+		fe, ok := errors.AsType[*FieldError](e)
+		if !ok {
+			t.Fatalf("joined error: got %v, want *FieldError", e)
+		}
+		got = append(got, fe.Field+": "+fe.Code)
+	}
+	return got
+}
+
+func assertFields(t *testing.T, got, want []string) {
+	t.Helper()
+	if strings.Join(got, ", ") != strings.Join(want, ", ") {
+		t.Errorf("field errors: got %q, want %q", got, want)
+	}
+}
+
+func TestEach(t *testing.T) {
+	t.Parallel()
+
+	short := func(field, val string) error { return MaxLength(field, val, 3) }
+
+	t.Run("names each item by its index", func(t *testing.T) {
+		t.Parallel()
+		var fields []string
+		_ = Each("items", []string{"a", "b"}, func(field, _ string) error {
+			fields = append(fields, field)
+			return nil
+		})
+		assertFields(t, fields, []string{"items[0]", "items[1]"})
+	})
+	t.Run("joins the failures in order", func(t *testing.T) {
+		t.Parallel()
+		err := Each("items", []string{"long", "ok", "longer"}, short)
+		assertFields(t, fieldsOf(t, err), []string{"items[0]: max_length", "items[2]: max_length"})
+	})
+	t.Run("nil when all pass", func(t *testing.T) {
+		t.Parallel()
+		if err := Each("items", []string{"a", "bc"}, short); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+	t.Run("nil for no items", func(t *testing.T) {
+		t.Parallel()
+		if err := Each[string]("items", nil, short); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+}
+
+func TestEachValue(t *testing.T) {
+	t.Parallel()
+
+	short := func(field, val string) error { return MaxLength(field, val, 3) }
+
+	t.Run("names each value by its key, in key order", func(t *testing.T) {
+		t.Parallel()
+		var fields []string
+		_ = EachValue("params", map[string]int{"id": 1, "b": 2, "a": 3, "Z": 4}, func(field string, _ int) error {
+			fields = append(fields, field)
+			return nil
+		})
+		assertFields(t, fields, []string{"params.Z", "params.a", "params.b", "params.id"})
+	})
+	t.Run("joins the failures in key order", func(t *testing.T) {
+		t.Parallel()
+		m := map[string]string{"z": "long", "m": "ok", "a": "longer", "k": "longest"}
+		// A map's iteration order changes from run to run; the errors don't.
+		for range 20 {
+			err := EachValue("params", m, short)
+			assertFields(t, fieldsOf(t, err),
+				[]string{"params.a: max_length", "params.k: max_length", "params.z: max_length"})
+		}
+	})
+	t.Run("nil when all pass", func(t *testing.T) {
+		t.Parallel()
+		if err := EachValue("params", map[string]string{"a": "x", "b": "yz"}, short); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+	t.Run("nil for no values", func(t *testing.T) {
+		t.Parallel()
+		if err := EachValue[string]("params", nil, short); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+}

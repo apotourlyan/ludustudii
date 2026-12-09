@@ -4,7 +4,9 @@
 package validator
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"net/mail"
 	"slices"
 	"strings"
@@ -122,12 +124,52 @@ func Required(field, val string) error {
 	return nil
 }
 
+// EmptyOrSatisfies accepts an empty val without calling valid, and checks
+// any other val as Satisfies does.
+func EmptyOrSatisfies(field, val string, valid func(string) bool, code string, err error) error {
+	if val == "" {
+		return nil
+	}
+	return Satisfies(field, val, valid, code, err)
+}
+
+// Each checks every item with check, naming item i field[i], such as
+// "reports[2]". It returns the failures joined, nil when all pass.
+func Each[T any](field string, items []T, check func(field string, item T) error) error {
+	errs := make([]error, 0, len(items))
+	for i, item := range items {
+		errs = append(errs, check(fmt.Sprintf("%s[%d]", field, i), item))
+	}
+	return errors.Join(errs...)
+}
+
+// EachValue checks every value of m with check, naming the value of key
+// field.key, such as "params.id". It checks the keys in sorted order, so the
+// failures, joined, come in the same order every time; nil when all pass.
+func EachValue[V any](field string, m map[string]V, check func(field string, val V) error) error {
+	errs := make([]error, 0, len(m))
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		errs = append(errs, check(field+"."+key, m[key]))
+	}
+	return errors.Join(errs...)
+}
+
 // RequiredTime checks that t is not the zero time, which is how an absent
 // or null timestamp binds.
 func RequiredTime(field string, t time.Time) error {
 	if t.IsZero() {
 		return NewFieldError(field, CodeRequired,
 			fmt.Errorf("%q: %w", field, ErrRequired))
+	}
+	return nil
+}
+
+// MinItems checks that a list or map of n items has at least min. It
+// reports CodeMinLength, as for a string too short.
+func MinItems(field string, n, min int) error {
+	if n < min {
+		return NewFieldError(field, CodeMinLength,
+			fmt.Errorf("%q %d/%d: %w", field, n, min, ErrMinLength))
 	}
 	return nil
 }

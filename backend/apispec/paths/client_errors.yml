@@ -35,12 +35,12 @@ post:
       description: |
         Malformed JSON, incompatible JSON types (such as a timestamp that
         isn't RFC 3339) and unknown fields, at any depth, return bind_error.
-        A field out of its limits returns validation_error: required (an
-        empty batch, a missing timestamp or app version), max_length (a
-        string, or a list of reports, trail entries or params, longer than
-        its maximum), out_of_range (a count or status) or invalid_format (a
-        kind, change, app load ID or request ID). A field is named by its
-        path, such as reports[0].trail[2].message.
+        A field out of its limits returns validation_error: required (a
+        missing timestamp or app version), min_length (an empty batch),
+        max_length (a string, or a list of reports, trail entries or
+        params, longer than its maximum), out_of_range (a count or status)
+        or invalid_format (a kind, change, app load ID or request ID). A
+        field is named by its path, such as reports[0].trail[2].message.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'

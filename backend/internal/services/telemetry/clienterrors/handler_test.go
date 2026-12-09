@@ -610,9 +610,9 @@ func TestHandler_BatchSize(t *testing.T) {
 		name, body  string
 		field, code string
 	}{
-		{"empty", string(batch(t)), "reports", validator.CodeRequired},
-		{"missing", `{}`, "reports", validator.CodeRequired},
-		{"empty body", ``, "reports", validator.CodeRequired},
+		{"empty", string(batch(t)), "reports", validator.CodeMinLength},
+		{"missing", `{}`, "reports", validator.CodeMinLength},
+		{"empty body", ``, "reports", validator.CodeMinLength},
 		{"one", string(batch(t, of(1)...)), "", ""},
 		{"ten", string(batch(t, of(10)...)), "", ""},
 		{"eleven", string(batch(t, of(11)...)), "reports", validator.CodeMaxLength},
