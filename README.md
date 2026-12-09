@@ -428,8 +428,9 @@ Routing). The public routes are `POST /api/users` (register),
   authentication (`Service.Authenticate`) runs as route middleware, built
   with `httpkit.Before` from `authenticate.Handler`. The handler looks up
   the unexpired session whose token the cookie carries and returns the
-  request with the session's user; it never writes a response. A store error
-  goes to the shared error handler, and the route doesn't run. A session's
+  request with the session and its user (`authn.WithSession`, which sets
+  both together); it never writes a response. A store error goes to the
+  shared error handler, and the route doesn't run. A session's
   use is recorded at most once per `domain.SessionTouchInterval`, which ADR
   0047 sets to a minute: a request whose session was last recorded that long
   ago or more records its use, which extends its idle expiry up to the
@@ -2247,11 +2248,19 @@ with `LOG_FILE=...`). These targets query it with `jq`:
 | `make logs` | Follow and pretty-print the log |
 | `make logs-errors` | `ERROR` and `WARN` records |
 | `make logs-req ID=<request id>` | Every record for one request |
+| `make logs-user ID=<user id>` | Every record for one user's requests |
+| `make logs-session ID=<session id>` | Every record for one session's requests |
 | `make logs-slow MS=500` | Requests slower than `MS` ms (default 200) |
 | `make logs-stats` | Request counts by status, method and route |
 
 Each request produces one `request` record with method, route, path, status
 and latency, logged at `ERROR` for 5xx, `WARN` for 4xx and `INFO` otherwise.
+Every record written for a request carries its `request_id`, and, when the
+request carries a valid session, its `user_id` and `session_id`, the summary
+included: the API adds them to the request's log attribute set right after
+authentication, and the summary, written last, has what was added
+([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). Login
+and registration start without a session, so their records have neither.
 A request whose client went away before any response was written is recorded
 with status `499` ("client closed request") at `INFO`; 499 is never sent
 ([ADR 0050](docs/adr/0050-client-disconnects-are-not-errors.md)).
