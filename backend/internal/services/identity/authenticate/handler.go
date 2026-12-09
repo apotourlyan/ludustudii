@@ -1,7 +1,8 @@
 // Package authenticate implements resolving the session a request carries:
 // the handler that every API route runs before its own handler (see
-// Service.Authenticate), which puts the session's user where authn.UserID
-// reads it and extends the session while it's used.
+// Service.Authenticate), which puts the session and its user where
+// authn.CurrentSession and authn.UserID read them and extends the session
+// while it's used.
 package authenticate
 
 import (
@@ -39,14 +40,14 @@ func NewHandler(s store, p domain.SessionPolicy) *Handler {
 
 // Handle returns the request the route should run with. For a request whose
 // session cookie holds the token of an unexpired session, that is a request
-// whose context carries the session's user for authn.UserID. When the
-// session's last recorded use is at least domain.SessionTouchInterval ago,
-// Handle records this use, which extends its idle expiry up to its absolute
-// limit; a session at its absolute limit counts as expired. For a missing,
-// malformed, unknown or expired cookie, Handle returns r itself, anonymous:
-// routes decide whether they need a user. A store error is returned as is,
-// with a nil request. Handle never writes a response, and never sets or
-// clears the cookie.
+// whose context carries the session and its user (authn.WithSession).
+// When the session's last recorded use is at least
+// domain.SessionTouchInterval ago, Handle records this use, which extends
+// its idle expiry up to its absolute limit; a session at its absolute limit
+// counts as expired. For a missing, malformed, unknown or expired cookie,
+// Handle returns r itself, anonymous: routes decide whether they need a
+// user. A store error is returned as is, with a nil request. Handle never
+// writes a response, and never sets or clears the cookie.
 func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 	tok, ok := domain.SessionToken(r)
 	if !ok {
@@ -75,5 +76,5 @@ func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 			return nil, err
 		}
 	}
-	return r.WithContext(authn.WithUserID(ctx, s.UserID)), nil
+	return r.WithContext(authn.WithSession(ctx, authn.Session{ID: s.ID, UserID: s.UserID})), nil
 }

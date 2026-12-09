@@ -16,8 +16,11 @@ import (
 )
 
 // ownerID is the user every request carries unless a test makes it
-// anonymous.
-const ownerID = "019a0000-0000-7000-8000-000000000001"
+// anonymous, in the session sessionID.
+const (
+	ownerID   = "019a0000-0000-7000-8000-000000000001"
+	sessionID = "019a0000-0000-7000-8000-000000000002"
+)
 
 type mockStore struct {
 	deleteFn func(ctx context.Context, p deleteParams) error
@@ -29,7 +32,7 @@ func (m *mockStore) Delete(ctx context.Context, p deleteParams) error {
 
 func testContext(t *testing.T, id string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(authn.WithUserID(t.Context(), ownerID), http.MethodDelete, "/api/library/cards/"+id, nil)
+	req := httptest.NewRequestWithContext(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: ownerID}), http.MethodDelete, "/api/library/cards/"+id, nil)
 	rec := httptest.NewRecorder()
 	req.SetPathValue("id", id)
 	return req, rec

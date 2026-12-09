@@ -15,7 +15,10 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 )
 
-const userID = "019a0000-0000-7000-8000-000000000001"
+const (
+	userID    = "019a0000-0000-7000-8000-000000000001"
+	sessionID = "019a0000-0000-7000-8000-000000000002"
+)
 
 type mockStore struct {
 	getUserFn func(ctx context.Context, id string) (getUserResult, error)
@@ -26,12 +29,13 @@ func (m *mockStore) GetUser(ctx context.Context, id string) (getUserResult, erro
 }
 
 // testContext returns a GET /api/users/current request whose context carries
-// userID, anonymous when it is empty, and a recorder for the response.
+// a session of userID, anonymous when it is empty, and a recorder for the
+// response.
 func testContext(t *testing.T, userID string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
 	ctx := t.Context()
 	if userID != "" {
-		ctx = authn.WithUserID(ctx, userID)
+		ctx = authn.WithSession(ctx, authn.Session{ID: sessionID, UserID: userID})
 	}
 	return httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/users/current", nil), httptest.NewRecorder()
 }

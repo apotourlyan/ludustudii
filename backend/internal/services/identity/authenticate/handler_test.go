@@ -75,7 +75,7 @@ func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 }
 
 // assertAnonymous fails the test unless Handle returned r itself, without a
-// user, and no error.
+// session, and no error.
 func assertAnonymous(t *testing.T, r, got *http.Request, err error) {
 	t.Helper()
 	if err != nil {
@@ -84,20 +84,21 @@ func assertAnonymous(t *testing.T, r, got *http.Request, err error) {
 	if got != r {
 		t.Error("got a request other than the original; want it unchanged")
 	}
-	if user, ok := authn.UserID(got.Context()); ok {
-		t.Errorf("got user %q; want anonymous", user)
+	if s, ok := authn.CurrentSession(got.Context()); ok {
+		t.Errorf("got session %+v; want anonymous", s)
 	}
 }
 
-// assertUser fails the test unless Handle returned a request carrying user,
-// and no error.
-func assertUser(t *testing.T, got *http.Request, err error, user string) {
+// assertSession fails the test unless Handle returned a request carrying
+// the session with id and its user, and no error.
+func assertSession(t *testing.T, got *http.Request, err error, id, user string) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("got error %v; want none", err)
 	}
-	if u, ok := authn.UserID(got.Context()); !ok || u != user {
-		t.Errorf("got user %q (%t); want %q", u, ok, user)
+	want := authn.Session{ID: id, UserID: user}
+	if s, ok := authn.CurrentSession(got.Context()); !ok || s != want {
+		t.Errorf("got session %+v (%t); want %+v", s, ok, want)
 	}
 }
 
@@ -152,9 +153,9 @@ func TestHandler_NotFound(t *testing.T) {
 	assertAnonymous(t, r, got, err)
 }
 
-// A session used within the touch interval carries its user without a
-// touch. The store gets the hash of the cookie's token, the clock's time and
-// the request's context.
+// A session used within the touch interval carries itself and its user
+// without a touch. The store gets the hash of the cookie's token, the
+// clock's time and the request's context.
 func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
@@ -178,11 +179,12 @@ func TestHandler_Recent(t *testing.T) {
 		}
 	})
 	got, err := h.Handle(r)
-	assertUser(t, got, err, userID)
+	assertSession(t, got, err, sessionID, userID)
 }
 
 // A session last used a touch interval ago or more records this use, with
-// its expiry recomputed from its creation and now, and carries its user.
+// its expiry recomputed from its creation and now, and carries itself and
+// its user.
 func TestHandler_Stale(t *testing.T) {
 	t.Parallel()
 
@@ -213,7 +215,7 @@ func TestHandler_Stale(t *testing.T) {
 	if !touched {
 		t.Error("the stale session wasn't touched")
 	}
-	assertUser(t, got, err, userID)
+	assertSession(t, got, err, sessionID, userID)
 }
 
 // A session that needs a touch at its absolute limit counts as expired,
