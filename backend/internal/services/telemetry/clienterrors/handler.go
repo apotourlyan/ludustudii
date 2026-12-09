@@ -212,11 +212,7 @@ func reportLogValue(rep report) slog.Value {
 	if fr := rep.FailedRequest; fr != nil {
 		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: failedRequestLogValue(*fr)})
 	}
-	trail := make([]map[string]any, 0, len(rep.Trail))
-	for _, e := range rep.Trail {
-		trail = append(trail, trailEntryLogValue(e))
-	}
-	attrs = append(attrs, slog.Any("trail", trail))
+	attrs = append(attrs, slog.Attr{Key: "trail", Value: trailLogValue(rep.Trail)})
 	return slog.GroupValue(attrs...)
 }
 
@@ -232,6 +228,16 @@ func failedRequestLogValue(fr failedRequest) slog.Value {
 		attrs = append(attrs, slog.String("request_id", fr.RequestID))
 	}
 	return slog.GroupValue(attrs...)
+}
+
+// trailLogValue returns the trail as a list of its entries' fields, each
+// entry with only the fields it has, and an empty list when it has none.
+func trailLogValue(trail []trailEntry) slog.Value {
+	entries := make([]map[string]any, 0, len(trail))
+	for _, e := range trail {
+		entries = append(entries, trailEntryLogValue(e))
+	}
+	return slog.AnyValue(entries)
 }
 
 // trailEntryLogValue returns the entry's fields that it has, keyed by their
