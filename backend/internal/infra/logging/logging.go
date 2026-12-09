@@ -1,5 +1,5 @@
-// Package logging builds slog loggers that add request-scoped attrs stored in
-// the context.
+// Package logging builds slog loggers that add a request's attributes,
+// stored in its context, to every record written with that context.
 package logging
 
 import (
@@ -7,22 +7,48 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"slices"
+	"sync"
 )
 
 type ctxKey struct{}
 
-// WithAttrs returns a copy of ctx that carries attrs in addition to any
-// already stored in it. Loggers built by New add them to every record logged
-// with that context.
-func WithAttrs(ctx context.Context, attrs ...slog.Attr) context.Context {
-	prev, _ := ctx.Value(ctxKey{}).([]slog.Attr)
-	// Clip so that sibling contexts derived from the same parent never append
-	// into a shared backing array.
-	return context.WithValue(ctx, ctxKey{}, append(slices.Clip(prev), attrs...))
+// attrSet is a request's log attributes. It is mutable, unlike a value
+// stored in a context, because steps inside a request learn attributes that
+// records written outside them need: the request summary is written by
+// middleware around the API, after the response, while the session is
+// resolved per route, inside it, on a context derived later, which the
+// summary's context never sees (ADR 0056). The mutex guards it, since a
+// handler may log from goroutines while another step adds to it.
+type attrSet struct {
+	mu    sync.Mutex
+	attrs []slog.Attr
 }
 
-// ctxHandler adds the attrs stored in the record's context before delegating.
+// WithAttrSet returns a copy of ctx that carries a new, empty attribute set,
+// in place of any set ctx already carries. Loggers built by New add the
+// set's attributes, as they are when a record is written, to every record
+// written with ctx or a context derived from it. Call it once per request,
+// where the request starts, and add to the set with AddAttrs.
+func WithAttrSet(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKey{}, &attrSet{})
+}
+
+// AddAttrs adds attrs to the attribute set ctx carries, so that every record
+// written with a context that carries the set from now on includes them,
+// whatever context the set was created in. It does nothing when ctx carries
+// no set. It is safe for concurrent use.
+func AddAttrs(ctx context.Context, attrs ...slog.Attr) {
+	set, ok := ctx.Value(ctxKey{}).(*attrSet)
+	if !ok {
+		return
+	}
+	set.mu.Lock()
+	defer set.mu.Unlock()
+	set.attrs = append(set.attrs, attrs...)
+}
+
+// ctxHandler adds the attributes of the set in the record's context before
+// delegating.
 type ctxHandler struct {
 	inner slog.Handler
 }
@@ -32,8 +58,10 @@ func (h ctxHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h ctxHandler) Handle(ctx context.Context, r slog.Record) error {
-	if attrs, ok := ctx.Value(ctxKey{}).([]slog.Attr); ok {
-		r.AddAttrs(attrs...)
+	if set, ok := ctx.Value(ctxKey{}).(*attrSet); ok {
+		set.mu.Lock()
+		r.AddAttrs(set.attrs...) // AddAttrs copies them into r.
+		set.mu.Unlock()
 	}
 	return h.inner.Handle(ctx, r)
 }
@@ -54,9 +82,9 @@ type Options struct {
 }
 
 // New builds a logger that writes opts.Format records at opts.Level or above
-// to opts.Output and includes the attrs stored in the context by WithAttrs. A
-// nil opts.Level means slog.LevelInfo. It returns an error if opts.Format is
-// not FormatJSON or FormatText.
+// to opts.Output and includes the attributes of the set in the context (see
+// WithAttrSet). A nil opts.Level means slog.LevelInfo. It returns an error if
+// opts.Format is not FormatJSON or FormatText.
 func New(opts Options) (*slog.Logger, error) {
 	ho := &slog.HandlerOptions{Level: opts.Level}
 	var h slog.Handler

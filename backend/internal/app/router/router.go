@@ -36,9 +36,10 @@ type QuietSurface interface {
 
 // New mounts surfaces on one root mux and wraps it with recovery, request IDs,
 // request logging and the body limit, reporting errors to onError. Each
-// request's logging context includes its request_id attribute. The root mux is
-// served with httpkit.ServeMux, because http.ServeMux has no hook for its own
-// 404 and 405: a request that matches no surface goes to onError as
+// request's context carries its log attribute set (logging.WithAttrSet),
+// which starts with its request_id attribute. The root mux is served with
+// httpkit.ServeMux, because http.ServeMux has no hook for its own 404 and
+// 405: a request that matches no surface goes to onError as
 // httpkit.ErrNotFound, or as httpkit.ErrMethodNotAllowed with the mux's Allow
 // header, so every subset of surfaces answers it in the shared error shape.
 func New(log *slog.Logger, onError httpkit.ErrorHandler, surfaces ...Surface) http.Handler {
@@ -66,8 +67,13 @@ func ErrorHandler(log *slog.Logger) httpkit.ErrorHandler {
 func withMiddleware(log *slog.Logger, onError httpkit.ErrorHandler, quietPaths map[string]struct{}, h http.Handler) http.Handler {
 	handler := httpkit.Chain(
 		httpkit.Recover(onError),
+		// The request's log attribute set starts with its ID. Steps inside
+		// the request add to it, and the summary, written last, carries
+		// what they added (ADR 0056).
 		httpkit.RequestID(func(ctx context.Context, id string) context.Context {
-			return logging.WithAttrs(ctx, slog.String("request_id", id))
+			ctx = logging.WithAttrSet(ctx)
+			logging.AddAttrs(ctx, slog.String("request_id", id))
+			return ctx
 		}),
 		// RequestLogger reads the pattern the muxes set on the request, so no
 		// middleware after it may replace the request.
