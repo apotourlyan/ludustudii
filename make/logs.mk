@@ -2,7 +2,7 @@
 # Queries on the backend's JSON log, LOG_FILE (default: backend/tmp/app.log),
 # which make dev appends to.
 
-.PHONY: logs logs-errors logs-req logs-user logs-session logs-slow logs-stats
+.PHONY: logs logs-errors logs-request logs-user logs-session logs-slow logs-stats
 
 # Each target reads LOG_FILE line by line and skips lines that are not JSON
 # (Air's own output) with 'fromjson?'.
@@ -22,9 +22,9 @@ define logs-by
 	@jq -cR --arg id "$(ID)" 'fromjson? | select(.$(1) == $$id)' $(LOG_FILE)
 endef
 
-## logs-req: Prints every record for the request with the given ID
-## ---- Usage: make logs-req ID=<request id>
-logs-req:
+## logs-request: Prints every record for the request with the given ID
+## ---- Usage: make logs-request ID=<request id>
+logs-request:
 	$(call logs-by,request_id)
 
 ## logs-user: Prints every record for the requests of the user with the given ID

@@ -51,7 +51,7 @@ sees it.
   registration start without a session, so their summaries have neither
   attribute. Logout carries one, so it has both.
 - **`make logs-user ID=<user id>`** and **`make logs-session ID=<session
-  id>`** print every record for that user or session, like `logs-req` does
+  id>`** print every record for that user or session, like `logs-request` does
   for one request.
 
 ## Alternatives considered

@@ -2247,7 +2247,7 @@ with `LOG_FILE=...`). These targets query it with `jq`:
 | --- | --- |
 | `make logs` | Follow and pretty-print the log |
 | `make logs-errors` | `ERROR` and `WARN` records |
-| `make logs-req ID=<request id>` | Every record for one request |
+| `make logs-request ID=<request id>` | Every record for one request |
 | `make logs-user ID=<user id>` | Every record for one user's requests |
 | `make logs-session ID=<session id>` | Every record for one session's requests |
 | `make logs-slow MS=500` | Requests slower than `MS` ms (default 200) |
