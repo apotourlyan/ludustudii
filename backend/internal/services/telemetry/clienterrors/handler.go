@@ -51,25 +51,35 @@ type trailEntry struct {
 	Change    string `json:"change"`
 }
 
-type limiter interface {
+// clientLimit limits each client's requests, such as the Pick of ByClient.
+type clientLimit interface {
 	Allow(r *http.Request, now time.Time) (bool, time.Duration)
+}
+
+// serverLimit limits every client's requests together, such as a
+// ratelimit.Global.
+type serverLimit interface {
+	Allow(now time.Time) (bool, time.Duration)
 }
 
 // Handler serves the POST /api/client-errors endpoint.
 type Handler struct {
 	log      *slog.Logger
-	limits   limiter
+	client   clientLimit
+	server   serverLimit
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
 }
 
 // NewHandler returns a Handler that writes reports to log and limits the
-// requests that send them by l, on the system clock.
-func NewHandler(log *slog.Logger, l limiter) *Handler {
+// requests that send them by client, each client's own limit, and by
+// server, the server-wide one, on the system clock.
+func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handler {
 	return &Handler{
 		log:      log,
-		limits:   l,
+		client:   client,
+		server:   server,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
@@ -77,10 +87,14 @@ func NewHandler(log *slog.Logger, l limiter) *Handler {
 }
 
 // Handle logs a batch of client error reports. First, before reading the
-// body, it counts the request against the limits (see Limits.Allow), and
-// past one returns 429 too_many_requests with Retry-After, logging nothing.
-// Every request counts, malformed ones too, since the limits bound load as
-// much as records.
+// body, it counts the request against its client's own limit and then
+// against the server-wide one, and past either returns 429
+// too_many_requests with Retry-After from the limit that refused, logging
+// nothing. The client's own limit comes first, so one client's flood stops
+// there and leaves the server-wide limit to the others; a request refused
+// server-wide has spent its own token. Every request counts once, however
+// many reports it carries, and malformed ones too, since the limits bound
+// load as much as records.
 //
 // It then reads at most domain.MaxBodyBytes of JSON body, past which it
 // returns 413 payload_too_large, and binds it strictly: unknown fields at
@@ -99,7 +113,11 @@ func NewHandler(log *slog.Logger, l limiter) *Handler {
 // user. It answers 202 without a body. Errors are returned for the router's
 // error handler to report.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
-	if ok, wait := h.limits.Allow(r, h.now()); !ok {
+	now := h.now()
+	if ok, wait := h.client.Allow(r, now); !ok {
+		return httpkit.TooManyRequests(wait)
+	}
+	if ok, wait := h.server.Allow(now); !ok {
 		return httpkit.TooManyRequests(wait)
 	}
 

@@ -82,7 +82,7 @@ flood them.
     [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) decided),
     for a request without one;
   - **for the whole server**, a backstop for many clients at once. It logs
-    one warning when it starts refusing, and one record with the count of
+    one warning when it starts refusing, and another with the count of
     refused requests when it allows again, not one per refusal.
 
   A request over a limit gets 429 `too_many_requests`, and its reports are

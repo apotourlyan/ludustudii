@@ -235,3 +235,42 @@ func TestClientErrors_RateLimited(t *testing.T) {
 		t.Errorf("client error records: got %d, want 2", len(recs))
 	}
 }
+
+// Past the server-wide limit, any client gets 429 with Retry-After, and the
+// limit logs one warning as it starts refusing, about the server rather
+// than the request that tripped it, so without its request ID.
+func TestClientErrors_ServerWideLimit(t *testing.T) {
+	t.Parallel()
+	srv, logs := newServer(t, func(c *telemetry.Config) {
+		c.ClientErrorsServerLimit = ratelimit.Limit{Count: 2, Per: time.Hour}
+	})
+	user := apitest.NewUser(t, srv)
+	body := `{"reports":[` + report("boom") + `]}`
+
+	testkit.AssertStatus(t, send(t, srv, body), http.StatusAccepted)
+	testkit.AssertStatus(t, send(t, srv, body, withCookie(user.Cookie)), http.StatusAccepted)
+	for _, opts := range [][]func(*testkit.DoOpts){nil, {withCookie(user.Cookie)}} {
+		resp := send(t, srv, body, opts...)
+		testkit.AssertStatus(t, resp, http.StatusTooManyRequests)
+		testkit.AssertJSON(t, resp.Body, `{"code":"too_many_requests"}`)
+		if got := resp.Header.Get("Retry-After"); got != "1800" {
+			t.Errorf("Retry-After: got %q, want 1800", got)
+		}
+	}
+
+	var warnings []map[string]any
+	for _, rec := range logs.records(t) {
+		if rec["msg"] == "Client error reports refused by the server-wide limit" {
+			warnings = append(warnings, rec)
+		}
+	}
+	if len(warnings) != 1 {
+		t.Fatalf("warnings: got %d, want 1", len(warnings))
+	}
+	if warnings[0]["level"] != "WARN" || warnings[0]["request_id"] != nil {
+		t.Errorf("warning: got %v, want WARN without a request_id", warnings[0])
+	}
+	if recs := logs.clientErrors(t); len(recs) != 2 {
+		t.Errorf("client error records: got %d, want 2", len(recs))
+	}
+}

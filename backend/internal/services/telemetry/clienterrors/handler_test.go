@@ -21,24 +21,48 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry/domain"
 )
 
-// fakeLimits answers with allow and wait, and counts the requests it was
-// asked about.
+// fakeLimits stand in for a client's own limit and the server-wide one.
+// Each answers with its fakeAnswer, and checks records which were asked, in
+// order.
 type fakeLimits struct {
-	allow bool
-	wait  time.Duration
-	calls int
+	client, server fakeAnswer
+	checks         []string
 }
 
-func (f *fakeLimits) Allow(*http.Request, time.Time) (bool, time.Duration) {
-	f.calls++
-	return f.allow, f.wait
+type fakeAnswer struct {
+	allow bool
+	wait  time.Duration
+}
+
+// allowing returns fakeLimits that allow every request.
+func allowing() *fakeLimits {
+	return &fakeLimits{client: fakeAnswer{allow: true}, server: fakeAnswer{allow: true}}
+}
+
+type fakeClientLimit struct{ *fakeLimits }
+
+func (f fakeClientLimit) Allow(*http.Request, time.Time) (bool, time.Duration) {
+	f.checks = append(f.checks, "client")
+	return f.client.allow, f.client.wait
+}
+
+type fakeServerLimit struct{ *fakeLimits }
+
+func (f fakeServerLimit) Allow(time.Time) (bool, time.Duration) {
+	f.checks = append(f.checks, "server")
+	return f.server.allow, f.server.wait
+}
+
+// newHandler returns a Handler that writes to log, limited by l.
+func newHandler(log *slog.Logger, l *fakeLimits) *Handler {
+	return NewHandler(log, fakeClientLimit{l}, fakeServerLimit{l})
 }
 
 // testHandler returns a Handler that writes JSON records to logs, limited
 // by l, and the logs.
-func testHandler(l limiter) (*Handler, *bytes.Buffer) {
+func testHandler(l *fakeLimits) (*Handler, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewHandler(slog.New(slog.NewJSONHandler(&logs, nil)), l), &logs
+	return newHandler(slog.New(slog.NewJSONHandler(&logs, nil)), l), &logs
 }
 
 func newRequest(t *testing.T, body []byte) *http.Request {
@@ -143,7 +167,7 @@ func assertJSONEqual(t *testing.T, got any, want string) {
 // their JSON names, and absent optional fields left out.
 func TestHandler_LogsEachReport(t *testing.T) {
 	t.Parallel()
-	h, logs := testHandler(&fakeLimits{allow: true})
+	h, logs := testHandler(allowing())
 	rec := httptest.NewRecorder()
 
 	if err := h.Handle(rec, newRequest(t, batch(t, validReport(), minimalReport()))); err != nil {
@@ -204,7 +228,7 @@ func TestHandler_LogsEachReport(t *testing.T) {
 // A trail entry logs only the fields it has, whatever its kind.
 func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	t.Parallel()
-	h, logs := testHandler(&fakeLimits{allow: true})
+	h, logs := testHandler(allowing())
 	r := minimalReport()
 	r["trail"] = []any{
 		map[string]any{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
@@ -257,7 +281,7 @@ func TestHandler_RecordsCarryTheRequestsAttributes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := NewHandler(log, &fakeLimits{allow: true})
+			h := newHandler(log, allowing())
 			ctx := logging.WithAttrSet(t.Context())
 			logging.AddAttrs(ctx, tc.attrs...)
 			r := newRequest(t, batch(t, minimalReport())).WithContext(ctx)
@@ -278,38 +302,69 @@ func TestHandler_RecordsCarryTheRequestsAttributes(t *testing.T) {
 	}
 }
 
-// A request over a limit is refused with Retry-After before its body is
-// read, and none of its reports is logged.
+// A request over either limit is refused with Retry-After from the limit
+// that refused, before its body is read, and none of its reports is logged.
+// The client's own limit is checked first, and the server-wide one only
+// when it allows.
 func TestHandler_OverALimit(t *testing.T) {
 	t.Parallel()
-	l := &fakeLimits{allow: false, wait: 1500 * time.Millisecond}
-	h, logs := testHandler(l)
-	h.bind = func(*http.Request, any) error {
-		t.Fatal("the body was read")
-		return nil
-	}
+	for _, tt := range []struct {
+		name       string
+		limits     *fakeLimits
+		retryAfter string
+		checks     []string
+	}{
+		{
+			name: "client",
+			limits: &fakeLimits{
+				client: fakeAnswer{allow: false, wait: 1500 * time.Millisecond},
+				server: fakeAnswer{allow: false, wait: time.Minute},
+			},
+			retryAfter: "2",
+			checks:     []string{"client"},
+		},
+		{
+			name: "server",
+			limits: &fakeLimits{
+				client: fakeAnswer{allow: true},
+				server: fakeAnswer{allow: false, wait: 2500 * time.Millisecond},
+			},
+			retryAfter: "3",
+			checks:     []string{"client", "server"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, logs := testHandler(tt.limits)
+			h.bind = func(*http.Request, any) error {
+				t.Fatal("the body was read")
+				return nil
+			}
 
-	err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, minimalReport())))
-	se, ok := errors.AsType[*httpkit.StatusError](err)
-	if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
-		t.Fatalf("error: got %v, want 429 too_many_requests", err)
-	}
-	if got := se.Header.Get("Retry-After"); got != "2" {
-		t.Errorf("Retry-After: got %q, want 2", got)
-	}
-	if l.calls != 1 {
-		t.Errorf("limit checks: got %d, want 1", l.calls)
-	}
-	if logs.Len() != 0 {
-		t.Errorf("logged %s, want nothing", logs)
+			err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, minimalReport())))
+			se, ok := errors.AsType[*httpkit.StatusError](err)
+			if !ok || se.Code != http.StatusTooManyRequests || se.Response.Code != erresp.CodeTooManyRequests {
+				t.Fatalf("error: got %v, want 429 too_many_requests", err)
+			}
+			if got := se.Header.Get("Retry-After"); got != tt.retryAfter {
+				t.Errorf("Retry-After: got %q, want %s", got, tt.retryAfter)
+			}
+			if got := strings.Join(tt.limits.checks, ","); got != strings.Join(tt.checks, ",") {
+				t.Errorf("limit checks: got %q, want %q", tt.limits.checks, tt.checks)
+			}
+			if logs.Len() != 0 {
+				t.Errorf("logged %s, want nothing", logs)
+			}
+		})
 	}
 }
 
-// Each request is checked against the limits once, malformed ones too, and
-// a batch counts once whatever its number of reports.
+// Each request is checked against each limit once, the client's first,
+// malformed ones too, and a batch counts once whatever its number of
+// reports.
 func TestHandler_CountsEachRequestOnce(t *testing.T) {
 	t.Parallel()
-	l := &fakeLimits{allow: true}
+	l := allowing()
 	h, _ := testHandler(l)
 	reports := make([]map[string]any, domain.MaxReports)
 	for i := range reports {
@@ -318,8 +373,8 @@ func TestHandler_CountsEachRequestOnce(t *testing.T) {
 
 	_ = h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, reports...)))
 	_ = h.Handle(httptest.NewRecorder(), newRequest(t, []byte(`{`)))
-	if l.calls != 2 {
-		t.Errorf("limit checks: got %d, want 2", l.calls)
+	if got, want := strings.Join(l.checks, ","), "client,server,client,server"; got != want {
+		t.Errorf("limit checks: got %q, want %q", got, want)
 	}
 }
 
@@ -345,7 +400,7 @@ func TestHandler_BodyLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, logs := testHandler(&fakeLimits{allow: true})
+			h, logs := testHandler(allowing())
 			err := h.Handle(httptest.NewRecorder(), tc.request())
 			if !errors.Is(err, httpkit.ErrPayloadTooLarge) {
 				t.Errorf("error: got %v, want payload too large", err)
@@ -360,7 +415,7 @@ func TestHandler_BodyLimit(t *testing.T) {
 // A body of exactly the limit is read.
 func TestHandler_BodyAtTheLimit(t *testing.T) {
 	t.Parallel()
-	h, _ := testHandler(&fakeLimits{allow: true})
+	h, _ := testHandler(allowing())
 	body := batch(t, minimalReport())
 	// White space after the JSON value pads the body to the limit.
 	body = append(body, bytes.Repeat([]byte(" "), domain.MaxBodyBytes-len(body))...)
@@ -411,7 +466,7 @@ func TestHandler_BindErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, logs := testHandler(&fakeLimits{allow: true})
+			h, logs := testHandler(allowing())
 			err := h.Handle(httptest.NewRecorder(), newRequest(t, tc.body()))
 			se, ok := errors.AsType[*httpkit.StatusError](err)
 			if !ok || se.Code != http.StatusBadRequest || se.Response.Code != erresp.CodeBinding {
@@ -426,7 +481,7 @@ func TestHandler_BindErrors(t *testing.T) {
 
 func TestHandler_UnsupportedMediaType(t *testing.T) {
 	t.Parallel()
-	h, _ := testHandler(&fakeLimits{allow: true})
+	h, _ := testHandler(allowing())
 	r := newRequest(t, batch(t, minimalReport()))
 	r.Header.Set("Content-Type", "text/plain")
 
@@ -634,7 +689,7 @@ func TestHandler_BatchSize(t *testing.T) {
 // logged.
 func assertFieldResult(t *testing.T, body []byte, field, code string) {
 	t.Helper()
-	h, logs := testHandler(&fakeLimits{allow: true})
+	h, logs := testHandler(allowing())
 	rec := httptest.NewRecorder()
 	err := h.Handle(rec, newRequest(t, body))
 	if field == "" {

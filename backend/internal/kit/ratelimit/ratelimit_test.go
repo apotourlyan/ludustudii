@@ -151,8 +151,8 @@ func TestKeyed_WaitNotNegative(t *testing.T) {
 	}
 	later := start.Add(10 * time.Second)
 	k.Allow("a", later) // refills to 3 and takes 1, leaving 2 as of later
-	if wait := k.wait(k.bucket("a", start), start); wait != 0 {
-		t.Fatalf("wait: got %v, want 0", wait)
+	if got := wait(k.bucket("a", start), k.every, start); got != 0 {
+		t.Fatalf("wait: got %v, want 0", got)
 	}
 }
 

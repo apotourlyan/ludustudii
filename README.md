@@ -47,7 +47,7 @@ backend/
     │                      # httpkit, password (argon2id), token (opaque bearer tokens),
     │                      # authn (the authenticated user in a request's context, Require),
     │                      # jobs (the contract for declaring jobs, ADR 0051),
-    │                      # ratelimit (token buckets per key, ADR 0048)
+    │                      # ratelimit (token buckets per key or server-wide, ADR 0048)
     ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
@@ -500,15 +500,15 @@ the server's log
 - **Three limits** bound what anyone can write to the log. A request counts
   once, whatever its number of reports: against a limit per user when it
   has a session, or per client network (`httpkit.ClientNetwork`) when it
-  hasn't, and then against one limit for the whole server. Both are checked
-  before either takes a token, under one lock, so a request either limit
-  refuses uses up neither, and concurrent requests can't pass on one token.
-  Every request counts, malformed ones too. Past a limit, the endpoint
-  answers `429 too_many_requests` with `Retry-After` and logs none of the
-  reports. The server-wide limit logs one `WARN` when it starts refusing
-  and one `INFO` with the number it refused (`refused`) when it allows
-  again, not a record per refusal. The `TELEMETRY_CLIENT_ERRORS_` variables
-  set the limits (see Configuration).
+  hasn't (`clienterrors.ByClient`, a `ratelimit.Pick`), and then against
+  one limit for the whole server (`ratelimit.Global`). The client's own
+  limit comes first, so one client's flood stops there; a request refused
+  server-wide has spent its own token. Every request counts, malformed ones
+  too. Past a limit, the endpoint answers `429 too_many_requests` with
+  `Retry-After` and logs none of the reports. The server-wide limit logs
+  one `WARN` when it starts refusing and another with the number it
+  refused (`refused`) when it allows again, not a record per refusal. The
+  `TELEMETRY_CLIENT_ERRORS_` variables set the limits (see Configuration).
 
 ### Probes
 

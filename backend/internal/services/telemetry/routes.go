@@ -13,9 +13,7 @@ import (
 // Public routes are open to anonymous requests; this one uses the session
 // when the request has one.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	ce := clienterrors.NewHandler(s.log, clienterrors.NewLimits(
-		s.log, s.clientErrorsUser, s.clientErrorsIP, s.clientErrorsServer,
-	))
+	ce := clienterrors.NewHandler(s.log, s.clientErrorsClient, s.clientErrorsServer)
 
 	api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle)
 }
