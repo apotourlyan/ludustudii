@@ -97,3 +97,4 @@ Records in force. Superseded records are kept as history in
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
 | [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |
 | [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted | front-end, back-end, observability, security |
+| [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted | back-end, api, security |
