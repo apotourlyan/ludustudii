@@ -28,14 +28,6 @@ const (
 	NoticeMaxLength     = 300
 )
 
-// The most field errors a batch's checks find before they stop, so a small
-// request can't cause unbounded checking or a huge response: the whole
-// request's, and one report's trail's.
-const (
-	MaxReportErrors = 50
-	MaxTrailErrors  = 10
-)
-
 // The values of a report's kind, a trail entry's kind and a session change.
 var (
 	ReportKinds    = []string{"uncaught", "rejection", "route", "server", "contract"}

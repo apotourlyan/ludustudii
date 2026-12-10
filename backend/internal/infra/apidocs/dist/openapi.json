@@ -980,7 +980,7 @@
             "type": "string"
           },
           "errors": {
-            "description": "Per-field failures, included only for validation_error responses.\n",
+            "description": "Per-field failures, included only for validation_error responses:\nat most 50, the first in the order of the request's fields.\n",
             "items": {
               "$ref": "#/components/schemas/FieldError"
             },
@@ -1308,7 +1308,7 @@
                 }
               }
             },
-            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, or a list of reports, trail entries or\nparams, longer than its maximum), out_of_range (a count or status)\nor invalid_format (a kind, change, app load ID or request ID). A\nfield is named by its path, such as reports[0].trail[2].message.\nA list or params out of their count are reported alone, their\nitems unchecked, and a response lists at most 50 field errors, at\nmost 10 from one report's trail.\n",
+            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, or a list of reports, trail entries or\nparams, longer than its maximum), out_of_range (a count or status)\nor invalid_format (a kind, change, app load ID or request ID). A\nfield is named by its path, such as reports[0].trail[2].message.\nA list or params out of their count are reported alone, their\nitems unchecked.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"

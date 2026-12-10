@@ -20,7 +20,8 @@ ErrorResponse:
     errors:
       type: array
       description: |
-        Per-field failures, included only for validation_error responses.
+        Per-field failures, included only for validation_error responses:
+        at most 50, the first in the order of the request's fields.
       minItems: 1
       items:
         $ref: '#/FieldError'

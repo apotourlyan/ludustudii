@@ -3,7 +3,6 @@
 package clienterrors
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -102,10 +101,10 @@ func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handl
 // 415. It checks every field against its limits (400 validation_error,
 // naming a field by its path, such as reports[0].trail[2].message), and
 // logs nothing unless the whole batch is valid. A list out of its count is
-// reported alone, and checking stops at domain.MaxReportErrors errors, at
-// most domain.MaxTrailErrors from one trail (see validator.Items). Fields
-// are logged as sent: they aren't canonicalized, since they describe a
-// failure rather than being stored for users.
+// reported alone, and validation stops at validator.DefaultMaxErrors
+// errors, reporting the first in the order of the request's fields
+// (ADR 0058). Fields are logged as sent: they aren't canonicalized, since
+// they describe a failure rather than being stored for users.
 //
 // Each report becomes one record at error level with the message "client
 // error" and the report's fields under a client group, with their JSON
@@ -147,19 +146,21 @@ func bind(r *http.Request, i any) error {
 	return httpkit.BindJSON(r, i)
 }
 
-// validate checks every field of req against its limits, returning the
-// failures joined, at most domain.MaxReportErrors of them.
+// validate checks every field of req against its limits, collecting at
+// most validator.DefaultMaxErrors failures, the first in the order of the
+// request's fields, and returns them joined.
 func validate(req request) error {
-	return validator.Items("reports", req.Reports, validator.Bounds{
-		Min:       domain.MinReports,
-		Max:       domain.MaxReports,
-		MaxErrors: domain.MaxReportErrors,
+	c := validator.NewCollector(validator.DefaultMaxErrors)
+	validator.Items(c, "reports", req.Reports, validator.Bounds{
+		Min: domain.MinReports,
+		Max: domain.MaxReports,
 	}, validateReport)
+	return c.Err()
 }
 
-func validateReport(field string, rep report) error {
+func validateReport(c *validator.Collector, field string, rep report) {
 	f := func(name string) string { return field + "." + name }
-	errs := []error{
+	c.Add(
 		validator.OneOf(f("kind"), rep.Kind, domain.ReportKinds),
 		validator.MaxLength(f("message"), rep.Message, domain.MessageMaxLength),
 		validator.MaxLength(f("stack"), rep.Stack, domain.StackMaxLength),
@@ -171,18 +172,14 @@ func validateReport(field string, rep report) error {
 			validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
 		),
 		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
-		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
-		validator.Items(f("trail"), rep.Trail, validator.Bounds{
-			Max:       domain.MaxTrailEntries,
-			MaxErrors: domain.MaxTrailErrors,
-		}, validateTrailEntry),
-	}
-	return errors.Join(errs...)
+	)
+	validator.NilOrPointer(c, f("failed_request"), rep.FailedRequest, validateFailedRequest)
+	validator.Items(c, f("trail"), rep.Trail, validator.Bounds{Max: domain.MaxTrailEntries}, validateTrailEntry)
 }
 
-func validateFailedRequest(field string, fr failedRequest) error {
+func validateFailedRequest(c *validator.Collector, field string, fr failedRequest) {
 	f := func(name string) string { return field + "." + name }
-	return errors.Join(
+	c.Add(
 		validator.IntRange(f("status"), fr.Status, domain.MinStatus, domain.MaxStatus),
 		validator.MaxLength(f("code"), fr.Code, domain.CodeMaxLength),
 		validator.EmptyOrSatisfies(f("request_id"), fr.RequestID, httpkit.ValidRequestID,
@@ -190,30 +187,34 @@ func validateFailedRequest(field string, fr failedRequest) error {
 	)
 }
 
-func validateTrailEntry(field string, e trailEntry) error {
+// validateTrailEntry checks entry's fields in their order, except params,
+// which it checks last, after the entry's own fields.
+func validateTrailEntry(c *validator.Collector, field string, entry trailEntry) {
 	f := func(name string) string { return field + "." + name }
-	errs := []error{
-		validator.RequiredTime(f("at"), e.At),
-		validator.OneOf(f("kind"), e.Kind, domain.TrailKinds),
-		validator.MaxLength(f("route"), e.Route, domain.RouteMaxLength),
-		validator.MaxLength(f("method"), e.Method, domain.MethodMaxLength),
-		validator.MaxLength(f("path"), e.Path, domain.PathMaxLength),
-		validator.EmptyOrSatisfies(f("request_id"), e.RequestID, httpkit.ValidRequestID,
+	var status, change error
+	if entry.Status != nil {
+		status = validator.IntRange(f("status"), *entry.Status, domain.MinStatus, domain.MaxStatus)
+	}
+	if entry.Change != "" {
+		change = validator.OneOf(f("change"), entry.Change, domain.SessionChanges)
+	}
+	c.Add(
+		validator.RequiredTime(f("at"), entry.At),
+		validator.OneOf(f("kind"), entry.Kind, domain.TrailKinds),
+		validator.MaxLength(f("route"), entry.Route, domain.RouteMaxLength),
+		validator.MaxLength(f("method"), entry.Method, domain.MethodMaxLength),
+		validator.MaxLength(f("path"), entry.Path, domain.PathMaxLength),
+		status,
+		validator.EmptyOrSatisfies(f("request_id"), entry.RequestID, httpkit.ValidRequestID,
 			validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
-		validator.MaxLength(f("message"), e.Message, domain.NoticeMaxLength),
-		validator.Properties(f("params"), e.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam),
-	}
-	if e.Status != nil {
-		errs = append(errs, validator.IntRange(f("status"), *e.Status, domain.MinStatus, domain.MaxStatus))
-	}
-	if e.Change != "" {
-		errs = append(errs, validator.OneOf(f("change"), e.Change, domain.SessionChanges))
-	}
-	return errors.Join(errs...)
+		validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
+		change,
+	)
+	validator.Properties(c, f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam)
 }
 
-func validateParam(field, val string) error {
-	return validator.MaxLength(field, val, domain.ParamMaxLength)
+func validateParam(c *validator.Collector, field, val string) {
+	c.Add(validator.MaxLength(field, val, domain.ParamMaxLength))
 }
 
 // reportLogValue returns the report's fields as a group with their JSON

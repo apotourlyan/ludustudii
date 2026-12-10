@@ -475,7 +475,10 @@ export interface components {
         ErrorResponse: {
             /** @enum {string} */
             code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "unexpected_error";
-            /** @description Per-field failures, included only for validation_error responses. */
+            /**
+             * @description Per-field failures, included only for validation_error responses:
+             *     at most 50, the first in the order of the request's fields.
+             */
             errors?: components["schemas"]["FieldError"][];
         };
         FieldError: {
@@ -1209,8 +1212,7 @@ export interface operations {
              *     or invalid_format (a kind, change, app load ID or request ID). A
              *     field is named by its path, such as reports[0].trail[2].message.
              *     A list or params out of their count are reported alone, their
-             *     items unchecked, and a response lists at most 50 field errors, at
-             *     most 10 from one report's trail.
+             *     items unchecked.
              */
             400: {
                 headers: {

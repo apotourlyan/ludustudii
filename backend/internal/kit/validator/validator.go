@@ -1,6 +1,9 @@
-// Package validator provides field-level checks for request input. Each check
-// returns nil or a *FieldError that names the field, carries a Code for the
-// client and wraps one of the Err sentinels.
+// Package validator provides field-level checks for request input. A plain
+// check returns nil or a *FieldError that names the field, carries a Code
+// for the client and wraps one of the Err sentinels. A request's validation
+// adds their results to one Collector, which holds them up to a limit;
+// the checks that call other checks, Items, Properties and NilOrPointer,
+// take the Collector and stop once it's full (ADR 0058).
 package validator
 
 import (
@@ -129,15 +132,6 @@ func EmptyOrSatisfies(field, val string, valid func(string) bool, code string, e
 		return nil
 	}
 	return Satisfies(field, val, valid, code, err)
-}
-
-// NilOrPointer accepts a nil v without calling check, and otherwise checks
-// the value v points to with check, passing field through.
-func NilOrPointer[T any](field string, v *T, check func(field string, v T) error) error {
-	if v == nil {
-		return nil
-	}
-	return check(field, *v)
 }
 
 // RequiredTime checks that t is not the zero time, which is how an absent

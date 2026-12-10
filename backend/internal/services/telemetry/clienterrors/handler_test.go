@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -695,19 +696,35 @@ func TestHandler_ManyReports(t *testing.T) {
 	assertFieldResult(t, body, "reports", validator.CodeMaxLength)
 }
 
-// Checking stops at domain.MaxReportErrors: reports whose trails are full
-// of invalid entries answer exactly that many errors, each trail giving at
-// most domain.MaxTrailErrors.
-func TestHandler_ErrorBudget(t *testing.T) {
+// Validation stops at validator.DefaultMaxErrors: reports full of invalid
+// fields and trail entries answer exactly that many errors, the first in
+// the order of the request's fields. They all come from the first report,
+// whose 63 errors fill the limit partway through its trail, at the at of
+// entry 23; no later field is reported.
+func TestHandler_ErrorLimit(t *testing.T) {
 	t.Parallel()
 	reports := make([]map[string]any, domain.MaxReports)
 	for i := range reports {
-		reports[i] = minimalReport()
+		r := minimalReport()
+		r["kind"] = "fatal"
+		r["count"] = 0
+		r["failed_request"] = map[string]any{"status": 0}
 		trail := make([]any, domain.MaxTrailEntries)
 		for j := range trail {
-			trail[j] = map[string]any{} // no at, no kind: 2 errors each
+			trail[j] = map[string]any{} // no at, no kind
 		}
-		reports[i]["trail"] = trail
+		r["trail"] = trail
+		reports[i] = r
+	}
+
+	want := []string{"reports[0].kind", "reports[0].count", "reports[0].failed_request.status"}
+	for j := 0; len(want) < validator.DefaultMaxErrors; j++ {
+		entry := fmt.Sprintf("reports[0].trail[%d].", j)
+		want = append(want, entry+"at", entry+"kind")
+	}
+	want = want[:validator.DefaultMaxErrors]
+	if last := want[len(want)-1]; last != "reports[0].trail[23].at" {
+		t.Fatalf("test setup: the last error is %s, want reports[0].trail[23].at", last)
 	}
 
 	h, logs := testHandler(allowing())
@@ -716,21 +733,12 @@ func TestHandler_ErrorBudget(t *testing.T) {
 	if !ok || se.Code != http.StatusBadRequest || se.Response.Code != erresp.CodeValidation {
 		t.Fatalf("error: got %v, want 400 validation_error", err)
 	}
-	got := se.Response.Errors
-	if len(got) != domain.MaxReportErrors {
-		t.Fatalf("field errors: got %d, want %d", len(got), domain.MaxReportErrors)
+	got := make([]string, len(se.Response.Errors))
+	for i, fe := range se.Response.Errors {
+		got[i] = fe.Field
 	}
-	// Five reports, ten errors each from their first five entries.
-	for i, want := range map[int]string{
-		0:  "reports[0].trail[0].at",
-		1:  "reports[0].trail[0].kind",
-		9:  "reports[0].trail[4].kind",
-		10: "reports[1].trail[0].at",
-		49: "reports[4].trail[4].kind",
-	} {
-		if got[i].Field != want {
-			t.Errorf("errors[%d]: got %s, want %s", i, got[i].Field, want)
-		}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("field errors:\ngot  %q\nwant %q", got, want)
 	}
 	if logs.Len() != 0 {
 		t.Errorf("logged %s, want nothing", logs)
