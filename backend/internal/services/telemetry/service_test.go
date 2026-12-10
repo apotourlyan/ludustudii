@@ -28,6 +28,20 @@ func TestNew(t *testing.T) {
 	}
 }
 
+// A nil logger is a wiring error, so New panics rather than report it.
+func TestNew_NilLogger(t *testing.T) {
+	t.Parallel()
+	cfg := validConfig()
+	cfg.Log = nil
+	defer func() {
+		if got, want := recover(), "telemetry.New: Config.Log is nil"; got != want {
+			t.Errorf("panic: got %v, want %q", got, want)
+		}
+	}()
+	_, _ = telemetry.New(cfg)
+	t.Error("New returned with a nil logger")
+}
+
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -37,30 +51,23 @@ func TestNew_Errors(t *testing.T) {
 		absent []string
 	}{
 		{
-			name:   "nil logger",
-			modify: func(c *telemetry.Config) { c.Log = nil },
-			want:   []string{"logger is nil"},
-			absent: []string{"limiter"},
-		},
-		{
 			name:   "invalid user limit",
 			modify: func(c *telemetry.Config) { c.ClientErrorsUserLimit.Count = 0 },
 			want:   []string{"create client errors user limiter: validate limit: count must be at least 1, got 0"},
-			absent: []string{"logger", "IP limiter", "server limiter"},
+			absent: []string{"IP limiter", "server limiter"},
 		},
 		{
 			name:   "invalid IP limit",
 			modify: func(c *telemetry.Config) { c.ClientErrorsIPLimit.Per = -time.Minute },
 			want:   []string{"create client errors IP limiter: validate limit: period must be positive, got -1m0s"},
-			absent: []string{"logger", "user limiter", "server limiter"},
+			absent: []string{"user limiter", "server limiter"},
 		},
 		{
-			name: "every part invalid",
+			name: "every limit invalid",
 			modify: func(c *telemetry.Config) {
-				*c = telemetry.Config{}
+				*c = telemetry.Config{Log: c.Log}
 			},
 			want: []string{
-				"logger is nil",
 				"create client errors user limiter",
 				"create client errors IP limiter",
 				"create client errors server limiter",

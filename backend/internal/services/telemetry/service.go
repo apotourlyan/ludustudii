@@ -37,13 +37,14 @@ type Service struct {
 // cfg.ClientErrorsUserLimit, or by client IP, which applies
 // cfg.ClientErrorsIPLimit (clienterrors.ByClient), and the server-wide one,
 // which applies cfg.ClientErrorsServerLimit and logs its episodes of
-// refusals. It reports a nil logger and each limiter that can't be built,
-// joined when several fail.
+// refusals. It reports each limiter that can't be built, joined when
+// several fail. It panics when cfg.Log is nil: that's a wiring error, not
+// configuration.
 func New(cfg Config) (*Service, error) {
-	var errs []error
 	if cfg.Log == nil {
-		errs = append(errs, errors.New("logger is nil"))
+		panic("telemetry.New: Config.Log is nil")
 	}
+	var errs []error
 	user, err := ratelimit.NewKeyed(cfg.ClientErrorsUserLimit)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create client errors user limiter: %w", err))
