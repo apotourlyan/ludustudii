@@ -4,9 +4,7 @@
 package validator
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"net/mail"
 	"slices"
 	"strings"
@@ -142,64 +140,12 @@ func NilOrPointer[T any](field string, v *T, check func(field string, v T) error
 	return check(field, *v)
 }
 
-// Each checks every item with check, naming item i field[i], such as
-// "reports[2]". It returns the failures joined, nil when all pass.
-func Each[T any](field string, items []T, check func(field string, item T) error) error {
-	errs := make([]error, 0, len(items))
-	for i, item := range items {
-		errs = append(errs, check(fmt.Sprintf("%s[%d]", field, i), item))
-	}
-	return errors.Join(errs...)
-}
-
-// EachValue checks every value of m with check, naming the value of key
-// field.key, such as "params.id". It checks the keys in sorted order, so the
-// failures, joined, come in the same order every time; nil when all pass.
-func EachValue[V any](field string, m map[string]V, check func(field string, val V) error) error {
-	errs := make([]error, 0, len(m))
-	for _, key := range slices.Sorted(maps.Keys(m)) {
-		errs = append(errs, check(field+"."+key, m[key]))
-	}
-	return errors.Join(errs...)
-}
-
 // RequiredTime checks that t is not the zero time, which is how an absent
 // or null timestamp binds.
 func RequiredTime(field string, t time.Time) error {
 	if t.IsZero() {
 		return NewFieldError(field, CodeRequired,
 			fmt.Errorf("%q: %w", field, ErrRequired))
-	}
-	return nil
-}
-
-// MinItems checks that items has at least min. It reports CodeMinLength, as
-// for a string too short.
-func MinItems[T any](field string, items []T, min int) error {
-	if n := len(items); n < min {
-		return NewFieldError(field, CodeMinLength,
-			fmt.Errorf("%q %d/%d: %w", field, n, min, ErrMinLength))
-	}
-	return nil
-}
-
-// MaxItems checks that items has at most max. It reports CodeMaxLength, as
-// for a string too long.
-func MaxItems[T any](field string, items []T, max int) error {
-	return maxCount(field, len(items), max)
-}
-
-// MaxProperties checks that m has at most max keys, like the spec's
-// maxProperties. It reports CodeMaxLength, as MaxItems does.
-func MaxProperties[V any](field string, m map[string]V, max int) error {
-	return maxCount(field, len(m), max)
-}
-
-// maxCount reports CodeMaxLength for field when n is more than max.
-func maxCount(field string, n, max int) error {
-	if n > max {
-		return NewFieldError(field, CodeMaxLength,
-			fmt.Errorf("%q %d/%d: %w", field, n, max, ErrMaxLength))
 	}
 	return nil
 }

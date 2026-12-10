@@ -489,7 +489,9 @@ the server's log
   one. It takes a batch of 1 to 10 reports and answers `202` without a
   body. Each field has its limits in the spec, checked as sent: nothing is
   normalized. A field error names the field by its path, such as
-  `reports[0].trail[2].message`. The handler limits the body to 64 KiB,
+  `reports[0].trail[2].message`. A list out of its count is reported
+  alone, and a response lists at most 50 field errors, 10 from one trail
+  (`validator.Items`). The handler limits the body to 64 KiB,
   under the server-wide 1 MiB.
 - **Each report is one record** at `ERROR` with the message `client error`
   and the report's fields under a `client` group, by their JSON names, the

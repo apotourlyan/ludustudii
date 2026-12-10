@@ -684,6 +684,59 @@ func TestHandler_BatchSize(t *testing.T) {
 	}
 }
 
+// A body of thousands of empty reports, each of which would fail several
+// checks, is refused for its count alone, without checking any report.
+func TestHandler_ManyReports(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"reports":[` + strings.Repeat(`{},`, 20_999) + `{}]}`)
+	if len(body) > domain.MaxBodyBytes {
+		t.Fatalf("body: got %d bytes, want at most %d", len(body), domain.MaxBodyBytes)
+	}
+	assertFieldResult(t, body, "reports", validator.CodeMaxLength)
+}
+
+// Checking stops at domain.MaxReportErrors: reports whose trails are full
+// of invalid entries answer exactly that many errors, each trail giving at
+// most domain.MaxTrailErrors.
+func TestHandler_ErrorBudget(t *testing.T) {
+	t.Parallel()
+	reports := make([]map[string]any, domain.MaxReports)
+	for i := range reports {
+		reports[i] = minimalReport()
+		trail := make([]any, domain.MaxTrailEntries)
+		for j := range trail {
+			trail[j] = map[string]any{} // no at, no kind: 2 errors each
+		}
+		reports[i]["trail"] = trail
+	}
+
+	h, logs := testHandler(allowing())
+	err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, reports...)))
+	se, ok := errors.AsType[*httpkit.StatusError](err)
+	if !ok || se.Code != http.StatusBadRequest || se.Response.Code != erresp.CodeValidation {
+		t.Fatalf("error: got %v, want 400 validation_error", err)
+	}
+	got := se.Response.Errors
+	if len(got) != domain.MaxReportErrors {
+		t.Fatalf("field errors: got %d, want %d", len(got), domain.MaxReportErrors)
+	}
+	// Five reports, ten errors each from their first five entries.
+	for i, want := range map[int]string{
+		0:  "reports[0].trail[0].at",
+		1:  "reports[0].trail[0].kind",
+		9:  "reports[0].trail[4].kind",
+		10: "reports[1].trail[0].at",
+		49: "reports[4].trail[4].kind",
+	} {
+		if got[i].Field != want {
+			t.Errorf("errors[%d]: got %s, want %s", i, got[i].Field, want)
+		}
+	}
+	if logs.Len() != 0 {
+		t.Errorf("logged %s, want nothing", logs)
+	}
+}
+
 // assertFieldResult sends body and fails the test unless it is accepted,
 // when field is empty, or refused with only code for field, and nothing is
 // logged.

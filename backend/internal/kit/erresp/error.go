@@ -112,30 +112,11 @@ func Unexpected() ErrorResponse {
 }
 
 // Validation returns a validation error response listing every
-// *validator.FieldError found in err's tree, in depth-first order. Errors of
-// other types are skipped.
+// *validator.FieldError found in err's tree, in depth-first order
+// (validator.FieldErrors). Errors of other types are skipped.
 func Validation(err error) ErrorResponse {
-	var errs []*validator.FieldError
-
-	var collect func(error)
-	collect = func(err error) {
-		if fe, ok := err.(*validator.FieldError); ok { //nolint:errorlint // Match this node only; recursion visits every error-tree branch.
-			errs = append(errs, fe)
-			return
-		}
-		switch w := err.(type) { //nolint:errorlint // Inspect this node's unwrap method; errors.As would search descendants again.
-		case interface{ Unwrap() []error }:
-			for _, e := range w.Unwrap() {
-				collect(e)
-			}
-		case interface{ Unwrap() error }:
-			collect(w.Unwrap())
-		}
-	}
-	collect(err)
-
 	return ErrorResponse{
 		Code:   CodeValidation,
-		Errors: errs,
+		Errors: validator.FieldErrors(err),
 	}
 }

@@ -1208,6 +1208,9 @@ export interface operations {
              *     params, longer than its maximum), out_of_range (a count or status)
              *     or invalid_format (a kind, change, app load ID or request ID). A
              *     field is named by its path, such as reports[0].trail[2].message.
+             *     A list or params out of their count are reported alone, their
+             *     items unchecked, and a response lists at most 50 field errors, at
+             *     most 10 from one report's trail.
              */
             400: {
                 headers: {

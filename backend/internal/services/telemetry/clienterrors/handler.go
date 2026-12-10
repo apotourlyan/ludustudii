@@ -101,9 +101,11 @@ func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handl
 // any depth are a binding error (400), and an unsupported Content-Type is
 // 415. It checks every field against its limits (400 validation_error,
 // naming a field by its path, such as reports[0].trail[2].message), and
-// logs nothing unless the whole batch is valid. Fields are logged as sent:
-// they aren't canonicalized, since they describe a failure rather than
-// being stored for users.
+// logs nothing unless the whole batch is valid. A list out of its count is
+// reported alone, and checking stops at domain.MaxReportErrors errors, at
+// most domain.MaxTrailErrors from one trail (see validator.Items). Fields
+// are logged as sent: they aren't canonicalized, since they describe a
+// failure rather than being stored for users.
 //
 // Each report becomes one record at error level with the message "client
 // error" and the report's fields under a client group, with their JSON
@@ -145,14 +147,14 @@ func bind(r *http.Request, i any) error {
 	return httpkit.BindJSON(r, i)
 }
 
-// validate checks every field of req against its limits, returning every
-// failure joined.
+// validate checks every field of req against its limits, returning the
+// failures joined, at most domain.MaxReportErrors of them.
 func validate(req request) error {
-	return errors.Join(
-		validator.MinItems("reports", req.Reports, domain.MinReports),
-		validator.MaxItems("reports", req.Reports, domain.MaxReports),
-		validator.Each("reports", req.Reports, validateReport),
-	)
+	return validator.Items("reports", req.Reports, validator.Bounds{
+		Min:       domain.MinReports,
+		Max:       domain.MaxReports,
+		MaxErrors: domain.MaxReportErrors,
+	}, validateReport)
 }
 
 func validateReport(field string, rep report) error {
@@ -169,9 +171,11 @@ func validateReport(field string, rep report) error {
 			validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
 		),
 		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
-		validator.MaxItems(f("trail"), rep.Trail, domain.MaxTrailEntries),
 		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
-		validator.Each(f("trail"), rep.Trail, validateTrailEntry),
+		validator.Items(f("trail"), rep.Trail, validator.Bounds{
+			Max:       domain.MaxTrailEntries,
+			MaxErrors: domain.MaxTrailErrors,
+		}, validateTrailEntry),
 	}
 	return errors.Join(errs...)
 }
@@ -192,15 +196,12 @@ func validateTrailEntry(field string, e trailEntry) error {
 		validator.RequiredTime(f("at"), e.At),
 		validator.OneOf(f("kind"), e.Kind, domain.TrailKinds),
 		validator.MaxLength(f("route"), e.Route, domain.RouteMaxLength),
-		validator.MaxProperties(f("params"), e.Params, domain.MaxParams),
 		validator.MaxLength(f("method"), e.Method, domain.MethodMaxLength),
 		validator.MaxLength(f("path"), e.Path, domain.PathMaxLength),
 		validator.EmptyOrSatisfies(f("request_id"), e.RequestID, httpkit.ValidRequestID,
 			validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
 		validator.MaxLength(f("message"), e.Message, domain.NoticeMaxLength),
-		validator.EachValue(f("params"), e.Params, func(field, val string) error {
-			return validator.MaxLength(field, val, domain.ParamMaxLength)
-		}),
+		validator.Properties(f("params"), e.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam),
 	}
 	if e.Status != nil {
 		errs = append(errs, validator.IntRange(f("status"), *e.Status, domain.MinStatus, domain.MaxStatus))
@@ -209,6 +210,10 @@ func validateTrailEntry(field string, e trailEntry) error {
 		errs = append(errs, validator.OneOf(f("change"), e.Change, domain.SessionChanges))
 	}
 	return errors.Join(errs...)
+}
+
+func validateParam(field, val string) error {
+	return validator.MaxLength(field, val, domain.ParamMaxLength)
 }
 
 // reportLogValue returns the report's fields as a group with their JSON
