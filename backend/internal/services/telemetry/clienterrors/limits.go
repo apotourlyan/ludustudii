@@ -1,6 +1,8 @@
 package clienterrors
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
@@ -19,5 +21,24 @@ func ByClient(perUser, perNetwork *ratelimit.Keyed) ratelimit.Pick[*http.Request
 			return perUser, userID
 		}
 		return perNetwork, httpkit.ClientNetwork(r)
+	}
+}
+
+// ServerEpisodes logs to log, at warn level, when the server-wide limit on
+// client error reports starts refusing and when it allows again, with the
+// number it refused meanwhile (ADR 0057). The records use
+// context.Background(): an episode is about the server, not the request
+// that started or ended it.
+func ServerEpisodes(log *slog.Logger) ratelimit.Episodes {
+	return ratelimit.Episodes{
+		Refusing: func() {
+			log.LogAttrs(context.Background(), slog.LevelWarn,
+				"Client error reports refused by the server-wide limit")
+		},
+		Allowed: func(refused int64) {
+			log.LogAttrs(context.Background(), slog.LevelWarn,
+				"Client error reports allowed again by the server-wide limit",
+				slog.Int64("refused", refused))
+		},
 	}
 }

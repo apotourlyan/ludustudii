@@ -57,7 +57,7 @@ type clientLimit interface {
 }
 
 // serverLimit limits every client's requests together, such as a
-// ratelimit.Global.
+// ratelimit.Global with ServerEpisodes.
 type serverLimit interface {
 	Allow(now time.Time) (bool, time.Duration)
 }

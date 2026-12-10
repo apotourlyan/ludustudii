@@ -3,6 +3,8 @@
 package clienterrors
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -61,6 +63,36 @@ func TestByClient(t *testing.T) {
 		k, key := pick(tt.r)
 		if k != tt.limiter || key != tt.key {
 			t.Errorf("%s: got %p, %q; want %p, %q", tt.name, k, key, tt.limiter, tt.key)
+		}
+	}
+}
+
+// The server-wide limit's episodes are logged at warn level, as one starts
+// and as it ends with the number refused meanwhile.
+func TestServerEpisodes(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	e := ServerEpisodes(slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	e.Refusing()
+	e.Allowed(3)
+
+	recs := records(t, &logs)
+	type record struct {
+		level, msg string
+		refused    any
+	}
+	want := []record{
+		{"WARN", "Client error reports refused by the server-wide limit", nil},
+		{"WARN", "Client error reports allowed again by the server-wide limit", float64(3)},
+	}
+	if len(recs) != len(want) {
+		t.Fatalf("records: got %d, want %d: %v", len(recs), len(want), recs)
+	}
+	for i, w := range want {
+		got := record{recs[i]["level"].(string), recs[i]["msg"].(string), recs[i]["refused"]}
+		if got != w {
+			t.Errorf("record %d: got %+v, want %+v", i, got, w)
 		}
 	}
 }
