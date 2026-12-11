@@ -324,9 +324,9 @@ reports), and counts as open.
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
   (invalid path ID), `invalid_cursor` (invalid pagination token),
   `invalid_format` (an email that isn't an address in RFC 5322 syntax, or a
-  client error report's kind, session change, app load ID or request ID
-  that isn't one), `invalid_characters` (a password with a control character or
-  U+FFFD), `taken` (an email that has an account).
+  client error report's kind, session change, app load ID, request ID or
+  param name that isn't one), `invalid_characters` (a password with a control
+  character or U+FFFD), `taken` (an email that has an account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
   `Origin` against `Host`) with `403 cross_origin_request`. Requests without
