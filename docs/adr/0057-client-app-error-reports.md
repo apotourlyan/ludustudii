@@ -107,6 +107,14 @@ flood them.
   trail entries and at most 10 params each, and stops a report's count at
   its maximum. The server refuses a whole batch for one field over a
   limit, so nothing the reporter sends may exceed one.
+- **It keeps each request within 64 KiB,** the server's body limit and the
+  most `fetch` lets `keepalive` requests carry at once. Fitting the fields
+  isn't enough: 10 reports, or one report's 30 trail entries, can each be
+  within their limits and together exceed it. It measures a batch's
+  encoded JSON before sending and sends fewer reports when it's over,
+  leaving the rest for the next batch. A report too large alone loses its
+  oldest trail entries, then the end of its stack, until it fits. The
+  server refuses a body over 64 KiB whole, with 413.
 - **It sends with `fetch` and `keepalive`**, which delivers a batch even
   when the page is closing, carries the session cookie, and sends JSON.
   It's a plain request, not a mutation, so it never shows in the caches it
@@ -144,6 +152,9 @@ flood them.
 - **The server cutting long values.** Nothing would be lost to a long
   stack, but the server would no longer log reports as sent, and
   validation would accept what it should refuse.
+- **Field limits low enough that 10 full reports fit in 64 KiB.** No
+  measuring, but about 6 KiB a report, stack and trail included, which a
+  single minified stack can take.
 - **Accepting the valid reports of a batch.** One field over a limit would
   lose one report instead of the batch, but at the cost of a
   partial-success response, for a case that is then only a reporter bug.

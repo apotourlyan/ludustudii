@@ -22,7 +22,10 @@ post:
     limited to 65,536 bytes (64 KiB).
 
     A batch with any field over its limit is refused whole, so a client
-    cuts its fields to their limits before sending.
+    cuts its fields to their limits before sending. A body over 64 KiB is
+    refused whole too, with 413, even when every field is within its
+    limit, so a client also keeps each request within it, sending fewer
+    reports.
   requestBody:
     $ref: '../components/requestBodies.yml#/ClientErrorReports'
   security:
