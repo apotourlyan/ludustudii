@@ -124,9 +124,11 @@ ClientTrailEntry:
       maxProperties: 10
       description: |
         The route's params, which are IDs, by their route param names, such
-        as id or _splat. A name is at most 64 characters, matching
-        ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't is reported on params
-        itself, only the first such name, and its value isn't checked.
+        as id or _splat. A splat's value goes as _splat only, without the
+        router's * copy of it, which isn't a param name. A name is at most
+        64 characters, matching ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't
+        is reported on params itself, only the first such name, and its value
+        isn't checked.
       additionalProperties:
         type: string
         maxLength: 200

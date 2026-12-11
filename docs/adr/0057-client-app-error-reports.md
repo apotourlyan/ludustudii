@@ -58,7 +58,9 @@ flood them.
 - **A trail of what happened before**, at most the last 30 entries:
   navigations (the route pattern and its params), API responses (the
   method, the path template, the status and the request ID), notifications
-  shown, and the session ending or changing.
+  shown, and the session ending or changing. Params go by the names the
+  router's types give them: a splat's value as `_splat`, without the
+  untyped `*` copy TanStack Router also sets, which isn't a param name.
 - **Never what the user entered or searched for.** No form values, no
   mutation variables, no URL search strings, no request bodies, and no
   clicks or keystrokes. Paths are templates (`/api/library/cards/{id}`); a
