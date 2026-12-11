@@ -86,6 +86,22 @@ test("the redirects from / and /library keep the view", async ({ page }) => {
   }
 });
 
+// The router records only where a redirect ends, so the history holds the
+// overview, not / or /library.
+test("Back after the redirects from / and /library skips them", async ({ page }) => {
+  for (const path of ["/", "/library"]) {
+    await page.goto("/library/cards/new");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+    await page.goto(`${path}?view=grid`);
+    await expect(page).toHaveURL(/\/library\/cards\?view=grid$/);
+
+    await page.goBack();
+
+    await expect(page).toHaveURL(/\/library\/cards\/new$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+  }
+});
+
 test("the navigation marks the overview as the current page in either view", async ({ page }) => {
   await page.goto("/library/cards");
   const navLink = page.getByRole("navigation").getByRole("link", { name: "Learning cards" });
