@@ -68,7 +68,7 @@ backend/
     │   │   ├── update/
     │   │   └── remove/
     │   └── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
-    │       ├── domain/    # the limits of a report
+    │       ├── domain/    # the limits of a report and a rule for each kind of value in it
     │       └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests; the test
@@ -85,8 +85,23 @@ a header comment listing its placeholders, and is embedded with `//go:embed`.
 Stores contain no inline SQL strings, and an endpoint's SQL stays in its own
 store even when another endpoint writes the same table. Rules and limits the
 endpoints share live in the service's `domain`, its only shared package, and
-code with no service knowledge lives in `kit`. Package boundaries are enforced
-by `depguard`:
+code with no service knowledge lives in `kit`.
+
+Validation is split the same way (ADR
+[0059](docs/adr/0059-validation-rules-run-lazily-field-rules-in-domain.md)).
+A service's `domain` says what a valid value is: one rule per kind of value,
+such as `ValidateTitle(field, val string)` or
+`ValidateStatus(field string, val int)`, built from `kit/validator`'s checks
+and the domain's limits, so a report's route and a trail entry's route share
+one rule. A slice's
+`validate` says where the values are: each field's path, which fields are
+optional, lists, maps and nested objects, as `validator.Validate` over
+`Field`, `Slice`, `Map`, `PointerOrNil` and `All` rules, with `OrNil` and
+`OrEmpty` for optional values. `kit/validator` holds only the checks and
+these combinators. A rule's checks run only when `Validate` pulls them, and
+it stops at its limit of field errors (ADR 0058), so no check runs past it.
+
+Package boundaries are enforced by `depguard`:
 
 - `kit` must not import `infra`, `services`, `app` or `jobs`.
 - `services` must not import `infra` or `app`.

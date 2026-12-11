@@ -156,7 +156,20 @@ the reference slice.
    only where the handler rejects its absence or emptiness.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
-3. Shared rules, limits and constants go in `<svc>/domain/`.
+3. Shared rules, limits and constants go in `<svc>/domain/`. The domain
+   has one validation rule per kind of value, as
+   `func(field string, val T) error`, built from `kit/validator`'s checks
+   and the domain's limits, such as `ValidateTitle(field, val string)` or
+   `ValidateStatus(field string, val int)`: one rule serves every place its
+   kind of value appears, and its tests (boundaries, codes) go beside it
+   (ADR
+   [0059](docs/adr/0059-validation-rules-run-lazily-field-rules-in-domain.md)).
+   The slice's `validate` states only the request's shape: each field's
+   path, which fields are optional, lists, maps and nested objects, as
+   `validator.Validate` over `Field`, `Slice`, `Map`, `PointerOrNil` and
+   `All` rules over the domain's rules, with `validator.OrNil` or
+   `validator.OrEmpty` for an optional value. `kit/validator` holds checks
+   and combinators, no rule of a service.
 4. One subpackage per endpoint. `handler.go` is always there; other files
    come as the endpoint needs them: `store.go` when it reads or writes the
    database, and a file per concern a handler splits out (`clienterrors`' has
@@ -280,10 +293,17 @@ field in `parts` (`internal/app/handler.go`), and builds in
 
 Where a service's code goes:
 
-- Business rules and limits go in `<svc>/domain/`.
+- Business rules and limits go in `<svc>/domain/`, a validation rule per
+  kind of value among them, `func(field string, val T) error`, built from
+  `kit/validator`'s checks and the domain's limits (see "Adding an
+  endpoint", step 3).
+- A slice's `validate` states only the request's shape (fields' paths,
+  optional fields, lists, maps, nested objects), as rules over the
+  domain's rules.
 - SQL goes only in the endpoint's store (`<slice>/` with embedded `.sql`
   files), even when two endpoints write the same table.
-- Generic code with no service knowledge goes in `kit/`.
+- Generic code with no service knowledge goes in `kit/`; `kit/validator`
+  holds checks and combinators, no rule of a service.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
 - A service has no shared package besides `domain`.
