@@ -145,6 +145,10 @@ flood them.
   which is decided with deployment.
 - Anyone can write a bounded amount to the logs. The limits bound how much;
   their values are configuration, tuned with real traffic.
+- Reports carry the session cookie, so they extend an idle session like any
+  request. That is bounded by the cap of 50 reports per app load and by the
+  session's absolute limit. A route-level choice not to extend it is left
+  to the middleware decision.
 - The client's `src/api/` and `src/shared/` gain small listener hooks, so
   the app shell can observe them without lower layers knowing about it.
 - Failures in the reporter itself are invisible by design.
