@@ -678,6 +678,15 @@ func TestMaxLengthOf(t *testing.T) {
 	assertCheck(t, check("field", "abcdef"), CodeMaxLength, ErrMaxLength)
 }
 
+func TestSatisfiesOf(t *testing.T) {
+	t.Parallel()
+
+	errOdd := errors.New("is odd")
+	check := SatisfiesOf(func(n int) bool { return n%2 == 0 }, "odd", errOdd)
+	assertCheck(t, check("field", 4), "", nil)
+	assertCheck(t, check("field", 3), "odd", errOdd)
+}
+
 func TestMinLengthOf(t *testing.T) {
 	t.Parallel()
 

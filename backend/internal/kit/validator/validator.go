@@ -169,6 +169,14 @@ func MaxLengthOf(max int) func(field, val string) error {
 	}
 }
 
+// SatisfiesOf returns Satisfies with valid, code and err fixed, a check
+// First and Field can run.
+func SatisfiesOf[T any](valid func(T) bool, code string, err error) func(field string, val T) error {
+	return func(field string, val T) error {
+		return Satisfies(field, val, valid, code, err)
+	}
+}
+
 // MinLength checks that val has at least min characters, counted in runes.
 func MinLength(field, val string, min int) error {
 	curr := utf8.RuneCountInString(val)

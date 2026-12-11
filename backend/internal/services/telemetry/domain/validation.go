@@ -127,18 +127,13 @@ func ValidateSessionChange(field, val string) error {
 
 // ValidateParamKey checks that key, a key of the params named field, has
 // at most ParamKeyMaxLength runes and then that it is a route param name
-// (checkParamKey). It reports only the first failure.
+// (validParamKey), reporting validator.CodeInvalidFormat wrapping
+// ErrInvalidParamKey. It reports only the first failure.
 func ValidateParamKey(field, key string) error {
 	return validator.First(field, key,
-		validator.MaxLengthOf(ParamKeyMaxLength), checkParamKey)
-}
-
-// checkParamKey checks that key is a route param name (validParamKey),
-// reporting validator.CodeInvalidFormat wrapping ErrInvalidParamKey for
-// field.
-func checkParamKey(field, key string) error {
-	return validator.Satisfies(field, key, validParamKey,
-		validator.CodeInvalidFormat, ErrInvalidParamKey)
+		validator.MaxLengthOf(ParamKeyMaxLength),
+		validator.SatisfiesOf(validParamKey, validator.CodeInvalidFormat, ErrInvalidParamKey),
+	)
 }
 
 // validParamKey reports whether key is a route param name: an ASCII
