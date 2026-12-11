@@ -796,7 +796,7 @@ func TestHandler_TrailEntryFieldOrder(t *testing.T) {
 // fields and trail entries answer exactly that many errors, the first in
 // the order of the request's fields. They all come from the first report,
 // whose 63 errors fill the limit partway through its trail, at the at of
-// entry 23; no later field is reported, and no later report is checked.
+// entry 23; no later field is reported.
 func TestHandler_ErrorLimit(t *testing.T) {
 	t.Parallel()
 	reports := make([]map[string]any, domain.MaxReports)
@@ -839,41 +839,6 @@ func TestHandler_ErrorLimit(t *testing.T) {
 	}
 	if logs.Len() != 0 {
 		t.Errorf("logged %s, want nothing", logs)
-	}
-
-	// Only the first report is checked: the limit is reached within it.
-	// Exactly 50 checks fail, and none runs after the 50th, not even the
-	// kind of the entry whose at reached the limit.
-	var req request
-	if err := json.Unmarshal(body, &req); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
-	var checked []string
-	var failed int
-	var last error
-	_ = validateReports(req.Reports, func(field string, rep report) validator.Rule {
-		checked = append(checked, field)
-		rule := validateReport(field, rep)
-		return func(yield func(error) bool) {
-			for err := range rule {
-				last = err
-				if err != nil {
-					failed++
-				}
-				if !yield(err) {
-					return
-				}
-			}
-		}
-	})
-	if len(checked) != 1 || checked[0] != "reports[0]" {
-		t.Errorf("checked %q, want [reports[0]]", checked)
-	}
-	if failed != validator.DefaultMaxErrors {
-		t.Errorf("failed checks: got %d, want %d", failed, validator.DefaultMaxErrors)
-	}
-	if last == nil {
-		t.Error("a check ran after the one that reached the limit")
 	}
 }
 

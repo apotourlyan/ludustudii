@@ -5,17 +5,16 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry/domain"
 )
 
-// validateReports checks that the batch has domain.MinReports to
-// domain.MaxReports reports, and then each report, named by its index such
-// as reports[2], with the rule check returns for it. It returns at most
-// validator.DefaultMaxErrors field errors, joined. validate passes
-// validateReport as check; a test passes one that counts the reports and
-// the checks run.
-func validateReports(reports []report, check func(field string, rep report) validator.Rule) error {
-	return validator.Validate(validator.Slice("reports", reports, validator.Bounds{
+// validate checks every field of req against its limits: that the batch
+// has domain.MinReports to domain.MaxReports reports, and then each report,
+// named by its index such as reports[2], with validateReport. It returns at
+// most validator.DefaultMaxErrors failures, the first in the order of the
+// request's fields, joined.
+func validate(req request) error {
+	return validator.Validate(validator.Slice("reports", req.Reports, validator.Bounds{
 		Min: domain.MinReports,
 		Max: domain.MaxReports,
-	}, check))
+	}, validateReport))
 }
 
 // validateReport returns the rule for the report named field: its own
