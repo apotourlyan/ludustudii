@@ -642,6 +642,8 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"trail message at max", setEntry("message", long(300)), "", ""},
 		{"trail message over max", setEntry("message", long(301)), entryField + "message", validator.CodeMaxLength},
 		{"trail change unknown", setEntry("change", "renewed"), entryField + "change", validator.CodeInvalidFormat},
+		{"trail change empty", setEntry("change", ""), entryField + "change", validator.CodeInvalidFormat},
+		{"trail change absent", unsetEntry("change"), "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

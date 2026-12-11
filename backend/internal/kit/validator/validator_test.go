@@ -638,13 +638,13 @@ func TestOneOf(t *testing.T) {
 	})
 }
 
-func TestEmptyOrOneOf(t *testing.T) {
+func TestNilOrOneOf(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty passes without checking", func(t *testing.T) {
+	t.Run("nil passes without checking", func(t *testing.T) {
 		t.Parallel()
 		// Nothing is allowed, so only a check that never ran passes.
-		assertCheck(t, EmptyOrOneOf("field", "", nil), "", ErrNotAllowed)
+		assertCheck(t, NilOrOneOf[string]("field", nil, nil), "", ErrNotAllowed)
 	})
 
 	allowed := []string{"ended", "changed"}
@@ -655,13 +655,15 @@ func TestEmptyOrOneOf(t *testing.T) {
 	}{
 		{name: "first", val: "ended"},
 		{name: "last", val: "changed"},
+		{name: "empty", val: "", wantCode: CodeInvalidFormat},
 		{name: "other case", val: "Ended", wantCode: CodeInvalidFormat},
 		{name: "untrimmed", val: "ended ", wantCode: CodeInvalidFormat},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assertCheck(t, EmptyOrOneOf("field", tt.val, allowed), tt.wantCode, ErrNotAllowed)
+			val := tt.val
+			assertCheck(t, NilOrOneOf("field", &val, allowed), tt.wantCode, ErrNotAllowed)
 		})
 	}
 }

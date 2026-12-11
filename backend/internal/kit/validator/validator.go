@@ -82,14 +82,14 @@ func OneOf[T comparable](field string, val T, allowed []T) error {
 	return nil
 }
 
-// EmptyOrOneOf accepts an empty val, an absent optional value, and checks
-// any other val as OneOf does. It takes strings only: the zero value means
-// absent only for a string, as for EmptyOrSatisfies.
-func EmptyOrOneOf(field, val string, allowed []string) error {
-	if val == "" {
+// NilOrOneOf accepts a nil val, an absent optional value, and checks the
+// value any other val points to as OneOf does, so an empty string, which
+// binding can't tell from an absent one, is told apart.
+func NilOrOneOf[T comparable](field string, val *T, allowed []T) error {
+	if val == nil {
 		return nil
 	}
-	return OneOf(field, val, allowed)
+	return OneOf(field, *val, allowed)
 }
 
 // Satisfies checks val with valid, a rule of the caller's, and reports code

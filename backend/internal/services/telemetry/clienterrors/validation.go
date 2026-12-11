@@ -76,7 +76,7 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 			validator.EmptyOrSatisfies(f("request_id"), entry.RequestID, httpkit.ValidRequestID,
 				validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
 			validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
-			validator.EmptyOrOneOf(f("change"), entry.Change, domain.SessionChanges),
+			validator.NilOrOneOf(f("change"), entry.Change, domain.SessionChanges),
 		),
 		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
 			validateParamKey, validateParam),

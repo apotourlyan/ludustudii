@@ -46,7 +46,9 @@ type trailEntry struct {
 	Status    *int   `json:"status"`
 	RequestID string `json:"request_id"`
 	Message   string `json:"message"`
-	Change    string `json:"change"`
+	// Change is a pointer so an empty change, which isn't one of the
+	// changes, isn't taken for an absent one.
+	Change *string `json:"change"`
 }
 
 // clientLimit limits each client's requests, such as the Pick of ByClient.

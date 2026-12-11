@@ -60,7 +60,6 @@ func trailEntryLogValue(e trailEntry) map[string]any {
 		"path":       e.Path,
 		"request_id": e.RequestID,
 		"message":    e.Message,
-		"change":     e.Change,
 	} {
 		if v != "" {
 			m[k] = v
@@ -71,6 +70,9 @@ func trailEntryLogValue(e trailEntry) map[string]any {
 	}
 	if e.Status != nil {
 		m["status"] = *e.Status
+	}
+	if e.Change != nil {
+		m["change"] = *e.Change
 	}
 	return m
 }
