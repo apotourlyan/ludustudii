@@ -17,13 +17,13 @@ type validation struct {
 	wantErr  error
 }
 
-func checkValidation(t *testing.T, field string, validate func(string) error, tests []validation) {
+func checkValidation(t *testing.T, field string, validate func(field, val string) error, tests []validation) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := validate(tt.val)
+			err := validate(field, tt.val)
 			if tt.wantCode == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

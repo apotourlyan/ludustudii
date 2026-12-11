@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
 
@@ -40,10 +41,105 @@ var (
 	SessionChanges = []string{"ended", "changed"}
 )
 
-// ValidParamKey reports whether key is a route param name: an ASCII
+// ErrInvalidParamKey reports a trail param key that isn't a route param
+// name.
+var ErrInvalidParamKey = errors.New("is not a valid param name")
+
+// ErrInvalidRequestID reports a request ID that the X-Request-Id header
+// wouldn't carry (httpkit.ValidRequestID).
+var ErrInvalidRequestID = errors.New("is not a valid request id")
+
+// Each rule below checks one kind of value wherever a report has it, and
+// reports its failure as a *validator.FieldError for field.
+
+// ValidateReportKind checks that val is one of ReportKinds.
+func ValidateReportKind(field, val string) error {
+	return validator.OneOf(field, val, ReportKinds)
+}
+
+// ValidateTrailKind checks that val is one of TrailKinds.
+func ValidateTrailKind(field, val string) error {
+	return validator.OneOf(field, val, TrailKinds)
+}
+
+// ValidateMessage checks that a report's message has at most
+// MessageMaxLength runes. It may be empty.
+func ValidateMessage(field, val string) error {
+	return validator.MaxLength(field, val, MessageMaxLength)
+}
+
+// ValidateStack checks that a stack trace has at most StackMaxLength runes.
+func ValidateStack(field, val string) error {
+	return validator.MaxLength(field, val, StackMaxLength)
+}
+
+// ValidateRoute checks that a route pattern, a report's or a trail entry's,
+// has at most RouteMaxLength runes.
+func ValidateRoute(field, val string) error {
+	return validator.MaxLength(field, val, RouteMaxLength)
+}
+
+// ValidateAppVersion checks that an app version is present and at most
+// AppVersionMaxLength runes, reporting only the first failure.
+func ValidateAppVersion(field, val string) error {
+	return validator.First(field, val,
+		validator.Required, validator.MaxLengthOf(AppVersionMaxLength))
+}
+
+// ValidateCount checks that how many times a report's failure happened is
+// from MinCount to MaxCount.
+func ValidateCount(field string, val int) error {
+	return validator.IntRange(field, val, MinCount, MaxCount)
+}
+
+// ValidateStatus checks that an HTTP status is from MinStatus to MaxStatus.
+func ValidateStatus(field string, val int) error {
+	return validator.IntRange(field, val, MinStatus, MaxStatus)
+}
+
+// ValidateCode checks that an API error code has at most CodeMaxLength
+// runes.
+func ValidateCode(field, val string) error {
+	return validator.MaxLength(field, val, CodeMaxLength)
+}
+
+// ValidateMethod checks that an HTTP method has at most MethodMaxLength
+// runes.
+func ValidateMethod(field, val string) error {
+	return validator.MaxLength(field, val, MethodMaxLength)
+}
+
+// ValidatePath checks that a request path has at most PathMaxLength runes.
+func ValidatePath(field, val string) error {
+	return validator.MaxLength(field, val, PathMaxLength)
+}
+
+// ValidateNotice checks that a notification's text has at most
+// NoticeMaxLength runes.
+func ValidateNotice(field, val string) error {
+	return validator.MaxLength(field, val, NoticeMaxLength)
+}
+
+// ValidateSessionChange checks that val is one of SessionChanges.
+func ValidateSessionChange(field, val string) error {
+	return validator.OneOf(field, val, SessionChanges)
+}
+
+// ValidateParamKey checks that key, a key of the params named field, has
+// at most ParamKeyMaxLength runes and then that it is a route param name
+// (validParamKey), reporting validator.CodeInvalidFormat wrapping
+// ErrInvalidParamKey. It reports only the first failure.
+func ValidateParamKey(field, key string) error {
+	return validator.First(field, key,
+		validator.MaxLengthOf(ParamKeyMaxLength),
+		validator.SatisfiesOf(validParamKey, validator.CodeInvalidFormat, ErrInvalidParamKey),
+	)
+}
+
+// validParamKey reports whether key is a route param name: an ASCII
 // letter or underscore, then ASCII letters, digits or underscores, such as
 // id or TanStack Router's _splat.
-func ValidParamKey(key string) bool {
+func validParamKey(key string) bool {
 	if key == "" {
 		return false
 	}
@@ -56,18 +152,16 @@ func ValidParamKey(key string) bool {
 	return true
 }
 
-// ValidateParamKey checks that key, a key of the params named field, is a
-// route param name (ValidParamKey). It reports validator.CodeInvalidFormat
-// wrapping ErrInvalidParamKey.
-func ValidateParamKey(field, key string) error {
-	return validator.Satisfies(field, key, ValidParamKey,
-		validator.CodeInvalidFormat, ErrInvalidParamKey)
+// ValidateParamValue checks that a route param's value has at most
+// ParamMaxLength runes.
+func ValidateParamValue(field, val string) error {
+	return validator.MaxLength(field, val, ParamMaxLength)
 }
 
-// ErrInvalidParamKey reports a trail param key that isn't a route param
-// name (ValidParamKey).
-var ErrInvalidParamKey = errors.New("is not a valid param name")
-
-// ErrInvalidRequestID reports a request ID that the X-Request-Id header
-// wouldn't carry (httpkit.ValidRequestID).
-var ErrInvalidRequestID = errors.New("is not a valid request id")
+// ValidateRequestID checks that val is a request ID that the X-Request-Id
+// header would carry (httpkit.ValidRequestID), reporting
+// validator.CodeInvalidFormat wrapping ErrInvalidRequestID.
+func ValidateRequestID(field, val string) error {
+	return validator.Satisfies(field, val, httpkit.ValidRequestID,
+		validator.CodeInvalidFormat, ErrInvalidRequestID)
+}

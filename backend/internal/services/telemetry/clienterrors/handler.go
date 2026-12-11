@@ -148,10 +148,3 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 func bind(r *http.Request, i any) error {
 	return httpkit.BindJSON(r, i)
 }
-
-// validate checks every field of req against its limits, collecting at
-// most validator.DefaultMaxErrors failures, the first in the order of the
-// request's fields, and returns them joined.
-func validate(req request) error {
-	return validateReports(req.Reports, validateReport)
-}

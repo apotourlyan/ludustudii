@@ -1,6 +1,8 @@
 # 0058. Field errors collected up to a limit
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) (rules
+  run lazily; field rules in domain)
 - Date: 2026-12-10
 - Tags: back-end, api, security
 
