@@ -92,8 +92,8 @@ them have shown up since:
 
 ## Consequences
 
-- Validation stops at exactly `DefaultMaxErrors` checks that failed,
-  whatever the request's shape.
+- Validation stops at exactly `DefaultMaxErrors` field errors, whatever
+  the request's shape.
 - Every combinator must stop when the sequence's consumer stops (`yield`
   returning false), or Go panics; each has a test that stops early.
 - Each domain gets a function per kind of value, many used once, and the

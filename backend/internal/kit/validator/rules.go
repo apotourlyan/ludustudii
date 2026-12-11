@@ -15,8 +15,12 @@ const DefaultMaxErrors = 50
 // for a check that passed, an error holding *FieldErrors for one that
 // failed (ADR 0059). Its checks run only when Validate pulls their results,
 // one at a time, in order, and Validate stops pulling at its limit, so no
-// check after that runs. Field, Slice, Map, PointerOrNil and All build
-// rules; each returns as soon as the sequence's consumer stops.
+// check after that runs.
+//
+// A rule must return as soon as yield returns false: Go panics if it
+// calls yield again, which would turn a 400 validation error into a 500.
+// Rules are normally built with Field, Slice, Map, PointerOrNil and All,
+// which keep that contract.
 type Rule iter.Seq[error]
 
 // Validate pulls the results of rules in order and returns their field
