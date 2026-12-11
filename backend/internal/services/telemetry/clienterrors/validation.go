@@ -59,10 +59,9 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 }
 
 // validateTrailEntry returns the rule for the trail entry named field: its
-// fields in their order, except params, which it checks last, after the
-// entry's own fields: each key with validateParamKey, and each value with
-// validateParam. status, request_id and change are optional and checked
-// only when present.
+// fields in their order, params among them, each key checked with
+// validateParamKey and each value with validateParam. status, request_id
+// and change are optional and checked only when present.
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
@@ -70,6 +69,10 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 			validator.RequiredTime(f("at"), entry.At),
 			validator.OneOf(f("kind"), entry.Kind, domain.TrailKinds),
 			validator.MaxLength(f("route"), entry.Route, domain.RouteMaxLength),
+		),
+		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
+			validateParamKey, validateParam),
+		validator.Checks(
 			validator.MaxLength(f("method"), entry.Method, domain.MethodMaxLength),
 			validator.MaxLength(f("path"), entry.Path, domain.PathMaxLength),
 			validator.NilOrIntRange(f("status"), entry.Status, domain.MinStatus, domain.MaxStatus),
@@ -78,8 +81,6 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 			validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
 			validator.NilOrOneOf(f("change"), entry.Change, domain.SessionChanges),
 		),
-		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
-			validateParamKey, validateParam),
 	)
 }
 

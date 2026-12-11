@@ -765,6 +765,33 @@ func TestHandler_ManyReports(t *testing.T) {
 	assertFieldResult(t, body, "reports", validator.CodeMaxLength)
 }
 
+// A trail entry's errors come in the order of its fields, params in its
+// place after route, as for every object in the request.
+func TestHandler_TrailEntryFieldOrder(t *testing.T) {
+	t.Parallel()
+	r := validReport()
+	setEntry("route", strings.Repeat("a", 201))(r)
+	setEntry("params", map[string]any{"id": strings.Repeat("a", 201)})(r)
+	setEntry("method", strings.Repeat("a", 17))(r)
+	setEntry("message", strings.Repeat("a", 301))(r)
+
+	h, _ := testHandler(allowing())
+	err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r)))
+	se, ok := errors.AsType[*httpkit.StatusError](err)
+	if !ok || se.Code != http.StatusBadRequest {
+		t.Fatalf("error: got %v, want 400 validation_error", err)
+	}
+	var got []string
+	for _, fe := range se.Response.Errors {
+		got = append(got, fe.Field)
+	}
+	const entry = "reports[0].trail[0]."
+	want := []string{entry + "route", entry + "params.id", entry + "method", entry + "message"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("field errors:\ngot  %q\nwant %q", got, want)
+	}
+}
+
 // Validation stops at validator.DefaultMaxErrors: reports full of invalid
 // fields and trail entries answer exactly that many errors, the first in
 // the order of the request's fields. They all come from the first report,
