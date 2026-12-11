@@ -27,18 +27,24 @@ as all of them.
 
 ## Decision
 
-- **Each request's validation collects its field errors in one
-  `validator.Collector`, up to a limit.** `validate` creates it with
-  `validator.NewCollector(limit)` and returns `Err()`, so handlers don't
-  change.
-  Once it holds `limit` errors it records nothing more.
-- **Checking stops where the limit is reached.** Checks that call other
-  checks, `Items` and `Properties` (lists and maps) and `NilOrPointer`
-  (optional objects), take the collector and call nothing more once it's
-  full. Only the plain checks of the call in progress still run, and their
-  failures are dropped.
+- **A request's validation is a list of rules that
+  `validator.Validate(limit, rules...)` runs.** It returns their field
+  errors joined, at most `limit` of them, or nil, so handlers don't change.
+  The errors are held in a collector internal to `kit/validator`: callers
+  pass rules and never see the counting.
+- **A `validator.Rule` is built only from the package's functions.**
+  `Checks(errs...)` adds plain checks' results, `All(rules...)` runs rules
+  in order, and `Items` and `Properties` (lists and maps) and
+  `NilOrPointer` (optional objects) check entries with the rule their check
+  function returns for each. A rule's body takes the internal collector, so
+  code outside the package can't write one that bypasses the limit.
+- **Checking stops where the limit is reached.** `All`, `Items`,
+  `Properties` and `NilOrPointer` run no further rule and call no further
+  check function once it's reached, so a nested object's function isn't
+  called at all. Only the plain checks of the call in progress still run,
+  and their failures are dropped.
 - **Plain checks stay pure functions returning an error,** such as
-  `Required` or `MaxLength`. `Collector.Add` takes their results.
+  `Required` or `MaxLength`. `Checks` takes their results.
 - **Lists and maps check their count first, and their entries only when
   it's in range.** A count out of range is the collection's only error.
   `Bounds` gives the fewest and the most entries, a zero meaning no limit.
@@ -65,6 +71,8 @@ as all of them.
   sections, and checks run as nested calls, so it would mean queuing them.
 - **Stop at the first error.** Bounded, but a user fixes one field per
   submit.
+- **A collector passed to every function that checks a nested object:**
+  explicit, but every such function threads it and can misuse it.
 
 ## Consequences
 
@@ -74,9 +82,14 @@ as all of them.
   user fixes those and sees the rest on the next submit. The client app
   checks fields itself first ([0038](0038-form-validation-errors.md)), so
   its users rarely see the server's list at all.
-- Checks that call checks take the collector, which is a change to every
-  service's `validate`: telemetry's first, identity's and lcards' after.
+- Every service's `validate` becomes a call to `Validate`: telemetry's
+  first, identity's and lcards' after.
+- Functions that check a nested object return a `Rule`, usually `All` of
+  one `Checks` with the object's plain checks, then its lists, maps and
+  optional objects. A list of plain values needs a one-line `Checks`
+  wrapper for its check function.
 - `First` keeps its use within one field, such as a value that must be
-  present and short: `errs.Add(validator.First(...))`.
-- Tests: the collector stops at its limit and in field order; lists and
-  maps check counts first, keys before values, and nothing once full.
+  present and short: `validator.Checks(validator.First(...))`.
+- Tests: `Validate` stops at its limit, keeping the first errors in order;
+  lists and maps check counts first, keys before values, and nothing once
+  full; a nested object's function isn't called once the limit is reached.

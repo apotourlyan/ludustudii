@@ -150,36 +150,43 @@ func bind(r *http.Request, i any) error {
 // most validator.DefaultMaxErrors failures, the first in the order of the
 // request's fields, and returns them joined.
 func validate(req request) error {
-	c := validator.NewCollector(validator.DefaultMaxErrors)
-	validator.Items(c, "reports", req.Reports, validator.Bounds{
+	return validateReports(req.Reports, validateReport)
+}
+
+// validateReports is validate with each report checked by the rule check
+// returns for it: validateReport, or in tests a function that counts the
+// reports checked.
+func validateReports(reports []report, check func(field string, rep report) validator.Rule) error {
+	return validator.Validate(validator.DefaultMaxErrors, validator.Items("reports", reports, validator.Bounds{
 		Min: domain.MinReports,
 		Max: domain.MaxReports,
-	}, validateReport)
-	return c.Err()
+	}, check))
 }
 
-func validateReport(c *validator.Collector, field string, rep report) {
+func validateReport(field string, rep report) validator.Rule {
 	f := func(name string) string { return field + "." + name }
-	c.Add(
-		validator.OneOf(f("kind"), rep.Kind, domain.ReportKinds),
-		validator.MaxLength(f("message"), rep.Message, domain.MessageMaxLength),
-		validator.MaxLength(f("stack"), rep.Stack, domain.StackMaxLength),
-		validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
-		validator.MaxLength(f("route"), rep.Route, domain.RouteMaxLength),
-		validator.UUID(f("app_load_id"), rep.AppLoadID),
-		validator.First(
-			validator.Required(f("app_version"), rep.AppVersion),
-			validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
+	return validator.All(
+		validator.Checks(
+			validator.OneOf(f("kind"), rep.Kind, domain.ReportKinds),
+			validator.MaxLength(f("message"), rep.Message, domain.MessageMaxLength),
+			validator.MaxLength(f("stack"), rep.Stack, domain.StackMaxLength),
+			validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
+			validator.MaxLength(f("route"), rep.Route, domain.RouteMaxLength),
+			validator.UUID(f("app_load_id"), rep.AppLoadID),
+			validator.First(
+				validator.Required(f("app_version"), rep.AppVersion),
+				validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
+			),
+			validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
 		),
-		validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
+		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
+		validator.Items(f("trail"), rep.Trail, validator.Bounds{Max: domain.MaxTrailEntries}, validateTrailEntry),
 	)
-	validator.NilOrPointer(c, f("failed_request"), rep.FailedRequest, validateFailedRequest)
-	validator.Items(c, f("trail"), rep.Trail, validator.Bounds{Max: domain.MaxTrailEntries}, validateTrailEntry)
 }
 
-func validateFailedRequest(c *validator.Collector, field string, fr failedRequest) {
+func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 	f := func(name string) string { return field + "." + name }
-	c.Add(
+	return validator.Checks(
 		validator.IntRange(f("status"), fr.Status, domain.MinStatus, domain.MaxStatus),
 		validator.MaxLength(f("code"), fr.Code, domain.CodeMaxLength),
 		validator.EmptyOrSatisfies(f("request_id"), fr.RequestID, httpkit.ValidRequestID,
@@ -189,7 +196,7 @@ func validateFailedRequest(c *validator.Collector, field string, fr failedReques
 
 // validateTrailEntry checks entry's fields in their order, except params,
 // which it checks last, after the entry's own fields.
-func validateTrailEntry(c *validator.Collector, field string, entry trailEntry) {
+func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	var status, change error
 	if entry.Status != nil {
@@ -198,23 +205,25 @@ func validateTrailEntry(c *validator.Collector, field string, entry trailEntry) 
 	if entry.Change != "" {
 		change = validator.OneOf(f("change"), entry.Change, domain.SessionChanges)
 	}
-	c.Add(
-		validator.RequiredTime(f("at"), entry.At),
-		validator.OneOf(f("kind"), entry.Kind, domain.TrailKinds),
-		validator.MaxLength(f("route"), entry.Route, domain.RouteMaxLength),
-		validator.MaxLength(f("method"), entry.Method, domain.MethodMaxLength),
-		validator.MaxLength(f("path"), entry.Path, domain.PathMaxLength),
-		status,
-		validator.EmptyOrSatisfies(f("request_id"), entry.RequestID, httpkit.ValidRequestID,
-			validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
-		validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
-		change,
+	return validator.All(
+		validator.Checks(
+			validator.RequiredTime(f("at"), entry.At),
+			validator.OneOf(f("kind"), entry.Kind, domain.TrailKinds),
+			validator.MaxLength(f("route"), entry.Route, domain.RouteMaxLength),
+			validator.MaxLength(f("method"), entry.Method, domain.MethodMaxLength),
+			validator.MaxLength(f("path"), entry.Path, domain.PathMaxLength),
+			status,
+			validator.EmptyOrSatisfies(f("request_id"), entry.RequestID, httpkit.ValidRequestID,
+				validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
+			validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
+			change,
+		),
+		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam),
 	)
-	validator.Properties(c, f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam)
 }
 
-func validateParam(c *validator.Collector, field, val string) {
-	c.Add(validator.MaxLength(field, val, domain.ParamMaxLength))
+func validateParam(field, val string) validator.Rule {
+	return validator.Checks(validator.MaxLength(field, val, domain.ParamMaxLength))
 }
 
 // reportLogValue returns the report's fields as a group with their JSON

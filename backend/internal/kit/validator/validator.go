@@ -1,9 +1,13 @@
 // Package validator provides field-level checks for request input. A plain
 // check returns nil or a *FieldError that names the field, carries a Code
-// for the client and wraps one of the Err sentinels. A request's validation
-// adds their results to one Collector, which holds them up to a limit;
-// the checks that call other checks, Items, Properties and NilOrPointer,
-// take the Collector and stop once it's full (ADR 0058).
+// for the client and wraps one of the Err sentinels.
+//
+// A request's validation is a list of rules that Validate runs, keeping at
+// most a limit of field errors (ADR 0058). Checks turns plain checks'
+// results into a rule, All runs rules in order, and Items, Properties and
+// NilOrPointer check lists, maps and optional objects with the rules their
+// check functions return. Once the limit is reached, no further rule runs
+// and no check function is called.
 package validator
 
 import (

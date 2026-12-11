@@ -700,7 +700,7 @@ func TestHandler_ManyReports(t *testing.T) {
 // fields and trail entries answer exactly that many errors, the first in
 // the order of the request's fields. They all come from the first report,
 // whose 63 errors fill the limit partway through its trail, at the at of
-// entry 23; no later field is reported.
+// entry 23; no later field is reported, and no later report is checked.
 func TestHandler_ErrorLimit(t *testing.T) {
 	t.Parallel()
 	reports := make([]map[string]any, domain.MaxReports)
@@ -727,8 +727,9 @@ func TestHandler_ErrorLimit(t *testing.T) {
 		t.Fatalf("test setup: the last error is %s, want reports[0].trail[23].at", last)
 	}
 
+	body := batch(t, reports...)
 	h, logs := testHandler(allowing())
-	err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, reports...)))
+	err := h.Handle(httptest.NewRecorder(), newRequest(t, body))
 	se, ok := errors.AsType[*httpkit.StatusError](err)
 	if !ok || se.Code != http.StatusBadRequest || se.Response.Code != erresp.CodeValidation {
 		t.Fatalf("error: got %v, want 400 validation_error", err)
@@ -742,6 +743,20 @@ func TestHandler_ErrorLimit(t *testing.T) {
 	}
 	if logs.Len() != 0 {
 		t.Errorf("logged %s, want nothing", logs)
+	}
+
+	// Only the first report is checked: the limit is reached within it.
+	var req request
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	var checked []string
+	_ = validateReports(req.Reports, func(field string, rep report) validator.Rule {
+		checked = append(checked, field)
+		return validateReport(field, rep)
+	})
+	if len(checked) != 1 || checked[0] != "reports[0]" {
+		t.Errorf("checked %q, want [reports[0]]", checked)
 	}
 }
 
