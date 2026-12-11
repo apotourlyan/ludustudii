@@ -1,6 +1,9 @@
 package clienterrors
 
-import "log/slog"
+import (
+	"encoding/json"
+	"log/slog"
+)
 
 // reportLogValue returns the report's fields as a group with their JSON
 // names: the required ones first, then the optional ones it has, leaving
@@ -47,10 +50,29 @@ func failedRequestLogValue(fr failedRequest) slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
+// trailLog is a trail's entries as logged, each with the fields it has,
+// so the trail reads and parses the same in both log formats. The JSON
+// handler uses MarshalJSON, keeping the trail an array, and the text
+// handler MarshalText, printing it as one quoted JSON value. Both are
+// needed: without MarshalJSON, encoding/json would use MarshalText and
+// write the trail as a string.
+type trailLog []map[string]any
+
+// MarshalJSON returns the entries as a JSON array.
+func (t trailLog) MarshalJSON() ([]byte, error) {
+	// The conversion drops the method, so Marshal doesn't recurse.
+	return json.Marshal([]map[string]any(t))
+}
+
+// MarshalText returns the same JSON as MarshalJSON.
+func (t trailLog) MarshalText() ([]byte, error) {
+	return t.MarshalJSON()
+}
+
 // trailLogValue returns the trail as a list of its entries' fields, each
 // entry with only the fields it has.
 func trailLogValue(trail []trailEntry) slog.Value {
-	entries := make([]map[string]any, 0, len(trail))
+	entries := make(trailLog, 0, len(trail))
 	for _, e := range trail {
 		entries = append(entries, trailEntryLogValue(e))
 	}
