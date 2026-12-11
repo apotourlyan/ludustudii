@@ -88,18 +88,17 @@ endpoints share live in the service's `domain`, its only shared package, and
 code with no service knowledge lives in `kit`.
 
 Validation is split the same way (ADR
-[0059](docs/adr/0059-validation-rules-run-lazily-field-rules-in-domain.md)).
-A service's `domain` says what a valid value is: one rule per kind of value,
-such as `ValidateTitle(field, val string)` or
-`ValidateStatus(field string, val int)`, built from `kit/validator`'s checks
-and the domain's limits, so a report's route and a trail entry's route share
-one rule. A slice's
-`validate` says where the values are: each field's path, which fields are
-optional, lists, maps and nested objects, as `validator.Validate` over
-`Field`, `Slice`, `Map`, `PointerOrNil` and `All` rules, with `OrNil` and
-`OrEmpty` for optional values. `kit/validator` holds only the checks and
-these combinators. A rule's checks run only when `Validate` pulls them, and
-it stops at its limit of field errors (ADR 0058), so no check runs past it.
+[0059](docs/adr/0059-validation-rules-run-lazily-field-rules-in-domain.md)). A
+service's `domain` says what a valid value is: one rule per kind of value, such
+as `ValidateTitle(field, val string)` or
+`ValidateStatus(field string, val int)`, built from `kit/validator`'s checks and
+the domain's limits, so a report's route and a trail entry's route share one
+rule. A slice's `validate` says where the values are: each field's path, which
+fields are optional, lists, maps and nested objects, as `validator.Validate`
+over `Field`, `Slice`, `Map`, `PointerOrNil` and `All` rules, with `OrNil` and
+`OrEmpty` for optional values. `kit/validator` holds only the checks and these
+combinators. A rule's checks run only when `Validate` pulls them, and it stops
+at its limit of field errors (ADR 0058), so no check runs past it.
 
 Package boundaries are enforced by `depguard`:
 
