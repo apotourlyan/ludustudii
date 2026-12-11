@@ -15,9 +15,11 @@ post:
     limit per user, for a request with a session, or per client IP (an IPv6
     address by its /64), for one without, checked before anything else, and
     then against a limit for the whole server. Past either, it answers 429
-    too_many_requests with Retry-After and drops the reports; a refused
-    request uses up neither limit. A request counts once, whatever its
-    number of reports. Its body is limited to 65,536 bytes (64 KiB).
+    too_many_requests with Retry-After and drops the reports. The request's
+    own limit is checked first, so one client's flood stops there; a
+    request refused by the server-wide limit has spent its own token. A
+    request counts once, whatever its number of reports. Its body is
+    limited to 65,536 bytes (64 KiB).
   requestBody:
     $ref: '../components/requestBodies.yml#/ClientErrorReports'
   security:
