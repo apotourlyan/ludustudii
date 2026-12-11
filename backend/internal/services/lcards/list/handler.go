@@ -3,7 +3,6 @@ package list
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -99,10 +98,10 @@ func parse(r *http.Request) (request, error) {
 }
 
 func validate(req request) error {
-	return errors.Join(
+	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
 		validator.IntRange("limit", req.Limit, domain.ListMinLimit, domain.ListMaxLimit),
 		domain.ValidateCursor(req.Cursor),
-	)
+	))
 }
 
 // sanitize lowercases the cursor, so it is accepted in any case like the

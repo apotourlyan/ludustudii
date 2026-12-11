@@ -133,10 +133,10 @@ func bind(r *http.Request, i any) error {
 }
 
 func validate(req request) error {
-	return errors.Join(
+	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
 		domain.ValidateEmail(req.Email),
 		domain.ValidatePassword(req.Password),
-	)
+	))
 }
 
 func sanitize(req *request) {
