@@ -522,6 +522,35 @@ func TestHandler_BindErrors(t *testing.T) {
 	}
 }
 
+// A field the JSON leaves out or sends as null binds as its zero value,
+// which validation refuses, naming the field; a timestamp with an offset
+// binds and is accepted.
+func TestHandler_BindsIntoValidation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		modify      func(r map[string]any)
+		field, code string
+	}{
+		{"kind missing", func(r map[string]any) { delete(r, "kind") }, "reports[0].kind", validator.CodeInvalidFormat},
+		{"count missing", func(r map[string]any) { delete(r, "count") }, "reports[0].count", validator.CodeOutOfRange},
+		{"app_load_id missing", func(r map[string]any) { delete(r, "app_load_id") }, "reports[0].app_load_id", validator.CodeInvalidFormat},
+		{"failed_request status null", func(r map[string]any) {
+			r["failed_request"].(map[string]any)["status"] = nil
+		}, "reports[0].failed_request.status", validator.CodeOutOfRange},
+		{"occurred_at with an offset", func(r map[string]any) {
+			r["occurred_at"] = "2026-12-09T10:30:00+01:00"
+		}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := validReport()
+			tc.modify(r)
+			assertFieldResult(t, batch(t, r), tc.field, tc.code)
+		})
+	}
+}
+
 func TestHandler_UnsupportedMediaType(t *testing.T) {
 	t.Parallel()
 	h, _ := testHandler(allowing())
