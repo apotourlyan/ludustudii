@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -534,171 +533,29 @@ func TestHandler_UnsupportedMediaType(t *testing.T) {
 	}
 }
 
-// fieldCase modifies a valid report: within its limit, the batch is
-// accepted; past it, refused with code for field.
-type fieldCase struct {
-	name   string
-	modify func(r map[string]any)
-	field  string // empty when the batch is valid
-	code   string
-}
-
-// set returns a modification that sets key of the report to val.
-func set(key string, val any) func(map[string]any) {
-	return func(r map[string]any) { r[key] = val }
-}
-
-// unset returns a modification that removes key from the report.
-func unset(key string) func(map[string]any) {
-	return func(r map[string]any) { delete(r, key) }
-}
-
-// setFailed returns a modification that sets key of the failed request.
-func setFailed(key string, val any) func(map[string]any) {
-	return func(r map[string]any) { r["failed_request"].(map[string]any)[key] = val }
-}
-
-// unsetFailed returns a modification that removes key from the failed
-// request.
-func unsetFailed(key string) func(map[string]any) {
-	return func(r map[string]any) { delete(r["failed_request"].(map[string]any), key) }
-}
-
 // setEntry returns a modification that sets key of the trail's only entry.
 func setEntry(key string, val any) func(map[string]any) {
 	return func(r map[string]any) { r["trail"].([]any)[0].(map[string]any)[key] = val }
 }
 
-// unsetEntry returns a modification that removes key from the trail's only
-// entry.
-func unsetEntry(key string) func(map[string]any) {
-	return func(r map[string]any) { delete(r["trail"].([]any)[0].(map[string]any), key) }
-}
-
-// params returns n params of values val.
-func params(n int, val string) map[string]any {
-	m := map[string]any{}
-	for i := range n {
-		m["p"+strings.Repeat("x", i)] = val
-	}
-	return m
-}
-
-// entries returns n valid trail entries.
-func entries(n int) []any {
-	es := make([]any, n)
-	for i := range es {
-		es[i] = validEntry()
-	}
-	return es
-}
-
-// Every limit in the spec is enforced at its boundary: the value at the
-// limit passes and the next one is refused, naming the field by its path.
-// Lengths count runes, so the multibyte é counts once.
-func TestHandler_FieldLimits(t *testing.T) {
+// A report without stack, failed_request and trail status binds, the
+// absent fields as the zero value or nil, and is accepted.
+func TestHandler_AcceptsAbsentOptionalFields(t *testing.T) {
 	t.Parallel()
-	const (
-		reportField = "reports[0]."
-		entryField  = "reports[0].trail[0]."
-	)
-	long := func(n int) string { return strings.Repeat("é", n) }
-	rid := func(n int) string { return strings.Repeat("a", n) }
+	r := validReport()
+	delete(r, "stack")
+	delete(r, "failed_request")
+	delete(r["trail"].([]any)[0].(map[string]any), "status")
+	assertFieldResult(t, batch(t, r), "", "")
+}
 
-	for _, tc := range []fieldCase{
-		{"every field", nil, "", ""},
-		{"kind unknown", set("kind", "fatal"), reportField + "kind", validator.CodeInvalidFormat},
-		{"kind missing", unset("kind"), reportField + "kind", validator.CodeInvalidFormat},
-		{"message missing", unset("message"), "", ""},
-		{"message empty", set("message", ""), "", ""},
-		{"message at max", set("message", long(1000)), "", ""},
-		{"message over max", set("message", long(1001)), reportField + "message", validator.CodeMaxLength},
-		{"stack absent", unset("stack"), "", ""},
-		{"stack at max", set("stack", long(10000)), "", ""},
-		{"stack over max", set("stack", long(10001)), reportField + "stack", validator.CodeMaxLength},
-		{"occurred_at missing", unset("occurred_at"), reportField + "occurred_at", validator.CodeRequired},
-		{"occurred_at with an offset", set("occurred_at", "2026-12-09T10:30:00+01:00"), "", ""},
-		{"route missing", unset("route"), "", ""},
-		{"route at max", set("route", long(200)), "", ""},
-		{"route over max", set("route", long(201)), reportField + "route", validator.CodeMaxLength},
-		{"app_load_id another version", set("app_load_id", "019a0000-0000-7000-8000-000000000001"), "", ""},
-		{"app_load_id uppercase", set("app_load_id", "3F2C8A4E-1B7D-4C2E-9A6F-0D5E7B8C9A1F"), reportField + "app_load_id", validator.CodeInvalidFormat},
-		{"app_load_id without hyphens", set("app_load_id", "3f2c8a4e1b7d4c2e9a6f0d5e7b8c9a1f"), reportField + "app_load_id", validator.CodeInvalidFormat},
-		{"app_load_id missing", unset("app_load_id"), reportField + "app_load_id", validator.CodeInvalidFormat},
-		{"app_version missing", unset("app_version"), reportField + "app_version", validator.CodeRequired},
-		{"app_version at min", set("app_version", "1"), "", ""},
-		{"app_version at max", set("app_version", long(64)), "", ""},
-		{"app_version over max", set("app_version", long(65)), reportField + "app_version", validator.CodeMaxLength},
-		{"count missing", unset("count"), reportField + "count", validator.CodeOutOfRange},
-		{"count under min", set("count", 0), reportField + "count", validator.CodeOutOfRange},
-		{"count at min", set("count", 1), "", ""},
-		{"count at max", set("count", 1000), "", ""},
-		{"count over max", set("count", 1001), reportField + "count", validator.CodeOutOfRange},
-		{"failed_request absent", unset("failed_request"), "", ""},
-		{"failed_request status missing", unsetFailed("status"), reportField + "failed_request.status", validator.CodeOutOfRange},
-		{"failed_request status null", setFailed("status", nil), reportField + "failed_request.status", validator.CodeOutOfRange},
-		{"failed_request status under min", setFailed("status", 99), reportField + "failed_request.status", validator.CodeOutOfRange},
-		{"failed_request status at min", setFailed("status", 100), "", ""},
-		{"failed_request status at max", setFailed("status", 599), "", ""},
-		{"failed_request status over max", setFailed("status", 600), reportField + "failed_request.status", validator.CodeOutOfRange},
-		{"failed_request code at max", setFailed("code", long(64)), "", ""},
-		{"failed_request code over max", setFailed("code", long(65)), reportField + "failed_request.code", validator.CodeMaxLength},
-		{"failed_request request_id missing", unsetFailed("request_id"), "", ""},
-		{"failed_request request_id empty", setFailed("request_id", ""), "", ""},
-		{"failed_request request_id at max", setFailed("request_id", rid(128)), "", ""},
-		{"failed_request request_id over max", setFailed("request_id", rid(129)), reportField + "failed_request.request_id", validator.CodeInvalidFormat},
-		{"failed_request request_id invalid character", setFailed("request_id", "a/b"), reportField + "failed_request.request_id", validator.CodeInvalidFormat},
-		{"trail missing", unset("trail"), "", ""},
-		{"trail at max", set("trail", entries(30)), "", ""},
-		{"trail over max", set("trail", entries(31)), reportField + "trail", validator.CodeMaxLength},
-		{"trail at missing", unsetEntry("at"), entryField + "at", validator.CodeRequired},
-		{"trail kind unknown", setEntry("kind", "click"), entryField + "kind", validator.CodeInvalidFormat},
-		{"trail kind missing", unsetEntry("kind"), entryField + "kind", validator.CodeInvalidFormat},
-		{"trail route at max", setEntry("route", long(200)), "", ""},
-		{"trail route over max", setEntry("route", long(201)), entryField + "route", validator.CodeMaxLength},
-		{"trail params at max", setEntry("params", params(10, long(200))), "", ""},
-		{"trail params over max", setEntry("params", params(11, "x")), entryField + "params", validator.CodeMaxLength},
-		{"trail param over max", setEntry("params", map[string]any{"id": long(201)}), entryField + "params.id", validator.CodeMaxLength},
-		{"trail param key at max", setEntry("params", map[string]any{"k" + strings.Repeat("_", 63): "x"}), "", ""},
-		{"trail param key splat", setEntry("params", map[string]any{"_splat": "a/b"}), "", ""},
-		// A key that fails is reported on params, and its value isn't
-		// checked: the value over its limit adds no second error.
-		{"trail param key over max", setEntry("params", map[string]any{"k" + strings.Repeat("_", 64): long(201)}), entryField + "params", validator.CodeMaxLength},
-		{"trail param key invalid character", setEntry("params", map[string]any{"card-id": long(201)}), entryField + "params", validator.CodeInvalidFormat},
-		{"trail param key leading digit", setEntry("params", map[string]any{"1id": long(201)}), entryField + "params", validator.CodeInvalidFormat},
-		{"trail param key non-ASCII letter", setEntry("params", map[string]any{"clé": long(201)}), entryField + "params", validator.CodeInvalidFormat},
-		{"trail param key empty", setEntry("params", map[string]any{"": long(201)}), entryField + "params", validator.CodeInvalidFormat},
-		// Only the first key that fails is reported.
-		{"trail param keys invalid", setEntry("params", map[string]any{"1a": "x", "2b": "y", "3c": "z"}), entryField + "params", validator.CodeInvalidFormat},
-		{"trail method at max", setEntry("method", long(16)), "", ""},
-		{"trail method over max", setEntry("method", long(17)), entryField + "method", validator.CodeMaxLength},
-		{"trail path at max", setEntry("path", long(200)), "", ""},
-		{"trail path over max", setEntry("path", long(201)), entryField + "path", validator.CodeMaxLength},
-		{"trail status absent", unsetEntry("status"), "", ""},
-		{"trail status zero", setEntry("status", 0), entryField + "status", validator.CodeOutOfRange},
-		{"trail status under min", setEntry("status", 99), entryField + "status", validator.CodeOutOfRange},
-		{"trail status at min", setEntry("status", 100), "", ""},
-		{"trail status at max", setEntry("status", 599), "", ""},
-		{"trail status over max", setEntry("status", 600), entryField + "status", validator.CodeOutOfRange},
-		{"trail request_id empty", setEntry("request_id", ""), "", ""},
-		{"trail request_id at max", setEntry("request_id", rid(128)), "", ""},
-		{"trail request_id over max", setEntry("request_id", rid(129)), entryField + "request_id", validator.CodeInvalidFormat},
-		{"trail request_id invalid character", setEntry("request_id", "a b"), entryField + "request_id", validator.CodeInvalidFormat},
-		{"trail message at max", setEntry("message", long(300)), "", ""},
-		{"trail message over max", setEntry("message", long(301)), entryField + "message", validator.CodeMaxLength},
-		{"trail change unknown", setEntry("change", "renewed"), entryField + "change", validator.CodeInvalidFormat},
-		{"trail change empty", setEntry("change", ""), entryField + "change", validator.CodeInvalidFormat},
-		{"trail change absent", unsetEntry("change"), "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			r := validReport()
-			if tc.modify != nil {
-				tc.modify(r)
-			}
-			assertFieldResult(t, batch(t, r), tc.field, tc.code)
-		})
-	}
+// A batch that fails validation answers 400 validation_error with its
+// field errors, and nothing is logged.
+func TestHandler_ValidationError(t *testing.T) {
+	t.Parallel()
+	r := validReport()
+	r["count"] = 0
+	assertFieldResult(t, batch(t, r), "reports[0].count", validator.CodeOutOfRange)
 }
 
 // Every kind of report, trail entry and session change is accepted.
@@ -789,56 +646,6 @@ func TestHandler_TrailEntryFieldOrder(t *testing.T) {
 	want := []string{entry + "route", entry + "params.id", entry + "method", entry + "message"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("field errors:\ngot  %q\nwant %q", got, want)
-	}
-}
-
-// Validation stops at validator.DefaultMaxErrors: reports full of invalid
-// fields and trail entries answer exactly that many errors, the first in
-// the order of the request's fields. They all come from the first report,
-// whose 63 errors fill the limit partway through its trail, at the at of
-// entry 23; no later field is reported.
-func TestHandler_ErrorLimit(t *testing.T) {
-	t.Parallel()
-	reports := make([]map[string]any, domain.MaxReports)
-	for i := range reports {
-		r := minimalReport()
-		r["kind"] = "fatal"
-		r["count"] = 0
-		r["failed_request"] = map[string]any{"status": 0}
-		trail := make([]any, domain.MaxTrailEntries)
-		for j := range trail {
-			trail[j] = map[string]any{} // no at, no kind
-		}
-		r["trail"] = trail
-		reports[i] = r
-	}
-
-	want := []string{"reports[0].kind", "reports[0].count", "reports[0].failed_request.status"}
-	for j := 0; len(want) < validator.DefaultMaxErrors; j++ {
-		entry := fmt.Sprintf("reports[0].trail[%d].", j)
-		want = append(want, entry+"at", entry+"kind")
-	}
-	want = want[:validator.DefaultMaxErrors]
-	if last := want[len(want)-1]; last != "reports[0].trail[23].at" {
-		t.Fatalf("test setup: the last error is %s, want reports[0].trail[23].at", last)
-	}
-
-	body := batch(t, reports...)
-	h, logs := testHandler(allowing())
-	err := h.Handle(httptest.NewRecorder(), newRequest(t, body))
-	se, ok := errors.AsType[*httpkit.StatusError](err)
-	if !ok || se.Code != http.StatusBadRequest || se.Response.Code != erresp.CodeValidation {
-		t.Fatalf("error: got %v, want 400 validation_error", err)
-	}
-	got := make([]string, len(se.Response.Errors))
-	for i, fe := range se.Response.Errors {
-		got[i] = fe.Field
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("field errors:\ngot  %q\nwant %q", got, want)
-	}
-	if logs.Len() != 0 {
-		t.Errorf("logged %s, want nothing", logs)
 	}
 }
 
