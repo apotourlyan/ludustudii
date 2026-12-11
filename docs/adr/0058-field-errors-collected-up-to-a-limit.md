@@ -44,7 +44,9 @@ as all of them.
   called at all. Only the plain checks of the call in progress still run,
   and their failures are dropped.
 - **Plain checks stay pure functions returning an error,** such as
-  `Required` or `MaxLength`. `Checks` takes their results.
+  `Required` or `MaxLength`. `Checks` takes their results. A check's error
+  must hold a `*FieldError`; one that doesn't panics, since recording
+  nothing would pass the input the check refused.
 - **Lists and maps check their count first, and their entries only when
   it's in range.** A count out of range is the collection's only error.
   `Bounds` gives the fewest and the most entries, a zero meaning no limit.

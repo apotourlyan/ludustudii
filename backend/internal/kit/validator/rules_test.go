@@ -5,6 +5,7 @@ package validator
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func TestValidate_Limit(t *testing.T) {
 
 	ran := false
 	err := Validate(3,
-		Checks(fe("a"), nil, errors.New("not a field error")),
+		Checks(fe("a"), nil),
 		Checks(errors.Join(fe("b"), fmt.Errorf("wrapped: %w", fe("c"))), fe("d")),
 		func(c *collector) { ran = true },
 	)
@@ -46,12 +47,11 @@ func TestAll(t *testing.T) {
 	assertFields(t, r.calls, []string{"a", "b"})
 }
 
-// Validate returns nil when nothing was found, field errors added or not,
-// and when it has no rules.
+// Validate returns nil when nothing was found, and when it has no rules.
 func TestValidate_Empty(t *testing.T) {
 	t.Parallel()
 
-	if err := Validate(1, Checks(nil, errors.New("not a field error"))); err != nil {
+	if err := Validate(1, Checks(nil, nil)); err != nil {
 		t.Errorf("no field errors: got %v, want nil", err)
 	}
 	if err := Validate(1); err != nil {
@@ -82,5 +82,30 @@ func TestValidate_PanicsBelowOne(t *testing.T) {
 			}()
 			_ = Validate(limit)
 		}()
+	}
+}
+
+// A check that returns an error holding no *FieldError panics, whether a
+// plain check or a map's key check, rather than pass what it refused.
+func TestValidate_PanicsOnAPlainError(t *testing.T) {
+	t.Parallel()
+
+	plain := errors.New("not a field error")
+	for name, rule := range map[string]Rule{
+		"check":   Checks(fe("a"), plain),
+		"wrapped": Checks(fmt.Errorf("wrapped: %w", plain)),
+		"key": Properties[int]("params", map[string]int{"a": 1}, Bounds{},
+			func(string, string) error { return plain }, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			defer func() {
+				got := fmt.Sprint(recover())
+				if !strings.Contains(got, "holds no *FieldError") || !strings.Contains(got, plain.Error()) {
+					t.Errorf("panic: got %q, want one naming the plain error", got)
+				}
+			}()
+			_ = Validate(DefaultMaxErrors, rule)
+		})
 	}
 }

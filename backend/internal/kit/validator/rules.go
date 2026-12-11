@@ -22,11 +22,16 @@ type collector struct {
 }
 
 // add records the *FieldErrors in each of errs, as FieldErrors finds them,
-// in order, until c holds its limit, and drops the rest. A nil error, or
-// one without field errors, records nothing.
+// in order, until c holds its limit, and drops the rest. A nil error records
+// nothing. It panics on an error that holds no *FieldError, a programming
+// error: recording nothing would pass the input the check refused.
 func (c *collector) add(errs ...error) {
 	for _, err := range errs {
-		for _, fe := range FieldErrors(err) {
+		fes := FieldErrors(err)
+		if err != nil && len(fes) == 0 {
+			panic(fmt.Sprintf("validator: a check returned %q, which holds no *FieldError", err))
+		}
+		for _, fe := range fes {
 			if c.full() {
 				return
 			}
@@ -57,7 +62,8 @@ type Rule func(c *collector)
 // every time. Once the limit is reached, no further rule runs, nor any
 // function that builds the rules of a nested object.
 //
-// It panics when limit is below 1: that's a programming error.
+// It panics when limit is below 1, or when a check returns an error that
+// holds no *FieldError: both are programming errors.
 func Validate(limit int, rules ...Rule) error {
 	if limit < 1 {
 		panic(fmt.Sprintf("validator.Validate: limit %d is below 1", limit))
@@ -75,7 +81,8 @@ func Validate(limit int, rules ...Rule) error {
 }
 
 // Checks returns a rule that adds the results of plain checks, such as
-// Required or MaxLength, in order. A nil result adds nothing.
+// Required or MaxLength, in order. A nil result adds nothing; a result that
+// holds no *FieldError panics when the rule runs.
 func Checks(errs ...error) Rule {
 	return func(c *collector) {
 		c.add(errs...)
