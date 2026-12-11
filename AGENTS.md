@@ -250,9 +250,8 @@ Every service package has two files besides its subpackages; `identity` and
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
-  `New` building them. Use `New(db *sql.DB, cfg Config) (*Service, error)`
-  with a `Config` when the service has configuration or construction can
-  fail, and `New(db *sql.DB) *Service` otherwise.
+  `New` building them. When the service has configuration or construction
+  can fail, `New` can take a `Config` and returns `(*Service, error)`.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
