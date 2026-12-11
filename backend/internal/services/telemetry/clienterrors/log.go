@@ -3,25 +3,33 @@ package clienterrors
 import "log/slog"
 
 // reportLogValue returns the report's fields as a group with their JSON
-// names, leaving out the optional ones it doesn't have. The trail is a list
-// of objects, each with only the fields its entry has.
+// names: the required ones first, then the optional ones it has, leaving
+// out an empty string or trail, which binding can't tell from an absent
+// one. The trail is a list of objects, each with only the fields its entry
+// has.
 func reportLogValue(rep report) slog.Value {
 	attrs := []slog.Attr{
 		slog.String("kind", rep.Kind),
-		slog.String("message", rep.Message),
 		slog.Time("occurred_at", rep.OccurredAt),
-		slog.String("route", rep.Route),
 		slog.String("app_load_id", rep.AppLoadID),
 		slog.String("app_version", rep.AppVersion),
 		slog.Int("count", rep.Count),
 	}
-	if rep.Stack != "" {
-		attrs = append(attrs, slog.String("stack", rep.Stack))
+	for _, a := range []slog.Attr{
+		slog.String("message", rep.Message),
+		slog.String("stack", rep.Stack),
+		slog.String("route", rep.Route),
+	} {
+		if a.Value.String() != "" {
+			attrs = append(attrs, a)
+		}
 	}
 	if fr := rep.FailedRequest; fr != nil {
 		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: failedRequestLogValue(*fr)})
 	}
-	attrs = append(attrs, slog.Attr{Key: "trail", Value: trailLogValue(rep.Trail)})
+	if len(rep.Trail) > 0 {
+		attrs = append(attrs, slog.Attr{Key: "trail", Value: trailLogValue(rep.Trail)})
+	}
 	return slog.GroupValue(attrs...)
 }
 
@@ -40,7 +48,7 @@ func failedRequestLogValue(fr failedRequest) slog.Value {
 }
 
 // trailLogValue returns the trail as a list of its entries' fields, each
-// entry with only the fields it has, and an empty list when it has none.
+// entry with only the fields it has.
 func trailLogValue(trail []trailEntry) slog.Value {
 	entries := make([]map[string]any, 0, len(trail))
 	for _, e := range trail {

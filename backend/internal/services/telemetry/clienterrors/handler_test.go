@@ -221,9 +221,52 @@ func TestHandler_LogsEachReport(t *testing.T) {
 		"route": "/",
 		"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
 		"app_version": "1.0.0",
-		"count": 1,
-		"trail": []
+		"count": 1
 	}`)
+}
+
+// A report logs only the optional fields it has: an empty message or route,
+// which binding can't tell from an absent one, and an empty trail are left
+// out.
+func TestHandler_LogsOnlyTheReportFieldsGiven(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		modify func(map[string]any)
+	}{
+		{"absent", func(r map[string]any) {
+			delete(r, "message")
+			delete(r, "route")
+			delete(r, "trail")
+		}},
+		{"empty", func(r map[string]any) {
+			r["message"] = ""
+			r["route"] = ""
+			r["trail"] = []any{}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, logs := testHandler(allowing())
+			r := minimalReport()
+			tc.modify(r)
+
+			if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			recs := records(t, logs)
+			if len(recs) != 1 {
+				t.Fatalf("records: got %d, want 1", len(recs))
+			}
+			assertJSONEqual(t, recs[0]["client"], `{
+				"kind": "uncaught",
+				"occurred_at": "2026-12-09T09:30:00Z",
+				"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+				"app_version": "1.0.0",
+				"count": 1
+			}`)
+		})
+	}
 }
 
 // A trail entry logs only the fields it has, whatever its kind.
