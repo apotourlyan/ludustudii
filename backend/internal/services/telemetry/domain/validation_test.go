@@ -2,7 +2,12 @@
 
 package domain
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+)
 
 func TestValidParamKey(t *testing.T) {
 	t.Parallel()
@@ -34,5 +39,21 @@ func TestValidParamKey(t *testing.T) {
 				t.Errorf("ValidParamKey(%q): got %v, want %v", tt.key, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateParamKey(t *testing.T) {
+	t.Parallel()
+
+	if err := ValidateParamKey("params", "id"); err != nil {
+		t.Errorf("valid key: unexpected error: %v", err)
+	}
+	err := ValidateParamKey("params", "card-id")
+	fe, ok := errors.AsType[*validator.FieldError](err)
+	if !ok || fe.Field != "params" || fe.Code != validator.CodeInvalidFormat {
+		t.Fatalf("invalid key: got %v, want a params invalid_format field error", err)
+	}
+	if !errors.Is(err, ErrInvalidParamKey) {
+		t.Errorf("invalid key: got %v, want %v", err, ErrInvalidParamKey)
 	}
 }

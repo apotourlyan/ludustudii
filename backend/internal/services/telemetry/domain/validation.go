@@ -1,6 +1,10 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+)
 
 // MaxBodyBytes is the largest body a batch of client error reports may have:
 // 64 KiB, well below the server-wide limit, since anyone may send one.
@@ -50,6 +54,14 @@ func ValidParamKey(key string) bool {
 		}
 	}
 	return true
+}
+
+// ValidateParamKey checks that key, a key of the params named field, is a
+// route param name (ValidParamKey). It reports validator.CodeInvalidFormat
+// wrapping ErrInvalidParamKey.
+func ValidateParamKey(field, key string) error {
+	return validator.Satisfies(field, key, ValidParamKey,
+		validator.CodeInvalidFormat, ErrInvalidParamKey)
 }
 
 // ErrInvalidParamKey reports a trail param key that isn't a route param

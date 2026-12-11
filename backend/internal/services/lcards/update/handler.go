@@ -3,7 +3,6 @@ package update
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -86,10 +85,10 @@ func bind(r *http.Request, i any) error {
 }
 
 func validate(req request) error {
-	return errors.Join(
+	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
 		domain.ValidateTitle(req.Title),
 		domain.ValidateDescription(req.Description),
-	)
+	))
 }
 
 func validateParamID(id string) error {

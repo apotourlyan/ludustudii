@@ -3,12 +3,12 @@ package create
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
@@ -82,10 +82,10 @@ func bind(r *http.Request, i any) error {
 }
 
 func validate(req request) error {
-	return errors.Join(
+	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
 		domain.ValidateTitle(req.Title),
 		domain.ValidateDescription(req.Description),
-	)
+	))
 }
 
 func sanitize(req *request) {

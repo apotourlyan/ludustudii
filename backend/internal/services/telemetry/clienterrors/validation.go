@@ -33,10 +33,8 @@ func validateReport(field string, rep report) validator.Rule {
 			validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
 			validator.MaxLength(f("route"), rep.Route, domain.RouteMaxLength),
 			validator.UUID(f("app_load_id"), rep.AppLoadID),
-			validator.First(
-				validator.Required(f("app_version"), rep.AppVersion),
-				validator.MaxLength(f("app_version"), rep.AppVersion, domain.AppVersionMaxLength),
-			),
+			validator.First(f("app_version"), rep.AppVersion,
+				validator.Required, validator.MaxLengthOf(domain.AppVersionMaxLength)),
 			validator.IntRange(f("count"), rep.Count, domain.MinCount, domain.MaxCount),
 		),
 		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
@@ -89,11 +87,8 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 // params themselves, as Properties does, so it never appears in a field's
 // path, and its value isn't checked; only the first such key is reported.
 func validateParamKey(field, key string) error {
-	return validator.First(
-		validator.MaxLength(field, key, domain.ParamKeyMaxLength),
-		validator.Satisfies(field, key, domain.ValidParamKey,
-			validator.CodeInvalidFormat, domain.ErrInvalidParamKey),
-	)
+	return validator.First(field, key,
+		validator.MaxLengthOf(domain.ParamKeyMaxLength), domain.ValidateParamKey)
 }
 
 // validateParam returns the rule for the param value named field, such as

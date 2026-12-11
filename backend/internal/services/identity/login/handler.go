@@ -12,6 +12,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
+	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
@@ -206,10 +207,10 @@ func bind(r *http.Request, i any) error {
 }
 
 func validate(req request) error {
-	return errors.Join(
+	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
 		domain.ValidateLoginEmail(req.Email),
 		domain.ValidateLoginPassword(req.Password),
-	)
+	))
 }
 
 // sanitize canonicalizes the email as registration stores it, so the lookup

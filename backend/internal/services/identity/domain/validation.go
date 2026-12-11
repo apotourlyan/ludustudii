@@ -21,26 +21,14 @@ const CodeTaken = "taken"
 // returns the first failed check as a *validator.FieldError for the "email"
 // field.
 func ValidateEmail(val string) error {
-	const field = "email"
-	if err := validator.Trimmed(field, val); err != nil {
-		return err
-	}
-	if err := validator.Normalized(field, val); err != nil {
-		return err
-	}
-	if err := validator.Lowercase(field, val); err != nil {
-		return err
-	}
-	if err := validator.Required(field, val); err != nil {
-		return err
-	}
-	if err := validator.MaxLength(field, val, EmailMaxLength); err != nil {
-		return err
-	}
-	if err := validator.Email(field, val); err != nil {
-		return err
-	}
-	return nil
+	return validator.First("email", val,
+		validator.Trimmed,
+		validator.Normalized,
+		validator.Lowercase,
+		validator.Required,
+		validator.MaxLengthOf(EmailMaxLength),
+		validator.Email,
+	)
 }
 
 // ValidatePassword checks a new password: in NFC, not empty, without
@@ -49,23 +37,13 @@ func ValidateEmail(val string) error {
 // too, are allowed. It returns the first failed check as a
 // *validator.FieldError for the "password" field.
 func ValidatePassword(val string) error {
-	const field = "password"
-	if err := validator.Normalized(field, val); err != nil {
-		return err
-	}
-	if err := validator.Required(field, val); err != nil {
-		return err
-	}
-	if err := validator.NoControlCharacters(field, val); err != nil {
-		return err
-	}
-	if err := validator.MinLength(field, val, PasswordMinLength); err != nil {
-		return err
-	}
-	if err := validator.MaxLength(field, val, PasswordMaxLength); err != nil {
-		return err
-	}
-	return nil
+	return validator.First("password", val,
+		validator.Normalized,
+		validator.Required,
+		validator.NoControlCharacters,
+		validator.MinLengthOf(PasswordMinLength),
+		validator.MaxLengthOf(PasswordMaxLength),
+	)
 }
 
 // ValidateLoginEmail checks the email of a login only for being present and
@@ -73,11 +51,8 @@ func ValidatePassword(val string) error {
 // account fails as invalid credentials instead. It returns the first failed
 // check as a *validator.FieldError for the "email" field.
 func ValidateLoginEmail(val string) error {
-	const field = "email"
-	if err := validator.Required(field, val); err != nil {
-		return err
-	}
-	return validator.MaxLength(field, val, EmailMaxLength)
+	return validator.First("email", val,
+		validator.Required, validator.MaxLengthOf(EmailMaxLength))
 }
 
 // ValidateLoginPassword checks the password of a login only for being present
@@ -85,9 +60,6 @@ func ValidateLoginEmail(val string) error {
 // lock out an account with an older password (ADR 0046). It returns the
 // first failed check as a *validator.FieldError for the "password" field.
 func ValidateLoginPassword(val string) error {
-	const field = "password"
-	if err := validator.Required(field, val); err != nil {
-		return err
-	}
-	return validator.MaxLength(field, val, PasswordMaxLength)
+	return validator.First("password", val,
+		validator.Required, validator.MaxLengthOf(PasswordMaxLength))
 }
