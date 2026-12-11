@@ -255,8 +255,12 @@ Every service package has two files besides its subpackages; `identity` and
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
-  `New` building them. When the service has configuration or construction
-  can fail, `New` can take a `Config` and returns `(*Service, error)`.
+  `New` building them: `New(db *sql.DB, …)` when the service has a store,
+  with a `Config` after `db` when it has configuration. `New` returns
+  `(*Service, error)` when it takes a `Config` or construction can fail,
+  and `*Service` otherwise: `lcards` has `New(db *sql.DB) *Service`,
+  `identity` `New(db *sql.DB, cfg Config) (*Service, error)` and
+  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
