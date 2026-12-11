@@ -515,6 +515,12 @@ func setFailed(key string, val any) func(map[string]any) {
 	return func(r map[string]any) { r["failed_request"].(map[string]any)[key] = val }
 }
 
+// unsetFailed returns a modification that removes key from the failed
+// request.
+func unsetFailed(key string) func(map[string]any) {
+	return func(r map[string]any) { delete(r["failed_request"].(map[string]any), key) }
+}
+
 // setEntry returns a modification that sets key of the trail's only entry.
 func setEntry(key string, val any) func(map[string]any) {
 	return func(r map[string]any) { r["trail"].([]any)[0].(map[string]any)[key] = val }
@@ -560,6 +566,7 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"every field", nil, "", ""},
 		{"kind unknown", set("kind", "fatal"), reportField + "kind", validator.CodeInvalidFormat},
 		{"kind missing", unset("kind"), reportField + "kind", validator.CodeInvalidFormat},
+		{"message missing", unset("message"), "", ""},
 		{"message empty", set("message", ""), "", ""},
 		{"message at max", set("message", long(1000)), "", ""},
 		{"message over max", set("message", long(1001)), reportField + "message", validator.CodeMaxLength},
@@ -568,6 +575,7 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"stack over max", set("stack", long(10001)), reportField + "stack", validator.CodeMaxLength},
 		{"occurred_at missing", unset("occurred_at"), reportField + "occurred_at", validator.CodeRequired},
 		{"occurred_at with an offset", set("occurred_at", "2026-12-09T10:30:00+01:00"), "", ""},
+		{"route missing", unset("route"), "", ""},
 		{"route at max", set("route", long(200)), "", ""},
 		{"route over max", set("route", long(201)), reportField + "route", validator.CodeMaxLength},
 		{"app_load_id another version", set("app_load_id", "019a0000-0000-7000-8000-000000000001"), "", ""},
@@ -578,18 +586,22 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"app_version at min", set("app_version", "1"), "", ""},
 		{"app_version at max", set("app_version", long(64)), "", ""},
 		{"app_version over max", set("app_version", long(65)), reportField + "app_version", validator.CodeMaxLength},
+		{"count missing", unset("count"), reportField + "count", validator.CodeOutOfRange},
 		{"count under min", set("count", 0), reportField + "count", validator.CodeOutOfRange},
 		{"count at min", set("count", 1), "", ""},
 		{"count at max", set("count", 1000), "", ""},
 		{"count over max", set("count", 1001), reportField + "count", validator.CodeOutOfRange},
 		{"failed_request absent", unset("failed_request"), "", ""},
-		{"failed_request status missing", setFailed("status", nil), reportField + "failed_request.status", validator.CodeOutOfRange},
+		{"failed_request status missing", unsetFailed("status"), reportField + "failed_request.status", validator.CodeOutOfRange},
+		{"failed_request status null", setFailed("status", nil), reportField + "failed_request.status", validator.CodeOutOfRange},
 		{"failed_request status under min", setFailed("status", 99), reportField + "failed_request.status", validator.CodeOutOfRange},
 		{"failed_request status at min", setFailed("status", 100), "", ""},
 		{"failed_request status at max", setFailed("status", 599), "", ""},
 		{"failed_request status over max", setFailed("status", 600), reportField + "failed_request.status", validator.CodeOutOfRange},
 		{"failed_request code at max", setFailed("code", long(64)), "", ""},
 		{"failed_request code over max", setFailed("code", long(65)), reportField + "failed_request.code", validator.CodeMaxLength},
+		{"failed_request request_id missing", unsetFailed("request_id"), "", ""},
+		{"failed_request request_id empty", setFailed("request_id", ""), "", ""},
 		{"failed_request request_id at max", setFailed("request_id", rid(128)), "", ""},
 		{"failed_request request_id over max", setFailed("request_id", rid(129)), reportField + "failed_request.request_id", validator.CodeInvalidFormat},
 		{"failed_request request_id invalid character", setFailed("request_id", "a/b"), reportField + "failed_request.request_id", validator.CodeInvalidFormat},
@@ -623,6 +635,7 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"trail status at min", setEntry("status", 100), "", ""},
 		{"trail status at max", setEntry("status", 599), "", ""},
 		{"trail status over max", setEntry("status", 600), entryField + "status", validator.CodeOutOfRange},
+		{"trail request_id empty", setEntry("request_id", ""), "", ""},
 		{"trail request_id at max", setEntry("request_id", rid(128)), "", ""},
 		{"trail request_id over max", setEntry("request_id", rid(129)), entryField + "request_id", validator.CodeInvalidFormat},
 		{"trail request_id invalid character", setEntry("request_id", "a b"), entryField + "request_id", validator.CodeInvalidFormat},

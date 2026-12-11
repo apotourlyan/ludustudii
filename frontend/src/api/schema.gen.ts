@@ -382,8 +382,12 @@ export interface components {
              * @enum {string}
              */
             kind: "uncaught" | "rejection" | "route" | "server" | "contract";
-            /** @example Cannot read properties of undefined (reading 'title') */
-            message: string;
+            /**
+             * @description The error's message. It may be empty, as for an Error with no
+             *     message.
+             * @example Cannot read properties of undefined (reading 'title')
+             */
+            message?: string;
             /**
              * Format: date-time
              * @description When the failure occurred, as an RFC 3339 timestamp.
@@ -391,13 +395,14 @@ export interface components {
              */
             occurred_at: string;
             /**
-             * @description The route pattern the failure occurred on.
+             * @description The route pattern the failure occurred on. Absent before the router
+             *     has a match.
              * @example /library/cards/$id
              */
-            route: string;
+            route?: string;
             stack?: string;
-            /** @description What happened before the failure, oldest first. */
-            trail: components["schemas"]["ClientTrailEntry"][];
+            /** @description What happened before the failure, oldest first. Absent means none. */
+            trail?: components["schemas"]["ClientTrailEntry"][];
         };
         ClientErrorReports: {
             reports: components["schemas"]["ClientErrorReport"][];
@@ -411,8 +416,9 @@ export interface components {
             status: number;
         };
         /**
-         * @description The X-Request-Id of a response: 1 to 128 ASCII letters, digits, dots,
-         *     underscores or hyphens.
+         * @description The X-Request-Id of a response: up to 128 ASCII letters, digits, dots,
+         *     underscores or hyphens. Omitted when there's no ID; an empty string
+         *     counts as none.
          * @example QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI
          */
         ClientRequestId: string;

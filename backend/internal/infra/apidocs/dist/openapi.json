@@ -774,6 +774,7 @@
             "type": "string"
           },
           "message": {
+            "description": "The error's message. It may be empty, as for an Error with no\nmessage.\n",
             "example": "Cannot read properties of undefined (reading 'title')",
             "maxLength": 1000,
             "type": "string"
@@ -785,7 +786,7 @@
             "type": "string"
           },
           "route": {
-            "description": "The route pattern the failure occurred on.",
+            "description": "The route pattern the failure occurred on. Absent before the router\nhas a match.\n",
             "example": "/library/cards/$id",
             "maxLength": 200,
             "type": "string"
@@ -795,7 +796,7 @@
             "type": "string"
           },
           "trail": {
-            "description": "What happened before the failure, oldest first.",
+            "description": "What happened before the failure, oldest first. Absent means none.\n",
             "items": {
               "$ref": "#/components/schemas/ClientTrailEntry"
             },
@@ -805,13 +806,10 @@
         },
         "required": [
           "kind",
-          "message",
           "occurred_at",
-          "route",
           "app_load_id",
           "app_version",
-          "count",
-          "trail"
+          "count"
         ],
         "type": "object"
       },
@@ -857,11 +855,10 @@
         "type": "object"
       },
       "ClientRequestId": {
-        "description": "The X-Request-Id of a response: 1 to 128 ASCII letters, digits, dots,\nunderscores or hyphens.\n",
+        "description": "The X-Request-Id of a response: up to 128 ASCII letters, digits, dots,\nunderscores or hyphens. Omitted when there's no ID; an empty string\ncounts as none.\n",
         "example": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
         "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9._-]+$",
+        "pattern": "^[A-Za-z0-9._-]*$",
         "type": "string"
       },
       "ClientTrailEntry": {
