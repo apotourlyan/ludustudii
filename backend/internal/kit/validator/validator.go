@@ -201,6 +201,13 @@ func MinLength(field, val string, min int) error {
 	return nil
 }
 
+// MinLengthOf returns MinLength with min fixed, a check First can run.
+func MinLengthOf(min int) func(field, val string) error {
+	return func(field, val string) error {
+		return MinLength(field, val, min)
+	}
+}
+
 // IntRange checks that min <= val <= max.
 func IntRange(field string, val, min, max int) error {
 	if val < min || val > max {

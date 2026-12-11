@@ -794,3 +794,11 @@ func TestMaxLengthOf(t *testing.T) {
 	assertCheck(t, check("field", "abcde"), "", nil)
 	assertCheck(t, check("field", "abcdef"), CodeMaxLength, ErrMaxLength)
 }
+
+func TestMinLengthOf(t *testing.T) {
+	t.Parallel()
+
+	check := MinLengthOf(5)
+	assertCheck(t, check("field", "abcde"), "", nil)
+	assertCheck(t, check("field", "abcd"), CodeMinLength, ErrMinLength)
+}
