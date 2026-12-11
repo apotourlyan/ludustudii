@@ -157,8 +157,11 @@ the reference slice.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
 3. Shared rules, limits and constants go in `<svc>/domain/`.
-4. One subpackage per endpoint with `handler.go` and `store.go`. The handler
-   binds, sanitizes, validates, then calls the store through a small interface.
+4. One subpackage per endpoint. `handler.go` is always there; other files
+   come as the endpoint needs them: `store.go` when it reads or writes the
+   database, and a file per concern a handler splits out (`clienterrors`' has
+   `limits.go`, `log.go` and `validation.go`, and no store). The handler binds,
+   sanitizes, validates, then calls the store through a small interface.
    Each store query lives in `<slice>/<name>.sql` with a placeholder header
    comment and is embedded with `//go:embed`; no inline SQL strings in stores.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from

@@ -69,15 +69,17 @@ backend/
     │   │   └── remove/
     │   └── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
     │       ├── domain/    # the limits of a report
-    │       └── clienterrors/ # handler.go + limits.go: logs reports; no store, nothing is stored
+    │       └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests; the test
         │                  # telemetry configuration, with generous limits
         └── identitytest/  # the identity service with cheap hashing and generous limits
 ```
 
-Each endpoint is a vertical slice with its own `Handler` and `Store`. A handler
-binds, sanitizes and validates the request, then calls its store through a small
+Each endpoint is a vertical slice with its own `Handler`, in `handler.go`, and
+other files as it needs them: a `Store` in `store.go` when it reads or writes
+the database, and a file per concern the handler splits out. A handler binds,
+sanitizes and validates the request, then calls its store through a small
 interface. Each store query lives in its own `.sql` file beside `store.go`, with
 a header comment listing its placeholders, and is embedded with `//go:embed`.
 Stores contain no inline SQL strings, and an endpoint's SQL stays in its own
