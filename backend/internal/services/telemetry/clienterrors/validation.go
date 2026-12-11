@@ -86,7 +86,7 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 // validateParamKey checks key, a key of the params named field: a route
 // param name within its length. A key that fails is reported on the
 // params themselves, as Properties does, so it never appears in a field's
-// path, and its value isn't checked.
+// path, and its value isn't checked; only the first such key is reported.
 func validateParamKey(field, key string) error {
 	return validator.First(
 		validator.MaxLength(field, key, domain.ParamKeyMaxLength),

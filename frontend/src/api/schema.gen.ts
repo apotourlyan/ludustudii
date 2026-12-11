@@ -453,7 +453,7 @@ export interface components {
              * @description The route's params, which are IDs, by their route param names, such
              *     as id or _splat. A name is at most 64 characters, matching
              *     ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't is reported on params
-             *     itself, and its value isn't checked.
+             *     itself, only the first such name, and its value isn't checked.
              * @example {
              *       "id": "019a0000-0000-7000-8000-000000000001"
              *     }
@@ -1226,8 +1226,8 @@ export interface operations {
              *     or status) or invalid_format (a kind, change, app load ID, request
              *     ID or param name). A field is named by its path, such as
              *     reports[0].trail[2].message; a param name is reported on params
-             *     itself, its value unchecked. A list or params out of their count
-             *     are reported alone, their items unchecked.
+             *     itself, only the first that fails, its value unchecked. A list or
+             *     params out of their count are reported alone, their items unchecked.
              */
             400: {
                 headers: {

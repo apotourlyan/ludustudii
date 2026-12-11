@@ -49,7 +49,9 @@ as all of them.
   it's in range.** A count out of range is the collection's only error.
   `Bounds` gives the fewest and the most entries, a zero meaning no limit.
   Map keys are checked in sorted order, and a key that fails is reported on
-  the map's own field, so it never appears in a field's path.
+  the map's own field, so it never appears in a field's path. Only the
+  first is reported: the error doesn't name the key, so the next would
+  repeat it.
 - **Errors come in the order of the request's fields,** depth first: the
   order a form shows them and a user fixes them, top to bottom, and the
   same for the same request every time.

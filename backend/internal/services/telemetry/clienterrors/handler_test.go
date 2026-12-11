@@ -668,6 +668,8 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"trail param key leading digit", setEntry("params", map[string]any{"1id": long(201)}), entryField + "params", validator.CodeInvalidFormat},
 		{"trail param key non-ASCII letter", setEntry("params", map[string]any{"clé": long(201)}), entryField + "params", validator.CodeInvalidFormat},
 		{"trail param key empty", setEntry("params", map[string]any{"": long(201)}), entryField + "params", validator.CodeInvalidFormat},
+		// Only the first key that fails is reported.
+		{"trail param keys invalid", setEntry("params", map[string]any{"1a": "x", "2b": "y", "3c": "z"}), entryField + "params", validator.CodeInvalidFormat},
 		{"trail method at max", setEntry("method", long(16)), "", ""},
 		{"trail method over max", setEntry("method", long(17)), entryField + "method", validator.CodeMaxLength},
 		{"trail path at max", setEntry("path", long(200)), "", ""},

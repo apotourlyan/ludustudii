@@ -47,8 +47,8 @@ post:
         or status) or invalid_format (a kind, change, app load ID, request
         ID or param name). A field is named by its path, such as
         reports[0].trail[2].message; a param name is reported on params
-        itself, its value unchecked. A list or params out of their count
-        are reported alone, their items unchecked.
+        itself, only the first that fails, its value unchecked. A list or
+        params out of their count are reported alone, their items unchecked.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'

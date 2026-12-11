@@ -58,7 +58,9 @@ func Items[T any](field string, items []T, b Bounds, check func(field string, it
 // sorted order, so the errors come in the same order every time. For each
 // key k, key(field, k), a plain check, comes first; a key that fails is
 // added on field itself and its value isn't checked, so a failing key never
-// appears in a field's path. Otherwise the rule check(field+"."+k, value)
+// appears in a field's path. Only the first key that fails is added: its
+// error doesn't name the key, so the next would repeat it. Otherwise the
+// rule check(field+"."+k, value)
 // returns checks the value, naming it such as "params.id". Either function
 // may be nil. Once the limit is reached, neither is called for any further
 // key.
@@ -73,13 +75,17 @@ func Properties[V any](field string, m map[string]V, b Bounds,
 		if key == nil && check == nil {
 			return
 		}
+		keyFailed := false
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if c.full() {
 				return
 			}
 			if key != nil {
 				if err := key(field, k); err != nil {
-					c.add(err)
+					if !keyFailed {
+						c.add(err)
+						keyFailed = true
+					}
 					continue
 				}
 			}

@@ -199,8 +199,8 @@ func TestProperties_Order(t *testing.T) {
 	}
 }
 
-// A key that fails is reported on the field itself and its value isn't
-// checked; the other keys' values are.
+// A key that fails is reported on the field itself, only the first one, and
+// no failing key's value is checked; the other keys' values are.
 func TestProperties_InvalidKey(t *testing.T) {
 	t.Parallel()
 
@@ -212,9 +212,11 @@ func TestProperties_InvalidKey(t *testing.T) {
 		return nil
 	}
 	err := Validate(DefaultMaxErrors,
-		Properties("params", map[string]int{"a": 1, "b.c": 2, "d": 3}, Bounds{}, key, fail[int](&values, 1)))
-	assertFields(t, fields(err), []string{"params.a#1: required", "params: invalid_format", "params.d#1: required"})
-	assertFields(t, values.calls, []string{"params.a", "params.d"})
+		Properties("params", map[string]int{"a": 1, "b.c": 2, "d": 3, "e.f": 4, "g": 5}, Bounds{}, key, fail[int](&values, 1)))
+	assertFields(t, fields(err), []string{
+		"params.a#1: required", "params: invalid_format", "params.d#1: required", "params.g#1: required",
+	})
+	assertFields(t, values.calls, []string{"params.a", "params.d", "params.g"})
 }
 
 // No key or value is checked once the limit is reached.
@@ -253,7 +255,7 @@ func TestProperties_NilFunctions(t *testing.T) {
 
 	rejectAll := func(field, _ string) error { return NewFieldError(field, CodeInvalidFormat, ErrNotAllowed) }
 	err = Validate(DefaultMaxErrors, Properties[int]("params", props(2), Bounds{}, rejectAll, nil))
-	assertFields(t, fields(err), []string{"params: invalid_format", "params: invalid_format"})
+	assertFields(t, fields(err), []string{"params: invalid_format"})
 
 	if err := Validate(DefaultMaxErrors, Properties[int]("field", props(2), Bounds{Max: 2}, nil, nil)); err != nil {
 		t.Errorf("both nil, in range: got %v, want nil", err)
