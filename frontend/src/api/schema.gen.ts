@@ -39,6 +39,9 @@ export interface paths {
          *     request refused by the server-wide limit has spent its own token. A
          *     request counts once, whatever its number of reports. Its body is
          *     limited to 65,536 bytes (64 KiB).
+         *
+         *     A batch with any field over its limit is refused whole, so a client
+         *     cuts its fields to their limits before sending.
          */
         post: operations["reportClientErrors"];
         delete?: never;

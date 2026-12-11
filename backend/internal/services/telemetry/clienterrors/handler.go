@@ -101,7 +101,9 @@ func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handl
 // any depth are a binding error (400), and an unsupported Content-Type is
 // 415. It checks every field against its limits (400 validation_error,
 // naming a field by its path, such as reports[0].trail[2].message), and
-// logs nothing unless the whole batch is valid. A list out of its count is
+// logs nothing unless the whole batch is valid: a batch with one field over
+// its limit is refused whole, so the client fits its reports to the limits
+// before sending (ADR 0057). A list out of its count is
 // reported alone, and validation stops at validator.DefaultMaxErrors
 // errors, reporting the first in the order of the request's fields
 // (ADR 0058). Fields are logged as sent: they aren't canonicalized, since

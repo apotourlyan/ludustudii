@@ -101,6 +101,12 @@ flood them.
   few seconds after the first, at 10, and when the page is hidden. A
   repeat of a queued report (same kind, message and route) increases its
   count. At most 50 reports are sent per app load.
+- **It fits each report to the limits** before queuing it. It cuts every
+  string to its limit, keeping the start, counted in code points as the
+  server counts runes, and ending in "…" when cut. It keeps the last 30
+  trail entries and at most 10 params each, and stops a report's count at
+  its maximum. The server refuses a whole batch for one field over a
+  limit, so nothing the reporter sends may exceed one.
 - **It sends with `fetch` and `keepalive`**, which delivers a batch even
   when the page is closing, carries the session cookie, and sends JSON.
   It's a plain request, not a mutation, so it never shows in the caches it
@@ -135,6 +141,12 @@ flood them.
   data leaks into a trail, and navigations and requests usually suffice.
 - **The full URL in the trail.** Exact, but search strings hold what users
   type and where they were going, such as login's `redirect`.
+- **The server cutting long values.** Nothing would be lost to a long
+  stack, but the server would no longer log reports as sent, and
+  validation would accept what it should refuse.
+- **Accepting the valid reports of a batch.** One field over a limit would
+  lose one report instead of the batch, but at the cost of a
+  partial-success response, for a case that is then only a reporter bug.
 
 ## Consequences
 
