@@ -85,7 +85,9 @@ flood them.
     for a request without one;
   - **for the whole server**, a backstop for many clients at once. It logs
     one warning when it starts refusing, and another with the count of
-    refused requests when it allows again, not one per refusal.
+    refused requests when it allows again, not one per refusal. The second
+    comes with the next request allowed, however late, rather than from a
+    timer.
 
   A request over a limit gets 429 `too_many_requests`, and its reports are
   dropped.

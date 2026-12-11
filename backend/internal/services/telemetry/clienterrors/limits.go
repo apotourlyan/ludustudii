@@ -26,7 +26,8 @@ func ByClient(perUser, perNetwork *ratelimit.Keyed) ratelimit.Pick[*http.Request
 
 // ServerEpisodes logs to log, at warn level, when the server-wide limit on
 // client error reports starts refusing and when it allows again, with the
-// number it refused meanwhile (ADR 0057). The records use
+// number it refused meanwhile (ADR 0057). The second record comes with the
+// next request allowed, however late after the refusals. The records use
 // context.Background(): an episode is about the server, not the request
 // that started or ended it.
 func ServerEpisodes(log *slog.Logger) ratelimit.Episodes {

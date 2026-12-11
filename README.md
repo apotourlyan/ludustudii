@@ -511,7 +511,9 @@ the server's log
   too. Past a limit, the endpoint answers `429 too_many_requests` with
   `Retry-After` and logs none of the reports. The server-wide limit logs
   one `WARN` when it starts refusing and another with the number it
-  refused (`refused`) when it allows again, not a record per refusal. The
+  refused (`refused`) when it allows again, not a record per refusal. That
+  second record comes with the next request it allows, so after a flood
+  that stops, it waits for the next report, however late. The
   `TELEMETRY_CLIENT_ERRORS_` variables set the limits (see Configuration).
 
 ### Probes
