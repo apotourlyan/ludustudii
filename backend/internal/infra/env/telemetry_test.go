@@ -75,8 +75,8 @@ func TestLoad_Telemetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// A zero count and a negative period load: ratelimit.NewKeyed rejects
-	// them at startup.
+	// A zero count and a negative period load: ratelimit.NewKeyed and
+	// ratelimit.NewGlobal reject them at startup.
 	assertClientErrorsLimits(t, v,
 		limit{20, 30 * time.Second}, limit{0, time.Hour}, limit{1000, -time.Minute})
 
