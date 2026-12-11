@@ -441,7 +441,10 @@ export interface components {
             /** @example GET */
             method?: string;
             /**
-             * @description The route's params, which are IDs.
+             * @description The route's params, which are IDs, by their route param names, such
+             *     as id or _splat. A name is at most 64 characters, matching
+             *     ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't is reported on params
+             *     itself, and its value isn't checked.
              * @example {
              *       "id": "019a0000-0000-7000-8000-000000000001"
              *     }

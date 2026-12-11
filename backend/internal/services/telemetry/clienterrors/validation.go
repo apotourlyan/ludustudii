@@ -60,8 +60,9 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 
 // validateTrailEntry returns the rule for the trail entry named field: its
 // fields in their order, except params, which it checks last, after the
-// entry's own fields. status, request_id and change are optional and
-// checked only when present.
+// entry's own fields: each key with validateParamKey, and each value with
+// validateParam. status, request_id and change are optional and checked
+// only when present.
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
@@ -77,12 +78,25 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 			validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
 			validator.EmptyOrOneOf(f("change"), entry.Change, domain.SessionChanges),
 		),
-		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam),
+		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
+			validateParamKey, validateParam),
+	)
+}
+
+// validateParamKey checks key, a key of the params named field: a route
+// param name within its length. A key that fails is reported on the
+// params themselves, as Properties does, so it never appears in a field's
+// path, and its value isn't checked.
+func validateParamKey(field, key string) error {
+	return validator.First(
+		validator.MaxLength(field, key, domain.ParamKeyMaxLength),
+		validator.Satisfies(field, key, domain.ValidParamKey,
+			validator.CodeInvalidFormat, domain.ErrInvalidParamKey),
 	)
 }
 
 // validateParam returns the rule for the param value named field, such as
-// params.id: within its length. Its key isn't checked.
+// params.id: within its length. Its key is checked by validateParamKey.
 func validateParam(field, val string) validator.Rule {
 	return validator.Checks(validator.MaxLength(field, val, domain.ParamMaxLength))
 }

@@ -604,6 +604,15 @@ func TestHandler_FieldLimits(t *testing.T) {
 		{"trail params at max", setEntry("params", params(10, long(200))), "", ""},
 		{"trail params over max", setEntry("params", params(11, "x")), entryField + "params", validator.CodeMaxLength},
 		{"trail param over max", setEntry("params", map[string]any{"id": long(201)}), entryField + "params.id", validator.CodeMaxLength},
+		{"trail param key at max", setEntry("params", map[string]any{"k" + strings.Repeat("_", 63): "x"}), "", ""},
+		{"trail param key splat", setEntry("params", map[string]any{"_splat": "a/b"}), "", ""},
+		// A key that fails is reported on params, and its value isn't
+		// checked: the value over its limit adds no second error.
+		{"trail param key over max", setEntry("params", map[string]any{"k" + strings.Repeat("_", 64): long(201)}), entryField + "params", validator.CodeMaxLength},
+		{"trail param key invalid character", setEntry("params", map[string]any{"card-id": long(201)}), entryField + "params", validator.CodeInvalidFormat},
+		{"trail param key leading digit", setEntry("params", map[string]any{"1id": long(201)}), entryField + "params", validator.CodeInvalidFormat},
+		{"trail param key non-ASCII letter", setEntry("params", map[string]any{"clé": long(201)}), entryField + "params", validator.CodeInvalidFormat},
+		{"trail param key empty", setEntry("params", map[string]any{"": long(201)}), entryField + "params", validator.CodeInvalidFormat},
 		{"trail method at max", setEntry("method", long(16)), "", ""},
 		{"trail method over max", setEntry("method", long(17)), entryField + "method", validator.CodeMaxLength},
 		{"trail path at max", setEntry("path", long(200)), "", ""},

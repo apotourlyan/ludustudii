@@ -22,6 +22,7 @@ const (
 	CodeMaxLength       = 64
 	MaxTrailEntries     = 30
 	MaxParams           = 10
+	ParamKeyMaxLength   = 64
 	ParamMaxLength      = 200
 	MethodMaxLength     = 16
 	PathMaxLength       = 200
@@ -34,6 +35,26 @@ var (
 	TrailKinds     = []string{"navigation", "response", "notification", "session"}
 	SessionChanges = []string{"ended", "changed"}
 )
+
+// ValidParamKey reports whether key is a route param name: an ASCII
+// letter or underscore, then ASCII letters, digits or underscores, such as
+// id or TanStack Router's _splat.
+func ValidParamKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i, r := range key {
+		letter := r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+		if !letter && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// ErrInvalidParamKey reports a trail param key that isn't a route param
+// name (ValidParamKey).
+var ErrInvalidParamKey = errors.New("is not a valid param name")
 
 // ErrInvalidRequestID reports a request ID that the X-Request-Id header
 // wouldn't carry (httpkit.ValidRequestID).
