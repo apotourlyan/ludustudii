@@ -61,8 +61,8 @@ flood them.
   shown, and the session ending or changing.
 - **Never what the user entered or searched for.** No form values, no
   mutation variables, no URL search strings, no request bodies, and no
-  clicks or keystrokes. Paths are templates (`/api/lcards/{id}`); a route's
-  params are IDs.
+  clicks or keystrokes. Paths are templates (`/api/library/cards/{id}`); a
+  route's params are IDs.
 - **Never the user or the session.** The server adds them from the
   request's session (0056), so a report can't claim to be from someone else.
 
