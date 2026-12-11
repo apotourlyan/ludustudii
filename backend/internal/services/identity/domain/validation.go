@@ -18,10 +18,9 @@ const CodeTaken = "taken"
 // ValidateEmail checks an email for a new account: in the form
 // sanitizer.Email leaves it (trimmed, in NFC, lowercase), not empty, at most
 // EmailMaxLength code points, and an email address (validator.Email). It
-// returns the first failed check as a *validator.FieldError for the "email"
-// field.
-func ValidateEmail(val string) error {
-	return validator.First("email", val,
+// returns the first failed check as a *validator.FieldError for field.
+func ValidateEmail(field, val string) error {
+	return validator.First(field, val,
 		validator.Trimmed,
 		validator.Normalized,
 		validator.Lowercase,
@@ -35,9 +34,9 @@ func ValidateEmail(val string) error {
 // control characters (validator.NoControlCharacters), and from
 // PasswordMinLength to PasswordMaxLength code points. Spaces, at the ends
 // too, are allowed. It returns the first failed check as a
-// *validator.FieldError for the "password" field.
-func ValidatePassword(val string) error {
-	return validator.First("password", val,
+// *validator.FieldError for field.
+func ValidatePassword(field, val string) error {
+	return validator.First(field, val,
 		validator.Normalized,
 		validator.Required,
 		validator.NoControlCharacters,
@@ -49,17 +48,17 @@ func ValidatePassword(val string) error {
 // ValidateLoginEmail checks the email of a login only for being present and
 // at most EmailMaxLength code points. An email that couldn't belong to an
 // account fails as invalid credentials instead. It returns the first failed
-// check as a *validator.FieldError for the "email" field.
-func ValidateLoginEmail(val string) error {
-	return validator.First("email", val,
+// check as a *validator.FieldError for field.
+func ValidateLoginEmail(field, val string) error {
+	return validator.First(field, val,
 		validator.Required, validator.MaxLengthOf(EmailMaxLength))
 }
 
 // ValidateLoginPassword checks the password of a login only for being present
 // and at most PasswordMaxLength code points, so rules tightened later never
 // lock out an account with an older password (ADR 0046). It returns the
-// first failed check as a *validator.FieldError for the "password" field.
-func ValidateLoginPassword(val string) error {
-	return validator.First("password", val,
+// first failed check as a *validator.FieldError for field.
+func ValidateLoginPassword(field, val string) error {
+	return validator.First(field, val,
 		validator.Required, validator.MaxLengthOf(PasswordMaxLength))
 }

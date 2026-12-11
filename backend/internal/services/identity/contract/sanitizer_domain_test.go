@@ -51,8 +51,8 @@ func FuzzValidateSanitizedEmail(f *testing.F) {
 		case err != nil || addr.Address != out: // ADR 0049
 			wantCode = validator.CodeInvalidFormat
 		}
-		checkCode(t, "email", domain.ValidateEmail(out), wantCode, in, out)
-		checkCode(t, "email", domain.ValidateLoginEmail(out), loginCode(out, domain.EmailMaxLength), in, out)
+		checkCode(t, "email", domain.ValidateEmail("email", out), wantCode, in, out)
+		checkCode(t, "email", domain.ValidateLoginEmail("email", out), loginCode(out, domain.EmailMaxLength), in, out)
 	})
 }
 
@@ -85,8 +85,8 @@ func FuzzValidateSanitizedPassword(f *testing.F) {
 		case n > domain.PasswordMaxLength:
 			wantCode = validator.CodeMaxLength
 		}
-		checkCode(t, "password", domain.ValidatePassword(out), wantCode, in, out)
-		checkCode(t, "password", domain.ValidateLoginPassword(out), loginCode(out, domain.PasswordMaxLength), in, out)
+		checkCode(t, "password", domain.ValidatePassword("password", out), wantCode, in, out)
+		checkCode(t, "password", domain.ValidateLoginPassword("password", out), loginCode(out, domain.PasswordMaxLength), in, out)
 	})
 }
 

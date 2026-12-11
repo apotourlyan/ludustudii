@@ -134,8 +134,8 @@ func bind(r *http.Request, i any) error {
 
 func validate(req request) error {
 	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
-		domain.ValidateEmail(req.Email),
-		domain.ValidatePassword(req.Password),
+		domain.ValidateEmail("email", req.Email),
+		domain.ValidatePassword("password", req.Password),
 	))
 }
 

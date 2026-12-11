@@ -32,7 +32,7 @@ func TestValidateTitle(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := ValidateTitle(tt.val)
+			err := ValidateTitle("title", tt.val)
 			if tt.wantCode == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -73,7 +73,7 @@ func TestValidateDescription(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := ValidateDescription(tt.val)
+			err := ValidateDescription("description", tt.val)
 			if tt.wantCode == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -87,6 +87,39 @@ func TestValidateDescription(t *testing.T) {
 			}
 			if fe.Field != "description" || fe.Code != tt.wantCode {
 				t.Errorf("field error: got %s/%s, want description/%s", fe.Field, fe.Code, tt.wantCode)
+			}
+		})
+	}
+}
+
+func TestValidateListLimit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		val   int
+		valid bool
+	}{
+		{name: "under min", val: ListMinLimit - 1},
+		{name: "at min", val: ListMinLimit, valid: true},
+		{name: "default", val: ListDefaultLimit, valid: true},
+		{name: "at max", val: ListMaxLimit, valid: true},
+		{name: "over max", val: ListMaxLimit + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateListLimit("limit", tc.val)
+			if tc.valid {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			fe, ok := errors.AsType[*validator.FieldError](err)
+			if !ok || fe.Field != "limit" || fe.Code != validator.CodeOutOfRange {
+				t.Fatalf("error: got %v, want limit/out_of_range", err)
+			}
+			if !errors.Is(err, validator.ErrOutOfRange) {
+				t.Errorf("err: got %v, want %v", err, validator.ErrOutOfRange)
 			}
 		})
 	}
@@ -108,7 +141,7 @@ func TestValidateCursor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := ValidateCursor(tc.value)
+			err := ValidateCursor("cursor", tc.value)
 			if tc.valid {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

@@ -12,9 +12,9 @@ const (
 
 // ValidateTitle checks that a card title is trimmed, in NFC, not empty and at
 // most TitleMaxLength runes. It returns the first failed check as a
-// *validator.FieldError for the "title" field.
-func ValidateTitle(val string) error {
-	return validator.First("title", val,
+// *validator.FieldError for field.
+func ValidateTitle(field, val string) error {
+	return validator.First(field, val,
 		validator.Trimmed,
 		validator.Normalized,
 		validator.Required,
@@ -24,9 +24,9 @@ func ValidateTitle(val string) error {
 
 // ValidateDescription checks that a card description is trimmed, in NFC, not
 // empty and at most DescriptionMaxLength runes. It returns the first failed
-// check as a *validator.FieldError for the "description" field.
-func ValidateDescription(val string) error {
-	return validator.First("description", val,
+// check as a *validator.FieldError for field.
+func ValidateDescription(field, val string) error {
+	return validator.First(field, val,
 		validator.Trimmed,
 		validator.Normalized,
 		validator.Required,
@@ -34,15 +34,21 @@ func ValidateDescription(val string) error {
 	)
 }
 
+// ValidateListLimit checks that a page size is from ListMinLimit to
+// ListMaxLimit, reporting validator.CodeOutOfRange for field otherwise.
+func ValidateListLimit(field string, val int) error {
+	return validator.IntRange(field, val, ListMinLimit, ListMaxLimit)
+}
+
 // CodeInvalidCursor identifies an invalid opaque pagination token.
 const CodeInvalidCursor = "invalid_cursor"
 
 // ValidateCursor checks an optional pagination token in its canonical internal
 // form. UUIDv7 is the current implementation; clients receive a cursor-specific
-// error code so the public contract does not depend on that format.
-func ValidateCursor(val string) error {
-	if err := validator.EmptyOrUUID7("cursor", val); err != nil {
-		return validator.NewFieldError("cursor", CodeInvalidCursor, err)
+// error code for field so the public contract does not depend on that format.
+func ValidateCursor(field, val string) error {
+	if err := validator.EmptyOrUUID7(field, val); err != nil {
+		return validator.NewFieldError(field, CodeInvalidCursor, err)
 	}
 	return nil
 }

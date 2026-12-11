@@ -86,8 +86,8 @@ func bind(r *http.Request, i any) error {
 
 func validate(req request) error {
 	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
-		domain.ValidateTitle(req.Title),
-		domain.ValidateDescription(req.Description),
+		domain.ValidateTitle("title", req.Title),
+		domain.ValidateDescription("description", req.Description),
 	))
 }
 

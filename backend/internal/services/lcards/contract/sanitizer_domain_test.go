@@ -15,7 +15,7 @@ import (
 
 var sanitizedFields = []struct {
 	field    string
-	validate func(string) error
+	validate func(field, val string) error
 	max      int
 }{
 	{"title", domain.ValidateTitle, domain.TitleMaxLength},
@@ -46,7 +46,7 @@ func FuzzValidateSanitized(f *testing.F) {
 func checkSanitized(
 	t *testing.T,
 	field string,
-	validate func(string) error,
+	validate func(field, val string) error,
 	max int,
 	in, out string,
 ) {
@@ -60,7 +60,7 @@ func checkSanitized(
 		wantCode = validator.CodeMaxLength
 	}
 
-	err := validate(out)
+	err := validate(field, out)
 	if wantCode == "" {
 		if err != nil {
 			t.Errorf("%s: input %q sanitized %q: got %v, want nil",
@@ -94,7 +94,7 @@ func FuzzValidateCursor(f *testing.F) {
 	f.Add(" cursor ")
 	f.Fuzz(func(t *testing.T, in string) {
 		out := strings.ToLower(in)
-		err := domain.ValidateCursor(out)
+		err := domain.ValidateCursor("cursor", out)
 		if validator.EmptyOrUUID7("cursor", out) == nil {
 			if err != nil {
 				t.Fatalf("canonical internal token rejected: %v", err)
