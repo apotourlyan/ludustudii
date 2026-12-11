@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -224,9 +225,7 @@ func TestClientErrors_RateLimited(t *testing.T) {
 	resp := send(t, srv, body)
 	testkit.AssertStatus(t, resp, http.StatusTooManyRequests)
 	testkit.AssertJSON(t, resp.Body, `{"code":"too_many_requests"}`)
-	if got := resp.Header.Get("Retry-After"); got != "3600" {
-		t.Errorf("Retry-After: got %q, want 3600", got)
-	}
+	assertRetryAfter(t, resp, 3600)
 
 	testkit.AssertStatus(t, send(t, srv, body, withCookie(user.Cookie)), http.StatusAccepted)
 	testkit.AssertStatus(t, send(t, srv, body, withCookie(user.Cookie)), http.StatusTooManyRequests)
@@ -253,9 +252,7 @@ func TestClientErrors_ServerWideLimit(t *testing.T) {
 		resp := send(t, srv, body, opts...)
 		testkit.AssertStatus(t, resp, http.StatusTooManyRequests)
 		testkit.AssertJSON(t, resp.Body, `{"code":"too_many_requests"}`)
-		if got := resp.Header.Get("Retry-After"); got != "1800" {
-			t.Errorf("Retry-After: got %q, want 1800", got)
-		}
+		assertRetryAfter(t, resp, 1800)
 	}
 
 	var warnings []map[string]any
@@ -272,5 +269,17 @@ func TestClientErrors_ServerWideLimit(t *testing.T) {
 	}
 	if recs := logs.clientErrors(t); len(recs) != 2 {
 		t.Errorf("client error records: got %d, want 2", len(recs))
+	}
+}
+
+// assertRetryAfter checks that resp's Retry-After is want seconds, or up to
+// a minute less: the limits run on the real clock, so on a slow run the
+// wait has shrunk by the time the request is refused. The window still
+// tells the limits in these tests apart.
+func assertRetryAfter(t *testing.T, resp testkit.Response, want int) {
+	t.Helper()
+	got, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+	if err != nil || got > want || got <= want-60 {
+		t.Errorf("Retry-After: got %q, want %d to %d seconds", resp.Header.Get("Retry-After"), want-59, want)
 	}
 }
