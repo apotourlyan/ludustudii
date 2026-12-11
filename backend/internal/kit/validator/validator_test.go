@@ -367,6 +367,34 @@ func TestIntRange(t *testing.T) {
 	}
 }
 
+func TestNilOrIntRange(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil passes without checking", func(t *testing.T) {
+		t.Parallel()
+		// No value is in 1..0, so only a check that never ran passes.
+		assertCheck(t, NilOrIntRange("field", nil, 1, 0), "", ErrOutOfRange)
+	})
+
+	tests := []struct {
+		name     string
+		val      int
+		wantCode string
+	}{
+		{name: "at min", val: 1},
+		{name: "at max", val: 100},
+		{name: "below min", val: 0, wantCode: CodeOutOfRange},
+		{name: "above max", val: 101, wantCode: CodeOutOfRange},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			val := tt.val
+			assertCheck(t, NilOrIntRange("field", &val, 1, 100), tt.wantCode, ErrOutOfRange)
+		})
+	}
+}
+
 func TestLowercase(t *testing.T) {
 	t.Parallel()
 
@@ -608,6 +636,34 @@ func TestOneOf(t *testing.T) {
 		t.Parallel()
 		assertCheck(t, OneOf("field", "ended", nil), CodeInvalidFormat, ErrNotAllowed)
 	})
+}
+
+func TestEmptyOrOneOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty passes without checking", func(t *testing.T) {
+		t.Parallel()
+		// Nothing is allowed, so only a check that never ran passes.
+		assertCheck(t, EmptyOrOneOf("field", "", nil), "", ErrNotAllowed)
+	})
+
+	allowed := []string{"ended", "changed"}
+	tests := []struct {
+		name     string
+		val      string
+		wantCode string
+	}{
+		{name: "first", val: "ended"},
+		{name: "last", val: "changed"},
+		{name: "other case", val: "Ended", wantCode: CodeInvalidFormat},
+		{name: "untrimmed", val: "ended ", wantCode: CodeInvalidFormat},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, EmptyOrOneOf("field", tt.val, allowed), tt.wantCode, ErrNotAllowed)
+		})
+	}
 }
 
 func TestSatisfies(t *testing.T) {

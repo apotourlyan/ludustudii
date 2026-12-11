@@ -198,13 +198,6 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 // which it checks last, after the entry's own fields.
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
-	var status, change error
-	if entry.Status != nil {
-		status = validator.IntRange(f("status"), *entry.Status, domain.MinStatus, domain.MaxStatus)
-	}
-	if entry.Change != "" {
-		change = validator.OneOf(f("change"), entry.Change, domain.SessionChanges)
-	}
 	return validator.All(
 		validator.Checks(
 			validator.RequiredTime(f("at"), entry.At),
@@ -212,11 +205,11 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 			validator.MaxLength(f("route"), entry.Route, domain.RouteMaxLength),
 			validator.MaxLength(f("method"), entry.Method, domain.MethodMaxLength),
 			validator.MaxLength(f("path"), entry.Path, domain.PathMaxLength),
-			status,
+			validator.NilOrIntRange(f("status"), entry.Status, domain.MinStatus, domain.MaxStatus),
 			validator.EmptyOrSatisfies(f("request_id"), entry.RequestID, httpkit.ValidRequestID,
 				validator.CodeInvalidFormat, domain.ErrInvalidRequestID),
 			validator.MaxLength(f("message"), entry.Message, domain.NoticeMaxLength),
-			change,
+			validator.EmptyOrOneOf(f("change"), entry.Change, domain.SessionChanges),
 		),
 		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams}, nil, validateParam),
 	)

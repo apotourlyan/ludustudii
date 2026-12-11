@@ -82,6 +82,16 @@ func OneOf[T comparable](field string, val T, allowed []T) error {
 	return nil
 }
 
+// EmptyOrOneOf accepts an empty val, an absent optional value, and checks
+// any other val as OneOf does. It takes strings only: the zero value means
+// absent only for a string, as for EmptyOrSatisfies.
+func EmptyOrOneOf(field, val string, allowed []string) error {
+	if val == "" {
+		return nil
+	}
+	return OneOf(field, val, allowed)
+}
+
 // Satisfies checks val with valid, a rule of the caller's, and reports code
 // for field, wrapping err, when valid(val) is false.
 func Satisfies[T any](field string, val T, valid func(T) bool, code string, err error) error {
@@ -188,6 +198,15 @@ func IntRange(field string, val, min, max int) error {
 			fmt.Errorf("%q %d not in %d..%d: %w", field, val, min, max, ErrOutOfRange))
 	}
 	return nil
+}
+
+// NilOrIntRange accepts a nil val, an absent optional value, and checks the
+// value any other val points to as IntRange does.
+func NilOrIntRange(field string, val *int, min, max int) error {
+	if val == nil {
+		return nil
+	}
+	return IntRange(field, *val, min, max)
 }
 
 // Email checks that val is an email address in the syntax of RFC 5322, as
