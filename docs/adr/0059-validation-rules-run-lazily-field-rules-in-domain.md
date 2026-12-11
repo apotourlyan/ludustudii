@@ -98,4 +98,4 @@ them have shown up since:
   returning false), or Go panics; each has a test that stops early.
 - Each domain gets a function per kind of value, many used once, and the
   existing domain rules take their field.
-- Field rules are tested in their domain, request shape in the handler.
+- Field rules are tested in their domain, request shape in the slice.
