@@ -50,8 +50,9 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 
 // validateTrailEntry returns the rule for the trail entry named field: its
 // fields in their order, params among them, each key checked with
-// domain.ValidateParamKey and each value with validateParam. status,
-// request_id and change are optional and checked only when present.
+// domain.ValidateParamKey and each value with domain.ValidateParamValue.
+// status, request_id and change are optional and checked only when
+// present.
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
@@ -59,7 +60,7 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 		validator.Field(f("kind"), entry.Kind, domain.ValidateTrailKind),
 		validator.Field(f("route"), entry.Route, domain.ValidateRoute),
 		validator.Map(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
-			domain.ValidateParamKey, validateParam),
+			domain.ValidateParamKey, validator.FieldOf(domain.ValidateParamValue)),
 		validator.Field(f("method"), entry.Method, domain.ValidateMethod),
 		validator.Field(f("path"), entry.Path, domain.ValidatePath),
 		validator.Field(f("status"), entry.Status, validator.OrNil(domain.ValidateStatus)),
@@ -67,10 +68,4 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 		validator.Field(f("message"), entry.Message, domain.ValidateNotice),
 		validator.Field(f("change"), entry.Change, validator.OrNil(domain.ValidateSessionChange)),
 	)
-}
-
-// validateParam returns the rule for the param value named field, such as
-// params.id. Its key is checked by domain.ValidateParamKey.
-func validateParam(field, val string) validator.Rule {
-	return validator.Field(field, val, domain.ValidateParamValue)
 }

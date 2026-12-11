@@ -8,7 +8,8 @@
 // that run only when Validate pulls them, so none runs past the limit
 // (ADR 0059). Field binds a check to a value, Slice, Map and PointerOrNil
 // check lists, maps and optional objects with the rules their check
-// functions return, and All runs rules in order. OrNil and OrEmpty make a
+// functions return, FieldOf makes such a function of a check for plain
+// values, and All runs rules in order. OrNil and OrEmpty make a
 // check accept an absent value. A service's rule for each kind of value
 // lives in its domain, built from these checks.
 package validator

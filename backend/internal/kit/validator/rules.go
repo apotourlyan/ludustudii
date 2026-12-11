@@ -67,6 +67,17 @@ func Field[T any](field string, val T, check func(field string, val T) error) Ru
 	}
 }
 
+// FieldOf returns a function that builds Field(field, val, check), the
+// check function Slice and Map take for entries that are plain values,
+// such as Slice("tags", tags, b, FieldOf(MaxLengthOf(20))).
+// Building the rule runs nothing; check runs once, when its result is
+// pulled.
+func FieldOf[T any](check func(field string, val T) error) func(field string, val T) Rule {
+	return func(field string, val T) Rule {
+		return Field(field, val, check)
+	}
+}
+
 // All returns a rule that runs rules in order, the results of each before
 // the next's. It stops when its consumer stops.
 func All(rules ...Rule) Rule {

@@ -38,7 +38,8 @@ them have shown up since:
   that runs. There's no collector.
 - **Rules are named after the Go value they take:**
   - `Field(field, val, check)` binds one check to one value, run when
-    pulled;
+    pulled, and `FieldOf(check)` builds such a rule for each entry of a
+    `Slice` or `Map` of plain values;
   - `Slice(field, s, bounds, check)` and `Map(field, m, bounds, key,
     check)` check their count first, then their entries, keys before
     values, as 0058 decided;

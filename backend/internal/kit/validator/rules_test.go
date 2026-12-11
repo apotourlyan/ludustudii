@@ -213,6 +213,41 @@ func TestField(t *testing.T) {
 	}
 }
 
+// FieldOf's function builds a rule that runs check once, with its field
+// and value, only when its result is pulled.
+func TestFieldOf(t *testing.T) {
+	t.Parallel()
+
+	var gotField string
+	var gotVal, calls int
+	rule := FieldOf(func(field string, val int) error {
+		calls++
+		gotField, gotVal = field, val
+		return fe(field)
+	})("field", 42)
+	if calls != 0 {
+		t.Fatalf("check ran %d times before a pull, want none", calls)
+	}
+	var results []error
+	for err := range rule {
+		results = append(results, err)
+	}
+	if calls != 1 || gotField != "field" || gotVal != 42 {
+		t.Errorf("check: %d calls with %q, %d; want one with field, 42", calls, gotField, gotVal)
+	}
+	assertFields(t, fields(errors.Join(results...)), []string{"field: required"})
+}
+
+// A Slice of plain values checks each item with FieldOf's rule, reporting
+// every item that fails by its index.
+func TestFieldOf_Slice(t *testing.T) {
+	t.Parallel()
+
+	err := Validate(DefaultMaxErrors,
+		Slice("tags", []string{"a", "long", "b", "longer"}, Bounds{}, FieldOf(MaxLengthOf(1))))
+	assertFields(t, fields(err), []string{"tags[1]: max_length", "tags[3]: max_length"})
+}
+
 // All runs its rules in order, nested ones too, and stops when its
 // consumer stops.
 func TestAll(t *testing.T) {
