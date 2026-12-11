@@ -50,13 +50,14 @@ func firstError(rule Rule) error {
 }
 
 // Validate keeps field errors in the order its rules find them until it
-// holds its limit, a check's several errors counting one by one, and then
-// pulls nothing more: no check after that runs.
+// holds its limit, here set through validate, a check's several errors
+// counting one by one, and then pulls nothing more: no check after that
+// runs.
 func TestValidate_Limit(t *testing.T) {
 	t.Parallel()
 
 	var r recorder
-	err := Validate(3,
+	err := validate(3,
 		Field("a", 0, failing[int](&r)),
 		Field("ok", 0, passing[int](&r)),
 		Field("bc", 0, func(field string, _ int) error {
@@ -108,7 +109,7 @@ func TestValidate_NoCheckAfterTheLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var r recorder
-			err := Validate(2, tc.rules(&r)...)
+			err := validate(2, tc.rules(&r)...)
 			if got := len(FieldErrors(err)); got != 2 {
 				t.Errorf("errors: got %d, want 2", got)
 			}
@@ -117,14 +118,33 @@ func TestValidate_NoCheckAfterTheLimit(t *testing.T) {
 	}
 }
 
+// Validate keeps DefaultMaxErrors field errors, and the check after the
+// one that reaches them doesn't run.
+func TestValidate_DefaultMaxErrors(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+	rules := make([]Rule, DefaultMaxErrors+1)
+	for i := range rules {
+		rules[i] = Field(fmt.Sprintf("f%d", i), 0, failing[int](&r))
+	}
+	err := Validate(rules...)
+	if got := len(FieldErrors(err)); got != DefaultMaxErrors {
+		t.Errorf("errors: got %d, want %d", got, DefaultMaxErrors)
+	}
+	if len(r.calls) != DefaultMaxErrors {
+		t.Errorf("checks run: got %d, want %d", len(r.calls), DefaultMaxErrors)
+	}
+}
+
 // Validate returns nil when every check passed, and when it has no rules.
 func TestValidate_Empty(t *testing.T) {
 	t.Parallel()
 
-	if err := Validate(1, Field("a", 0, returning(nil)), Field("b", 0, returning(nil))); err != nil {
+	if err := validate(1, Field("a", 0, returning(nil)), Field("b", 0, returning(nil))); err != nil {
 		t.Errorf("no field errors: got %v, want nil", err)
 	}
-	if err := Validate(1); err != nil {
+	if err := Validate(); err != nil {
 		t.Errorf("no rules: got %v, want nil", err)
 	}
 }
@@ -133,24 +153,25 @@ func TestValidate_Empty(t *testing.T) {
 func TestValidate_Joins(t *testing.T) {
 	t.Parallel()
 
-	err := Validate(DefaultMaxErrors, Field("a", "", Required), Field("b", "long", MaxLengthOf(1)))
+	err := Validate(Field("a", "", Required), Field("b", "long", MaxLengthOf(1)))
 	if !errors.Is(err, ErrRequired) || !errors.Is(err, ErrMaxLength) {
 		t.Errorf("got %v, want both sentinels", err)
 	}
 }
 
+// validate, which sets the limit in tests, refuses one below 1.
 func TestValidate_PanicsBelowOne(t *testing.T) {
 	t.Parallel()
 
 	for _, limit := range []int{0, -1} {
 		func() {
 			defer func() {
-				want := fmt.Sprintf("validator.Validate: limit %d is below 1", limit)
+				want := fmt.Sprintf("validator.validate: limit %d is below 1", limit)
 				if got := recover(); got != want {
 					t.Errorf("limit %d: panic %v, want %q", limit, got, want)
 				}
 			}()
-			_ = Validate(limit)
+			_ = validate(limit)
 		}()
 	}
 }
@@ -175,7 +196,7 @@ func TestValidate_PanicsOnAPlainError(t *testing.T) {
 					t.Errorf("panic: got %q, want one naming the plain error", got)
 				}
 			}()
-			_ = Validate(DefaultMaxErrors, rule)
+			_ = Validate(rule)
 		})
 	}
 }
@@ -243,7 +264,7 @@ func TestFieldOf(t *testing.T) {
 func TestFieldOf_Slice(t *testing.T) {
 	t.Parallel()
 
-	err := Validate(DefaultMaxErrors,
+	err := Validate(
 		Slice("tags", []string{"a", "long", "b", "longer"}, Bounds{}, FieldOf(MaxLengthOf(1))))
 	assertFields(t, fields(err), []string{"tags[1]: max_length", "tags[3]: max_length"})
 }
@@ -259,7 +280,7 @@ func TestAll(t *testing.T) {
 		All(Field("b", 0, failing[int](&r)), Field("c", 0, failing[int](&r))),
 		Field("d", 0, failing[int](&r)),
 	)
-	err := Validate(DefaultMaxErrors, rule)
+	err := Validate(rule)
 	assertFields(t, r.calls, []string{"a", "b", "c", "d"})
 	assertFields(t, fields(err), []string{"b: required", "c: required", "d: required"})
 

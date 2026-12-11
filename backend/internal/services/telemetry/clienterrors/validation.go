@@ -12,7 +12,7 @@ import (
 // validateReport as check; a test passes one that counts the reports and
 // the checks run.
 func validateReports(reports []report, check func(field string, rep report) validator.Rule) error {
-	return validator.Validate(validator.DefaultMaxErrors, validator.Slice("reports", reports, validator.Bounds{
+	return validator.Validate(validator.Slice("reports", reports, validator.Bounds{
 		Min: domain.MinReports,
 		Max: domain.MaxReports,
 	}, check))

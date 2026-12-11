@@ -33,9 +33,13 @@ them have shown up since:
 ### Rules are lazy sequences of checks
 
 - **A `validator.Rule` is a sequence of check results that haven't run
-  yet** (`iter.Seq[error]`). `Validate` pulls them in order, one check at a
-  time, and stops pulling when it holds `limit` errors, so no check after
-  that runs. There's no collector.
+  yet** (`iter.Seq[error]`). `Validate(rules...)` pulls them in order, one
+  check at a time, and stops pulling when it holds `DefaultMaxErrors`
+  errors, so no check after that runs. There's no collector.
+- **`Validate` takes only rules.** Its limit is `DefaultMaxErrors`, the
+  one every endpoint uses. An endpoint with a reason for another limit, as
+  0058 allows, gets its own function when it first needs one, rather than
+  every caller passing the default.
 - **Rules are named after the Go value they take:**
   - `Field(field, val, check)` binds one check to one value, run when
     pulled, and `FieldOf(check)` builds such a rule for each entry of a
@@ -88,8 +92,8 @@ them have shown up since:
 
 ## Consequences
 
-- Validation stops at exactly `limit` checks that failed, whatever the
-  request's shape.
+- Validation stops at exactly `DefaultMaxErrors` checks that failed,
+  whatever the request's shape.
 - Every combinator must stop when the sequence's consumer stops (`yield`
   returning false), or Go panics; each has a test that stops early.
 - Each domain gets a function per kind of value, many used once, and the

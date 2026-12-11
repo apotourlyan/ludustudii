@@ -20,10 +20,13 @@ const DefaultMaxErrors = 50
 type Rule iter.Seq[error]
 
 // Validate pulls the results of rules in order and returns their field
-// errors joined, at most limit of them, the first in the order the rules
-// found them; nil when there are none (ADR 0058). The limit keeps a small
-// request from causing unbounded checking or a huge response: a body of a
-// few kilobytes with lists in it could otherwise fail thousands of checks.
+// errors joined, at most DefaultMaxErrors of them, the first in the order
+// the rules found them; nil when there are none (ADR 0058). The limit keeps
+// a small request from causing unbounded checking or a huge response: a
+// body of a few kilobytes with lists in it could otherwise fail thousands
+// of checks. An endpoint with a reason for another limit gets its own
+// function, with that limit named in its domain, when it first needs one
+// (ADR 0059).
 //
 // A request's rules run depth first, in the order of its fields, so the
 // errors kept are the first in that order, the same for the same request
@@ -31,12 +34,18 @@ type Rule iter.Seq[error]
 // no further check runs, nor any function that builds the rule of a nested
 // object.
 //
-// It panics when limit is below 1, or when a check returns an error that
-// holds no *FieldError: both are programming errors, and recording nothing
-// would pass the input the check refused.
-func Validate(limit int, rules ...Rule) error {
+// It panics when a check returns an error that holds no *FieldError, a
+// programming error: recording nothing would pass the input the check
+// refused.
+func Validate(rules ...Rule) error {
+	return validate(DefaultMaxErrors, rules...)
+}
+
+// validate is Validate with limit for DefaultMaxErrors. It panics when
+// limit is below 1, a programming error.
+func validate(limit int, rules ...Rule) error {
 	if limit < 1 {
-		panic(fmt.Sprintf("validator.Validate: limit %d is below 1", limit))
+		panic(fmt.Sprintf("validator.validate: limit %d is below 1", limit))
 	}
 	var errs []error
 	for err := range All(rules...) {

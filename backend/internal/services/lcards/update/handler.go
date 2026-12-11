@@ -85,10 +85,10 @@ func bind(r *http.Request, i any) error {
 }
 
 func validate(req request) error {
-	return validator.Validate(validator.DefaultMaxErrors, validator.All(
+	return validator.Validate(
 		validator.Field("title", req.Title, domain.ValidateTitle),
 		validator.Field("description", req.Description, domain.ValidateDescription),
-	))
+	)
 }
 
 func validateParamID(id string) error {

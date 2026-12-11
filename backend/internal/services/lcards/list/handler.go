@@ -98,10 +98,10 @@ func parse(r *http.Request) (request, error) {
 }
 
 func validate(req request) error {
-	return validator.Validate(validator.DefaultMaxErrors, validator.All(
+	return validator.Validate(
 		validator.Field("limit", req.Limit, domain.ValidateListLimit),
 		validator.Field("cursor", req.Cursor, domain.ValidateCursor),
-	))
+	)
 }
 
 // sanitize lowercases the cursor, so it is accepted in any case like the
