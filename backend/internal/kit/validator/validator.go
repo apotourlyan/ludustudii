@@ -1,12 +1,21 @@
-// Package validator provides field-level checks for request input. Each check
-// returns nil or a *FieldError that names the field, carries a Code for the
-// client and wraps one of the Err sentinels.
+// Package validator provides field-level checks for request input. A plain
+// check returns nil or a *FieldError that names the field, carries a Code
+// for the client and wraps one of the Err sentinels.
+//
+// A request's validation is a list of rules that Validate runs, keeping at
+// most a limit of field errors (ADR 0058). Checks turns plain checks'
+// results into a rule, All runs rules in order, and Items, Properties and
+// NilOrPointer check lists, maps and optional objects with the rules their
+// check functions return. Once the limit is reached, no further rule runs
+// and no check function is called.
 package validator
 
 import (
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -37,15 +46,57 @@ func EmptyOrUUID7(field, val string) error {
 }
 
 // UUID7 checks that val is a UUID version 7 (RFC 9562 variant) in canonical
-// form: lowercase and hyphenated, without braces or a urn:uuid: prefix.
+// form, as UUID checks it.
 func UUID7(field, val string) error {
-	id, err := uuid.Parse(val)
-	if err != nil ||
-		id.String() != val ||
-		id.Version() != 7 ||
-		id.Variant() != uuid.RFC4122 {
+	id, ok := canonicalUUID(val)
+	if !ok || id.Version() != 7 || id.Variant() != uuid.RFC4122 {
 		return NewFieldError(field, CodeInvalidUUID7,
 			fmt.Errorf("%q: %w", field, ErrInvalidUUID7))
+	}
+	return nil
+}
+
+// UUID checks that val is a UUID of any version in canonical form:
+// lowercase and hyphenated, without braces or a urn:uuid: prefix.
+func UUID(field, val string) error {
+	if _, ok := canonicalUUID(val); !ok {
+		return NewFieldError(field, CodeInvalidFormat,
+			fmt.Errorf("%q: %w", field, ErrInvalidUUID))
+	}
+	return nil
+}
+
+// canonicalUUID parses val and reports whether it is a UUID in canonical
+// form, which is how the parsed UUID prints.
+func canonicalUUID(val string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(val)
+	return id, err == nil && id.String() == val
+}
+
+// OneOf checks that val is one of allowed.
+func OneOf[T comparable](field string, val T, allowed []T) error {
+	if !slices.Contains(allowed, val) {
+		return NewFieldError(field, CodeInvalidFormat,
+			fmt.Errorf("%q: %w", field, ErrNotAllowed))
+	}
+	return nil
+}
+
+// NilOrOneOf accepts a nil val, an absent optional value, and checks the
+// value any other val points to as OneOf does, so an empty string, which
+// binding can't tell from an absent one, is told apart.
+func NilOrOneOf[T comparable](field string, val *T, allowed []T) error {
+	if val == nil {
+		return nil
+	}
+	return OneOf(field, *val, allowed)
+}
+
+// Satisfies checks val with valid, a rule of the caller's, and reports code
+// for field, wrapping err, when valid(val) is false.
+func Satisfies[T any](field string, val T, valid func(T) bool, code string, err error) error {
+	if !valid(val) {
+		return NewFieldError(field, code, fmt.Errorf("%q: %w", field, err))
 	}
 	return nil
 }
@@ -88,6 +139,38 @@ func Required(field, val string) error {
 	return nil
 }
 
+// EmptyOrSatisfies accepts an empty val without calling valid, and checks
+// any other val as Satisfies does.
+func EmptyOrSatisfies(field, val string, valid func(string) bool, code string, err error) error {
+	if val == "" {
+		return nil
+	}
+	return Satisfies(field, val, valid, code, err)
+}
+
+// RequiredTime checks that t is not the zero time, which is how an absent
+// or null timestamp binds.
+func RequiredTime(field string, t time.Time) error {
+	if t.IsZero() {
+		return NewFieldError(field, CodeRequired,
+			fmt.Errorf("%q: %w", field, ErrRequired))
+	}
+	return nil
+}
+
+// First returns the first of errs that isn't nil, and nil when there is
+// none. Its arguments, the checks, are all evaluated before it runs, so it
+// suits pure, cheap checks on one field where only the first failure
+// should be reported, such as a required value that is also too long.
+func First(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // MaxLength checks that val has at most max characters, counted in runes.
 func MaxLength(field, val string, max int) error {
 	curr := utf8.RuneCountInString(val)
@@ -115,6 +198,15 @@ func IntRange(field string, val, min, max int) error {
 			fmt.Errorf("%q %d not in %d..%d: %w", field, val, min, max, ErrOutOfRange))
 	}
 	return nil
+}
+
+// NilOrIntRange accepts a nil val, an absent optional value, and checks the
+// value any other val points to as IntRange does.
+func NilOrIntRange(field string, val *int, min, max int) error {
+	if val == nil {
+		return nil
+	}
+	return IntRange(field, *val, min, max)
 }
 
 // Email checks that val is an email address in the syntax of RFC 5322, as

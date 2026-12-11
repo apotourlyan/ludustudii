@@ -42,3 +42,45 @@ func TestFieldError_Unwrap(t *testing.T) {
 		t.Errorf("errors.Is(fe, ErrMaxLength): got true, want false")
 	}
 }
+
+func TestFieldErrors(t *testing.T) {
+	t.Parallel()
+
+	a := NewFieldError("a", CodeRequired, ErrRequired)
+	b := NewFieldError("b", CodeMaxLength, ErrMaxLength)
+	c := NewFieldError("c", CodeOutOfRange, ErrOutOfRange)
+	unrelated := errors.New("unrelated")
+	outer := NewFieldError("outer", CodeInvalidFormat, fmt.Errorf("cause: %w", a))
+
+	for _, tt := range []struct {
+		name string
+		err  error
+		want []*FieldError
+	}{
+		{name: "nil"},
+		{name: "not a field error", err: unrelated},
+		{name: "field error", err: a, want: []*FieldError{a}},
+		{name: "wrapped", err: fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", a)), want: []*FieldError{a}},
+		{name: "joined, others skipped", err: errors.Join(a, unrelated, b), want: []*FieldError{a, b}},
+		{
+			name: "nested joins, depth first",
+			err:  errors.Join(errors.Join(a, fmt.Errorf("context: %w", errors.Join(b, unrelated))), c),
+			want: []*FieldError{a, b, c},
+		},
+		{name: "several wrapped", err: fmt.Errorf("%w; %w", c, errors.Join(a, b)), want: []*FieldError{c, a, b}},
+		{name: "a field error's cause isn't searched", err: outer, want: []*FieldError{outer}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := FieldErrors(tt.err)
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+			for i := range tt.want {
+				if got[i] != tt.want[i] {
+					t.Errorf("[%d]: got %+v, want %+v", i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}

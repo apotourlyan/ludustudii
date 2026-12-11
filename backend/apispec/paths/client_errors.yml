@@ -1,0 +1,94 @@
+parameters:
+  - $ref: '../components/parameters.yml#/RequestId'
+post:
+  tags: [Telemetry]
+  operationId: reportClientErrors
+  summary: Report client app errors
+  description: |
+    Takes a batch of 1 to 10 error reports from the client app and writes
+    each as one error-level log record, its fields under a client group.
+    The record names the user and the session of the request's own session,
+    if it has one; a report never names them itself. Nothing is stored.
+
+    Open without a session, since failures happen while logged out too; it
+    uses the session when one is present. Every request counts against a
+    limit per user, for a request with a session, or per client IP (an IPv6
+    address by its /64), for one without, checked before anything else, and
+    then against a limit for the whole server. Past either, it answers 429
+    too_many_requests with Retry-After and drops the reports. The request's
+    own limit is checked first, so one client's flood stops there; a
+    request refused by the server-wide limit has spent its own token. A
+    request counts once, whatever its number of reports. Its body is
+    limited to 65,536 bytes (64 KiB).
+
+    A batch with any field over its limit is refused whole, so a client
+    cuts its fields to their limits before sending. A body over 64 KiB is
+    refused whole too, with 413, even when every field is within its
+    limit, so a client also keeps each request within it, sending fewer
+    reports.
+  requestBody:
+    $ref: '../components/requestBodies.yml#/ClientErrorReports'
+  security:
+    - {}
+    - sessionCookie: []
+  responses:
+    '202':
+      description: Accepted. The reports are logged. No response body.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
+    '400':
+      description: |
+        Malformed JSON, incompatible JSON types (such as a timestamp that
+        isn't RFC 3339) and unknown fields, at any depth, return bind_error.
+        A field out of its limits returns validation_error: required (a
+        missing timestamp or app version), min_length (an empty batch),
+        max_length (a string, a param name, or a list of reports, trail
+        entries or params, longer than its maximum), out_of_range (a count
+        or status) or invalid_format (a kind, change, app load ID, request
+        ID or param name). A field is named by its path, such as
+        reports[0].trail[2].message; a param name is reported on params
+        itself, only the first that fails, its value unchecked. A list or
+        params out of their count are reported alone, their items unchecked.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/errors.yml#/ErrorResponse'
+          examples:
+            binding:
+              value:
+                code: bind_error
+            validation:
+              value:
+                code: validation_error
+                errors:
+                  - field: reports[0].message
+                    code: max_length
+    '403':
+      $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+    '413':
+      description: Request body exceeds the 64 KiB limit of this operation.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStoreOptional'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/errors.yml#/ErrorResponse'
+          example:
+            code: payload_too_large
+    '415':
+      $ref: '../components/responses/errors.yml#/UnsupportedMediaType'
+    '429':
+      $ref: '../components/responses/errors.yml#/TooManyRequests'
+    '500':
+      $ref: '../components/responses/errors.yml#/UnexpectedError'

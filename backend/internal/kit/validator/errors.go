@@ -5,6 +5,8 @@ import "errors"
 // Sentinel errors wrapped by FieldError, one per check.
 var (
 	ErrInvalidUUID7      = errors.New("is invalid uuid v7")
+	ErrInvalidUUID       = errors.New("is not a canonical uuid")
+	ErrNotAllowed        = errors.New("is not an allowed value")
 	ErrUntrimmed         = errors.New("contains leading or trailing whitespace")
 	ErrNormalized        = errors.New("is not normalized")
 	ErrRequired          = errors.New("is required")
@@ -41,3 +43,27 @@ func (fe *FieldError) Error() string {
 // Unwrap exposes the underlying sentinel (ErrRequired, ErrMaxLength, ...) so
 // errors.Is works on a *FieldError and on joined errors that contain one.
 func (fe *FieldError) Unwrap() error { return fe.Err }
+
+// FieldErrors returns every *FieldError in err's tree, in depth-first
+// order. Errors of other types are skipped; a *FieldError's own cause isn't
+// searched.
+func FieldErrors(err error) []*FieldError {
+	var errs []*FieldError
+	var collect func(error)
+	collect = func(err error) {
+		if fe, ok := err.(*FieldError); ok { //nolint:errorlint // Match this node only; recursion visits every error-tree branch.
+			errs = append(errs, fe)
+			return
+		}
+		switch w := err.(type) { //nolint:errorlint // Inspect this node's unwrap method; errors.As would search descendants again.
+		case interface{ Unwrap() []error }:
+			for _, e := range w.Unwrap() {
+				collect(e)
+			}
+		case interface{ Unwrap() error }:
+			collect(w.Unwrap())
+		}
+	}
+	collect(err)
+	return errs
+}

@@ -15,7 +15,7 @@ func RequestID(withID func(context.Context, string) context.Context) Middleware 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := r.Header.Get("X-Request-Id")
-			if !validRequestID(id) {
+			if !ValidRequestID(id) {
 				id = rand.Text()
 			}
 			w.Header().Set("X-Request-Id", id)
@@ -26,7 +26,9 @@ func RequestID(withID func(context.Context, string) context.Context) Middleware 
 
 const requestIDMaxLength = 128
 
-func validRequestID(id string) bool {
+// ValidRequestID reports whether id is a request ID RequestID reuses: 1–128
+// ASCII letters, digits, dots, underscores or hyphens.
+func ValidRequestID(id string) bool {
 	if len(id) == 0 || len(id) > requestIDMaxLength {
 		return false
 	}

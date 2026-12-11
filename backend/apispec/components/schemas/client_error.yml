@@ -1,0 +1,169 @@
+ClientErrorReports:
+  type: object
+  additionalProperties: false
+  required: [reports]
+  properties:
+    reports:
+      type: array
+      minItems: 1
+      maxItems: 10
+      items:
+        $ref: '#/ClientErrorReport'
+ClientErrorReport:
+  type: object
+  additionalProperties: false
+  description: |
+    One failure in the client app (ADR 0057), with what happened before it.
+    It never carries what the user entered, the user or the session.
+  required:
+    - kind
+    - occurred_at
+    - app_load_id
+    - app_version
+    - count
+  properties:
+    kind:
+      type: string
+      description: |
+        uncaught: an uncaught error; rejection: a rejected promise nobody
+        handled; route: an error a route showed on its error page; server: a
+        server error (5xx) a query or mutation ended with; contract: a
+        response that means the client and the API disagree.
+      enum: [uncaught, rejection, route, server, contract]
+    message:
+      type: string
+      maxLength: 1000
+      description: |
+        The error's message. It may be empty, as for an Error with no
+        message.
+      example: Cannot read properties of undefined (reading 'title')
+    stack:
+      type: string
+      maxLength: 10000
+    occurred_at:
+      type: string
+      format: date-time
+      description: When the failure occurred, as an RFC 3339 timestamp.
+      example: '2026-12-09T09:30:00.123Z'
+    route:
+      type: string
+      maxLength: 200
+      description: |
+        The route pattern the failure occurred on. Absent before the router
+        has a match.
+      example: /library/cards/$id
+    app_load_id:
+      type: string
+      format: uuid
+      description: |
+        Canonical lowercase, hyphenated UUID, made when the app loaded. The
+        reports of one load share it.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      example: 3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f
+    app_version:
+      type: string
+      minLength: 1
+      maxLength: 64
+      example: 1.0.0
+    count:
+      type: integer
+      minimum: 1
+      maximum: 1000
+      description: How many times the client saw this failure.
+    failed_request:
+      $ref: '#/ClientFailedRequest'
+    trail:
+      type: array
+      maxItems: 30
+      description: |
+        What happened before the failure, oldest first. Absent means none.
+      items:
+        $ref: '#/ClientTrailEntry'
+ClientFailedRequest:
+  type: object
+  additionalProperties: false
+  description: The failed API response the report is about, if any.
+  required: [status]
+  properties:
+    status:
+      type: integer
+      minimum: 100
+      maximum: 599
+      example: 500
+    code:
+      type: string
+      maxLength: 64
+      example: unexpected_error
+    request_id:
+      $ref: '#/ClientRequestId'
+ClientTrailEntry:
+  type: object
+  additionalProperties: false
+  description: |
+    One thing that happened before a failure: a navigation (route and
+    params), an API response (method, path, status and request_id), a
+    notification shown (message) or the session ending or changing
+    (change). Every field but at and kind is optional, whatever the kind.
+  required: [at, kind]
+  properties:
+    at:
+      type: string
+      format: date-time
+      description: When it happened, as an RFC 3339 timestamp.
+      example: '2026-12-09T09:29:58.004Z'
+    kind:
+      type: string
+      enum: [navigation, response, notification, session]
+    route:
+      type: string
+      maxLength: 200
+      description: The route pattern navigated to.
+      example: /library/cards/$id
+    params:
+      type: object
+      maxProperties: 10
+      description: |
+        The route's params, which are IDs, by their route param names, such
+        as id or _splat. A splat's value goes as _splat only, without the
+        router's * copy of it, which isn't a param name. A name is at most
+        64 characters, matching ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't
+        is reported on params itself, only the first such name, and its value
+        isn't checked.
+      additionalProperties:
+        type: string
+        maxLength: 200
+      example:
+        id: 019a0000-0000-7000-8000-000000000001
+    method:
+      type: string
+      maxLength: 16
+      example: GET
+    path:
+      type: string
+      maxLength: 200
+      description: The path template of the API request.
+      example: /api/library/cards/{id}
+    status:
+      type: integer
+      minimum: 100
+      maximum: 599
+      example: 404
+    request_id:
+      $ref: '#/ClientRequestId'
+    message:
+      type: string
+      maxLength: 300
+      description: The notification shown.
+      example: Couldn't save the card.
+    change:
+      type: string
+      enum: [ended, changed]
+ClientRequestId:
+  type: string
+  description: |
+    The X-Request-Id of a response: up to 128 ASCII letters, digits, dots,
+    underscores or hyphens. Omitted when there's no ID; an empty string
+    counts as none.
+  maxLength: 128
+  pattern: '^[A-Za-z0-9._-]*$'
+  example: QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI

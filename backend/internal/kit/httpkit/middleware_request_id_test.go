@@ -14,7 +14,7 @@ import (
 
 type requestIDKey struct{}
 
-// validID restates RequestID's rules independently of validRequestID.
+// validID restates RequestID's rules independently of ValidRequestID.
 var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 func TestRequestID(t *testing.T) {

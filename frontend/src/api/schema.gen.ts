@@ -4,6 +4,55 @@
  */
 
 export interface paths {
+    "/api/client-errors": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report client app errors
+         * @description Takes a batch of 1 to 10 error reports from the client app and writes
+         *     each as one error-level log record, its fields under a client group.
+         *     The record names the user and the session of the request's own session,
+         *     if it has one; a report never names them itself. Nothing is stored.
+         *
+         *     Open without a session, since failures happen while logged out too; it
+         *     uses the session when one is present. Every request counts against a
+         *     limit per user, for a request with a session, or per client IP (an IPv6
+         *     address by its /64), for one without, checked before anything else, and
+         *     then against a limit for the whole server. Past either, it answers 429
+         *     too_many_requests with Retry-After and drops the reports. The request's
+         *     own limit is checked first, so one client's flood stops there; a
+         *     request refused by the server-wide limit has spent its own token. A
+         *     request counts once, whatever its number of reports. Its body is
+         *     limited to 65,536 bytes (64 KiB).
+         *
+         *     A batch with any field over its limit is refused whole, so a client
+         *     cuts its fields to their limits before sending. A body over 64 KiB is
+         *     refused whole too, with 413, even when every field is within its
+         *     limit, so a client also keeps each request within it, sending fewer
+         *     reports.
+         */
+        post: operations["reportClientErrors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/cards": {
         parameters: {
             query?: never;
@@ -314,6 +363,123 @@ export interface components {
          * @example 019a0000-0000-7000-8000-000000000001
          */
         CardId: string;
+        /**
+         * @description One failure in the client app (ADR 0057), with what happened before it.
+         *     It never carries what the user entered, the user or the session.
+         */
+        ClientErrorReport: {
+            /**
+             * Format: uuid
+             * @description Canonical lowercase, hyphenated UUID, made when the app loaded. The
+             *     reports of one load share it.
+             * @example 3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f
+             */
+            app_load_id: string;
+            /** @example 1.0.0 */
+            app_version: string;
+            /** @description How many times the client saw this failure. */
+            count: number;
+            failed_request?: components["schemas"]["ClientFailedRequest"];
+            /**
+             * @description uncaught: an uncaught error; rejection: a rejected promise nobody
+             *     handled; route: an error a route showed on its error page; server: a
+             *     server error (5xx) a query or mutation ended with; contract: a
+             *     response that means the client and the API disagree.
+             * @enum {string}
+             */
+            kind: "uncaught" | "rejection" | "route" | "server" | "contract";
+            /**
+             * @description The error's message. It may be empty, as for an Error with no
+             *     message.
+             * @example Cannot read properties of undefined (reading 'title')
+             */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the failure occurred, as an RFC 3339 timestamp.
+             * @example 2026-12-09T09:30:00.123Z
+             */
+            occurred_at: string;
+            /**
+             * @description The route pattern the failure occurred on. Absent before the router
+             *     has a match.
+             * @example /library/cards/$id
+             */
+            route?: string;
+            stack?: string;
+            /** @description What happened before the failure, oldest first. Absent means none. */
+            trail?: components["schemas"]["ClientTrailEntry"][];
+        };
+        ClientErrorReports: {
+            reports: components["schemas"]["ClientErrorReport"][];
+        };
+        /** @description The failed API response the report is about, if any. */
+        ClientFailedRequest: {
+            /** @example unexpected_error */
+            code?: string;
+            request_id?: components["schemas"]["ClientRequestId"];
+            /** @example 500 */
+            status: number;
+        };
+        /**
+         * @description The X-Request-Id of a response: up to 128 ASCII letters, digits, dots,
+         *     underscores or hyphens. Omitted when there's no ID; an empty string
+         *     counts as none.
+         * @example QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI
+         */
+        ClientRequestId: string;
+        /**
+         * @description One thing that happened before a failure: a navigation (route and
+         *     params), an API response (method, path, status and request_id), a
+         *     notification shown (message) or the session ending or changing
+         *     (change). Every field but at and kind is optional, whatever the kind.
+         */
+        ClientTrailEntry: {
+            /**
+             * Format: date-time
+             * @description When it happened, as an RFC 3339 timestamp.
+             * @example 2026-12-09T09:29:58.004Z
+             */
+            at: string;
+            /** @enum {string} */
+            change?: "ended" | "changed";
+            /** @enum {string} */
+            kind: "navigation" | "response" | "notification" | "session";
+            /**
+             * @description The notification shown.
+             * @example Couldn't save the card.
+             */
+            message?: string;
+            /** @example GET */
+            method?: string;
+            /**
+             * @description The route's params, which are IDs, by their route param names, such
+             *     as id or _splat. A splat's value goes as _splat only, without the
+             *     router's * copy of it, which isn't a param name. A name is at most
+             *     64 characters, matching ^[A-Za-z_][A-Za-z0-9_]*$; a name that doesn't
+             *     is reported on params itself, only the first such name, and its value
+             *     isn't checked.
+             * @example {
+             *       "id": "019a0000-0000-7000-8000-000000000001"
+             *     }
+             */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The path template of the API request.
+             * @example /api/library/cards/{id}
+             */
+            path?: string;
+            request_id?: components["schemas"]["ClientRequestId"];
+            /**
+             * @description The route pattern navigated to.
+             * @example /library/cards/$id
+             */
+            route?: string;
+            /** @example 404 */
+            status?: number;
+        };
         CreatedLearningCard: {
             id: components["schemas"]["CardId"];
         };
@@ -328,7 +494,10 @@ export interface components {
         ErrorResponse: {
             /** @enum {string} */
             code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "unexpected_error";
-            /** @description Per-field failures, included only for validation_error responses. */
+            /**
+             * @description Per-field failures, included only for validation_error responses:
+             *     at most 50, the first in the order of the request's fields.
+             */
             errors?: components["schemas"]["FieldError"][];
         };
         FieldError: {
@@ -338,7 +507,10 @@ export interface components {
              *     (email) and required, invalid_characters, min_length or max_length
              *     (password); login reports required or max_length (email, password).
              *     Query parameters report invalid_integer or out_of_range (limit) and
-             *     invalid_cursor (cursor). Path IDs report invalid_uuid7 (id).
+             *     invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
+             *     error reports report required, min_length, max_length, out_of_range
+             *     or invalid_format, naming a field by its path, such as
+             *     reports[0].trail[2].message.
              *     untrimmed and not_normalized are reserved: fields are canonicalized
              *     before validation, so these codes are not currently returned.
              * @enum {string}
@@ -881,6 +1053,55 @@ export interface components {
     };
     requestBodies: {
         /**
+         * @description A batch of 1 to 10 error reports from the client app. Fields are logged
+         *     as sent, without normalization; only their limits are validated.
+         *     Omitted or null fields are treated as empty or zero. Unknown JSON
+         *     properties, at any depth, are rejected with bind_error.
+         */
+        ClientErrorReports: {
+            content: {
+                /**
+                 * @example {
+                 *       "reports": [
+                 *         {
+                 *           "app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+                 *           "app_version": "1.0.0",
+                 *           "count": 1,
+                 *           "failed_request": {
+                 *             "code": "unexpected_error",
+                 *             "request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+                 *             "status": 500
+                 *           },
+                 *           "kind": "server",
+                 *           "message": "Request failed with status 500",
+                 *           "occurred_at": "2026-12-09T09:30:00.123Z",
+                 *           "route": "/library/cards/$id",
+                 *           "trail": [
+                 *             {
+                 *               "at": "2026-12-09T09:29:58.004Z",
+                 *               "kind": "navigation",
+                 *               "params": {
+                 *                 "id": "019a0000-0000-7000-8000-000000000001"
+                 *               },
+                 *               "route": "/library/cards/$id"
+                 *             },
+                 *             {
+                 *               "at": "2026-12-09T09:30:00.120Z",
+                 *               "kind": "response",
+                 *               "method": "GET",
+                 *               "path": "/api/library/cards/{id}",
+                 *               "request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+                 *               "status": 500
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ClientErrorReports"];
+            };
+        };
+        /**
          * @description JSON card content. Each field is NFC normalized and trimmed, then must be
          *     1 to its maximum length in code points (see LearningCardInput). Omitted or
          *     null fields are treated as empty and fail validation. Unknown JSON
@@ -973,6 +1194,78 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    reportClientErrors: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ClientErrorReports"];
+        responses: {
+            /** @description Accepted. The reports are logged. No response body. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description Malformed JSON, incompatible JSON types (such as a timestamp that
+             *     isn't RFC 3339) and unknown fields, at any depth, return bind_error.
+             *     A field out of its limits returns validation_error: required (a
+             *     missing timestamp or app version), min_length (an empty batch),
+             *     max_length (a string, a param name, or a list of reports, trail
+             *     entries or params, longer than its maximum), out_of_range (a count
+             *     or status) or invalid_format (a kind, change, app load ID, request
+             *     ID or param name). A field is named by its path, such as
+             *     reports[0].trail[2].message; a param name is reported on params
+             *     itself, only the first that fails, its value unchecked. A list or
+             *     params out of their count are reported alone, their items unchecked.
+             */
+            400: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: components["responses"]["CrossOriginRequest"];
+            /** @description Request body exceeds the 64 KiB limit of this operation. */
+            413: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStoreOptional"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "payload_too_large"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["UnexpectedError"];
+        };
+    };
     listLearningCards: {
         parameters: {
             query?: {

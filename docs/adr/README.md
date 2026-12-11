@@ -86,7 +86,7 @@ Records in force. Superseded records are kept as history in
 | [0044](0044-named-values-in-components.md) | Named values in components | Accepted | front-end, architecture |
 | [0045](0045-ui-text-inline-in-sentence-case.md) | UI text inline, in sentence case | Accepted | front-end, ux |
 | [0046](0046-accounts-and-passwords.md) | Accounts and passwords | Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | back-end, security, api |
-| [0047](0047-cookie-sessions-and-cross-site-request-protection.md) | Cookie sessions and cross-site request protection | Accepted | back-end, security, api |
+| [0047](0047-cookie-sessions-and-cross-site-request-protection.md) | Cookie sessions and cross-site request protection | Accepted, Amended by [0057](0057-client-app-error-reports.md) | back-end, security, api |
 | [0048](0048-request-limits-for-login-and-registration.md) | Request limits for login and registration | Accepted, Amended by [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | back-end, security, api |
 | [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | Email addresses checked against RFC 5322 syntax | Accepted | back-end, api |
 | [0050](0050-client-disconnects-are-not-errors.md) | Client disconnects are not errors | Accepted | back-end, observability |
@@ -96,3 +96,5 @@ Records in force. Superseded records are kept as history in
 | [0054](0054-client-app-authentication.md) | Client app authentication | Accepted | front-end, security, ux |
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
 | [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |
+| [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted | front-end, back-end, observability, security |
+| [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted | back-end, api, security |

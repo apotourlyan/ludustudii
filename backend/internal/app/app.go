@@ -27,14 +27,15 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
+	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
 )
 
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
-// builds the identity service from the environment and serves HTTP until the
-// server fails or the process receives SIGINT or SIGTERM (see server.Run),
-// running the services' periodic jobs meanwhile. The database is closed
-// before Run returns.
+// builds the identity and telemetry services from the environment and serves
+// HTTP until the server fails or the process receives SIGINT or SIGTERM (see
+// server.Run), running the services' periodic jobs meanwhile. The database
+// is closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -117,6 +118,25 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
+	tel, err := telemetry.New(telemetry.Config{
+		Log: log,
+		ClientErrorsUserLimit: ratelimit.Limit{
+			Count: ev.TelemetryClientErrorsUserLimitCount,
+			Per:   ev.TelemetryClientErrorsUserLimitPeriod,
+		},
+		ClientErrorsIPLimit: ratelimit.Limit{
+			Count: ev.TelemetryClientErrorsIPLimitCount,
+			Per:   ev.TelemetryClientErrorsIPLimitPeriod,
+		},
+		ClientErrorsServerLimit: ratelimit.Limit{
+			Count: ev.TelemetryClientErrorsServerLimitCount,
+			Per:   ev.TelemetryClientErrorsServerLimitPeriod,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("create telemetry service: %w", err)
+	}
+
 	runner, err := jobs.NewRunner(log, id.PeriodicJobs())
 	if err != nil {
 		return fmt.Errorf("create jobs runner: %w", err)
@@ -126,6 +146,7 @@ func Run() (err error) {
 	handler := newHandler(log, parts{
 		identity:  id,
 		lcards:    lcards.New(db),
+		telemetry: tel,
 		readiness: readiness,
 		clientApp: clientApp,
 		docs:      docs,

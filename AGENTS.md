@@ -151,12 +151,17 @@ the reference slice.
    level. Operations require a session by default; one that doesn't declares
    `security: []`. An operation that uses a session when one is present but
    doesn't need it declares `security: [{}, {sessionCookie: []}]` (logout), and
-   counts as open.
+   counts as open. Go binding can't tell an absent string from an empty one,
+   so a request schema marks a field `required`, or a string `minLength: 1`,
+   only where the handler rejects its absence or emptiness.
 2. Schema changes: `make db-migration-new NAME=<verb_noun>`. Write both `Up` and
    `Down`. Mirror input limits as `CHECK` constraints.
 3. Shared rules, limits and constants go in `<svc>/domain/`.
-4. One subpackage per endpoint with `handler.go` and `store.go`. The handler
-   binds, sanitizes, validates, then calls the store through a small interface.
+4. One subpackage per endpoint. `handler.go` is always there; other files
+   come as the endpoint needs them: `store.go` when it reads or writes the
+   database, and a file per concern a handler splits out (`clienterrors`' has
+   `limits.go`, `log.go` and `validation.go`, and no store). The handler binds,
+   sanitizes, validates, then calls the store through a small interface.
    Each store query lives in `<slice>/<name>.sql` with a placeholder header
    comment and is embedded with `//go:embed`; no inline SQL strings in stores.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
@@ -250,9 +255,12 @@ Every service package has two files besides its subpackages; `identity` and
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
-  `New` building them. Use `New(db *sql.DB, cfg Config) (*Service, error)`
-  with a `Config` when the service has configuration or construction can
-  fail, and `New(db *sql.DB) *Service` otherwise.
+  `New` building them: `New(db *sql.DB, …)` when the service has a store,
+  with a `Config` after `db` when it has configuration. `New` returns
+  `(*Service, error)` when it takes a `Config` or construction can fail,
+  and `*Service` otherwise: `lcards` has `New(db *sql.DB) *Service`,
+  `identity` `New(db *sql.DB, cfg Config) (*Service, error)` and
+  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 

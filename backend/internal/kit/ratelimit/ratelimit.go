@@ -1,7 +1,9 @@
-// Package ratelimit limits events per key, such as requests per client IP,
-// with one token bucket from golang.org/x/time/rate for each key. Every call
-// takes the current time, so tests drive the buckets with a fake clock. It
-// is the only package that uses golang.org/x/time.
+// Package ratelimit limits events with token buckets from
+// golang.org/x/time/rate. Keyed holds a bucket per key, Global one bucket for
+// every event and reports its episodes of refusals, and Pick chooses a Keyed
+// and key per event; callers decide what a key is, such as a client network
+// or a user. Every call takes the current time, so tests drive the buckets
+// with a fake clock. It is the only package that uses golang.org/x/time.
 package ratelimit
 
 import (
@@ -15,8 +17,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Limit allows Count events per Per for each key: a bucket of Count tokens
-// that refills completely over Per.
+// Limit allows Count events per Per for each bucket: a bucket of Count
+// tokens that refills completely over Per.
 type Limit struct {
 	Count int
 	Per   time.Duration
@@ -25,6 +27,24 @@ type Limit struct {
 // String returns l as "<count>/<period>", such as "10/1m0s".
 func (l Limit) String() string {
 	return strconv.Itoa(l.Count) + "/" + l.Per.String()
+}
+
+// validate reports a count below 1 and a period that isn't positive, joined
+// when both fail.
+func (l Limit) validate() error {
+	var errs []error
+	if l.Count < 1 {
+		errs = append(errs, fmt.Errorf("validate limit: count must be at least 1, got %d", l.Count))
+	}
+	if l.Per <= 0 {
+		errs = append(errs, fmt.Errorf("validate limit: period must be positive, got %v", l.Per))
+	}
+	return errors.Join(errs...)
+}
+
+// perSecond returns the rate l's bucket refills at, in tokens per second.
+func (l Limit) perSecond() rate.Limit {
+	return rate.Limit(float64(l.Count) / l.Per.Seconds())
 }
 
 // Keyed holds one bucket per key. A key's bucket is created full on its first
@@ -42,19 +62,12 @@ type Keyed struct {
 // NewKeyed returns an empty Keyed that applies l to every key. It reports a
 // count below 1 and a period that isn't positive, joined when both fail.
 func NewKeyed(l Limit) (*Keyed, error) {
-	var errs []error
-	if l.Count < 1 {
-		errs = append(errs, fmt.Errorf("validate limit: count must be at least 1, got %d", l.Count))
-	}
-	if l.Per <= 0 {
-		errs = append(errs, fmt.Errorf("validate limit: period must be positive, got %v", l.Per))
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := l.validate(); err != nil {
 		return nil, err
 	}
 	return &Keyed{
 		limit:   l,
-		every:   rate.Limit(float64(l.Count) / l.Per.Seconds()),
+		every:   l.perSecond(),
 		buckets: make(map[string]*rate.Limiter),
 	}, nil
 }
@@ -66,7 +79,7 @@ func (k *Keyed) Allow(key string, now time.Time) (bool, time.Duration) {
 	if b.AllowN(now, 1) {
 		return true, 0
 	}
-	return false, k.wait(b, now)
+	return false, wait(b, k.every, now)
 }
 
 // Check reports whether key's bucket has a token at now, without taking it.
@@ -77,7 +90,7 @@ func (k *Keyed) Check(key string, now time.Time) (bool, time.Duration) {
 	if b.TokensAt(now) >= 1 {
 		return true, 0
 	}
-	return false, k.wait(b, now)
+	return false, wait(b, k.every, now)
 }
 
 // Take takes a token from key's bucket at now, if it has one.
@@ -116,9 +129,10 @@ func (k *Keyed) sweep(now time.Time) {
 	k.lastSweep = now
 }
 
-// wait returns how long until b has a whole token after now. A concurrent
-// call with a later time can leave a whole token, in which case it returns 0.
-func (k *Keyed) wait(b *rate.Limiter, now time.Time) time.Duration {
+// wait returns how long until b, which refills at every, has a whole token
+// after now. A concurrent call with a later time can leave a whole token, in
+// which case it returns 0.
+func wait(b *rate.Limiter, every rate.Limit, now time.Time) time.Duration {
 	missing := 1 - b.TokensAt(now)
-	return max(time.Duration(math.Ceil(missing/float64(k.every)*float64(time.Second))), 0)
+	return max(time.Duration(math.Ceil(missing/float64(every)*float64(time.Second))), 0)
 }

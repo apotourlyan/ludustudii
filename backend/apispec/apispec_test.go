@@ -58,7 +58,7 @@ func TestContractConventions(t *testing.T) {
 				for mediaType, media := range op.RequestBody.Value.Content {
 					where := fmt.Sprintf("%s %s request %s", method, path, mediaType)
 					walkObjects(where, media.Schema, inputs, func(where string, s *openapi3.Schema) {
-						if s.AdditionalProperties.Has == nil || *s.AdditionalProperties.Has || s.AdditionalProperties.Schema != nil {
+						if !closed(s) {
 							t.Errorf("%s must declare additionalProperties: false", where)
 						}
 					})
@@ -68,13 +68,53 @@ func TestContractConventions(t *testing.T) {
 				for mediaType, media := range resp.Value.Content {
 					where := fmt.Sprintf("%s %s %s %s", method, path, status, mediaType)
 					walkObjects(where, media.Schema, outputs, func(where string, s *openapi3.Schema) {
-						if s.AdditionalProperties.Has == nil || *s.AdditionalProperties.Has || s.AdditionalProperties.Schema != nil {
+						if !closed(s) {
 							t.Errorf("%s must declare additionalProperties: false", where)
 						}
 					})
 				}
 			}
 		}
+	}
+}
+
+// closed reports whether the object schema s accepts no property it doesn't
+// declare: additionalProperties: false. A map, an object without properties
+// whose additionalProperties is the schema of its values, has no fields to
+// close; walkObjects checks its values on their own. Its value schema must
+// declare a type, so a free-form object, additionalProperties: {}, isn't
+// taken for a map.
+func closed(s *openapi3.Schema) bool {
+	ap := s.AdditionalProperties
+	if len(s.Properties) == 0 && ap.Schema != nil {
+		v := ap.Schema.Value
+		return v != nil && v.Type != nil && len(*v.Type) > 0
+	}
+	return ap.Has != nil && !*ap.Has && ap.Schema == nil
+}
+
+func TestClosed(t *testing.T) {
+	t.Parallel()
+	no, yes := false, true
+	props := openapi3.Schemas{"id": openapi3.NewStringSchema().NewRef()}
+	for _, tc := range []struct {
+		name string
+		s    *openapi3.Schema
+		want bool
+	}{
+		{"additionalProperties false", &openapi3.Schema{Properties: props, AdditionalProperties: openapi3.AdditionalProperties{Has: &no}}, true},
+		{"additionalProperties true", &openapi3.Schema{Properties: props, AdditionalProperties: openapi3.AdditionalProperties{Has: &yes}}, false},
+		{"additionalProperties unset", &openapi3.Schema{Properties: props}, false},
+		{"map of strings", &openapi3.Schema{AdditionalProperties: openapi3.AdditionalProperties{Schema: openapi3.NewStringSchema().NewRef()}}, true},
+		{"free-form map", &openapi3.Schema{AdditionalProperties: openapi3.AdditionalProperties{Schema: openapi3.NewSchema().NewRef()}}, false},
+		{"properties and a value schema", &openapi3.Schema{Properties: props, AdditionalProperties: openapi3.AdditionalProperties{Schema: openapi3.NewStringSchema().NewRef()}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := closed(tc.s); got != tc.want {
+				t.Errorf("closed: got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -43,3 +43,39 @@ LoginRequest:
       example:
         email: user@example.com
         password: correct horse battery staple
+ClientErrorReports:
+  required: true
+  description: |
+    A batch of 1 to 10 error reports from the client app. Fields are logged
+    as sent, without normalization; only their limits are validated.
+    Omitted or null fields are treated as empty or zero. Unknown JSON
+    properties, at any depth, are rejected with bind_error.
+  content:
+    application/json:
+      schema:
+        $ref: 'schemas/client_error.yml#/ClientErrorReports'
+      example:
+        reports:
+          - kind: server
+            message: Request failed with status 500
+            occurred_at: '2026-12-09T09:30:00.123Z'
+            route: /library/cards/$id
+            app_load_id: 3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f
+            app_version: 1.0.0
+            count: 1
+            failed_request:
+              status: 500
+              code: unexpected_error
+              request_id: QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI
+            trail:
+              - at: '2026-12-09T09:29:58.004Z'
+                kind: navigation
+                route: /library/cards/$id
+                params:
+                  id: 019a0000-0000-7000-8000-000000000001
+              - at: '2026-12-09T09:30:00.120Z'
+                kind: response
+                method: GET
+                path: /api/library/cards/{id}
+                status: 500
+                request_id: QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI
