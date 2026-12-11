@@ -22,10 +22,9 @@ info:
     registration (POST /api/users), login (POST /api/sessions), logout
     (DELETE /api/sessions/current) and client error reports
     (POST /api/client-errors), which use the session when one is present,
-    the probes (/livez and /readyz) and, for now, every learning
-    card operation: the cards stay open until they have an owner. Unknown
-    paths and methods answer 404 and 405 whether or not the request
-    carries a session.
+    and the probes (/livez and /readyz). Every learning card operation
+    requires a session. Unknown paths and methods answer 404 and 405
+    whether or not the request carries a session.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
