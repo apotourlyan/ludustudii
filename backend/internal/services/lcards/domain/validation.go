@@ -14,14 +14,24 @@ const (
 // most TitleMaxLength runes. It returns the first failed check as a
 // *validator.FieldError for the "title" field.
 func ValidateTitle(val string) error {
-	return validator.MaxLengthText("title", val, TitleMaxLength)
+	return validator.First("title", val,
+		validator.Trimmed,
+		validator.Normalized,
+		validator.Required,
+		validator.MaxLengthOf(TitleMaxLength),
+	)
 }
 
 // ValidateDescription checks that a card description is trimmed, in NFC, not
 // empty and at most DescriptionMaxLength runes. It returns the first failed
 // check as a *validator.FieldError for the "description" field.
 func ValidateDescription(val string) error {
-	return validator.MaxLengthText("description", val, DescriptionMaxLength)
+	return validator.First("description", val,
+		validator.Trimmed,
+		validator.Normalized,
+		validator.Required,
+		validator.MaxLengthOf(DescriptionMaxLength),
+	)
 }
 
 // CodeInvalidCursor identifies an invalid opaque pagination token.
