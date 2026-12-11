@@ -9,40 +9,6 @@ import (
 	"time"
 )
 
-func TestEmptyOrUUID7(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		val     string
-		wantErr bool
-	}{
-		{name: "empty"},
-		{name: "canonical UUID7", val: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"},
-		{name: "invalid", val: "bad", wantErr: true},
-		{name: "whitespace", val: " ", wantErr: true},
-		{name: "uppercase", val: "01A1730E-199D-7F9F-B59D-3BCD6F84066C", wantErr: true},
-		{name: "wrong version", val: "01a1730e-199d-4f9f-b59d-3bcd6f84066c", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := EmptyOrUUID7("cursor", tt.val)
-			if !tt.wantErr {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
-				return
-			}
-			fe, ok := errors.AsType[*FieldError](err)
-			if !ok || fe.Field != "cursor" || fe.Code != CodeInvalidUUID7 || !errors.Is(err, ErrInvalidUUID7) {
-				t.Fatalf("expected cursor invalid_uuid7 field error, got %v", err)
-			}
-		})
-	}
-}
-
 func TestUUID7(t *testing.T) {
 	t.Parallel()
 
@@ -367,34 +333,6 @@ func TestIntRange(t *testing.T) {
 	}
 }
 
-func TestNilOrIntRange(t *testing.T) {
-	t.Parallel()
-
-	t.Run("nil passes without checking", func(t *testing.T) {
-		t.Parallel()
-		// No value is in 1..0, so only a check that never ran passes.
-		assertCheck(t, NilOrIntRange("field", nil, 1, 0), "", ErrOutOfRange)
-	})
-
-	tests := []struct {
-		name     string
-		val      int
-		wantCode string
-	}{
-		{name: "at min", val: 1},
-		{name: "at max", val: 100},
-		{name: "below min", val: 0, wantCode: CodeOutOfRange},
-		{name: "above max", val: 101, wantCode: CodeOutOfRange},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			val := tt.val
-			assertCheck(t, NilOrIntRange("field", &val, 1, 100), tt.wantCode, ErrOutOfRange)
-		})
-	}
-}
-
 func TestLowercase(t *testing.T) {
 	t.Parallel()
 
@@ -638,36 +576,6 @@ func TestOneOf(t *testing.T) {
 	})
 }
 
-func TestNilOrOneOf(t *testing.T) {
-	t.Parallel()
-
-	t.Run("nil passes without checking", func(t *testing.T) {
-		t.Parallel()
-		// Nothing is allowed, so only a check that never ran passes.
-		assertCheck(t, NilOrOneOf[string]("field", nil, nil), "", ErrNotAllowed)
-	})
-
-	allowed := []string{"ended", "changed"}
-	tests := []struct {
-		name     string
-		val      string
-		wantCode string
-	}{
-		{name: "first", val: "ended"},
-		{name: "last", val: "changed"},
-		{name: "empty", val: "", wantCode: CodeInvalidFormat},
-		{name: "other case", val: "Ended", wantCode: CodeInvalidFormat},
-		{name: "untrimmed", val: "ended ", wantCode: CodeInvalidFormat},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			val := tt.val
-			assertCheck(t, NilOrOneOf("field", &val, allowed), tt.wantCode, ErrNotAllowed)
-		})
-	}
-}
-
 func TestSatisfies(t *testing.T) {
 	t.Parallel()
 
@@ -708,31 +616,6 @@ func TestRequiredTime(t *testing.T) {
 			assertCheck(t, RequiredTime("field", tt.val), tt.wantCode, ErrRequired)
 		})
 	}
-}
-
-func TestEmptyOrSatisfies(t *testing.T) {
-	t.Parallel()
-
-	errBad := errors.New("is bad")
-	t.Run("empty passes without calling valid", func(t *testing.T) {
-		t.Parallel()
-		called := false
-		valid := func(string) bool { called = true; return false }
-		assertCheck(t, EmptyOrSatisfies("field", "", valid, "bad", errBad), "", errBad)
-		if called {
-			t.Error("valid was called for an empty value")
-		}
-	})
-	t.Run("satisfied", func(t *testing.T) {
-		t.Parallel()
-		valid := func(v string) bool { return v == "good" }
-		assertCheck(t, EmptyOrSatisfies("field", "good", valid, "bad", errBad), "", errBad)
-	})
-	t.Run("not satisfied", func(t *testing.T) {
-		t.Parallel()
-		valid := func(v string) bool { return v == "good" }
-		assertCheck(t, EmptyOrSatisfies("field", "other", valid, "bad", errBad), "bad", errBad)
-	})
 }
 
 func TestFirst(t *testing.T) {

@@ -842,17 +842,38 @@ func TestHandler_ErrorLimit(t *testing.T) {
 	}
 
 	// Only the first report is checked: the limit is reached within it.
+	// Exactly 50 checks fail, and none runs after the 50th, not even the
+	// kind of the entry whose at reached the limit.
 	var req request
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("decode body: %v", err)
 	}
 	var checked []string
+	var failed int
+	var last error
 	_ = validateReports(req.Reports, func(field string, rep report) validator.Rule {
 		checked = append(checked, field)
-		return validateReport(field, rep)
+		rule := validateReport(field, rep)
+		return func(yield func(error) bool) {
+			for err := range rule {
+				last = err
+				if err != nil {
+					failed++
+				}
+				if !yield(err) {
+					return
+				}
+			}
+		}
 	})
 	if len(checked) != 1 || checked[0] != "reports[0]" {
 		t.Errorf("checked %q, want [reports[0]]", checked)
+	}
+	if failed != validator.DefaultMaxErrors {
+		t.Errorf("failed checks: got %d, want %d", failed, validator.DefaultMaxErrors)
+	}
+	if last == nil {
+		t.Error("a check ran after the one that reached the limit")
 	}
 }
 

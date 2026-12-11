@@ -47,7 +47,7 @@ const CodeInvalidCursor = "invalid_cursor"
 // form. UUIDv7 is the current implementation; clients receive a cursor-specific
 // error code for field so the public contract does not depend on that format.
 func ValidateCursor(field, val string) error {
-	if err := validator.EmptyOrUUID7(field, val); err != nil {
+	if err := validator.OrEmpty(validator.UUID7)(field, val); err != nil {
 		return validator.NewFieldError(field, CodeInvalidCursor, err)
 	}
 	return nil

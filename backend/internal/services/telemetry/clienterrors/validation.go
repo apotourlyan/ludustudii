@@ -9,10 +9,10 @@ import (
 // domain.MaxReports reports, and then each report, named by its index such
 // as reports[2], with the rule check returns for it. It returns at most
 // validator.DefaultMaxErrors field errors, joined. validate passes
-// validateReport as check; a test passes one that counts the reports
-// checked.
+// validateReport as check; a test passes one that counts the reports and
+// the checks run.
 func validateReports(reports []report, check func(field string, rep report) validator.Rule) error {
-	return validator.Validate(validator.DefaultMaxErrors, validator.Items("reports", reports, validator.Bounds{
+	return validator.Validate(validator.DefaultMaxErrors, validator.Slice("reports", reports, validator.Bounds{
 		Min: domain.MinReports,
 		Max: domain.MaxReports,
 	}, check))
@@ -24,18 +24,16 @@ func validateReports(reports []report, check func(field string, rep report) vali
 func validateReport(field string, rep report) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
-		validator.Checks(
-			domain.ValidateReportKind(f("kind"), rep.Kind),
-			domain.ValidateMessage(f("message"), rep.Message),
-			domain.ValidateStack(f("stack"), rep.Stack),
-			validator.RequiredTime(f("occurred_at"), rep.OccurredAt),
-			domain.ValidateRoute(f("route"), rep.Route),
-			validator.UUID(f("app_load_id"), rep.AppLoadID),
-			domain.ValidateAppVersion(f("app_version"), rep.AppVersion),
-			domain.ValidateCount(f("count"), rep.Count),
-		),
-		validator.NilOrPointer(f("failed_request"), rep.FailedRequest, validateFailedRequest),
-		validator.Items(f("trail"), rep.Trail, validator.Bounds{Max: domain.MaxTrailEntries}, validateTrailEntry),
+		validator.Field(f("kind"), rep.Kind, domain.ValidateReportKind),
+		validator.Field(f("message"), rep.Message, domain.ValidateMessage),
+		validator.Field(f("stack"), rep.Stack, domain.ValidateStack),
+		validator.Field(f("occurred_at"), rep.OccurredAt, validator.RequiredTime),
+		validator.Field(f("route"), rep.Route, domain.ValidateRoute),
+		validator.Field(f("app_load_id"), rep.AppLoadID, validator.UUID),
+		validator.Field(f("app_version"), rep.AppVersion, domain.ValidateAppVersion),
+		validator.Field(f("count"), rep.Count, domain.ValidateCount),
+		validator.PointerOrNil(f("failed_request"), rep.FailedRequest, validateFailedRequest),
+		validator.Slice(f("trail"), rep.Trail, validator.Bounds{Max: domain.MaxTrailEntries}, validateTrailEntry),
 	)
 }
 
@@ -43,10 +41,10 @@ func validateReport(field string, rep report) validator.Rule {
 // field: its status, its code, and its request_id when it has one.
 func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 	f := func(name string) string { return field + "." + name }
-	return validator.Checks(
-		domain.ValidateStatus(f("status"), fr.Status),
-		domain.ValidateCode(f("code"), fr.Code),
-		orEmpty(f("request_id"), fr.RequestID, domain.ValidateRequestID),
+	return validator.All(
+		validator.Field(f("status"), fr.Status, domain.ValidateStatus),
+		validator.Field(f("code"), fr.Code, domain.ValidateCode),
+		validator.Field(f("request_id"), fr.RequestID, validator.OrEmpty(domain.ValidateRequestID)),
 	)
 }
 
@@ -57,44 +55,22 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
-		validator.Checks(
-			validator.RequiredTime(f("at"), entry.At),
-			domain.ValidateTrailKind(f("kind"), entry.Kind),
-			domain.ValidateRoute(f("route"), entry.Route),
-		),
-		validator.Properties(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
+		validator.Field(f("at"), entry.At, validator.RequiredTime),
+		validator.Field(f("kind"), entry.Kind, domain.ValidateTrailKind),
+		validator.Field(f("route"), entry.Route, domain.ValidateRoute),
+		validator.Map(f("params"), entry.Params, validator.Bounds{Max: domain.MaxParams},
 			domain.ValidateParamKey, validateParam),
-		validator.Checks(
-			domain.ValidateMethod(f("method"), entry.Method),
-			domain.ValidatePath(f("path"), entry.Path),
-			orNil(f("status"), entry.Status, domain.ValidateStatus),
-			orEmpty(f("request_id"), entry.RequestID, domain.ValidateRequestID),
-			domain.ValidateNotice(f("message"), entry.Message),
-			orNil(f("change"), entry.Change, domain.ValidateSessionChange),
-		),
+		validator.Field(f("method"), entry.Method, domain.ValidateMethod),
+		validator.Field(f("path"), entry.Path, domain.ValidatePath),
+		validator.Field(f("status"), entry.Status, validator.OrNil(domain.ValidateStatus)),
+		validator.Field(f("request_id"), entry.RequestID, validator.OrEmpty(domain.ValidateRequestID)),
+		validator.Field(f("message"), entry.Message, domain.ValidateNotice),
+		validator.Field(f("change"), entry.Change, validator.OrNil(domain.ValidateSessionChange)),
 	)
 }
 
 // validateParam returns the rule for the param value named field, such as
 // params.id. Its key is checked by domain.ValidateParamKey.
 func validateParam(field, val string) validator.Rule {
-	return validator.Checks(domain.ValidateParamValue(field, val))
-}
-
-// orNil checks the value val points to with check, and accepts a nil val,
-// an absent optional value, without calling check.
-func orNil[T any](field string, val *T, check func(field string, val T) error) error {
-	if val == nil {
-		return nil
-	}
-	return check(field, *val)
-}
-
-// orEmpty checks val with check, and accepts an empty val, an absent
-// optional string, without calling check.
-func orEmpty(field, val string, check func(field, val string) error) error {
-	if val == "" {
-		return nil
-	}
-	return check(field, val)
+	return validator.Field(field, val, domain.ValidateParamValue)
 }

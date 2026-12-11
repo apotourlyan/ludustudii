@@ -95,7 +95,7 @@ func FuzzValidateCursor(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in string) {
 		out := strings.ToLower(in)
 		err := domain.ValidateCursor("cursor", out)
-		if validator.EmptyOrUUID7("cursor", out) == nil {
+		if validator.OrEmpty(validator.UUID7)("cursor", out) == nil {
 			if err != nil {
 				t.Fatalf("canonical internal token rejected: %v", err)
 			}

@@ -23,24 +23,18 @@ func assertFields(t *testing.T, got, want []string) {
 	}
 }
 
-// recorder records what its checks are called with, in order.
-type recorder struct{ calls []string }
-
 // fail returns a check function that records each call and returns a rule
-// adding n field errors, named field#1, field#2 and so on.
+// of n checks that fail, on field#1, field#2 and so on.
 func fail[T any](r *recorder, n int) func(field string, _ T) Rule {
 	return func(field string, _ T) Rule {
 		r.calls = append(r.calls, field)
-		errs := make([]error, n)
+		rules := make([]Rule, n)
 		for i := range n {
-			errs[i] = fe(field + "#" + string(rune('1'+i)))
+			rules[i] = Field(field+"#"+string(rune('1'+i)), 0, func(f string, _ int) error { return fe(f) })
 		}
-		return Checks(errs...)
+		return All(rules...)
 	}
 }
-
-// filled is a rule that reaches a limit of 1.
-var filled = Checks(fe("first"))
 
 // list returns n items.
 func list(n int) []int { return make([]int, n) }
@@ -79,15 +73,15 @@ func checked(n int, code string) int {
 }
 
 // The count is checked against each bound, and when it is out of range it
-// is the only error: no item is checked.
-func TestItems_Count(t *testing.T) {
+// is the only error: check isn't called for any item.
+func TestSlice_Count(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range countCases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var r recorder
-			err := Validate(DefaultMaxErrors, Items("field", list(tt.n), Bounds{Min: 2, Max: 3}, fail[int](&r, 0)))
+			err := Validate(DefaultMaxErrors, Slice("field", list(tt.n), Bounds{Min: 2, Max: 3}, fail[int](&r, 0)))
 			assertCheck(t, err, tt.code, tt.sentinel)
 			if want := checked(tt.n, tt.code); len(r.calls) != want {
 				t.Errorf("checked %d items, want %d", len(r.calls), want)
@@ -96,38 +90,46 @@ func TestItems_Count(t *testing.T) {
 	}
 }
 
-// Zero bounds accept any count and check every item in index order, naming
-// each by its index.
-func TestItems_NoBounds(t *testing.T) {
+// Zero bounds accept any count, a nil slice too, and check every item in
+// index order, naming each by its index.
+func TestSlice_NoBounds(t *testing.T) {
 	t.Parallel()
 
 	var r recorder
-	if err := Validate(DefaultMaxErrors, Items("items", list(0), Bounds{}, fail[int](&r, 1))); err != nil {
-		t.Errorf("no items: got %v, want nil", err)
+	if err := Validate(DefaultMaxErrors, Slice[int]("items", nil, Bounds{}, fail[int](&r, 1))); err != nil {
+		t.Errorf("nil: got %v, want nil", err)
 	}
-	err := Validate(DefaultMaxErrors, Items("items", list(3), Bounds{}, fail[int](&r, 1)))
+	err := Validate(DefaultMaxErrors, Slice("items", list(3), Bounds{}, fail[int](&r, 1)))
 	assertFields(t, r.calls, []string{"items[0]", "items[1]", "items[2]"})
 	assertFields(t, fields(err), []string{"items[0]#1: required", "items[1]#1: required", "items[2]#1: required"})
 }
 
-// No item is checked once the limit is reached, nested ones included: an
-// item's own errors reach it, and its nested list stops there. Nor is a
-// later list's.
-func TestItems_StopsWhenFull(t *testing.T) {
+// check is called for an item only when the rule reaches it, and for none
+// once the consumer stops: not for the next item, nor for a nested list's
+// next item, nor for a later list.
+func TestSlice_StopsWhenConsumerStops(t *testing.T) {
 	t.Parallel()
 
-	var r, more recorder
+	var r recorder
+	rule := Slice("items", list(3), Bounds{}, fail[int](&r, 1))
+	if len(r.calls) != 0 {
+		t.Fatalf("called for %q before a pull, want nothing", r.calls)
+	}
+	assertFields(t, fields(firstError(rule)), []string{"items[0]#1: required"})
+	assertFields(t, r.calls, []string{"items[0]"})
+
+	var nested, more recorder
 	err := Validate(3,
-		Items("items", list(3), Bounds{}, func(field string, _ int) Rule {
-			r.calls = append(r.calls, field)
+		Slice("items", list(3), Bounds{}, func(field string, _ int) Rule {
+			nested.calls = append(nested.calls, field)
 			return All(
-				Checks(fe(field+".a")),
-				Items(field+".sub", list(3), Bounds{}, fail[int](&r, 1)),
+				Field(field+".a", 0, returning(fe(field+".a"))),
+				Slice(field+".sub", list(3), Bounds{}, fail[int](&nested, 1)),
 			)
 		}),
-		Items("more", list(2), Bounds{}, fail[int](&more, 1)),
+		Slice("more", list(2), Bounds{}, fail[int](&more, 1)),
 	)
-	assertFields(t, r.calls, []string{"items[0]", "items[0].sub[0]", "items[0].sub[1]"})
+	assertFields(t, nested.calls, []string{"items[0]", "items[0].sub[0]", "items[0].sub[1]"})
 	assertFields(t, fields(err), []string{
 		"items[0].a: required", "items[0].sub[0]#1: required", "items[0].sub[1]#1: required",
 	})
@@ -136,41 +138,28 @@ func TestItems_StopsWhenFull(t *testing.T) {
 	}
 }
 
-// Once the limit is reached, an item's check function is never called.
-func TestItems_NotCalledWhenFull(t *testing.T) {
-	t.Parallel()
-
-	var r recorder
-	_ = Validate(1, filled, Items("items", list(3), Bounds{}, fail[int](&r, 1)))
-	_ = Validate(1, Items("items", list(3), Bounds{}, fail[int](&r, 1)))
-	if len(r.calls) != 1 {
-		t.Errorf("called %d times (%q), want once", len(r.calls), r.calls)
-	}
-}
-
 // A nil check checks the count only.
-func TestItems_NilCheck(t *testing.T) {
+func TestSlice_NilCheck(t *testing.T) {
 	t.Parallel()
 
-	if err := Validate(DefaultMaxErrors, Items[int]("field", list(2), Bounds{Max: 2}, nil)); err != nil {
+	if err := Validate(DefaultMaxErrors, Slice[int]("field", list(2), Bounds{Max: 2}, nil)); err != nil {
 		t.Errorf("in range: got %v, want nil", err)
 	}
-	err := Validate(DefaultMaxErrors, Items[int]("field", list(3), Bounds{Max: 2}, nil))
+	err := Validate(DefaultMaxErrors, Slice[int]("field", list(3), Bounds{Max: 2}, nil))
 	assertCheck(t, err, CodeMaxLength, ErrMaxLength)
 }
 
 // The count is checked against each bound, and when it is out of range it
 // is the only error: no key or value is checked.
-func TestProperties_Count(t *testing.T) {
+func TestMap_Count(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range countCases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var keys, values recorder
-			key := func(_, k string) error { keys.calls = append(keys.calls, k); return nil }
 			err := Validate(DefaultMaxErrors,
-				Properties("field", props(tt.n), Bounds{Min: 2, Max: 3}, key, fail[int](&values, 0)))
+				Map("field", props(tt.n), Bounds{Min: 2, Max: 3}, passing[string](&keys), fail[int](&values, 0)))
 			assertCheck(t, err, tt.code, tt.sentinel)
 			want := checked(tt.n, tt.code)
 			if len(keys.calls) != want || len(values.calls) != want {
@@ -181,15 +170,15 @@ func TestProperties_Count(t *testing.T) {
 }
 
 // Keys come in sorted order, whatever the map's iteration order, each key
-// checked before its value.
-func TestProperties_Order(t *testing.T) {
+// checked before its value. A nil map is an empty one.
+func TestMap_Order(t *testing.T) {
 	t.Parallel()
 
 	m := map[string]int{"id": 1, "b": 2, "a": 3, "Z": 4}
 	for range 20 {
 		var r recorder
 		key := func(_, k string) error { r.calls = append(r.calls, "key "+k); return nil }
-		err := Validate(DefaultMaxErrors, Properties("params", m, Bounds{}, key, fail[int](&r, 1)))
+		err := Validate(DefaultMaxErrors, Map("params", m, Bounds{}, key, fail[int](&r, 1)))
 		assertFields(t, r.calls, []string{
 			"key Z", "params.Z", "key a", "params.a", "key b", "params.b", "key id", "params.id",
 		})
@@ -197,11 +186,14 @@ func TestProperties_Order(t *testing.T) {
 			"params.Z#1: required", "params.a#1: required", "params.b#1: required", "params.id#1: required",
 		})
 	}
+	if err := Validate(DefaultMaxErrors, Map[int]("params", nil, Bounds{}, nil, nil)); err != nil {
+		t.Errorf("nil: got %v, want nil", err)
+	}
 }
 
 // A key that fails is reported on the field itself, only the first one, and
 // no failing key's value is checked; the other keys' values are.
-func TestProperties_InvalidKey(t *testing.T) {
+func TestMap_InvalidKey(t *testing.T) {
 	t.Parallel()
 
 	var values recorder
@@ -212,80 +204,95 @@ func TestProperties_InvalidKey(t *testing.T) {
 		return nil
 	}
 	err := Validate(DefaultMaxErrors,
-		Properties("params", map[string]int{"a": 1, "b.c": 2, "d": 3, "e.f": 4, "g": 5}, Bounds{}, key, fail[int](&values, 1)))
+		Map("params", map[string]int{"a": 1, "b.c": 2, "d": 3, "e.f": 4, "g": 5}, Bounds{}, key, fail[int](&values, 1)))
 	assertFields(t, fields(err), []string{
 		"params.a#1: required", "params: invalid_format", "params.d#1: required", "params.g#1: required",
 	})
 	assertFields(t, values.calls, []string{"params.a", "params.d", "params.g"})
 }
 
-// No key or value is checked once the limit is reached.
-func TestProperties_StopsWhenFull(t *testing.T) {
+// Neither function is called for a key before the rule reaches it, nor
+// once the consumer stops, whether it stops at a value or at a key.
+func TestMap_StopsWhenConsumerStops(t *testing.T) {
 	t.Parallel()
 
 	var r recorder
 	key := func(_, k string) error { r.calls = append(r.calls, "key "+k); return nil }
-	err := Validate(3, Properties("params", props(4), Bounds{}, key, fail[int](&r, 2)))
+	rule := Map("params", props(3), Bounds{}, key, fail[int](&r, 2))
+	if len(r.calls) != 0 {
+		t.Fatalf("called for %q before a pull, want nothing", r.calls)
+	}
+	assertFields(t, fields(firstError(rule)), []string{"params.k0#1: required"})
+	assertFields(t, r.calls, []string{"key k0", "params.k0"})
+
+	r.calls = nil
+	err := Validate(3, Map("params", props(4), Bounds{}, key, fail[int](&r, 2)))
 	assertFields(t, r.calls, []string{"key k0", "params.k0", "key k1", "params.k1"})
 	assertFields(t, fields(err), []string{
 		"params.k0#1: required", "params.k0#2: required", "params.k1#1: required",
 	})
-}
 
-// Once the limit is reached, neither the key check nor a value's check
-// function is ever called.
-func TestProperties_NotCalledWhenFull(t *testing.T) {
-	t.Parallel()
-
-	var r recorder
-	key := func(_, k string) error { r.calls = append(r.calls, "key "+k); return nil }
-	_ = Validate(1, filled, Properties("params", props(3), Bounds{}, key, fail[int](&r, 1)))
-	_ = Validate(1, Properties("params", props(3), Bounds{}, key, fail[int](&r, 1)))
-	assertFields(t, r.calls, []string{"key k0", "params.k0"})
+	var values recorder
+	rejectAll := func(field, k string) error {
+		values.calls = append(values.calls, "key "+k)
+		return NewFieldError(field, CodeInvalidFormat, ErrNotAllowed)
+	}
+	assertFields(t, fields(firstError(Map("params", props(3), Bounds{}, rejectAll, fail[int](&values, 1)))),
+		[]string{"params: invalid_format"})
+	assertFields(t, values.calls, []string{"key k0"})
 }
 
 // Either function may be nil: a nil key accepts every key, a nil check
 // every value, and with both nil only the count is checked.
-func TestProperties_NilFunctions(t *testing.T) {
+func TestMap_NilFunctions(t *testing.T) {
 	t.Parallel()
 
 	var values recorder
-	err := Validate(DefaultMaxErrors, Properties("params", props(2), Bounds{}, nil, fail[int](&values, 1)))
+	err := Validate(DefaultMaxErrors, Map("params", props(2), Bounds{}, nil, fail[int](&values, 1)))
 	assertFields(t, fields(err), []string{"params.k0#1: required", "params.k1#1: required"})
 
 	rejectAll := func(field, _ string) error { return NewFieldError(field, CodeInvalidFormat, ErrNotAllowed) }
-	err = Validate(DefaultMaxErrors, Properties[int]("params", props(2), Bounds{}, rejectAll, nil))
+	err = Validate(DefaultMaxErrors, Map[int]("params", props(2), Bounds{}, rejectAll, nil))
 	assertFields(t, fields(err), []string{"params: invalid_format"})
 
-	if err := Validate(DefaultMaxErrors, Properties[int]("field", props(2), Bounds{Max: 2}, nil, nil)); err != nil {
+	if err := Validate(DefaultMaxErrors, Map[int]("field", props(2), Bounds{Max: 2}, nil, nil)); err != nil {
 		t.Errorf("both nil, in range: got %v, want nil", err)
 	}
-	err = Validate(DefaultMaxErrors, Properties[int]("field", props(3), Bounds{Max: 2}, nil, nil))
+	err = Validate(DefaultMaxErrors, Map[int]("field", props(3), Bounds{Max: 2}, nil, nil))
 	assertCheck(t, err, CodeMaxLength, ErrMaxLength)
 }
 
-func TestNilOrPointer(t *testing.T) {
+func TestPointerOrNil(t *testing.T) {
 	t.Parallel()
 
 	t.Run("nil checks nothing", func(t *testing.T) {
 		t.Parallel()
 		var r recorder
-		if err := Validate(1, NilOrPointer[int]("field", nil, fail[int](&r, 1))); err != nil {
+		if err := Validate(1, PointerOrNil[int]("field", nil, fail[int](&r, 1))); err != nil {
 			t.Errorf("got %v, want nil", err)
 		}
 		if len(r.calls) != 0 {
 			t.Errorf("checked %q, want nothing", r.calls)
 		}
 	})
-	t.Run("full never calls check", func(t *testing.T) {
+	t.Run("stops when the consumer stops", func(t *testing.T) {
 		t.Parallel()
 		var r recorder
 		v := 1
-		err := Validate(1, filled, NilOrPointer("field", &v, fail[int](&r, 1)))
+		rule := PointerOrNil("field", &v, func(field string, _ int) Rule {
+			return All(Field(field+".a", 0, failing[int](&r)), Field(field+".b", 0, failing[int](&r)))
+		})
+		assertFields(t, fields(firstError(rule)), []string{"field.a: required"})
+		assertFields(t, r.calls, []string{"field.a"})
+	})
+	t.Run("not called once full", func(t *testing.T) {
+		t.Parallel()
+		var r recorder
+		v := 1
+		err := Validate(1, Field("first", 0, returning(fe("first"))), PointerOrNil("field", &v, fail[int](&r, 1)))
 		assertFields(t, fields(err), []string{"first: required"})
-		_ = Validate(1, NilOrPointer("field", &v, fail[int](&r, 1)))
-		if len(r.calls) != 1 {
-			t.Errorf("called %d times (%q), want once", len(r.calls), r.calls)
+		if len(r.calls) != 0 {
+			t.Errorf("called for %q once full, want never", r.calls)
 		}
 	})
 	t.Run("passes field and value through", func(t *testing.T) {
@@ -293,9 +300,9 @@ func TestNilOrPointer(t *testing.T) {
 		v := 42
 		var gotField string
 		var gotVal int
-		err := Validate(DefaultMaxErrors, NilOrPointer("field", &v, func(field string, val int) Rule {
+		err := Validate(DefaultMaxErrors, PointerOrNil("field", &v, func(field string, val int) Rule {
 			gotField, gotVal = field, val
-			return Checks(fe(field))
+			return Field(field, val, returning(fe(field)))
 		}))
 		if gotField != "field" || gotVal != 42 {
 			t.Errorf("check got %q, %d; want field, 42", gotField, gotVal)

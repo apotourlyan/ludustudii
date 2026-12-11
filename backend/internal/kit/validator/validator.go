@@ -1,13 +1,16 @@
-// Package validator provides field-level checks for request input. A plain
-// check returns nil or a *FieldError that names the field, carries a Code
-// for the client and wraps one of the Err sentinels.
+// Package validator provides field-level checks for request input and the
+// combinators that build a request's validation from them. A plain check
+// returns nil or a *FieldError that names the field, carries a Code for the
+// client and wraps one of the Err sentinels.
 //
 // A request's validation is a list of rules that Validate runs, keeping at
-// most a limit of field errors (ADR 0058). Checks turns plain checks'
-// results into a rule, All runs rules in order, and Items, Properties and
-// NilOrPointer check lists, maps and optional objects with the rules their
-// check functions return. Once the limit is reached, no further rule runs
-// and no check function is called.
+// most a limit of field errors (ADR 0058). A Rule is a sequence of checks
+// that run only when Validate pulls them, so none runs past the limit
+// (ADR 0059). Field binds a check to a value, Slice, Map and PointerOrNil
+// check lists, maps and optional objects with the rules their check
+// functions return, and All runs rules in order. OrNil and OrEmpty make a
+// check accept an absent value. A service's rule for each kind of value
+// lives in its domain, built from these checks.
 package validator
 
 import (
@@ -36,14 +39,6 @@ const (
 	CodeInvalidFormat     = "invalid_format"
 	CodeInvalidCharacters = "invalid_characters"
 )
-
-// EmptyOrUUID7 accepts an empty string or a UUID7 in canonical form.
-func EmptyOrUUID7(field, val string) error {
-	if val == "" {
-		return nil
-	}
-	return UUID7(field, val)
-}
 
 // UUID7 checks that val is a UUID version 7 (RFC 9562 variant) in canonical
 // form, as UUID checks it.
@@ -80,16 +75,6 @@ func OneOf[T comparable](field string, val T, allowed []T) error {
 			fmt.Errorf("%q: %w", field, ErrNotAllowed))
 	}
 	return nil
-}
-
-// NilOrOneOf accepts a nil val, an absent optional value, and checks the
-// value any other val points to as OneOf does, so an empty string, which
-// binding can't tell from an absent one, is told apart.
-func NilOrOneOf[T comparable](field string, val *T, allowed []T) error {
-	if val == nil {
-		return nil
-	}
-	return OneOf(field, *val, allowed)
 }
 
 // Satisfies checks val with valid, a rule of the caller's, and reports code
@@ -139,15 +124,6 @@ func Required(field, val string) error {
 	return nil
 }
 
-// EmptyOrSatisfies accepts an empty val without calling valid, and checks
-// any other val as Satisfies does.
-func EmptyOrSatisfies(field, val string, valid func(string) bool, code string, err error) error {
-	if val == "" {
-		return nil
-	}
-	return Satisfies(field, val, valid, code, err)
-}
-
 // RequiredTime checks that t is not the zero time, which is how an absent
 // or null timestamp binds.
 func RequiredTime(field string, t time.Time) error {
@@ -184,7 +160,8 @@ func MaxLength(field, val string, max int) error {
 	return nil
 }
 
-// MaxLengthOf returns MaxLength with max fixed, a check First can run.
+// MaxLengthOf returns MaxLength with max fixed, a check First and Field
+// can run.
 func MaxLengthOf(max int) func(field, val string) error {
 	return func(field, val string) error {
 		return MaxLength(field, val, max)
@@ -201,7 +178,8 @@ func MinLength(field, val string, min int) error {
 	return nil
 }
 
-// MinLengthOf returns MinLength with min fixed, a check First can run.
+// MinLengthOf returns MinLength with min fixed, a check First and Field
+// can run.
 func MinLengthOf(min int) func(field, val string) error {
 	return func(field, val string) error {
 		return MinLength(field, val, min)
@@ -215,15 +193,6 @@ func IntRange(field string, val, min, max int) error {
 			fmt.Errorf("%q %d not in %d..%d: %w", field, val, min, max, ErrOutOfRange))
 	}
 	return nil
-}
-
-// NilOrIntRange accepts a nil val, an absent optional value, and checks the
-// value any other val points to as IntRange does.
-func NilOrIntRange(field string, val *int, min, max int) error {
-	if val == nil {
-		return nil
-	}
-	return IntRange(field, *val, min, max)
 }
 
 // Email checks that val is an email address in the syntax of RFC 5322, as

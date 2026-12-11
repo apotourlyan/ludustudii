@@ -98,9 +98,9 @@ func parse(r *http.Request) (request, error) {
 }
 
 func validate(req request) error {
-	return validator.Validate(validator.DefaultMaxErrors, validator.Checks(
-		domain.ValidateListLimit("limit", req.Limit),
-		domain.ValidateCursor("cursor", req.Cursor),
+	return validator.Validate(validator.DefaultMaxErrors, validator.All(
+		validator.Field("limit", req.Limit, domain.ValidateListLimit),
+		validator.Field("cursor", req.Cursor, domain.ValidateCursor),
 	))
 }
 
