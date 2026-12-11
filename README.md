@@ -2002,8 +2002,8 @@ so a service's API test never imports another service; the identity API tests
 build their service from a changed `identitytest.Config()`, such as one with a
 low limit, and mount it with `apitest.NewWith`, which builds the services a
 test doesn't pass; the telemetry API tests do the same with
-`apitest.TelemetryConfig()`, generous limits by default. They are their own
-packages because the services' store tests import `testkit`. A test in
+`apitest.TelemetryConfig(log)`, generous limits by default. They are their
+own packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
 (`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a cross-site
