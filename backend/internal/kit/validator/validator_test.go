@@ -752,9 +752,45 @@ func TestFirst(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := First(tt.errs...); got != tt.want { //nolint:errorlint // First returns one of its arguments as is.
+			checks := make([]func(field string, val int) error, len(tt.errs))
+			for i, err := range tt.errs {
+				checks[i] = func(string, int) error { return err }
+			}
+			if got := First("field", 1, checks...); got != tt.want { //nolint:errorlint // First returns a check's error as is.
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
 	}
+}
+
+func TestFirst_StopsAtFailure(t *testing.T) {
+	t.Parallel()
+
+	errA := errors.New("a")
+	var ran []string
+	check := func(name string, err error) func(field string, val int) error {
+		return func(field string, val int) error {
+			if field != "field" || val != 7 {
+				t.Errorf("%s got %s=%d, want field=7", name, field, val)
+			}
+			ran = append(ran, name)
+			return err
+		}
+	}
+
+	err := First("field", 7, check("pass", nil), check("fail", errA), check("after", nil))
+	if err != errA { //nolint:errorlint // First returns a check's error as is.
+		t.Errorf("got %v, want %v", err, errA)
+	}
+	if got, want := strings.Join(ran, ","), "pass,fail"; got != want {
+		t.Errorf("checks run: got %s, want %s", got, want)
+	}
+}
+
+func TestMaxLengthOf(t *testing.T) {
+	t.Parallel()
+
+	check := MaxLengthOf(5)
+	assertCheck(t, check("field", "abcde"), "", nil)
+	assertCheck(t, check("field", "abcdef"), CodeMaxLength, ErrMaxLength)
 }

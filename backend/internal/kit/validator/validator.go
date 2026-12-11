@@ -158,13 +158,16 @@ func RequiredTime(field string, t time.Time) error {
 	return nil
 }
 
-// First returns the first of errs that isn't nil, and nil when there is
-// none. Its arguments, the checks, are all evaluated before it runs, so it
-// suits pure, cheap checks on one field where only the first failure
-// should be reported, such as a required value that is also too long.
-func First(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
+// First runs checks on val, the value of field, in order, and returns the
+// first failure, or nil when every check passes. It suits a field that
+// reports only its first failure, such as a value that must be present and
+// short. A check runs only when every check before it passed, so a costly
+// one, such as Email, can follow the cheap ones that rule out input it
+// shouldn't see. A check that takes a parameter passes as its factory, such
+// as MaxLengthOf.
+func First[T any](field string, val T, checks ...func(field string, val T) error) error {
+	for _, check := range checks {
+		if err := check(field, val); err != nil {
 			return err
 		}
 	}
@@ -179,6 +182,13 @@ func MaxLength(field, val string, max int) error {
 			fmt.Errorf("%q %d/%d: %w", field, curr, max, ErrMaxLength))
 	}
 	return nil
+}
+
+// MaxLengthOf returns MaxLength with max fixed, a check First can run.
+func MaxLengthOf(max int) func(field, val string) error {
+	return func(field, val string) error {
+		return MaxLength(field, val, max)
+	}
 }
 
 // MinLength checks that val has at least min characters, counted in runes.
