@@ -1,6 +1,6 @@
 import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { Link, useElementScrollRestoration, useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback } from "react";
+import { useMemo } from "react";
 
 import { lcardQueries } from "@/api/lcards";
 import { CollectionViewSwitch } from "@/shared/components/collection-view-switch";
@@ -39,12 +39,18 @@ export function LearningCardsPage() {
   // loadMore, which the view calls again if it is still at the end. A next
   // page that failed changes nothing, so the view tries again only when
   // scrolled, rather than in a loop; the failure stays silent, like a
-  // refetch's (ADR 0041).
-  const loadMore = useCallback(() => {
-    if (!isRefetching) {
-      void fetchNextPage({ cancelRefetch: false });
+  // refetch's (ADR 0041). Absent once the last page is loaded, which tells
+  // the view it holds all the cards.
+  const loadMore = useMemo(() => {
+    if (!hasNextPage) {
+      return undefined;
     }
-  }, [isRefetching, fetchNextPage]);
+    return () => {
+      if (!isRefetching) {
+        void fetchNextPage({ cancelRefetch: false });
+      }
+    };
+  }, [hasNextPage, isRefetching, fetchNextPage]);
 
   // The view is display state: switching it replaces the history entry, so
   // Back leaves the page instead of stepping through the switches.
@@ -72,7 +78,7 @@ export function LearningCardsPage() {
         view={view}
         now={now}
         initialScrollOffset={initialScrollOffset}
-        loadMore={hasNextPage ? loadMore : undefined}
+        loadMore={loadMore}
       />
     </div>
   );
