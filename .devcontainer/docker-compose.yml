@@ -1,7 +1,7 @@
 services:
   app:
     container_name: ludustudii
-    image: golang:1.27.4
+    image: golang:1.27.5
     # Docker's init (tini) runs as PID 1 in front of the command and reaps
     # orphaned processes, which sleep infinity never does. The browser tests
     # leave orphans on every run, and unreaped they pile up as zombies, each
