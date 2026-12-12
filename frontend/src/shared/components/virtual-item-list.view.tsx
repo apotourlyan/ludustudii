@@ -1,13 +1,7 @@
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import {
-  itemSlots,
-  reachesLastRow,
-  rowCount,
-  withRow,
-  type ItemSlot,
-} from "@/shared/lib/item-rows";
+import { itemSlots, reachesLastRow, rowCount, withRow } from "@/shared/lib/item-rows";
 import { useDocumentTop } from "@/shared/lib/use-document-top";
 
 import type { VirtualItemListState } from "./virtual-item-list.state";
@@ -93,30 +87,16 @@ export function VirtualItemListView<Item extends { id: string }>({
       onBlur={onBlur}
     >
       {slots.map(({ item, position, style }) => (
-        <VirtualItemListItem key={item.id} position={position} setSize={setSize} style={style}>
+        <li
+          key={item.id}
+          aria-setsize={setSize}
+          aria-posinset={position}
+          className="absolute top-0"
+          style={style}
+        >
           {renderItem(item)}
-        </VirtualItemListItem>
+        </li>
       ))}
     </ul>
-  );
-}
-
-// One item of a VirtualItemList, placed by `style` in its row, saying its
-// place among all the items, `position` of `setSize`.
-function VirtualItemListItem({
-  position,
-  setSize,
-  style,
-  children,
-}: {
-  position: number;
-  setSize: number;
-  style: ItemSlot<unknown>["style"];
-  children: ReactNode;
-}) {
-  return (
-    <li aria-setsize={setSize} aria-posinset={position} className="absolute top-0" style={style}>
-      {children}
-    </li>
   );
 }
