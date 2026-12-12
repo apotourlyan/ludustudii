@@ -1,7 +1,13 @@
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 
-import { itemSlots, reachesLastRow, rowCount, withRow } from "@/shared/lib/item-rows";
+import {
+  itemSlots,
+  reachesLastRow,
+  rowCount,
+  withRow,
+  type ItemSlot,
+} from "@/shared/lib/item-rows";
 import { useDocumentTop } from "@/shared/lib/use-document-top";
 
 import type { VirtualItemListState } from "./virtual-item-list.state";
@@ -66,7 +72,8 @@ export function VirtualItemListView<Item extends { id: string }>({
     }
   }, [atEnd, lastVisibleRow, rows, loadMore]);
 
-  const setSize = itemSetSize(items, loadMore);
+  // -1 is an unknown size: more items follow the ones held.
+  const setSize = loadMore === undefined ? items.length : -1;
 
   return (
     // The items are the list's items, placed in rows: the rows have no
@@ -86,25 +93,30 @@ export function VirtualItemListView<Item extends { id: string }>({
       onBlur={onBlur}
     >
       {slots.map(({ item, position, style }) => (
-        <li
-          key={item.id}
-          aria-setsize={setSize}
-          aria-posinset={position}
-          className="absolute top-0"
-          style={style}
-        >
+        <VirtualItemListItem key={item.id} position={position} setSize={setSize} style={style}>
           {renderItem(item)}
-        </li>
+        </VirtualItemListItem>
       ))}
     </ul>
   );
 }
 
-// The size of the set each item says it belongs to: the number of items, or
-// -1, an unknown size, while more items follow the ones held.
-function itemSetSize(items: unknown[], loadMore: (() => void) | undefined) {
-  if (loadMore !== undefined) {
-    return -1;
-  }
-  return items.length;
+// One item of a VirtualItemList, placed by `style` in its row, saying its
+// place among all the items, `position` of `setSize`.
+function VirtualItemListItem({
+  position,
+  setSize,
+  style,
+  children,
+}: {
+  position: number;
+  setSize: number;
+  style: ItemSlot<unknown>["style"];
+  children: ReactNode;
+}) {
+  return (
+    <li aria-setsize={setSize} aria-posinset={position} className="absolute top-0" style={style}>
+      {children}
+    </li>
+  );
 }
