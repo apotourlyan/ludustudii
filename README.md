@@ -116,6 +116,8 @@ Package boundaries are enforced by `depguard`:
 - The surfaces (`app/api`, `health`, `spa`, `apidocs`) must not import the rest
   of `app`, each other, `env` or `rdb`, including from their tests.
 - `testkit` may only be imported from test files and from its own packages.
+- Nothing imports `encoding/json`: JSON goes through `encoding/json/v2` and
+  `encoding/json/jsontext`, which match keys to fields by exact name.
 
 #### Surfaces and startup
 
