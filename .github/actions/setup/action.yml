@@ -48,8 +48,23 @@ runs:
       run: make fe-deps
 
     # The runner image lacks some of the libraries Chromium needs; they are
-    # system packages, so they aren't cached.
+    # system packages, so they aren't cached, and apt fetches them from the
+    # Ubuntu mirrors on every run. apt retries each download, and the step
+    # retries the whole install after a pause, so a mirror that is slow or
+    # down for a moment doesn't fail the job.
     - name: Install Chromium's system libraries
       shell: bash
       working-directory: frontend
-      run: npx --no-install playwright install-deps chromium
+      run: |
+        echo 'Acquire::Retries "5";' |
+          sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+        attempts=3
+        for attempt in $(seq "$attempts"); do
+          npx --no-install playwright install-deps chromium && exit 0
+          if [ "$attempt" -lt "$attempts" ]; then
+            echo "::warning::Attempt $attempt of $attempts failed; retrying in 30s"
+            sleep 30
+          fi
+        done
+        echo "::error::Installing Chromium's system libraries failed $attempts times"
+        exit 1
