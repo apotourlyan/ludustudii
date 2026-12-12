@@ -3,8 +3,9 @@
 package httpkit
 
 import (
-	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -98,8 +99,9 @@ func Text(w http.ResponseWriter, status int, value string) error {
 
 // BindJSON binds only the JSON body, ignoring query and path values. A known
 // empty body leaves target unchanged; other bodies require application/json
-// (case-insensitive, parameters ignored). Malformed JSON, unknown fields and
-// trailing JSON return 400; oversized input returns 413.
+// (case-insensitive, parameters ignored). Malformed JSON, unknown fields,
+// keys that match a field only by case, duplicate keys and trailing JSON
+// return 400; oversized input returns 413.
 func BindJSON(r *http.Request, target any) error {
 	if r.ContentLength == 0 {
 		return nil
@@ -110,12 +112,12 @@ func BindJSON(r *http.Request, target any) error {
 	}
 	data, err := io.ReadAll(r.Body)
 	if err == nil {
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		err = dec.Decode(target)
-		if err == nil && dec.Decode(new(any)) != io.EOF {
-			err = errors.New("unexpected data after JSON value")
-		}
+		// v2 matches keys to fields by exact name, where v1 ignores case.
+		// Invalid UTF-8 binds as U+FFFD, as with v1, so validation, not
+		// binding, reports it.
+		err = jsonv2.Unmarshal(data, target,
+			jsonv2.RejectUnknownMembers(true),
+			jsontext.AllowInvalidUTF8(true))
 	}
 	if err != nil {
 		if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
