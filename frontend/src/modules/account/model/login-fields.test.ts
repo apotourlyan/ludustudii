@@ -23,7 +23,8 @@ test.each([
   // Code points, not UTF-16 units: 128 emoji are 256 units.
   ["😀".repeat(128), undefined],
   // After NFC: e + a combining acute is one code point, é.
-  ["é".repeat(128), undefined],
+  ["e\u0301".repeat(128), undefined],
+  ["e\u0301".repeat(129), "max_length"],
 ])("password %j is %s", (value, code) => {
   expect(validateLoginPassword({ value })).toBe(code);
 });
