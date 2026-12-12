@@ -785,7 +785,13 @@ returns to where it was scrolled: the router's scroll restoration
 page reads the position it is about to restore with
 `useElementScrollRestoration` and passes it to the view as its initial
 offset, so the first render already shows the items there. The overview
-loads the first page of cards, 100, the most the API serves at once.
+loads the cards a page at a time, 100, the most the API serves at once:
+the first page, then the next whenever the rendered rows reach the last
+one loaded, following the page's `next_cursor`. Until the last page
+arrives, the items' `aria-setsize` is `-1`, an unknown size. A change to a
+card refetches every page loaded, and Back finds them all in the cache, so
+it returns to a card on a later page too. A later page that fails to load
+stays silent, like a refetch, and is tried again when the window scrolls.
 
 The overview marks the cards created or updated in the last 5 minutes, so
 cards just added or edited, here or in another tab or device, are found at
@@ -2235,9 +2241,10 @@ doesn't assume its card is the first item. It finds the card by title with
 time until the overview has rendered it, or it opens the card by its ID
 (from its page's URL, or the `Location` of a card created through the API).
 A test that calls the card API sends it through `page.request`, which
-shares the page's cookies, so the card is the page user's. The overview
-loads only its first page (100 cards), so a test deletes the cards it
-creates, which keeps the worker's own list short for its next tests.
+shares the page's cookies, so the card is the page user's. A test deletes
+the cards it creates, which keeps the worker's own list short for its next
+tests: `findCard` waits for each later page at the bottom, but a long list
+makes it slow.
 
 **End-to-end tests run logged in.** Specs import `test` and `expect` from
 `tests/support/accounts.ts`, not from `@playwright/test`. Its worker fixture

@@ -42,9 +42,11 @@ export async function scrollWindow(page: Page, y: number | "bottom"): Promise<vo
 }
 
 // Scrolls down from where the window is, a screen at a time, until the
-// card with this exact title is rendered, and returns its item. Fails at
-// the bottom. For lists that other tests change at the same time, where a
-// card's position isn't known, only its title.
+// card with this exact title is rendered, and returns its item. At the
+// bottom, it waits for the next cards while the overview says more follow
+// (an aria-setsize of -1), and fails once none do. For lists that other
+// tests change at the same time, where a card's position isn't known, only
+// its title.
 export async function findCard(page: Page, title: string): Promise<Locator> {
   const item = cardItem(page, title);
   await expect(cardItems(page).first()).toBeVisible();
@@ -53,10 +55,18 @@ export async function findCard(page: Page, title: string): Promise<Locator> {
       await item.scrollIntoViewIfNeeded();
       return item;
     }
-    const before = await page.evaluate(() => window.scrollY);
+    const before = await page.evaluate(() => ({
+      y: window.scrollY,
+      height: document.documentElement.scrollHeight,
+    }));
     await scrollWindow(page, await page.evaluate(() => window.innerHeight));
-    if ((await page.evaluate(() => window.scrollY)) === before) {
-      throw new Error(`no item shows a card titled ${JSON.stringify(title)}`);
+    if ((await page.evaluate(() => window.scrollY)) === before.y) {
+      if ((await cardItems(page).last().getAttribute("aria-setsize")) !== "-1") {
+        throw new Error(`no item shows a card titled ${JSON.stringify(title)}`);
+      }
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+        .toBeGreaterThan(before.height);
     }
   }
 }

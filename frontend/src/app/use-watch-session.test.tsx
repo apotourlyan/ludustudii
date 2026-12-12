@@ -69,14 +69,16 @@ async function loggedIn(queryClient: QueryClient) {
   const card = makeCard();
   cardStore.seed(logInSampleUser(), [card]);
   await queryClient.query(identityQueries.currentUser());
-  await queryClient.query(lcardQueries.list());
+  await queryClient.infiniteQuery(lcardQueries.list());
   return card;
 }
 
 // Fetches the list of cards, even when the cache has it fresh, and
 // ignores its failure, without retrying, so it fails at once.
 function fetchFailing(queryClient: QueryClient) {
-  return queryClient.query({ ...lcardQueries.list(), staleTime: 0, retry: false }).catch(() => {});
+  return queryClient
+    .infiniteQuery({ ...lcardQueries.list(), staleTime: 0, retry: false })
+    .catch(() => {});
 }
 
 // The router went, once, to the login page that says the session ended,

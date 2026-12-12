@@ -8,6 +8,16 @@ export function rowCount(count: number, columns: number): number {
   return Math.ceil(count / columns);
 }
 
+// Whether the rendered rows reach the last of `rows`: the last row in the
+// window, `lastVisible` (null for none), is within `overscan` rows of it.
+export function reachesLastRow(
+  lastVisible: number | null,
+  overscan: number,
+  rows: number,
+): boolean {
+  return lastVisible !== null && lastVisible + overscan >= rows - 1;
+}
+
 // The row of the item with the given ID, or null for no ID or an item that
 // isn't among them.
 export function rowOfItem(
