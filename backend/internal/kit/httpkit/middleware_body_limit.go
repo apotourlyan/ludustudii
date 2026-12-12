@@ -4,17 +4,18 @@ import (
 	"net/http"
 )
 
-// BodyLimit rejects known oversized bodies before dispatch and limits bytes
-// read with http.MaxBytesReader.
-func BodyLimit(limit int64, onError ErrorHandler) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// BodyLimit returns route middleware that rejects a body declared over
+// limit with ErrPayloadTooLarge before the next handler runs, and limits
+// the bytes read from any other with http.MaxBytesReader. It passes on the
+// same request, so the router can run it before routing through Lift.
+func BodyLimit(limit int64) RouteMiddleware {
+	return func(next HandlerFunc) HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
 			if r.ContentLength > limit {
-				onError(w, r, ErrPayloadTooLarge)
-				return
+				return ErrPayloadTooLarge
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
-			next.ServeHTTP(w, r)
-		})
+			return next(w, r)
+		}
 	}
 }

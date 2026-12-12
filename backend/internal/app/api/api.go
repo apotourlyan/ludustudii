@@ -41,16 +41,17 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, on
 	// Protected rejects a request without one on the routes that need it.
 	api := httpkit.NewAPI(httpkit.APIConfig{
 		OnError:   onError,
-		Route:     []httpkit.Middleware{id.Authenticate(onError), logSession},
-		Protected: []httpkit.Middleware{httpkit.Before(authn.Require, onError)},
+		Route:     []httpkit.RouteMiddleware{id.Authenticate(), logSession},
+		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 	})
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
 	tel.RegisterRoutes(api)
 	return &Surface{
+		// Both run before the API's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(
 			httpkit.NoStore(),
-			httpkit.CrossOriginProtection(onError),
+			httpkit.Lift(httpkit.CrossOriginProtection(), onError),
 		)(api),
 	}
 }
@@ -69,12 +70,12 @@ func (s *Surface) Mount(mux *http.ServeMux) {
 // outside the API, on a context that never sees the session (ADR 0056). A
 // request without a session gets neither attribute. It only logs the IDs,
 // never the token or the email, and never rejects a request.
-func logSession(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func logSession(next httpkit.HandlerFunc) httpkit.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
 		ctx := r.Context()
 		if s, ok := authn.CurrentSession(ctx); ok {
 			logging.AddAttrs(ctx, slog.String("user_id", s.UserID), slog.String("session_id", s.ID))
 		}
-		next.ServeHTTP(w, r)
-	})
+		return next(w, r)
+	}
 }

@@ -41,8 +41,8 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 // Authenticate returns the route middleware that resolves every API
 // request's session cookie into the user for authn.UserID, extending the
 // session while it's used. It is authenticate.Handler adapted with
-// httpkit.Before, so store errors go to onError and the route doesn't run.
-func (s *Service) Authenticate(onError httpkit.ErrorHandler) httpkit.Middleware {
+// httpkit.Before, so a store error is returned and the route doesn't run.
+func (s *Service) Authenticate() httpkit.RouteMiddleware {
 	h := authenticate.NewHandler(authenticate.NewStore(s.db), s.policy)
-	return httpkit.Before(h.Handle, onError)
+	return httpkit.Before(h.Handle)
 }

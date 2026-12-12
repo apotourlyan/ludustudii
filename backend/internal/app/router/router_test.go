@@ -160,7 +160,7 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
 				OnError:   onError,
-				Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 			api.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
@@ -225,14 +225,14 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
 				OnError: onError,
-				Route: []httpkit.Middleware{func(next http.Handler) http.Handler {
-					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				Route: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
+					return func(w http.ResponseWriter, r *http.Request) error {
 						logging.AddAttrs(r.Context(), slog.String("user_id", "u"), slog.String("session_id", "s"))
 						// Pass on a new request, as authentication does.
-						next.ServeHTTP(w, r.WithContext(context.WithoutCancel(r.Context())))
-					})
+						return next(w, r.WithContext(context.WithoutCancel(r.Context())))
+					}
 				}},
-				Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusOK)

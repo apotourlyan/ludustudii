@@ -10,7 +10,7 @@ import (
 )
 
 // The rules that decide what is cross-origin are http.CrossOriginProtection's;
-// these cases check only that a denial reaches onError and a pass reaches next.
+// these cases check only that a denial is returned and a pass reaches next.
 func TestCrossOriginProtection(t *testing.T) {
 	t.Parallel()
 
@@ -25,28 +25,23 @@ func TestCrossOriginProtection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var gotErr error
 			reached := false
-			h := CrossOriginProtection(func(w http.ResponseWriter, _ *http.Request, err error) {
-				gotErr = err
-				w.WriteHeader(StatusCode(err))
-			})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h := CrossOriginProtection()(func(http.ResponseWriter, *http.Request) error {
 				reached = true
-				w.WriteHeader(http.StatusNoContent)
-			}))
+				return nil
+			})
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com/api/x", nil)
 			r.Header.Set("Sec-Fetch-Site", tt.secFetchSite)
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, r)
+			err := h(httptest.NewRecorder(), r)
 
 			if tt.denied {
-				if reached || rec.Code != http.StatusForbidden || !errors.Is(gotErr, ErrCrossOriginRequest) {
-					t.Errorf("got status %d, reached %v, error %v; want 403 cross_origin_request", rec.Code, reached, gotErr)
+				if reached || !errors.Is(err, ErrCrossOriginRequest) {
+					t.Errorf("got reached %v, error %v; want cross_origin_request", reached, err)
 				}
 				return
 			}
-			if !reached || rec.Code != http.StatusNoContent || gotErr != nil {
-				t.Errorf("got status %d, reached %v, error %v; want it passed", rec.Code, reached, gotErr)
+			if !reached || err != nil {
+				t.Errorf("got reached %v, error %v; want it passed", reached, err)
 			}
 		})
 	}
