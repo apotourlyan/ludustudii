@@ -43,3 +43,34 @@ func TestResponseWriter_ControllerAndCommit(t *testing.T) {
 		t.Fatal("second header changed status")
 	}
 }
+
+func TestJSON(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"object with a trailing newline", struct {
+			Title string `json:"title"`
+		}{"Hello"}, "{\"title\":\"Hello\"}\n"},
+		{"invalid UTF-8 as replacement character", "a\xffb", "\"a�b\"\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			if err := JSON(rec, http.StatusCreated, tt.value); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != http.StatusCreated {
+				t.Errorf("status: got %d, want %d", rec.Code, http.StatusCreated)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type: got %q, want application/json", got)
+			}
+			if got := rec.Body.String(); got != tt.want {
+				t.Errorf("body: got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

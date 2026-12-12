@@ -104,3 +104,18 @@ func TestReportLogValue_TrailInText(t *testing.T) {
 	}
 	assertJSONEqual(t, got, wantTrail)
 }
+
+func TestTrailLog_SortsKeys(t *testing.T) {
+	t.Parallel()
+	trail := trailLog{{"status": 500, "at": "t", "method": "GET", "kind": "response", "path": "/"}}
+	const want = `[{"at":"t","kind":"response","method":"GET","path":"/","status":500}]`
+	for range 10 {
+		got, err := trail.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("got %s, want %s", got, want)
+		}
+	}
+}
