@@ -33,7 +33,7 @@ test("the email is compared in canonical form: trimmed, NFC and lowercased", () 
   const user = { ...sampleUser(), email: "René@Example.com" };
   store.seed([user]);
 
-  const result = store.logIn("  RENÉ@example.COM ", user.password);
+  const result = store.logIn("  RENE\u0301@example.COM ", user.password);
 
   expect(result).toMatchObject({ outcome: "logged_in", session: { user: { id: user.id } } });
   expect(store.currentUser()).toEqual({ id: user.id, email: "rené@example.com" });
