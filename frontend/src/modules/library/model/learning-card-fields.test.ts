@@ -10,7 +10,7 @@ import {
 } from "./learning-card-fields";
 
 // "é" as "e" and a combining acute accent: two code points, one after NFC.
-const DECOMPOSED_E = "é";
+const DECOMPOSED_E = "e\u0301";
 // One code point, two UTF-16 code units.
 const EMOJI = "\u{1F600}";
 

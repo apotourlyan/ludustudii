@@ -982,8 +982,8 @@ func TestHandler_Wiring(t *testing.T) {
 	)
 
 	body, _ := json.Marshal(request{
-		Email:    "  René@Example.COM ",
-		Password: "  Café au lait  ",
+		Email:    "  Rene\u0301@Example.COM ",
+		Password: "  Cafe\u0301 au lait  ",
 	})
 	r, rec := testContext(t, string(body))
 	r.RemoteAddr = "[2001:db8:1:2::7]:443"

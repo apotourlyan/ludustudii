@@ -40,7 +40,7 @@ func TestStore_FindUser(t *testing.T) {
 	}
 
 	// The email is compared exactly: callers pass it canonical.
-	for _, other := range []string{"RENÉ@example.com", "rené@example.com", " rené@example.com", "other@example.com"} {
+	for _, other := range []string{"RENÉ@example.com", "rene\u0301@example.com", " rené@example.com", "other@example.com"} {
 		if _, err := s.FindUser(t.Context(), other); !errors.Is(err, kit.ErrNotFound) {
 			t.Errorf("%q: got %v, want kit.ErrNotFound", other, err)
 		}

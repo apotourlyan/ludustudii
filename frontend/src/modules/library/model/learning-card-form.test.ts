@@ -40,7 +40,7 @@ describe("learningCardFieldDisplay", () => {
   });
 
   test("counts as the API does: after canonicalizing, in code points", () => {
-    expect(learningCardFieldDisplay("title", "  \u{1F600}é  ", []).meta).toBe("2/200");
+    expect(learningCardFieldDisplay("title", "  \u{1F600}e\u0301  ", []).meta).toBe("2/200");
   });
 
   test("goes past the limit when the value does", () => {
