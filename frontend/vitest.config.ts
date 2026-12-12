@@ -53,9 +53,16 @@ export default defineConfig((env) => {
         {
           extends: true,
           plugins: [mswWorkerScript()],
-          // Pre-bundled up front, so the first test page doesn't find them
-          // on its own and reload.
+          // Vitest scans every test file for the dependencies to pre-bundle,
+          // but Vite reuses a cached pre-bundle without scanning while the
+          // config and the lockfile are unchanged. A dependency only a new
+          // import reaches would then be bundled mid-run, and the reload
+          // that follows fails every test page. Forcing the scan on each
+          // run, as on CI's cold cache, costs about half a second.
+          // The ones listed are pre-bundled up front as well, so the first
+          // test page doesn't find them on its own and reload.
           optimizeDeps: {
+            force: true,
             include: [
               "msw",
               "msw/browser",
