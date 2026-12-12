@@ -187,9 +187,13 @@ the reference slice.
    `api.HandlePublicFunc` (open, matching `security: []` in the spec) on the
    `*httpkit.API` it receives, one call per method and path. Always include the
    method; GET also serves HEAD. The API turns the mux's 404 and 405 (with its
-   `Allow`) into the JSON error shape. A new endpoint dependency goes in the
-   service's `Service` and `New` (see "Service structure"), not in
-   `RegisterRoutes`' signature.
+   `Allow`) into the JSON error shape. Middleware of the route's own, such
+   as a body limit below the server-wide one, goes after the handler
+   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in
+   the handler. Middleware that can fail is `httpkit.RouteMiddleware` and
+   returns its error; it never takes the error handler (ADR 0060). A new
+   endpoint dependency goes in the service's `Service` and `New` (see
+   "Service structure"), not in `RegisterRoutes`' signature.
 6. Test each layer using the existing patterns:
    - `handler_test.go` (`//go:build unit`): isolate binding, validation and
      store behavior using the existing function fields and interfaces.
