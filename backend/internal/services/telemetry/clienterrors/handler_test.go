@@ -422,53 +422,6 @@ func TestHandler_CountsEachRequestOnce(t *testing.T) {
 	}
 }
 
-func TestHandler_BodyLimit(t *testing.T) {
-	t.Parallel()
-	// A report whose message fills the body past the limit; validation
-	// would refuse it too, but the size is checked first.
-	r := minimalReport()
-	r["message"] = strings.Repeat("a", domain.MaxBodyBytes)
-	body := batch(t, r)
-
-	for _, tc := range []struct {
-		name    string
-		request func() *http.Request
-	}{
-		{"declared length", func() *http.Request { return newRequest(t, body) }},
-		{"chunked", func() *http.Request {
-			req := newRequest(t, nil)
-			req.Body = io.NopCloser(bytes.NewReader(body))
-			req.ContentLength = -1
-			return req
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h, logs := testHandler(allowing())
-			err := h.Handle(httptest.NewRecorder(), tc.request())
-			if !errors.Is(err, httpkit.ErrPayloadTooLarge) {
-				t.Errorf("error: got %v, want payload too large", err)
-			}
-			if logs.Len() != 0 {
-				t.Errorf("logged %s, want nothing", logs)
-			}
-		})
-	}
-}
-
-// A body of exactly the limit is read.
-func TestHandler_BodyAtTheLimit(t *testing.T) {
-	t.Parallel()
-	h, _ := testHandler(allowing())
-	body := batch(t, minimalReport())
-	// White space after the JSON value pads the body to the limit.
-	body = append(body, bytes.Repeat([]byte(" "), domain.MaxBodyBytes-len(body))...)
-
-	if err := h.Handle(httptest.NewRecorder(), newRequest(t, body)); err != nil {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
 func TestHandler_BindErrors(t *testing.T) {
 	t.Parallel()
 	withField := func(m map[string]any, k string) map[string]any { m[k] = "x"; return m }

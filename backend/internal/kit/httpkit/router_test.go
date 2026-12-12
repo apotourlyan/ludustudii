@@ -186,10 +186,11 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 	}
 }
 
-// HandleFunc runs Route, then Protected, in order, before the handler, and
-// HandlePublicFunc runs Route alone. Protected sees the context Route set,
-// and a step's error stops the steps after it ("handler" is missing from
-// the order) and goes to OnError, which answers it.
+// HandleFunc runs Route, then Protected, then the route's own middleware,
+// in order, before the handler, and HandlePublicFunc runs Route and the
+// route's own. Protected sees the context Route set, and a step's error
+// stops the steps after it ("handler" is missing from the order) and goes
+// to OnError, which answers it.
 func TestAPI_ProtectedMiddleware(t *testing.T) {
 	t.Parallel()
 
@@ -235,8 +236,9 @@ func TestAPI_ProtectedMiddleware(t *testing.T) {
 		order = append(order, "handler")
 		return NoContent(w, http.StatusNoContent)
 	}
-	api.HandleFunc("GET /private", h)
-	api.HandlePublicFunc("GET /public", h)
+	api.HandleFunc("GET /private", h, mark("own"), mark("own 2"))
+	api.HandlePublicFunc("GET /public", h, mark("own"))
+	api.HandlePublicFunc("GET /bare", h)
 
 	for _, tc := range []struct {
 		name, path string
@@ -247,8 +249,9 @@ func TestAPI_ProtectedMiddleware(t *testing.T) {
 		rejectSaw  any
 	}{
 		{"protected, rejected", "/private", false, http.StatusUnauthorized, errRejected, []string{"route", "first", "second", "reject"}, "route"},
-		{"protected, allowed", "/private", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "handler"}, "route"},
-		{"public", "/public", false, http.StatusNoContent, nil, []string{"route", "handler"}, nil},
+		{"protected, allowed", "/private", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "own", "own 2", "handler"}, "route"},
+		{"public", "/public", false, http.StatusNoContent, nil, []string{"route", "own", "handler"}, nil},
+		{"public, none of its own", "/bare", false, http.StatusNoContent, nil, []string{"route", "handler"}, nil},
 	} {
 		order, rejectSaw, gotErr = nil, nil, nil
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)

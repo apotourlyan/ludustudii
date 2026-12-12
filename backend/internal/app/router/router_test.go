@@ -264,3 +264,87 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 		})
 	}
 }
+
+// Before routing, the chain runs recovery, request IDs, the request logger
+// and the server-wide body limit; after the API's mux, a route runs the
+// API's Route and Protected middleware, then its own, then the handler. A
+// route's steps see the request ID, and the logger records the response
+// that any of them ends the request with, a panic's too. A body declared
+// over the server-wide limit stops before routing.
+func TestMiddleware_Order(t *testing.T) {
+	t.Parallel()
+	errOwn := &httpkit.StatusError{Code: http.StatusTeapot}
+	for _, tc := range []struct {
+		name, fail string
+		length     int64
+		status     int
+		level      string
+		route      string
+		steps      []string
+	}{
+		{"passes", "", 0, http.StatusNoContent, "INFO", "GET /api/x", []string{"route", "protected", "own", "handler"}},
+		{"own middleware fails", "error", 0, http.StatusTeapot, "WARN", "GET /api/x", []string{"route", "protected", "own"}},
+		{"own middleware panics", "panic", 0, http.StatusInternalServerError, "ERROR", "GET /api/x", []string{"route", "protected", "own"}},
+		{"body over the server-wide limit", "", MaxBodyBytes + 1, http.StatusRequestEntityTooLarge, "WARN", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var steps []string
+			step := func(name string) httpkit.RouteMiddleware {
+				return func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
+					return func(w http.ResponseWriter, r *http.Request) error {
+						steps = append(steps, name)
+						if w.Header().Get("X-Request-Id") == "" {
+							t.Errorf("%s ran without a request ID", name)
+						}
+						if name == "own" {
+							switch tc.fail {
+							case "error":
+								return errOwn
+							case "panic":
+								panic("boom")
+							}
+						}
+						return next(w, r)
+					}
+				}
+			}
+			onError := ErrorHandler(log)
+			api := httpkit.NewAPI(httpkit.APIConfig{
+				OnError:   onError,
+				Route:     []httpkit.RouteMiddleware{step("route")},
+				Protected: []httpkit.RouteMiddleware{step("protected")},
+			})
+			api.HandleFunc("GET /api/x", func(w http.ResponseWriter, _ *http.Request) error {
+				steps = append(steps, "handler")
+				return httpkit.NoContent(w, http.StatusNoContent)
+			}, step("own"))
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/x", nil)
+			r.ContentLength = tc.length
+			rec := httptest.NewRecorder()
+			withMiddleware(log, onError, nil, api).ServeHTTP(rec, r)
+
+			if rec.Code != tc.status {
+				t.Errorf("status: got %d, want %d", rec.Code, tc.status)
+			}
+			if !slices.Equal(steps, tc.steps) {
+				t.Errorf("steps: got %v, want %v", steps, tc.steps)
+			}
+			records := requestRecords(t, logs.String())
+			if len(records) != 1 {
+				t.Fatalf("request records: got %d, want 1", len(records))
+			}
+			record := records[0]
+			if record["status"] != float64(tc.status) || record["level"] != tc.level || record["route"] != tc.route ||
+				record["request_id"] != rec.Header().Get("X-Request-Id") {
+				t.Errorf("record: %+v; want status %d at %s, route %q and the response's request ID", record, tc.status, tc.level, tc.route)
+			}
+		})
+	}
+}

@@ -180,19 +180,25 @@ func TestClientErrors_WithASession(t *testing.T) {
 }
 
 // The route's body limit is 64 KiB, below the server-wide 1 MiB, whether
-// the length is declared or found while reading.
+// the length is declared or found while reading, and a body of exactly the
+// limit is read.
 func TestClientErrors_BodyLimit(t *testing.T) {
 	t.Parallel()
 	srv, logs := newServer(t, nil)
-	body := `{"reports":[` + report(strings.Repeat("a", 64<<10)) + `]}`
+	over := `{"reports":[` + report(strings.Repeat("a", 64<<10)) + `]}`
+	// White space after the JSON value pads the body to the limit.
+	at := `{"reports":[` + report("boom") + `]}`
+	at += strings.Repeat(" ", 64<<10-len(at))
 
 	for _, chunked := range []bool{false, true} {
-		resp := send(t, srv, body, func(o *testkit.DoOpts) { o.Chunked = chunked })
+		chunk := func(o *testkit.DoOpts) { o.Chunked = chunked }
+		resp := send(t, srv, over, chunk)
 		testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
 		testkit.AssertJSON(t, resp.Body, `{"code":"payload_too_large"}`)
+		testkit.AssertStatus(t, send(t, srv, at, chunk), http.StatusAccepted)
 	}
-	if recs := logs.clientErrors(t); len(recs) != 0 {
-		t.Errorf("client error records: got %d, want none", len(recs))
+	if recs := logs.clientErrors(t); len(recs) != 2 {
+		t.Errorf("client error records: got %d, want 2, one per body at the limit", len(recs))
 	}
 }
 

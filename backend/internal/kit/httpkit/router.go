@@ -58,19 +58,19 @@ func NewAPI(cfg APIConfig) *API {
 }
 
 // HandleFunc registers h for an http.ServeMux pattern behind the API's
-// Route and then Protected middleware, and adapts them together, so an
-// error from any of them goes to the API's ErrorHandler. A GET pattern also
-// serves HEAD. Use HandlePublicFunc for a route that's open to anonymous
-// requests.
-func (a *API) HandleFunc(pattern string, h HandlerFunc) {
-	a.handle(pattern, h, slices.Concat(a.route, a.protected))
+// Route and then Protected middleware, then the route's own, in order, and
+// adapts them together, so an error from any of them goes to the API's
+// ErrorHandler. A GET pattern also serves HEAD. Use HandlePublicFunc for a
+// route that's open to anonymous requests.
+func (a *API) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
+	a.handle(pattern, h, slices.Concat(a.route, a.protected, own))
 }
 
 // HandlePublicFunc registers h like HandleFunc, behind the API's Route
-// middleware only: the route skips Protected, so it's open to anonymous
-// requests. Use HandleFunc for every other route.
-func (a *API) HandlePublicFunc(pattern string, h HandlerFunc) {
-	a.handle(pattern, h, a.route)
+// middleware and then the route's own: the route skips Protected, so it's
+// open to anonymous requests. Use HandleFunc for every other route.
+func (a *API) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
+	a.handle(pattern, h, slices.Concat(a.route, own))
 }
 
 // handle registers h for pattern behind middlewares, adapted once.
