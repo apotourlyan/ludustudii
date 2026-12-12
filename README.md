@@ -58,7 +58,7 @@ backend/
     │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
     │   │   ├── currentuser/ # handler.go + store.go: reads the current user
     │   │   ├── currentsession/ # handler.go + store.go: reads the session the cookie carries
-    │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
+    │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie, records its use
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # shared rules, limits and constants
@@ -174,29 +174,48 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   ```go
   api.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
   api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
+  api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
+      httpkit.BodyLimit(domain.MaxBodyBytes))
   ```
 
   `HandleFunc` registers a route that requires a session, and
   `HandlePublicFunc` one that's open to anonymous requests, so the decision
-  sits next to the route. Patterns always include the method, and GET also
-  serves HEAD. Literal segments such as `/api/library/cards/due` can sit
-  next to `/api/library/cards/{id}`.
-- **Route middleware** is configured in the `httpkit.APIConfig` that
-  `httpkit.NewAPI` takes, next to `OnError`, which reports handler errors.
-  `Route` wraps every route, in order, after the API mux has matched it. A
-  middleware that passes on a new request (`r.WithContext`) then leaves the
-  matched pattern on the request the request log reads. `Protected` wraps every
-  route registered with `HandleFunc`, in order, inside `Route`; routes
-  registered with `HandlePublicFunc` skip it. Unmatched requests (404 and 405)
-  run neither. `NewAPI` panics without `OnError` or with an empty `Protected`,
-  so an API can't leave every route open by accident: a route that forgets
-  `HandlePublicFunc` fails closed, with a 401. `httpkit.Before(f, onError)`
-  builds middleware from a function that returns the request to serve or an
-  error: the next handler gets the request `f` returns, and an error goes to
-  `onError` with the original request instead. In `api.New`, `Route` holds the
-  identity service's authentication, built with `httpkit.Before` from
-  `authenticate.Handler`, and `Protected` holds
-  `httpkit.Before(authn.Require, onError)` (see Accounts).
+  sits next to the route. Route middleware of the route's own, such as a
+  body limit below the server-wide one, follows the handler. Patterns
+  always include the method, and GET also serves HEAD. Literal segments
+  such as `/api/library/cards/due` can sit next to
+  `/api/library/cards/{id}`.
+- **Middleware comes in two kinds**, split where the API's mux routes
+  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
+  routing, so it reaches every request, matched or not: the router's chain
+  around the root mux, and `NoStore` and cross-origin protection around
+  the API's mux. `httpkit.RouteMiddleware`
+  (`func(HandlerFunc) HandlerFunc`) runs on a matched route and returns its
+  errors like a handler: the API adapts each route once, so an error from
+  any step goes to the API's `OnError`, and no route middleware takes the
+  error handler.
+  `httpkit.Before(f)` builds route middleware from a function that returns
+  the request to serve or an error, and `httpkit.BodyLimit(limit)` and
+  `httpkit.CrossOriginProtection()` are route middleware too.
+  `httpkit.Lift(m, onError)` runs one before routing, as the router does
+  with the server-wide body limit and the API surface with cross-origin
+  protection; only they hold the error handler. `Recover(onError)` is the
+  one middleware that takes it itself.
+- **A route's steps run in order**: the `Route` middleware of the
+  `httpkit.APIConfig` that `httpkit.NewAPI` takes, its `Protected`
+  middleware, then the route's own, then the handler. `Route` wraps every
+  route after the API mux has matched it, so a middleware that passes on a
+  new request (`r.WithContext`) leaves the matched pattern on the request
+  the request log reads. `Protected` runs only on routes registered with
+  `HandleFunc`; routes registered with `HandlePublicFunc` skip it.
+  Unmatched requests (404 and 405) run neither. `NewAPI` panics without
+  `OnError` or with an empty `Protected`, so an API can't leave every
+  route open by accident: a route that forgets `HandlePublicFunc` fails
+  closed, with a 401. In `api.New`, `Route` holds the identity service's
+  authentication (`Service.Authenticate`), and `Protected` holds
+  `httpkit.Before(authn.Require)` and the step that extends the session
+  (`Service.ExtendSession`) (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
   has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
   `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
@@ -454,19 +473,27 @@ Routing). The public routes are `POST /api/users` (register),
   ([ADR 0054](docs/adr/0054-client-app-authentication.md)).
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
-  with `httpkit.Before` from `authenticate.Handler`. The handler looks up
+  with `httpkit.Before` from `authenticate.Handler`'s `Handle`. It looks up
   the unexpired session whose token the cookie carries and returns the
   request with the session and its user (`authn.WithSession`, which sets
-  both together); it never writes a response. A store error goes to the
-  shared error handler, and the route doesn't run. A session's
-  use is recorded at most once per `domain.SessionTouchInterval`, which ADR
-  0047 sets to a minute: a request whose session was last recorded that long
-  ago or more records its use, which extends its idle expiry up to the
-  absolute limit, and a session at its absolute limit counts as expired. A
-  missing, malformed, unknown or expired cookie leaves the request anonymous
-  rather than failing it, and the handler never sets or clears the cookie.
-  The user reaches other services only through `kit/authn` (`authn.UserID`),
-  never through identity, and authorization stays in each service.
+  both together); it never writes a response, and records nothing. A store
+  error goes to the shared error handler, and the route doesn't run. A
+  missing, malformed, unknown or expired cookie leaves the request
+  anonymous rather than failing it, and the handler never sets or clears
+  the cookie. The user reaches other services only through `kit/authn`
+  (`authn.UserID`), never through identity, and authorization stays in
+  each service.
+- **Only routes that require a session extend it**: `Service.ExtendSession`,
+  the handler's `Extend`, runs in `Protected` after `authn.Require`. A
+  session's use is recorded at most once per `domain.SessionTouchInterval`,
+  which ADR 0047 sets to a minute: a request whose session was last
+  recorded that long ago or more records its use, which extends its idle
+  expiry up to the absolute limit, and a session at its absolute limit
+  counts as expired on every route. Public routes resolve the session
+  without extending it: registration and login replace it, logout deletes
+  it, and client error reports only name who sent them, so a tab that
+  reports failures on its own doesn't keep an idle session alive
+  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
   jobs), which deletes every session whose `expires_at` is at or before
@@ -475,7 +502,7 @@ Routing). The public routes are `POST /api/users` (register),
   not configuration.
 - **A route that requires a session rejects a request without one**: the
   API's `Protected` middleware runs `authn.Require` through
-  `httpkit.Before`, which answers `401 unauthenticated`, without
+  `httpkit.Before`, which fails with `401 unauthenticated`, without
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
   route and never rejects, and the second runs only on the routes
@@ -491,7 +518,7 @@ Routing). The public routes are `POST /api/users` (register),
 - **Reading the current session** (`GET /api/sessions/current`) answers
   `200` with the session the request's cookie carries, as login answers it
   (`id`, `expires_at`, `ends_at` and `user`), or `401 unauthenticated`
-  without a valid session. It runs after authentication, which may have
+  without a valid session. It runs after `ExtendSession`, which may have
   just recorded this use, so `expires_at` is the extended one. A session
   deleted or expired since authentication ran also gets `401`. Registration
   answers with the user, not the session, so after registering, this is
@@ -510,8 +537,10 @@ the server's log
   normalized. A field error names the field by its path, such as
   `reports[0].trail[2].message`. A list out of its count is reported
   alone, and a response lists at most 50 field errors, the first in the
-  order of the request's fields (ADR 0058). The handler limits the body
-  to 64 KiB, under the server-wide 1 MiB.
+  order of the request's fields (ADR 0058). The route's own body limit is
+  64 KiB, under the server-wide 1 MiB, and refuses a body declared over it
+  before the rate limits count the request. A report doesn't extend the
+  session it carries (see Accounts).
 - **Each report is one record** at `ERROR` with the message `client error`
   and the report's fields under a `client` group, by their JSON names, the
   trail as a list of objects and absent fields left out. It's written with
@@ -919,8 +948,8 @@ session's absolute end.
   and user, for the session-ending alert, below. It is
   configured as the current user query is: never stale, never collected,
   no refetch on focus, reconnect or mount. Its `ends_at` never changes,
-  and every request extends the session's idle timeout, so asking again
-  gains nothing.
+  and every request that needs the session extends its idle timeout, so
+  asking again gains nothing.
 - **Logging in and registering clear the cache**: `useLogIn()` calls
   `replaceCurrentSession` (`src/api/identity/mutations.ts`) in its
   `onSuccess`, which removes every query but the current user's and the
@@ -1053,10 +1082,11 @@ session's absolute end.
     re-renders every minute from the device's clock, so the alert shows
     on its own in a tab left open, within a minute of the window opening,
     after the computer slept too. There's no timer of its own, and no
-    refetch of the session to notice the time: every request extends the
-    session's idle timeout, so polling would keep an idle tab's session
-    alive. At `ends_at` itself the alert goes, and nothing else happens:
-    the next request's 401 leads to the login page.
+    refetch of the session to notice the time: reading the session
+    extends its idle timeout, as every request that needs it does, so
+    polling would keep an idle tab's session alive. At `ends_at` itself
+    the alert goes, and nothing else happens: the next request's 401 leads
+    to the login page.
   - **Dismissing** keeps the session's `id` in `localStorage`, under one
     key, so a reload or another tab doesn't bring the alert back, and a
     new session, which has another `id`, shows its own. A browser that

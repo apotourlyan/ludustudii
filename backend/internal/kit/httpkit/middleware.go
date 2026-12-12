@@ -5,7 +5,10 @@ import (
 	"slices"
 )
 
-// Middleware wraps a handler with request or response behavior.
+// Middleware wraps a handler with request or response behavior. It runs
+// before routing, around a mux, so it reaches every request, matched or
+// not, and has no error to return: one that can fail is a RouteMiddleware
+// run through Lift (ADR 0060).
 type Middleware func(http.Handler) http.Handler
 
 // Chain combines middleware in request order: the first runs outermost.
@@ -17,4 +20,29 @@ func Chain(middlewares ...Middleware) Middleware {
 		}
 		return next
 	}
+}
+
+// RouteMiddleware wraps a route's handler after the API's mux has matched
+// the route, and returns its errors as the handler does, for the API's
+// ErrorHandler (ADR 0060).
+type RouteMiddleware func(HandlerFunc) HandlerFunc
+
+// Lift returns m as Middleware, to run before routing: next runs as m's
+// next step, and an error from m goes to onError.
+func Lift(m RouteMiddleware, onError ErrorHandler) Middleware {
+	return func(next http.Handler) http.Handler {
+		return Adapt(m(func(w http.ResponseWriter, r *http.Request) error {
+			next.ServeHTTP(w, r)
+			return nil
+		}), onError)
+	}
+}
+
+// wrap returns h behind middlewares in request order: the first runs
+// outermost.
+func wrap(h HandlerFunc, middlewares ...RouteMiddleware) HandlerFunc {
+	for _, middleware := range slices.Backward(middlewares) {
+		h = middleware(h)
+	}
+	return h
 }

@@ -51,3 +51,54 @@ func TestChain(t *testing.T) {
 		})
 	}
 }
+
+// Lift runs route middleware before routing: next gets the request the
+// middleware passes on, and the middleware's error goes to onError, with the
+// request Lift's handler got, instead of next.
+func TestLift(t *testing.T) {
+	t.Parallel()
+	errStop := &StatusError{Code: http.StatusTeapot}
+	for _, tc := range []struct {
+		name   string
+		stop   bool
+		status int
+		calls  []string
+	}{
+		{name: "passes", status: http.StatusNoContent, calls: []string{"middleware", "next"}},
+		{name: "fails", stop: true, status: http.StatusTeapot, calls: []string{"middleware", "onError"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			var calls []string
+			m := func(next HandlerFunc) HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) error {
+					calls = append(calls, "middleware")
+					if tc.stop {
+						return errStop
+					}
+					return next(w, r)
+				}
+			}
+			onError := func(w http.ResponseWriter, got *http.Request, err error) {
+				calls = append(calls, "onError")
+				if got != r || err != errStop { //nolint:errorlint // onError must get the middleware's error as is.
+					t.Errorf("onError got %v and another request (%t); want %v and the original", err, got != r, errStop)
+				}
+				w.WriteHeader(StatusCode(err))
+			}
+			next := http.HandlerFunc(func(w http.ResponseWriter, got *http.Request) {
+				calls = append(calls, "next")
+				if got != r {
+					t.Error("next got a request other than the original")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			rec := httptest.NewRecorder()
+			Lift(m, onError)(next).ServeHTTP(rec, r)
+			if rec.Code != tc.status || !slices.Equal(calls, tc.calls) {
+				t.Fatalf("status %d, calls %v; want %d, %v", rec.Code, calls, tc.status, tc.calls)
+			}
+		})
+	}
+}

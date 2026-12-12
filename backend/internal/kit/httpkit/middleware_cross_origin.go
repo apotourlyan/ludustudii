@@ -4,15 +4,20 @@ import (
 	"net/http"
 )
 
-// CrossOriginProtection rejects unsafe requests (any method but GET, HEAD and
-// OPTIONS) that a browser sent from another origin, as judged by
-// http.CrossOriginProtection from Sec-Fetch-Site or Origin, reporting
-// ErrCrossOriginRequest to onError. Requests without either header, such as
-// those of non-browser clients, pass. No origin is trusted.
-func CrossOriginProtection(onError ErrorHandler) Middleware {
+// CrossOriginProtection returns route middleware that rejects unsafe
+// requests (any method but GET, HEAD and OPTIONS) that a browser sent from
+// another origin, as judged by http.CrossOriginProtection from
+// Sec-Fetch-Site or Origin, with ErrCrossOriginRequest. Requests without
+// either header, such as those of non-browser clients, pass. No origin is
+// trusted.
+func CrossOriginProtection() RouteMiddleware {
 	protection := http.NewCrossOriginProtection()
-	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		onError(w, r, ErrCrossOriginRequest)
-	}))
-	return protection.Handler
+	return func(next HandlerFunc) HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if protection.Check(r) != nil {
+				return ErrCrossOriginRequest
+			}
+			return next(w, r)
+		}
+	}
 }

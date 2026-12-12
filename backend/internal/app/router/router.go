@@ -80,7 +80,7 @@ func withMiddleware(log *slog.Logger, onError httpkit.ErrorHandler, quietPaths m
 		httpkit.RequestLogger(log, httpkit.RequestLoggerOptions{QuietPaths: quietPaths}),
 		// Handle panics before the logger records the final response.
 		httpkit.Recover(onError),
-		httpkit.BodyLimit(MaxBodyBytes, onError),
+		httpkit.Lift(httpkit.BodyLimit(MaxBodyBytes), onError),
 	)(h)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

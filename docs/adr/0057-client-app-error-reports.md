@@ -1,6 +1,8 @@
 # 0057. Client app error reports
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0060](0060-middleware-before-routing-and-per-route.md) (reports don't
+  extend the session)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)
@@ -172,10 +174,9 @@ flood them.
   which is decided with deployment.
 - Anyone can write a bounded amount to the logs. The limits bound how much;
   their values are configuration, tuned with real traffic.
-- Reports carry the session cookie, so they extend an idle session like any
-  request. That is bounded by the cap of 50 reports per app load and by the
-  session's absolute limit. A route-level choice not to extend it is left
-  to the middleware decision.
+- Reports carry the session cookie, which names their user and session in
+  the log, but they don't extend an idle session: only routes that require
+  a session do ([0060](0060-middleware-before-routing-and-per-route.md)).
 - The client's `src/api/` and `src/shared/` gain small listener hooks, so
   the app shell can observe them without lower layers knowing about it.
 - Failures in the reporter itself are invisible by design.

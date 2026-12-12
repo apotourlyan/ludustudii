@@ -33,24 +33,30 @@ type Surface struct {
 // for a request with a session, its summary included, names the user and
 // the session (ADR 0056). Every route requires a session unless its service
 // registers it as public (HandlePublicFunc): a request without one gets 401
-// unauthenticated before the handler runs.
+// unauthenticated before the handler runs, and one with a session extends
+// it. A public route resolves the session without extending it (ADR 0060).
 func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
-	// log (see httpkit.NewAPI). It resolves the session and never rejects;
-	// Protected rejects a request without one on the routes that need it.
+	// log (see httpkit.NewAPI). It resolves the session and never rejects.
+	// On the routes that need a session, Protected rejects a request
+	// without one and records the use of the one it has.
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:   onError,
-		Route:     []httpkit.Middleware{id.Authenticate(onError), logSession},
-		Protected: []httpkit.Middleware{httpkit.Before(authn.Require, onError)},
+		OnError: onError,
+		Route:   []httpkit.RouteMiddleware{id.Authenticate(), logSession},
+		Protected: []httpkit.RouteMiddleware{
+			httpkit.Before(authn.Require),
+			id.ExtendSession(),
+		},
 	})
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
 	tel.RegisterRoutes(api)
 	return &Surface{
+		// Both run before the API's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(
 			httpkit.NoStore(),
-			httpkit.CrossOriginProtection(onError),
+			httpkit.Lift(httpkit.CrossOriginProtection(), onError),
 		)(api),
 	}
 }
@@ -69,12 +75,12 @@ func (s *Surface) Mount(mux *http.ServeMux) {
 // outside the API, on a context that never sees the session (ADR 0056). A
 // request without a session gets neither attribute. It only logs the IDs,
 // never the token or the email, and never rejects a request.
-func logSession(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func logSession(next httpkit.HandlerFunc) httpkit.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
 		ctx := r.Context()
 		if s, ok := authn.CurrentSession(ctx); ok {
 			logging.AddAttrs(ctx, slog.String("user_id", s.UserID), slog.String("session_id", s.ID))
 		}
-		next.ServeHTTP(w, r)
-	})
+		return next(w, r)
+	}
 }

@@ -4,6 +4,7 @@ package telemetry_test
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -70,6 +71,12 @@ func (b *syncBuffer) clientErrors(t *testing.T) []map[string]any {
 // buffer.
 func newServer(t *testing.T, cfg func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
 	t.Helper()
+	return newServerOn(t, testkit.NewDB(t), cfg)
+}
+
+// newServerOn is newServer on db, for a test that reads the database.
+func newServerOn(t *testing.T, db *sql.DB, cfg func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
+	t.Helper()
 	logs := &syncBuffer{}
 	log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: logs})
 	if err != nil {
@@ -83,7 +90,6 @@ func newServer(t *testing.T, cfg func(*telemetry.Config)) (*httptest.Server, *sy
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := testkit.NewDB(t)
 	onError := router.ErrorHandler(log)
 	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{Telemetry: tel})))
 	t.Cleanup(srv.Close)
@@ -179,20 +185,72 @@ func TestClientErrors_WithASession(t *testing.T) {
 	}
 }
 
+// A report resolves its session without recording its use, so a tab
+// reporting failures on its own doesn't keep an idle session alive (ADR
+// 0060). A route that requires the session records it, which shows the use
+// was due.
+func TestClientErrors_KeepsSessionIdle(t *testing.T) {
+	t.Parallel()
+	db := testkit.NewDB(t)
+	srv, logs := newServerOn(t, db, nil)
+	user := apitest.NewUser(t, srv)
+	// Last used two minutes ago, so a use would be recorded. The identity
+	// service owns the table; the test reads it as the API can't tell.
+	lastSeenAt := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT last_seen_at FROM sessions WHERE user_id = $1`, user.ID,
+		).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if _, err := db.ExecContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'
+		WHERE user_id = $1`, user.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	before := lastSeenAt()
+
+	testkit.AssertStatus(t, send(t, srv, `{"reports":[`+report("boom")+`]}`, withCookie(user.Cookie)), http.StatusAccepted)
+	if recs := logs.clientErrors(t); len(recs) != 1 || recs[0]["user_id"] != user.ID {
+		t.Fatalf("client error records: got %v, want one with user_id %s", recs, user.ID)
+	}
+	if got := lastSeenAt(); !got.Equal(before) {
+		t.Errorf("last_seen_at after a report: got %v, want it unchanged at %v", got, before)
+	}
+
+	testkit.AssertStatus(t, testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodGet, Path: "/api/sessions/current", Cookies: []*http.Cookie{user.Cookie},
+	}), http.StatusOK)
+	if got := lastSeenAt(); !got.After(before) {
+		t.Errorf("last_seen_at after a protected request: got %v, want it after %v", got, before)
+	}
+}
+
 // The route's body limit is 64 KiB, below the server-wide 1 MiB, whether
-// the length is declared or found while reading.
+// the length is declared or found while reading, and a body of exactly the
+// limit is read.
 func TestClientErrors_BodyLimit(t *testing.T) {
 	t.Parallel()
 	srv, logs := newServer(t, nil)
-	body := `{"reports":[` + report(strings.Repeat("a", 64<<10)) + `]}`
+	over := `{"reports":[` + report(strings.Repeat("a", 64<<10)) + `]}`
+	// White space after the JSON value pads the body to the limit.
+	at := `{"reports":[` + report("boom") + `]}`
+	at += strings.Repeat(" ", 64<<10-len(at))
 
 	for _, chunked := range []bool{false, true} {
-		resp := send(t, srv, body, func(o *testkit.DoOpts) { o.Chunked = chunked })
+		chunk := func(o *testkit.DoOpts) { o.Chunked = chunked }
+		resp := send(t, srv, over, chunk)
 		testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
 		testkit.AssertJSON(t, resp.Body, `{"code":"payload_too_large"}`)
+		testkit.AssertStatus(t, send(t, srv, at, chunk), http.StatusAccepted)
 	}
-	if recs := logs.clientErrors(t); len(recs) != 0 {
-		t.Errorf("client error records: got %d, want none", len(recs))
+	if recs := logs.clientErrors(t); len(recs) != 2 {
+		t.Errorf("client error records: got %d, want 2, one per body at the limit", len(recs))
 	}
 }
 
