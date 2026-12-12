@@ -5,6 +5,7 @@ import type { components, paths } from "../schema.gen";
 type Schemas = components["schemas"];
 
 export type LearningCard = Schemas["LearningCard"];
+export type LearningCardPage = Schemas["LearningCardPage"];
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
 export type CreateLearningCardResponse = Schemas["CreatedLearningCard"];
 // The card to replace, and its new title and description.
@@ -42,11 +43,16 @@ export function getLearningCard(id: string, signal?: AbortSignal): Promise<Learn
 // The largest page the API serves (its limit's maximum).
 const LIST_PAGE_SIZE = 100;
 
-// Only the first page is loaded, as large as the API allows; next_cursor
-// is not followed yet.
-export async function getLearningCards(signal?: AbortSignal): Promise<LearningCard[]> {
-  const page = await unwrap(
-    client.GET("/api/library/cards", { params: { query: { limit: LIST_PAGE_SIZE } }, signal }),
+// The page of cards after `cursor`, a page's next_cursor, or the first page
+// for null: newest first, as many as the API serves at once.
+export function getLearningCards(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<LearningCardPage> {
+  return unwrap(
+    client.GET("/api/library/cards", {
+      params: { query: { limit: LIST_PAGE_SIZE, cursor: cursor ?? undefined } },
+      signal,
+    }),
   );
-  return page.items;
 }

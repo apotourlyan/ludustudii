@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { Link, useElementScrollRestoration, useNavigate, useSearch } from "@tanstack/react-router";
 
 import { lcardQueries } from "@/api/lcards";
@@ -13,7 +13,7 @@ import { LearningCardsOverview } from "../components/learning-cards-overview";
 // learning-cards-page.load.ts, fills, and the search params
 // validateLearningCardsPageSearch, in learning-cards-page.search.ts, checks.
 export function LearningCardsPage() {
-  const { data: cards } = useSuspenseQuery(lcardQueries.list());
+  const { data: cards } = useSuspenseInfiniteQuery(lcardQueries.list());
   const { view } = useSearch({ from: "/_authenticated/library/cards/" });
   const navigate = useNavigate({ from: "/library/cards/" });
   // The time the views mark recently created and updated cards against,
