@@ -18,8 +18,7 @@ export function LearningCardsPage() {
     data: cards,
     hasNextPage,
     fetchNextPage,
-    isFetching,
-    isFetchingNextPage,
+    isRefetching,
   } = useSuspenseInfiniteQuery(lcardQueries.list());
   const { view } = useSearch({ from: "/_authenticated/library/cards/" });
   const navigate = useNavigate({ from: "/library/cards/" });
@@ -41,12 +40,11 @@ export function LearningCardsPage() {
   // page that failed changes nothing, so the view tries again only when
   // scrolled, rather than in a loop; the failure stays silent, like a
   // refetch's (ADR 0041).
-  const refetching = isFetching && !isFetchingNextPage;
   const loadMore = useCallback(() => {
-    if (!refetching) {
+    if (!isRefetching) {
       void fetchNextPage({ cancelRefetch: false });
     }
-  }, [refetching, fetchNextPage]);
+  }, [isRefetching, fetchNextPage]);
 
   // The view is display state: switching it replaces the history entry, so
   // Back leaves the page instead of stepping through the switches.
