@@ -1,5 +1,6 @@
 import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { Link, useElementScrollRestoration, useNavigate, useSearch } from "@tanstack/react-router";
+import { useCallback } from "react";
 
 import { lcardQueries } from "@/api/lcards";
 import { CollectionViewSwitch } from "@/shared/components/collection-view-switch";
@@ -13,7 +14,13 @@ import { LearningCardsOverview } from "../components/learning-cards-overview";
 // learning-cards-page.load.ts, fills, and the search params
 // validateLearningCardsPageSearch, in learning-cards-page.search.ts, checks.
 export function LearningCardsPage() {
-  const { data: cards } = useSuspenseInfiniteQuery(lcardQueries.list());
+  const {
+    data: cards,
+    hasNextPage,
+    fetchNextPage,
+    isFetching,
+    isFetchingNextPage,
+  } = useSuspenseInfiniteQuery(lcardQueries.list());
   const { view } = useSearch({ from: "/_authenticated/library/cards/" });
   const navigate = useNavigate({ from: "/library/cards/" });
   // The time the views mark recently created and updated cards against,
@@ -25,6 +32,21 @@ export function LearningCardsPage() {
   // start there instead of rendering the top first.
   const initialScrollOffset =
     useElementScrollRestoration({ getElement: () => window })?.scrollY ?? 0;
+
+  // The cards after the ones loaded, a page at a time: a call while the page
+  // is on its way waits for it. A refetch of the loaded pages, after a change
+  // or on focus, comes first, since it ends with the cursor the next page
+  // starts from: until it is done, a call does nothing, and its end changes
+  // loadMore, which the view calls again if it is still at the end. A next
+  // page that failed changes nothing, so the view tries again only when
+  // scrolled, rather than in a loop; the failure stays silent, like a
+  // refetch's (ADR 0041).
+  const refetching = isFetching && !isFetchingNextPage;
+  const loadMore = useCallback(() => {
+    if (!refetching) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [refetching, fetchNextPage]);
 
   // The view is display state: switching it replaces the history entry, so
   // Back leaves the page instead of stepping through the switches.
@@ -52,6 +74,7 @@ export function LearningCardsPage() {
         view={view}
         now={now}
         initialScrollOffset={initialScrollOffset}
+        loadMore={hasNextPage ? loadMore : undefined}
       />
     </div>
   );

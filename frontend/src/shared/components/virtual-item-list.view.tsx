@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useWindowVirtualizer, type Range } from "@tanstack/react-virtual";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import { itemSlots, rowCount, withRow } from "@/shared/lib/item-rows";
+import { itemSlots, reachesLastRow, rowCount, withRow } from "@/shared/lib/item-rows";
 import { useDocumentTop } from "@/shared/lib/use-document-top";
 
 import type { VirtualItemListState } from "./virtual-item-list.state";
@@ -14,8 +14,11 @@ import type { VirtualItemListState } from "./virtual-item-list.state";
 // of the window stay rendered, enough that the item after the focused one is
 // always there to tab to. initialScrollOffset is where the window is about to
 // be scrolled, such as the position Back restores, so the first render shows
-// the rows there. Takes at least one item: an empty list is its parent's to
-// show.
+// the rows there. With loadMore, the list holds only its first items: it
+// calls loadMore when the rendered rows reach its last row, again on each
+// row scrolled while they do, when items arrive and when loadMore changes,
+// and its items say their set's size is unknown. Takes at least one item:
+// an empty list is its parent's to show.
 export function VirtualItemListView<Item extends { id: string }>({
   items,
   label,
@@ -25,6 +28,7 @@ export function VirtualItemListView<Item extends { id: string }>({
   overscan,
   initialScrollOffset,
   renderItem,
+  loadMore,
   keptRow,
   onFocus,
   onBlur,
@@ -36,8 +40,9 @@ export function VirtualItemListView<Item extends { id: string }>({
     [keptRow],
   );
 
+  const rows = rowCount(items.length, columns);
   const virtualizer = useWindowVirtualizer({
-    count: rowCount(items.length, columns),
+    count: rows,
     estimateSize: () => rowHeight,
     gap,
     overscan,
@@ -51,6 +56,15 @@ export function VirtualItemListView<Item extends { id: string }>({
     gap,
     scrollMargin: virtualizer.options.scrollMargin,
   });
+
+  // The last row in the window, without the overscan or the kept row.
+  const lastVisibleRow = virtualizer.calculateRange()?.endIndex ?? null;
+  const atEnd = loadMore !== undefined && reachesLastRow(lastVisibleRow, overscan, rows);
+  useEffect(() => {
+    if (atEnd) {
+      loadMore?.();
+    }
+  }, [atEnd, lastVisibleRow, rows, loadMore]);
 
   return (
     // The items are the list's items, placed in rows: the rows have no
@@ -72,7 +86,8 @@ export function VirtualItemListView<Item extends { id: string }>({
       {slots.map(({ item, position, style }) => (
         <li
           key={item.id}
-          aria-setsize={items.length}
+          // -1 is an unknown size: more items follow the ones held.
+          aria-setsize={loadMore === undefined ? items.length : -1}
           aria-posinset={position}
           className="absolute top-0"
           style={style}

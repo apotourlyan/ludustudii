@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { render } from "vitest-browser-react";
 import { page } from "vitest/browser";
 
@@ -65,4 +65,29 @@ test("lays out rows of several items", async () => {
   // The first row's three items share its top; the fourth starts the next.
   expect(top(1)).toBe(top(3));
   expect(top(4)).toBe((top(1) ?? 0) + 60);
+});
+
+test("with loadMore, says its set's size is unknown", async () => {
+  await render(<VirtualItemListView {...props({ loadMore: () => {} })} />);
+
+  await expect.element(page.getByRole("button", { name: "Item 1", exact: true })).toBeVisible();
+  expect(item(1)).toHaveAttribute("aria-setsize", "-1");
+});
+
+test("doesn't call loadMore while the rendered rows are far from the last", async () => {
+  const loadMore = vi.fn();
+  await render(<VirtualItemListView {...props({ loadMore })} />);
+
+  await expect.element(page.getByRole("button", { name: "Item 1", exact: true })).toBeVisible();
+  expect(loadMore).not.toHaveBeenCalled();
+});
+
+test("calls loadMore when the rendered rows reach the last, and again when items arrive", async () => {
+  const loadMore = vi.fn();
+  const few = items.slice(0, 3);
+  const { rerender } = await render(<VirtualItemListView {...props({ items: few, loadMore })} />);
+
+  await expect.poll(() => loadMore.mock.calls.length).toBe(1);
+  await rerender(<VirtualItemListView {...props({ items: items.slice(0, 6), loadMore })} />);
+  await expect.poll(() => loadMore.mock.calls.length).toBe(2);
 });

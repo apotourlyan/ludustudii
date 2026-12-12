@@ -12,6 +12,9 @@ export interface VirtualItemListProps<Item extends { id: string }> {
   overscan: number;
   initialScrollOffset: number;
   renderItem: (item: Item) => ReactNode;
+  // Asks for the items after the last one, for a list that doesn't hold
+  // all its items yet; absent once it does.
+  loadMore?: () => void;
 }
 
 // Which item holds the keyboard focus, so its row stays rendered wherever

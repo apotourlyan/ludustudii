@@ -44,15 +44,17 @@ function currentColumns(): number {
 // three lines, with the card's mark in the top right corner if it was
 // created or updated recently, as of `now`, and its actions at the bottom
 // right. Virtualized by VirtualItemList, which takes the same
-// initialScrollOffset.
+// initialScrollOffset and loadMore.
 export function LearningCardGrid({
   cards,
   now,
   initialScrollOffset,
+  loadMore,
 }: {
   cards: LearningCard[];
   now: number;
   initialScrollOffset: number;
+  loadMore?: () => void;
 }) {
   // Read while rendering, so the first render already has the rows the
   // window's width makes, and the page its full height for Back to restore.
@@ -68,6 +70,7 @@ export function LearningCardGrid({
       // About a screen's worth of rows.
       overscan={4}
       initialScrollOffset={initialScrollOffset}
+      loadMore={loadMore}
       renderItem={(card) => <GridCard card={card} now={now} />}
     />
   );
