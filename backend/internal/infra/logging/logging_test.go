@@ -5,7 +5,8 @@ package logging
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -253,7 +254,7 @@ func TestNew(t *testing.T) {
 			log.InfoContext(ctx, "hello")
 
 			out := buf.String()
-			if got := json.Valid([]byte(out)); got != tt.wantJSON {
+			if got := jsontext.Value(out).IsValid(); got != tt.wantJSON {
 				t.Errorf("json: got %v, want %v\n%s", got, tt.wantJSON, out)
 			}
 			if !tt.wantJSON && !strings.Contains(out, "msg=hello") {

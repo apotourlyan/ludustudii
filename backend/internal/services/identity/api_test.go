@@ -5,7 +5,7 @@ package identity_test
 import (
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"

@@ -3,7 +3,8 @@
 package apispec
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"maps"
 	"net/url"
 	"path"
@@ -75,8 +76,8 @@ func TestBundleSpec(t *testing.T) {
 	for _, key := range []string{"openapi", "info", "servers", "security", "tags", "paths"} {
 		got := inlineRefs(t, bundled[key], components, 0)
 		if !reflect.DeepEqual(got, want[key]) {
-			gb, _ := json.MarshalIndent(got, "", "  ")
-			wb, _ := json.MarshalIndent(want[key], "", "  ")
+			gb, _ := json.Marshal(got, jsontext.WithIndent("  "), json.Deterministic(true))
+			wb, _ := json.Marshal(want[key], jsontext.WithIndent("  "), json.Deterministic(true))
 			t.Errorf("%s differs after inlining references\ngot:  %s\nwant: %s", key, gb, wb)
 		}
 	}

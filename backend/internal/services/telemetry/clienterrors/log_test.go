@@ -4,7 +4,8 @@ package clienterrors
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ func TestReportLogValue_TrailInJSON(t *testing.T) {
 
 	var rec struct {
 		Client struct {
-			Trail json.RawMessage `json:"trail"`
+			Trail jsontext.Value `json:"trail"`
 		} `json:"client"`
 	}
 	if err := json.Unmarshal([]byte(out), &rec); err != nil {
