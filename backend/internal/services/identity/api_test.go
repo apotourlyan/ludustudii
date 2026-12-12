@@ -86,7 +86,10 @@ func TestRegister(t *testing.T) {
 	if got := resp.Header.Get("Location"); got != "/api/users/current" {
 		t.Errorf("Location: got %q, want /api/users/current", got)
 	}
-	var user struct{ ID, Email string }
+	var user struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +191,9 @@ func newAccount(t *testing.T, srv *httptest.Server) account {
 	const pw = "correct horse battery staple"
 	resp := register(t, srv, credentials(email, pw))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
-	var created struct{ ID string }
+	var created struct {
+		ID string `json:"id"`
+	}
 	if err := json.Unmarshal(resp.Body, &created); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +278,9 @@ func TestRegister_ReplacesCarriedSession(t *testing.T) {
 	if !hasSession(t, db, kept) {
 		t.Errorf("another session of %s was deleted", owner.Email)
 	}
-	var user struct{ ID string }
+	var user struct {
+		ID string `json:"id"`
+	}
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +311,10 @@ func TestLogin(t *testing.T) {
 		ID        string    `json:"id"`
 		ExpiresAt time.Time `json:"expires_at"`
 		EndsAt    time.Time `json:"ends_at"`
-		User      struct{ ID, Email string }
+		User      struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+		} `json:"user"`
 	}
 	if err := json.Unmarshal(resp.Body, &s); err != nil {
 		t.Fatal(err)
@@ -632,14 +642,20 @@ func TestCurrentUser(t *testing.T) {
 
 	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
-	var registered struct{ ID, Email string }
+	var registered struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}
 	if err := json.Unmarshal(resp.Body, &registered); err != nil {
 		t.Fatal(err)
 	}
 
 	resp = currentUser(t, srv, assertSessionCookie(t, resp))
 	testkit.AssertStatus(t, resp, http.StatusOK)
-	var user struct{ ID, Email string }
+	var user struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}
 	if err := json.Unmarshal(resp.Body, &user); err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +784,10 @@ type session struct {
 	ID        string    `json:"id"`
 	ExpiresAt time.Time `json:"expires_at"`
 	EndsAt    time.Time `json:"ends_at"`
-	User      struct{ ID, Email string }
+	User      struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	} `json:"user"`
 }
 
 func decodeSession(t *testing.T, resp testkit.Response) session {
