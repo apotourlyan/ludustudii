@@ -33,16 +33,21 @@ type Surface struct {
 // for a request with a session, its summary included, names the user and
 // the session (ADR 0056). Every route requires a session unless its service
 // registers it as public (HandlePublicFunc): a request without one gets 401
-// unauthenticated before the handler runs.
+// unauthenticated before the handler runs, and one with a session extends
+// it. A public route resolves the session without extending it (ADR 0060).
 func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
-	// log (see httpkit.NewAPI). It resolves the session and never rejects;
-	// Protected rejects a request without one on the routes that need it.
+	// log (see httpkit.NewAPI). It resolves the session and never rejects.
+	// On the routes that need a session, Protected rejects a request
+	// without one and records the use of the one it has.
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:   onError,
-		Route:     []httpkit.RouteMiddleware{id.Authenticate(), logSession},
-		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
+		OnError: onError,
+		Route:   []httpkit.RouteMiddleware{id.Authenticate(), logSession},
+		Protected: []httpkit.RouteMiddleware{
+			httpkit.Before(authn.Require),
+			id.ExtendSession(),
+		},
 	})
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)

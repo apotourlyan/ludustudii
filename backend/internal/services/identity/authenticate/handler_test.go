@@ -102,6 +102,16 @@ func assertSession(t *testing.T, got *http.Request, err error, id, user string) 
 	}
 }
 
+// assertExtendsNothing fails the test unless Extend records nothing for r,
+// which the test store's default TouchSession checks, and returns r itself.
+func assertExtendsNothing(t *testing.T, h *Handler, r *http.Request) {
+	t.Helper()
+	got, err := h.Extend(r)
+	if err != nil || got != r {
+		t.Errorf("Extend: got error %v, same request %t; want none and r itself", err, got == r)
+	}
+}
+
 // newRequest returns a request carrying cookie, when not nil.
 func newRequest(t *testing.T, cookie *http.Cookie) *http.Request {
 	t.Helper()
@@ -133,8 +143,10 @@ func TestHandler_NoToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRequest(t, cookie)
-			got, err := testHandler(t, nil).Handle(r)
+			h := testHandler(t, nil)
+			got, err := h.Handle(r)
 			assertAnonymous(t, r, got, err)
+			assertExtendsNothing(t, h, got)
 		})
 	}
 }
@@ -151,11 +163,12 @@ func TestHandler_NotFound(t *testing.T) {
 	r := newRequest(t, cookie)
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
+	assertExtendsNothing(t, h, got)
 }
 
-// A session used within the touch interval carries itself and its user
-// without a touch. The store gets the hash of the cookie's token, the
-// clock's time and the request's context.
+// A session used within the touch interval carries itself and its user,
+// and Extend records nothing. The store gets the hash of the cookie's
+// token, the clock's time and the request's context.
 func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
@@ -180,18 +193,19 @@ func TestHandler_Recent(t *testing.T) {
 	})
 	got, err := h.Handle(r)
 	assertSession(t, got, err, sessionID, userID)
+	assertExtendsNothing(t, h, got)
 }
 
-// A session last used a touch interval ago or more records this use, with
-// its expiry recomputed from its creation and now, and carries itself and
-// its user.
+// A session last used a touch interval ago or more carries itself and its
+// user, and Handle records nothing: Extend records this use, with its
+// expiry recomputed from its creation and now, with the context Handle
+// returned.
 func TestHandler_Stale(t *testing.T) {
 	t.Parallel()
 
 	createdAt := now.Add(-2 * day)
 	cookie, _ := sessionCookie()
 	r := newRequest(t, cookie)
-	var touched bool
 	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 			return findSessionResult{
@@ -199,23 +213,29 @@ func TestHandler_Stale(t *testing.T) {
 				LastSeenAt: now.Add(-domain.SessionTouchInterval), CreatedAt: createdAt,
 			}, nil
 		}
-		s.touchFn = func(ctx context.Context, p touchSessionParams) error {
-			touched = true
-			if ctx != r.Context() {
-				t.Error("touch: got a context other than the request's")
-			}
-			want := testPolicy(t).ExpiresAt(createdAt, now)
-			if p.ID != sessionID || !p.LastSeenAt.Equal(now) || !p.ExpiresAt.Equal(want) {
-				t.Errorf("touch: got %+v, want {ID:%s LastSeenAt:%v ExpiresAt:%v}", p, sessionID, now, want)
-			}
-			return nil
-		}
 	})
 	got, err := h.Handle(r)
+	assertSession(t, got, err, sessionID, userID)
+
+	var touched bool
+	h.store.(*mockStore).touchFn = func(ctx context.Context, p touchSessionParams) error {
+		touched = true
+		if ctx != got.Context() {
+			t.Error("touch: got a context other than the one Handle returned")
+		}
+		want := testPolicy(t).ExpiresAt(createdAt, now)
+		if p.ID != sessionID || !p.LastSeenAt.Equal(now) || !p.ExpiresAt.Equal(want) {
+			t.Errorf("touch: got %+v, want {ID:%s LastSeenAt:%v ExpiresAt:%v}", p, sessionID, now, want)
+		}
+		return nil
+	}
+	extended, err := h.Extend(got)
+	if err != nil || extended != got {
+		t.Errorf("Extend: got error %v, same request %t; want none and its request", err, extended == got)
+	}
 	if !touched {
 		t.Error("the stale session wasn't touched")
 	}
-	assertSession(t, got, err, sessionID, userID)
 }
 
 // A session that needs a touch at its absolute limit counts as expired,
@@ -235,9 +255,11 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	r := newRequest(t, cookie)
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
+	assertExtendsNothing(t, h, got)
 }
 
-// A store error is returned as is, along with a nil request.
+// A store error is returned as is, along with a nil request: FindSession's
+// by Handle, TouchSession's by Extend.
 func TestHandler_StoreErrors(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +284,12 @@ func TestHandler_StoreErrors(t *testing.T) {
 			h := testHandler(t, func(s *mockStore) { setup(s, storeErr) })
 			cookie, _ := sessionCookie()
 			got, err := h.Handle(newRequest(t, cookie))
+			if name == "touch" {
+				if err != nil {
+					t.Fatalf("Handle: got error %v, want none", err)
+				}
+				got, err = h.Extend(got)
+			}
 			if got != nil {
 				t.Error("got a request along with the error; want nil")
 			}
