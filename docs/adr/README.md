@@ -68,7 +68,7 @@ Records in force. Superseded records are kept as history in
 | [0026](0026-request-ids-and-request-logging.md) | Request IDs and request logging | Accepted, Amended by [0050](0050-client-disconnects-are-not-errors.md) | back-end, api, observability |
 | [0027](0027-liveness-and-readiness-probes.md) | Liveness and readiness probes | Accepted | back-end, operations, observability |
 | [0028](0028-ci-reuses-the-devcontainer-test-database.md) | CI reuses the devcontainer test database and tool versions | Accepted | back-end, tooling |
-| [0029](0029-http-surfaces-composed-in-one-place.md) | HTTP surfaces composed in one place | Accepted | back-end, architecture |
+| [0029](0029-http-surfaces-composed-in-one-place.md) | HTTP surfaces composed in one place | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md) | back-end, architecture |
 | [0030](0030-server-state-owned-by-tanstack-query.md) | Server state owned by TanStack Query, organized by backend service | Accepted, Amended by [0031](0031-generated-api-types-and-typed-fetch-client.md), [0036](0036-pages-read-route-data-components-take-props.md), [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, architecture, api |
 | [0031](0031-generated-api-types-and-typed-fetch-client.md) | Generated API types and a typed fetch client | Accepted | front-end, api, tooling |
 | [0032](0032-stateful-fake-backend-with-msw.md) | Stateful fake backend with MSW | Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, testing, api |
@@ -86,7 +86,7 @@ Records in force. Superseded records are kept as history in
 | [0044](0044-named-values-in-components.md) | Named values in components | Accepted | front-end, architecture |
 | [0045](0045-ui-text-inline-in-sentence-case.md) | UI text inline, in sentence case | Accepted | front-end, ux |
 | [0046](0046-accounts-and-passwords.md) | Accounts and passwords | Accepted, Amended by [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | back-end, security, api |
-| [0047](0047-cookie-sessions-and-cross-site-request-protection.md) | Cookie sessions and cross-site request protection | Accepted, Amended by [0057](0057-client-app-error-reports.md) | back-end, security, api |
+| [0047](0047-cookie-sessions-and-cross-site-request-protection.md) | Cookie sessions and cross-site request protection | Accepted, Amended by [0057](0057-client-app-error-reports.md), [0060](0060-middleware-before-routing-and-per-route.md) | back-end, security, api |
 | [0048](0048-request-limits-for-login-and-registration.md) | Request limits for login and registration | Accepted, Amended by [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | back-end, security, api |
 | [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) | Email addresses checked against RFC 5322 syntax | Accepted | back-end, api |
 | [0050](0050-client-disconnects-are-not-errors.md) | Client disconnects are not errors | Accepted | back-end, observability |
@@ -96,6 +96,7 @@ Records in force. Superseded records are kept as history in
 | [0054](0054-client-app-authentication.md) | Client app authentication | Accepted | front-end, security, ux |
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
 | [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |
-| [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted | front-end, back-end, observability, security |
+| [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md) | front-end, back-end, observability, security |
 | [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted, Amended by [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | back-end, api, security |
 | [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | Validation rules run lazily, field rules in domain | Accepted | back-end, api |
+| [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted | back-end, architecture, api |
