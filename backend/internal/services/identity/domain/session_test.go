@@ -108,8 +108,8 @@ func TestSessionPolicy_EndsAt(t *testing.T) {
 	}
 }
 
-// The session cookie is one a browser accepts under the __Host- prefix, with
-// the absolute timeout as its lifetime.
+// A use is recorded once SessionTouchInterval has passed since the last one,
+// and never for a clock that went back.
 func TestSessionPolicy_NeedsTouch(t *testing.T) {
 	t.Parallel()
 
@@ -131,6 +131,8 @@ func TestSessionPolicy_NeedsTouch(t *testing.T) {
 	}
 }
 
+// The session cookie is one a browser accepts under the __Host- prefix, with
+// the absolute timeout as its lifetime.
 func TestSessionCookie(t *testing.T) {
 	t.Parallel()
 
