@@ -2,7 +2,7 @@ package testkit
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -189,7 +189,7 @@ func checkSingleJSONValue(response *openapi3.Response, body []byte) error {
 	if response.Content.Get("application/json") == nil || len(body) == 0 {
 		return nil
 	}
-	if !json.Valid(body) {
+	if !jsontext.Value(body).IsValid() {
 		return fmt.Errorf("body is not a single JSON value: %s", body)
 	}
 	return nil

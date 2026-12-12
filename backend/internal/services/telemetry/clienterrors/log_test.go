@@ -4,7 +4,8 @@ package clienterrors
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ func TestReportLogValue_TrailInJSON(t *testing.T) {
 
 	var rec struct {
 		Client struct {
-			Trail json.RawMessage `json:"trail"`
+			Trail jsontext.Value `json:"trail"`
 		} `json:"client"`
 	}
 	if err := json.Unmarshal([]byte(out), &rec); err != nil {
@@ -103,4 +104,19 @@ func TestReportLogValue_TrailInText(t *testing.T) {
 		t.Fatalf("trail %s isn't JSON: %v", val, err)
 	}
 	assertJSONEqual(t, got, wantTrail)
+}
+
+func TestTrailLog_SortsKeys(t *testing.T) {
+	t.Parallel()
+	trail := trailLog{{"status": 500, "at": "t", "method": "GET", "kind": "response", "path": "/"}}
+	const want = `[{"at":"t","kind":"response","method":"GET","path":"/","status":500}]`
+	for range 10 {
+		got, err := trail.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("got %s, want %s", got, want)
+		}
+	}
 }

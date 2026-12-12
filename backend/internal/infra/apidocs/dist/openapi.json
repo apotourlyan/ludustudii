@@ -49,7 +49,7 @@
         }
       },
       "SetSessionCookie": {
-        "description": "The new session's cookie: __Host-session=\u003ctoken\u003e; Path=/; Max-Age=\u003cthe\nabsolute timeout in seconds\u003e; HttpOnly; Secure; SameSite=Lax. The token is\n32 random bytes in base64url without padding; it appears nowhere else, and\nscript can't read it.\n",
+        "description": "The new session's cookie: __Host-session=<token>; Path=/; Max-Age=<the\nabsolute timeout in seconds>; HttpOnly; Secure; SameSite=Lax. The token is\n32 random bytes in base64url without padding; it appears nowhere else, and\nscript can't read it.\n",
         "required": true,
         "schema": {
           "example": "__Host-session=q3Vb1x0tF6m8E3pO5yZr2HcL9wKdN7aJ4sGuViT0eXk; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",

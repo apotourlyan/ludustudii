@@ -1,7 +1,7 @@
 package clienterrors
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 )
 
@@ -60,8 +60,9 @@ type trailLog []map[string]any
 
 // MarshalJSON returns the entries as a JSON array.
 func (t trailLog) MarshalJSON() ([]byte, error) {
-	// The conversion drops the method, so Marshal doesn't recurse.
-	return json.Marshal([]map[string]any(t))
+	// The conversion drops the method, so Marshal doesn't recurse. Sorted
+	// keys keep a trail's records the same from one run to the next.
+	return json.Marshal([]map[string]any(t), json.Deterministic(true))
 }
 
 // MarshalText returns the same JSON as MarshalJSON.

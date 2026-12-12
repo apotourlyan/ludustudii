@@ -4,7 +4,8 @@ package clienterrors
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -136,10 +137,10 @@ func batch(t *testing.T, reports ...map[string]any) []byte {
 func records(t *testing.T, logs *bytes.Buffer) []map[string]any {
 	t.Helper()
 	var recs []map[string]any
-	dec := json.NewDecoder(logs)
+	dec := jsontext.NewDecoder(logs)
 	for {
 		var rec map[string]any
-		if err := dec.Decode(&rec); errors.Is(err, io.EOF) {
+		if err := json.UnmarshalDecode(dec, &rec); errors.Is(err, io.EOF) {
 			return recs
 		} else if err != nil {
 			t.Fatal(err)
@@ -156,8 +157,8 @@ func assertJSONEqual(t *testing.T, got any, want string) {
 	if err := json.Unmarshal([]byte(want), &w); err != nil {
 		t.Fatal(err)
 	}
-	gb, _ := json.Marshal(got)
-	wb, _ := json.Marshal(w)
+	gb, _ := json.Marshal(got, json.Deterministic(true))
+	wb, _ := json.Marshal(w, json.Deterministic(true))
 	if !bytes.Equal(gb, wb) {
 		t.Errorf("got %s\nwant %s", gb, wb)
 	}

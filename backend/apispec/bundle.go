@@ -2,7 +2,8 @@ package apispec
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -73,7 +74,7 @@ func bundle(doc *openapi3.T) ([]byte, error) {
 	derefSelf("examples", c.Examples, func(r *openapi3.ExampleRef) *string { return &r.Ref })
 	derefSelf("links", c.Links, func(r *openapi3.LinkRef) *string { return &r.Ref })
 
-	b, err := json.MarshalIndent(doc, "", "  ")
+	b, err := json.Marshal(doc, jsontext.WithIndent("  "))
 	if err != nil {
 		return nil, err
 	}

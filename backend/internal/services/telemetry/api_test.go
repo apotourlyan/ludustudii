@@ -4,7 +4,7 @@ package telemetry_test
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -159,7 +159,9 @@ func TestClientErrors_WithASession(t *testing.T) {
 		Method: http.MethodGet, Path: "/api/sessions/current", Cookies: []*http.Cookie{user.Cookie},
 	})
 	testkit.AssertStatus(t, current, http.StatusOK)
-	var session struct{ ID string }
+	var session struct {
+		ID string `json:"id"`
+	}
 	if err := json.Unmarshal(current.Body, &session); err != nil {
 		t.Fatal(err)
 	}

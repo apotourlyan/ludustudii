@@ -4,7 +4,8 @@ package lcards_test
 
 import (
 	"database/sql"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -961,7 +962,7 @@ func TestTimestamps(t *testing.T) {
 		resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		var page struct {
-			Items []json.RawMessage `json:"items"`
+			Items []jsontext.Value `json:"items"`
 		}
 		if err := json.Unmarshal(resp.Body, &page); err != nil {
 			t.Fatalf("unmarshal list: %v\n%s", err, resp.Body)

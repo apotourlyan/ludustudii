@@ -2,7 +2,7 @@ package apitest
 
 import (
 	"crypto/rand"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"

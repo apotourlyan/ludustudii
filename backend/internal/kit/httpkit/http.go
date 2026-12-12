@@ -3,9 +3,8 @@
 package httpkit
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -76,11 +75,14 @@ func StatusCode(err error) int {
 	return 0
 }
 
-// JSON writes a JSON response with a trailing newline.
+// JSON writes a JSON response with a trailing newline. Invalid UTF-8 in a
+// string is written as U+FFFD, as encoding/json v1 did, rather than failing
+// after the status is sent.
 func JSON(w http.ResponseWriter, status int, value any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	return json.NewEncoder(w).Encode(value)
+	return json.MarshalEncode(jsontext.NewEncoder(w), value,
+		jsontext.AllowInvalidUTF8(true))
 }
 
 // NoContent writes status without a response body.
@@ -112,11 +114,11 @@ func BindJSON(r *http.Request, target any) error {
 	}
 	data, err := io.ReadAll(r.Body)
 	if err == nil {
-		// v2 matches keys to fields by exact name, where v1 ignores case.
-		// Invalid UTF-8 binds as U+FFFD, as with v1, so validation, not
-		// binding, reports it.
-		err = jsonv2.Unmarshal(data, target,
-			jsonv2.RejectUnknownMembers(true),
+		// Keys match fields by exact name, where encoding/json v1 ignored
+		// case. Invalid UTF-8 binds as U+FFFD, as with v1, so validation,
+		// not binding, reports it.
+		err = json.Unmarshal(data, target,
+			json.RejectUnknownMembers(true),
 			jsontext.AllowInvalidUTF8(true))
 	}
 	if err != nil {

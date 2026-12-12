@@ -205,6 +205,14 @@ linters:
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/testkit
               desc: testkit is only for test files
+        # JSON goes through encoding/json/v2, which matches keys to fields by
+        # exact name. log/slog's JSON handler still uses v1 internally. The $
+        # keeps the rule from matching encoding/json/v2 and jsontext.
+        json:
+          files: ["$all"]
+          deny:
+            - pkg: encoding/json$
+              desc: use encoding/json/v2 and encoding/json/jsontext
     forbidigo:
       analyze-types: true
       forbid:
