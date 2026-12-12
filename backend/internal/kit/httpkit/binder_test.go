@@ -83,6 +83,11 @@ func TestJSONBinder(t *testing.T) {
 		{name: "mixed case non-JSON media type rejected", contentType: "Application/XML", body: `{}`, wantErr: ErrUnsupportedMediaType, wantStatus: http.StatusUnsupportedMediaType},
 		{name: "JSON suffix media type rejected", contentType: "Application/Problem+JSON", body: `{}`, wantErr: ErrUnsupportedMediaType, wantStatus: http.StatusUnsupportedMediaType},
 		{name: "null accepted", contentType: "application/json", body: `null`, want: payload{}},
+		{name: "key matching only by case rejected", contentType: "application/json", body: `{"Title":"Hello"}`, wantStatus: http.StatusBadRequest},
+		{name: "uppercase key rejected", contentType: "application/json", body: `{"TITLE":"Hello"}`, wantStatus: http.StatusBadRequest},
+		{name: "two spellings of one key rejected", contentType: "application/json", body: `{"TITLE":"one","title":"two"}`, wantStatus: http.StatusBadRequest},
+		{name: "duplicate key rejected", contentType: "application/json", body: `{"title":"one","title":"two"}`, wantStatus: http.StatusBadRequest},
+		{name: "invalid UTF-8 binds as replacement character", contentType: "application/json", body: "{\"title\":\"a\xffb\"}", want: payload{Title: "a\uFFFDb"}},
 	}
 
 	for _, tt := range tests {
@@ -201,18 +206,48 @@ type failingReader struct{ err error }
 
 func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
-func TestJSONBinder_UnknownNestedField(t *testing.T) {
+func TestJSONBinder_NestedKeys(t *testing.T) {
 	t.Parallel()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"item":{"title":"Hello","extra":true}}`))
-	req.Header.Set("Content-Type", "application/json")
-	var dst struct {
-		Item struct {
-			Title string `json:"title"`
-		} `json:"item"`
+	type item struct {
+		Title string `json:"title"`
 	}
-	err := BindJSON(req, &dst)
-	typed, ok := errors.AsType[*StatusError](err)
-	if !ok || typed.Code != http.StatusBadRequest || typed.Response.Code != erresp.CodeBinding {
-		t.Fatalf("error: %#v, want 400 %s", typed, erresp.CodeBinding)
+	for _, tt := range []struct{ name, body string }{
+		{"unknown field", `{"item":{"title":"Hello","extra":true}}`},
+		{"key matching only by case", `{"item":{"Title":"Hello"}}`},
+		{"key in a list matching only by case", `{"items":[{"title":"one"},{"Title":"two"}]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			var dst struct {
+				Item  item   `json:"item"`
+				Items []item `json:"items"`
+			}
+			err := BindJSON(req, &dst)
+			typed, ok := errors.AsType[*StatusError](err)
+			if !ok || typed.Code != http.StatusBadRequest || typed.Response.Code != erresp.CodeBinding {
+				t.Fatalf("error: %#v, want 400 %s", typed, erresp.CodeBinding)
+			}
+		})
+	}
+}
+
+func TestJSONBinder_NestedExactKeys(t *testing.T) {
+	t.Parallel()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"item":{"title":"one"},"items":[{"title":"two"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	type item struct {
+		Title string `json:"title"`
+	}
+	var dst struct {
+		Item  item   `json:"item"`
+		Items []item `json:"items"`
+	}
+	if err := BindJSON(req, &dst); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Item.Title != "one" || len(dst.Items) != 1 || dst.Items[0].Title != "two" {
+		t.Fatalf("bound: %+v", dst)
 	}
 }

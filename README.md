@@ -272,7 +272,8 @@ reports), and counts as open.
   and answers `404 not_found`.
 - **Requests** with a body must use `Content-Type: application/json` (otherwise
   `415`). Bodies are limited to 1 MiB, and client error reports to 64 KiB
-  (`413`). Unknown JSON fields are rejected with `400 bind_error`.
+  (`413`). Unknown JSON fields, keys that match a field only by case and
+  duplicate keys are rejected with `400 bind_error`.
 - **Cards belong to the user who created them**
   ([ADR 0055](docs/adr/0055-resources-belong-to-the-user-who-created-them.md)).
   The owner is the session's user, never a request field, and isn't in any
