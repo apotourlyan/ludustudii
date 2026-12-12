@@ -2622,6 +2622,8 @@ Both `ci.yml` jobs set up their tools with the same steps, in
 `backend/go.mod`, Node from `engines.node` in `frontend/package.json`, the
 frontend dependencies and Playwright's Chromium with `make fe-deps`, and
 Chromium's system libraries with `npx playwright install-deps chromium`. The
+libraries come from the Ubuntu mirrors on every run, so apt retries each
+download and the step retries the whole install up to three times. The
 browser directory is cached, keyed by the Playwright version in
 `frontend/package-lock.json`, so only an upgrade downloads it. The `check` job
 also installs golangci-lint with `make ci-lint-install`. Each job starts
