@@ -12,9 +12,12 @@ import (
 // knows for the path; API only replaces the mux's plain-text bodies with
 // ErrNotFound and ErrMethodNotAllowed.
 type API struct {
-	mux       *http.ServeMux
-	onError   ErrorHandler
-	route     []RouteMiddleware
+	mux     *http.ServeMux
+	onError ErrorHandler
+	// public is APIConfig.Route: every route runs it, public or protected.
+	public []RouteMiddleware
+	// protected is APIConfig.Protected: routes registered with HandleFunc
+	// run it after public.
 	protected []RouteMiddleware
 }
 
@@ -52,7 +55,7 @@ func NewAPI(cfg APIConfig) *API {
 	return &API{
 		mux:       http.NewServeMux(),
 		onError:   cfg.OnError,
-		route:     slices.Clone(cfg.Route),
+		public:    slices.Clone(cfg.Route),
 		protected: slices.Clone(cfg.Protected),
 	}
 }
@@ -63,14 +66,14 @@ func NewAPI(cfg APIConfig) *API {
 // ErrorHandler. A GET pattern also serves HEAD. Use HandlePublicFunc for a
 // route that's open to anonymous requests.
 func (a *API) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.route, a.protected, own))
+	a.handle(pattern, h, slices.Concat(a.public, a.protected, own))
 }
 
 // HandlePublicFunc registers h like HandleFunc, behind the API's Route
 // middleware and then the route's own: the route skips Protected, so it's
 // open to anonymous requests. Use HandleFunc for every other route.
 func (a *API) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.route, own))
+	a.handle(pattern, h, slices.Concat(a.public, own))
 }
 
 // handle registers h for pattern behind middlewares, adapted once.
