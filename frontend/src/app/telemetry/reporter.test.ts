@@ -287,6 +287,30 @@ test.each([
   expect(send).not.toHaveBeenCalled();
 });
 
+test("a route's error is reported once, however often its page shows it", async () => {
+  const { reporter, batches } = makeReporter();
+  const error = new Error("cards is undefined");
+
+  reporter.reportRouteError(error);
+  reporter.reportRouteError(error);
+  reporter.reportRouteError(new Error("cards is undefined"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]).toEqual([
+    expect.objectContaining({ kind: "route", message: "cards is undefined", count: 2 }),
+  ]);
+});
+
+// The caches report it, if it's reported at all.
+test("a route's API error isn't reported as a route error", async () => {
+  const { reporter, send } = makeReporter();
+
+  reporter.reportRouteError(httpError(500, "unexpected_error"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(send).not.toHaveBeenCalled();
+});
+
 // A stand-in for the window: events the test dispatches, and a document
 // whose visibility it sets.
 function standInWindow() {

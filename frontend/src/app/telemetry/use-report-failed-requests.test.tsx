@@ -4,41 +4,24 @@
 // tested in Node (reporter.test.ts, model/failure-kind.test.ts).
 
 import { http, HttpResponse } from "msw";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { lcardQueries, useDeleteLearningCard } from "@/api/lcards";
-import type { ClientErrorReport } from "@/api/telemetry";
-import { SAMPLE_APP_LOAD_ID } from "@/api/telemetry/fake/factories";
+import { testErrorReporter } from "@/test/error-reporter";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderWithProviders } from "@/test/render";
 
 import { ErrorReporterContext } from "./error-reporter-context";
-import { ErrorReporter } from "./reporter";
 import { useReportFailedRequests } from "./use-report-failed-requests";
 
 const CARD_ID = "019a0000-0000-7000-8000-000000000001";
 const REQUEST_ID = "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI";
 
-// A reporter whose batches the test sends with flush, and reads.
-function testReporter() {
-  const send = vi.fn((_reports: ClientErrorReport[]) => Promise.resolve());
-  const reporter = new ErrorReporter({
-    send,
-    appLoadId: SAMPLE_APP_LOAD_ID,
-    appVersion: "test",
-    currentRoute: () => undefined,
-    // The test flushes; the batch's timer never fires.
-    setTimer: () => 0,
-    clearTimer: () => {},
-  });
-  return { reporter, send };
-}
-
 // The hook, under the reporter, with a card's delete mutation for a test
 // of a mutation's failure.
 async function renderReporting() {
-  const { reporter, send } = testReporter();
+  const { reporter, reported } = testErrorReporter();
   const mutation: { current?: ReturnType<typeof useDeleteLearningCard> } = {};
   function Reporting() {
     useReportFailedRequests();
@@ -50,12 +33,6 @@ async function renderReporting() {
       <Reporting />
     </ErrorReporterContext>,
   );
-  // The reports sent once the reporter flushes, after the cache's events.
-  const reported = async () => {
-    reporter.flush();
-    await Promise.resolve();
-    return send.mock.calls.flat(2);
-  };
   return { queryClient, mutation, reported };
 }
 

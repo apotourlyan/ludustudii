@@ -62,6 +62,9 @@ export class ErrorReporter {
   readonly #setTimer: (callback: () => void, ms: number) => Timer;
   readonly #clearTimer: (timer: Timer) => void;
   readonly #queue = new ReportQueue();
+  // The route errors reported, so an error page that renders again, or
+  // that React's strict mode mounts twice, reports its error once.
+  readonly #routeErrors = new WeakSet<object>();
   // The timer of the batch under way, if any.
   #timer: Timer | undefined;
   // Whether a request is in flight, and whether a flush waits for it.
@@ -80,6 +83,25 @@ export class ErrorReporter {
   report(kind: DirectFailureKind, error: unknown): void {
     guarded(() => {
       this.#queueReport({ kind, ...errorFields(error) });
+    });
+  }
+
+  // Reports an error a route shows on its error page, once however often
+  // the page renders it, unless it's an ApiError: the query or the
+  // mutation that failed is reported by the caches, if its failure is
+  // reported at all.
+  reportRouteError(error: unknown): void {
+    guarded(() => {
+      if (error instanceof ApiError) {
+        return;
+      }
+      if (typeof error === "object" && error !== null) {
+        if (this.#routeErrors.has(error)) {
+          return;
+        }
+        this.#routeErrors.add(error);
+      }
+      this.#queueReport({ kind: "route", ...errorFields(error) });
     });
   }
 
