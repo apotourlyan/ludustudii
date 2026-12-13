@@ -34,12 +34,12 @@ type QuietSurface interface {
 	QuietPaths() []string
 }
 
-// New mounts surfaces on one root mux and wraps it with recovery, request IDs,
-// request logging and the body limit, reporting errors to onError. Each
-// request's context carries its log attribute set (logging.WithAttrSet),
-// which starts with its request_id attribute. The root mux is served with
-// httpkit.ServeMux, because http.ServeMux has no hook for its own 404 and
-// 405: a request that matches no surface goes to onError as
+// New mounts surfaces on one root mux and wraps it with the nosniff header,
+// recovery, request IDs, request logging and the body limit, reporting errors
+// to onError. Each request's context carries its log attribute set
+// (logging.WithAttrSet), which starts with its request_id attribute. The root
+// mux is served with httpkit.ServeMux, because http.ServeMux has no hook for
+// its own 404 and 405: a request that matches no surface goes to onError as
 // httpkit.ErrNotFound, or as httpkit.ErrMethodNotAllowed with the mux's Allow
 // header, so every subset of surfaces answers it in the shared error shape.
 func New(log *slog.Logger, onError httpkit.ErrorHandler, surfaces ...Surface) http.Handler {
@@ -66,6 +66,9 @@ func ErrorHandler(log *slog.Logger) httpkit.ErrorHandler {
 // errors to onError. Requests to quietPaths log their summaries at debug.
 func withMiddleware(log *slog.Logger, onError httpkit.ErrorHandler, quietPaths map[string]struct{}, h http.Handler) http.Handler {
 	handler := httpkit.Chain(
+		// Outermost, so every response carries it, a recovered panic's and
+		// the mux's 404 and 405 included.
+		httpkit.NoSniff(),
 		httpkit.Recover(onError),
 		// The request's log attribute set starts with its ID. Steps inside
 		// the request add to it, and the summary, written last, carries

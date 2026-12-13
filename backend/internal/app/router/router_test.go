@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -29,6 +30,11 @@ func (s testSurface) Mount(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	}
 }
+
+// funcSurface mounts what its function registers.
+type funcSurface func(mux *http.ServeMux)
+
+func (s funcSurface) Mount(mux *http.ServeMux) { s(mux) }
 
 // quietSurface is a testSurface whose paths are quiet.
 type quietSurface struct {
@@ -121,6 +127,47 @@ func TestNew_UnmatchedRequests(t *testing.T) {
 			}
 			if got := rec.Header().Get("Allow"); got != tc.allow {
 				t.Errorf("Allow: %q, want %q", got, tc.allow)
+			}
+		})
+	}
+}
+
+// Every response carries X-Content-Type-Options: nosniff, whether a handler
+// writes it, returns an error or panics, no surface claims the path, or a
+// file server sends it.
+func TestNew_NoSniff(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	onError := ErrorHandler(log)
+	handler := New(log, onError, funcSurface(func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /ok", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		mux.Handle("GET /error", httpkit.AsHandler(func(http.ResponseWriter, *http.Request) error {
+			return errors.New("boom")
+		}, onError))
+		mux.HandleFunc("GET /panic", func(http.ResponseWriter, *http.Request) { panic("boom") })
+		mux.Handle("GET /static/", http.StripPrefix("/static", http.FileServerFS(fstest.MapFS{
+			"app.js": {Data: []byte("console.log(1)")},
+		})))
+	}))
+	for _, tc := range []struct {
+		name, path string
+		status     int
+	}{
+		{"success", "/ok", http.StatusOK},
+		{"handler error", "/error", http.StatusInternalServerError},
+		{"panic", "/panic", http.StatusInternalServerError},
+		{"unknown path", "/none", http.StatusNotFound},
+		{"static file", "/static/app.js", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+			if rec.Code != tc.status {
+				t.Fatalf("status: %d, want %d", rec.Code, tc.status)
+			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options: %q, want nosniff", got)
 			}
 		})
 	}
