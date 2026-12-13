@@ -57,17 +57,33 @@ function shrinkStack(report: ClientErrorReport): ClientErrorReport {
     return report;
   }
   const withStack = (length: number) => ({ ...report, stack: cutToLength(stack, length) });
-  // The longest cut that fits: a code point takes 1 to 6 bytes of JSON, so
-  // the length is searched for rather than computed.
-  let fits = 0;
-  let tooLong = [...stack].length;
-  while (tooLong - fits > 1) {
-    const middle = Math.floor((fits + tooLong) / 2);
-    if (bodySize([withStack(middle)]) <= BODY_LIMIT_BYTES) {
-      fits = middle;
+  // A code point takes 1 to 6 bytes of JSON, so the longest cut that fits
+  // is searched for rather than computed.
+  const length = binarySearchLargest(
+    0,
+    [...stack].length,
+    (cut) => bodySize([withStack(cut)]) <= BODY_LIMIT_BYTES,
+  );
+  return withStack(length);
+}
+
+// The largest value from low to high for which passes holds, found by
+// binary search. passes must hold for low, and once it fails for a value it
+// must fail for every larger one.
+function binarySearchLargest(
+  low: number,
+  high: number,
+  passes: (value: number) => boolean,
+): number {
+  let passing = low;
+  let failing = high + 1;
+  while (failing - passing > 1) {
+    const middle = Math.floor((passing + failing) / 2);
+    if (passes(middle)) {
+      passing = middle;
     } else {
-      tooLong = middle;
+      failing = middle;
     }
   }
-  return withStack(fits);
+  return passing;
 }
