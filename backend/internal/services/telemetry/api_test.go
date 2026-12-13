@@ -194,8 +194,8 @@ func TestClientErrors_KeepsSessionIdle(t *testing.T) {
 	db := testkit.NewDB(t)
 	srv, logs := newServerOn(t, db, nil)
 	user := apitest.NewUser(t, srv)
-	// Last used two minutes ago, so a use would be recorded. The identity
-	// service owns the table; the test reads it as the API can't tell.
+	// The identity service owns the table; the test reads it directly
+	// because the API doesn't expose last_seen_at.
 	lastSeenAt := func() time.Time {
 		t.Helper()
 		var at time.Time
@@ -206,6 +206,7 @@ func TestClientErrors_KeepsSessionIdle(t *testing.T) {
 		}
 		return at
 	}
+	// Last used two minutes ago, so a use would be recorded.
 	if _, err := db.ExecContext(t.Context(), `
 		UPDATE sessions
 		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'

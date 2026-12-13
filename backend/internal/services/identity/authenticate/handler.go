@@ -44,11 +44,11 @@ func NewHandler(s store, p domain.SessionPolicy) *Handler {
 // domain.SessionTouchInterval ago, the context also carries this use, with
 // the idle expiry it extends the session to, up to its absolute limit
 // (domain.WithSessionUse); a session at its absolute limit counts as
-// expired.
-// Handle itself records nothing. For a missing, malformed, unknown or
-// expired cookie, Handle returns r itself, anonymous: routes decide whether
-// they need a user. A store error is returned as is, with a nil request.
-// Handle never writes a response, and never sets or clears the cookie.
+// expired. Handle itself records nothing. For a missing, malformed, unknown
+// or expired cookie, Handle returns r itself, anonymous: routes decide
+// whether they need a user. A store error is returned as is, with a nil
+// request. Handle never writes a response, and never sets or clears the
+// cookie.
 func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 	tok, ok := domain.SessionToken(r)
 	if !ok {

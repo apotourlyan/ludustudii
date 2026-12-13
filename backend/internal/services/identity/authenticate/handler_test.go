@@ -213,7 +213,7 @@ func TestHandler_Stale(t *testing.T) {
 }
 
 // A session that needs a touch at its absolute limit counts as expired,
-// whatever its stored expiry says, and isn't touched.
+// whatever its stored expiry says, and carries no use to record.
 func TestHandler_AbsoluteLimit(t *testing.T) {
 	t.Parallel()
 
