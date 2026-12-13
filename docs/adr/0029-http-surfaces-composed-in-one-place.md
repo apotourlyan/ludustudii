@@ -1,6 +1,8 @@
 # 0029. HTTP surfaces composed in one place
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0060](0060-middleware-before-routing-and-per-route.md) (two kinds of
+  middleware)
 - Date: 2026-11-08
 - Tags: back-end, architecture
 

@@ -21,8 +21,9 @@ type HandlerFunc func(http.ResponseWriter, *http.Request) error
 // ErrorHandler reports an unhandled request error.
 type ErrorHandler func(http.ResponseWriter, *http.Request, error)
 
-// Adapt routes returned errors to onError.
-func Adapt(h HandlerFunc, onError ErrorHandler) http.Handler {
+// AsHandler returns h as an http.Handler: an error h returns goes to
+// onError.
+func AsHandler(h HandlerFunc, onError ErrorHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
 			onError(w, r, err)

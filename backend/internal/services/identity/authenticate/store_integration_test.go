@@ -53,22 +53,6 @@ func insertSession(t *testing.T, db *sql.DB, token string, expiresAt time.Time) 
 	return s
 }
 
-// row is the stored session's times.
-type row struct {
-	lastSeenAt, expiresAt, createdAt, updatedAt time.Time
-}
-
-func readRow(t *testing.T, db *sql.DB, id string) row {
-	t.Helper()
-	var r row
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT last_seen_at, expires_at, created_at, updated_at FROM sessions WHERE id = $1`, id,
-	).Scan(&r.lastSeenAt, &r.expiresAt, &r.createdAt, &r.updatedAt); err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 func TestStore_FindSession(t *testing.T) {
 	t.Parallel()
 
@@ -104,55 +88,6 @@ func TestStore_FindSession(t *testing.T) {
 	}
 }
 
-func TestStore_TouchSession(t *testing.T) {
-	t.Parallel()
-
-	db := testkit.NewDB(t)
-	s := insertSession(t, db, "token", lastSeen.Add(time.Hour))
-	store := NewStore(db)
-	before := readRow(t, db, s.id)
-
-	later := lastSeen.Add(30 * time.Minute)
-	if err := store.TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: later, ExpiresAt: later.Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	after := readRow(t, db, s.id)
-	if !after.lastSeenAt.Equal(later) || !after.expiresAt.Equal(later.Add(time.Hour)) {
-		t.Errorf("after touch: last seen %v, expires %v; want %v, %v", after.lastSeenAt, after.expiresAt, later, later.Add(time.Hour))
-	}
-	if !after.createdAt.Equal(before.createdAt) {
-		t.Errorf("created_at: got %v, want %v unchanged", after.createdAt, before.createdAt)
-	}
-	if !after.updatedAt.After(before.updatedAt) {
-		t.Errorf("updated_at: got %v, want after %v", after.updatedAt, before.updatedAt)
-	}
-
-	// A slower request with an earlier use doesn't move the last use back.
-	for _, earlier := range []time.Time{later, lastSeen.Add(10 * time.Minute)} {
-		if err := store.TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: earlier, ExpiresAt: earlier.Add(time.Hour)}); err != nil {
-			t.Fatal(err)
-		}
-		if got := readRow(t, db, s.id); got != after {
-			t.Errorf("touch at %v: got %+v, want %+v unchanged", earlier, got, after)
-		}
-	}
-}
-
-// Touching a session deleted meanwhile changes nothing and isn't an error.
-func TestStore_TouchSession_Deleted(t *testing.T) {
-	t.Parallel()
-
-	db := testkit.NewDB(t)
-	s := insertSession(t, db, "token", lastSeen.Add(time.Hour))
-	if _, err := db.ExecContext(t.Context(), `DELETE FROM sessions WHERE id = $1`, s.id); err != nil {
-		t.Fatal(err)
-	}
-	later := lastSeen.Add(time.Minute)
-	if err := NewStore(db).TouchSession(t.Context(), touchSessionParams{ID: s.id, LastSeenAt: later, ExpiresAt: later.Add(time.Hour)}); err != nil {
-		t.Errorf("touch a deleted session: %v", err)
-	}
-}
-
 func TestStore_CanceledContext(t *testing.T) {
 	t.Parallel()
 
@@ -162,8 +97,5 @@ func TestStore_CanceledContext(t *testing.T) {
 
 	if _, err := store.FindSession(ctx, findSessionParams{TokenHash: hashOf("token"), Now: lastSeen}); !errors.Is(err, context.Canceled) {
 		t.Errorf("find: got %v, want %v", err, context.Canceled)
-	}
-	if err := store.TouchSession(ctx, touchSessionParams{ID: "019a0000-0000-7000-8000-000000000001", LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour)}); !errors.Is(err, context.Canceled) {
-		t.Errorf("touch: got %v, want %v", err, context.Canceled)
 	}
 }

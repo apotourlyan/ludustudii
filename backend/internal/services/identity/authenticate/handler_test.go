@@ -38,16 +38,11 @@ func testPolicy(t *testing.T) domain.SessionPolicy {
 }
 
 type mockStore struct {
-	findFn  func(ctx context.Context, p findSessionParams) (findSessionResult, error)
-	touchFn func(ctx context.Context, p touchSessionParams) error
+	findFn func(ctx context.Context, p findSessionParams) (findSessionResult, error)
 }
 
 func (m *mockStore) FindSession(ctx context.Context, p findSessionParams) (findSessionResult, error) {
 	return m.findFn(ctx, p)
-}
-
-func (m *mockStore) TouchSession(ctx context.Context, p touchSessionParams) error {
-	return m.touchFn(ctx, p)
 }
 
 // testHandler returns a Handler on the fixed clock and policy whose store
@@ -58,10 +53,6 @@ func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 		findFn: func(context.Context, findSessionParams) (findSessionResult, error) {
 			t.Fatal("unexpected call to findFn")
 			return findSessionResult{}, nil
-		},
-		touchFn: func(context.Context, touchSessionParams) error {
-			t.Fatal("unexpected call to touchFn")
-			return nil
 		},
 	}
 	if setup != nil {
@@ -102,6 +93,15 @@ func assertSession(t *testing.T, got *http.Request, err error, id, user string) 
 	}
 }
 
+// assertNoUse fails the test unless r's context carries no session use to
+// record.
+func assertNoUse(t *testing.T, r *http.Request) {
+	t.Helper()
+	if u, ok := domain.PendingSessionUse(r.Context()); ok {
+		t.Errorf("got pending use %+v; want none", u)
+	}
+}
+
 // newRequest returns a request carrying cookie, when not nil.
 func newRequest(t *testing.T, cookie *http.Cookie) *http.Request {
 	t.Helper()
@@ -133,8 +133,10 @@ func TestHandler_NoToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRequest(t, cookie)
-			got, err := testHandler(t, nil).Handle(r)
+			h := testHandler(t, nil)
+			got, err := h.Handle(r)
 			assertAnonymous(t, r, got, err)
+			assertNoUse(t, got)
 		})
 	}
 }
@@ -151,11 +153,12 @@ func TestHandler_NotFound(t *testing.T) {
 	r := newRequest(t, cookie)
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
+	assertNoUse(t, got)
 }
 
-// A session used within the touch interval carries itself and its user
-// without a touch. The store gets the hash of the cookie's token, the
-// clock's time and the request's context.
+// A session used within the touch interval carries itself and its user,
+// and no use to record. The store gets the hash of the cookie's
+// token, the clock's time and the request's context.
 func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
@@ -180,18 +183,18 @@ func TestHandler_Recent(t *testing.T) {
 	})
 	got, err := h.Handle(r)
 	assertSession(t, got, err, sessionID, userID)
+	assertNoUse(t, got)
 }
 
-// A session last used a touch interval ago or more records this use, with
-// its expiry recomputed from its creation and now, and carries itself and
-// its user.
+// A session last used a touch interval ago or more carries itself, its
+// user and this use to record, with its expiry recomputed from its
+// creation and now.
 func TestHandler_Stale(t *testing.T) {
 	t.Parallel()
 
 	createdAt := now.Add(-2 * day)
 	cookie, _ := sessionCookie()
 	r := newRequest(t, cookie)
-	var touched bool
 	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
 			return findSessionResult{
@@ -199,27 +202,18 @@ func TestHandler_Stale(t *testing.T) {
 				LastSeenAt: now.Add(-domain.SessionTouchInterval), CreatedAt: createdAt,
 			}, nil
 		}
-		s.touchFn = func(ctx context.Context, p touchSessionParams) error {
-			touched = true
-			if ctx != r.Context() {
-				t.Error("touch: got a context other than the request's")
-			}
-			want := testPolicy(t).ExpiresAt(createdAt, now)
-			if p.ID != sessionID || !p.LastSeenAt.Equal(now) || !p.ExpiresAt.Equal(want) {
-				t.Errorf("touch: got %+v, want {ID:%s LastSeenAt:%v ExpiresAt:%v}", p, sessionID, now, want)
-			}
-			return nil
-		}
 	})
 	got, err := h.Handle(r)
-	if !touched {
-		t.Error("the stale session wasn't touched")
-	}
 	assertSession(t, got, err, sessionID, userID)
+
+	want := domain.SessionUse{ID: sessionID, LastSeenAt: now, ExpiresAt: testPolicy(t).ExpiresAt(createdAt, now)}
+	if u, ok := domain.PendingSessionUse(got.Context()); !ok || u != want {
+		t.Errorf("pending use: got %+v (%t), want %+v", u, ok, want)
+	}
 }
 
 // A session that needs a touch at its absolute limit counts as expired,
-// whatever its stored expiry says, and isn't touched.
+// whatever its stored expiry says, and carries no use to record.
 func TestHandler_AbsoluteLimit(t *testing.T) {
 	t.Parallel()
 
@@ -235,39 +229,25 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	r := newRequest(t, cookie)
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
+	assertNoUse(t, got)
 }
 
 // A store error is returned as is, along with a nil request.
-func TestHandler_StoreErrors(t *testing.T) {
+func TestHandler_StoreError(t *testing.T) {
 	t.Parallel()
 
-	stale := findSessionResult{
-		ID: sessionID, UserID: userID,
-		LastSeenAt: now.Add(-time.Hour), CreatedAt: now.Add(-day),
+	storeErr := errors.New("find failed")
+	h := testHandler(t, func(s *mockStore) {
+		s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
+			return findSessionResult{}, storeErr
+		}
+	})
+	cookie, _ := sessionCookie()
+	got, err := h.Handle(newRequest(t, cookie))
+	if got != nil {
+		t.Error("got a request along with the error; want nil")
 	}
-	for name, setup := range map[string]func(*mockStore, error){
-		"find": func(s *mockStore, err error) {
-			s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) {
-				return findSessionResult{}, err
-			}
-		},
-		"touch": func(s *mockStore, err error) {
-			s.findFn = func(context.Context, findSessionParams) (findSessionResult, error) { return stale, nil }
-			s.touchFn = func(context.Context, touchSessionParams) error { return err }
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			storeErr := errors.New(name + " failed")
-			h := testHandler(t, func(s *mockStore) { setup(s, storeErr) })
-			cookie, _ := sessionCookie()
-			got, err := h.Handle(newRequest(t, cookie))
-			if got != nil {
-				t.Error("got a request along with the error; want nil")
-			}
-			if err != storeErr { //nolint:errorlint // Handle must return the store's error as is.
-				t.Errorf("got error %v, want %v", err, storeErr)
-			}
-		})
+	if err != storeErr { //nolint:errorlint // Handle must return the store's error as is.
+		t.Errorf("got error %v, want %v", err, storeErr)
 	}
 }

@@ -154,7 +154,7 @@ func TestNew_RegistersRoutes(t *testing.T) {
 	var got error
 	api := httpkit.NewAPI(httpkit.APIConfig{
 		OnError:   func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
-		Protected: []httpkit.Middleware{func(next http.Handler) http.Handler { return next }},
+		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
 	s.RegisterRoutes(api)
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/services/telemetry/domain"
 )
 
 type request struct {
@@ -94,18 +93,20 @@ func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handl
 // there and leaves the server-wide limit to the others; a request refused
 // server-wide has spent its own token. Every request counts once, however
 // many reports it carries, and malformed ones too, since the limits bound
-// load as much as records.
+// load as much as records. A body declared over domain.MaxBodyBytes never
+// reaches Handle: the route's body limit refuses it first (see
+// telemetry.Service.RegisterRoutes).
 //
-// It then reads at most domain.MaxBodyBytes of JSON body, past which it
-// returns 413 payload_too_large, and binds it strictly: unknown fields at
-// any depth are a binding error (400), and an unsupported Content-Type is
-// 415. It checks every field against its limits (400 validation_error,
-// naming a field by its path, such as reports[0].trail[2].message), and
-// logs nothing unless the whole batch is valid: a batch with one field over
-// its limit is refused whole, so the client fits its reports to the limits
-// before sending (ADR 0057). A list out of its count is
-// reported alone, and validation stops at validator.DefaultMaxErrors
-// errors, reporting the first in the order of the request's fields
+// It then binds the JSON body strictly: unknown fields at any depth are a
+// binding error (400), an unsupported Content-Type is 415, and a body that
+// runs past the route's limit as it's read is 413 payload_too_large. It
+// checks every field against its limits (400 validation_error, naming a
+// field by its path, such as reports[0].trail[2].message), and logs nothing
+// unless the whole batch is valid: a batch with one field over its limit is
+// refused whole, so the client fits its reports to the limits before
+// sending (ADR 0057). A list out of its count is reported alone, and
+// validation stops at validator.DefaultMaxErrors errors, reporting the
+// first in the order of the request's fields
 // (ADR 0058). Fields are logged as sent: they aren't canonicalized, since
 // they describe a failure rather than being stored for users.
 //
@@ -124,11 +125,6 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if ok, wait := h.server.Allow(now); !ok {
 		return httpkit.TooManyRequests(wait)
 	}
-
-	if r.ContentLength > domain.MaxBodyBytes {
-		return httpkit.ErrPayloadTooLarge
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxBodyBytes)
 
 	var req request
 	if err := h.bind(r, &req); err != nil {

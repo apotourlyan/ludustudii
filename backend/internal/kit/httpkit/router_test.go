@@ -12,7 +12,7 @@ import (
 )
 
 // passThrough stands in for Protected where a test doesn't care about it.
-func passThrough(next http.Handler) http.Handler { return next }
+func passThrough(next HandlerFunc) HandlerFunc { return next }
 
 func TestAPI(t *testing.T) {
 	t.Parallel()
@@ -23,7 +23,7 @@ func TestAPI(t *testing.T) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
 		},
-		Protected: []Middleware{passThrough},
+		Protected: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /items", ok)
 	api.HandleFunc("POST /items", ok)
@@ -120,7 +120,7 @@ func TestAPI_PathValues(t *testing.T) {
 	var deckID, cardID string
 	api := NewAPI(APIConfig{
 		OnError:   func(http.ResponseWriter, *http.Request, error) { t.Error("unexpected handler error") },
-		Protected: []Middleware{passThrough},
+		Protected: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /decks/{deckId}/cards/{cardId}", func(w http.ResponseWriter, r *http.Request) error {
 		deckID, cardID = r.PathValue("deckId"), r.PathValue("cardId")
@@ -141,12 +141,12 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 
 	type key struct{}
 	var order []string
-	mark := func(name string) Middleware {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mark := func(name string) RouteMiddleware {
+		return func(next HandlerFunc) HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) error {
 				order = append(order, name)
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
-			})
+				return next(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
+			}
 		}
 	}
 	var seen any
@@ -154,8 +154,8 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.WriteHeader(StatusCode(err))
 		},
-		Route:     []Middleware{mark("outer"), mark("inner")},
-		Protected: []Middleware{passThrough},
+		Route:     []RouteMiddleware{mark("outer"), mark("inner")},
+		Protected: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		seen = r.Context().Value(key{})
@@ -186,30 +186,31 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 	}
 }
 
-// HandleFunc runs Route, then Protected, in order, before the handler, and
-// HandlePublicFunc runs Route alone. Protected sees the context Route set,
-// and a Protected middleware that answers stops the handler: "handler" is
-// missing from the order.
+// HandleFunc runs Route, then Protected, then the route's own middleware,
+// in order, before the handler, and HandlePublicFunc runs Route and the
+// route's own. Protected sees the context Route set, and a step's error
+// stops the steps after it ("handler" is missing from the order) and goes
+// to OnError, which answers it.
 func TestAPI_ProtectedMiddleware(t *testing.T) {
 	t.Parallel()
 
 	type key struct{}
 	var order []string
-	mark := func(name string) Middleware {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mark := func(name string) RouteMiddleware {
+		return func(next HandlerFunc) HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) error {
 				order = append(order, name)
-				next.ServeHTTP(w, r)
-			})
+				return next(w, r)
+			}
 		}
 	}
-	route := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	route := func(next HandlerFunc) HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
 			order = append(order, "route")
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, "route")))
-		})
+			return next(w, r.WithContext(context.WithValue(r.Context(), key{}, "route")))
+		}
 	}
-	// reject answers 401 unless the request asks to be let through, and
+	// reject fails with 401 unless the request asks to be let through, and
 	// records the context it saw to show that Protected runs inside Route.
 	errRejected := &StatusError{Code: http.StatusUnauthorized}
 	var rejectSaw any
@@ -220,32 +221,39 @@ func TestAPI_ProtectedMiddleware(t *testing.T) {
 			return r, nil
 		}
 		return nil, errRejected
-	}, func(w http.ResponseWriter, _ *http.Request, err error) { w.WriteHeader(StatusCode(err)) })
+	})
 
+	var gotErr error
 	api := NewAPI(APIConfig{
-		OnError:   func(w http.ResponseWriter, _ *http.Request, err error) { w.WriteHeader(StatusCode(err)) },
-		Route:     []Middleware{route},
-		Protected: []Middleware{mark("first"), mark("second"), reject},
+		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
+			gotErr = err
+			w.WriteHeader(StatusCode(err))
+		},
+		Route:     []RouteMiddleware{route},
+		Protected: []RouteMiddleware{mark("first"), mark("second"), reject},
 	})
 	h := func(w http.ResponseWriter, _ *http.Request) error {
 		order = append(order, "handler")
 		return NoContent(w, http.StatusNoContent)
 	}
-	api.HandleFunc("GET /private", h)
-	api.HandlePublicFunc("GET /public", h)
+	api.HandleFunc("GET /private", h, mark("own"), mark("own 2"))
+	api.HandlePublicFunc("GET /public", h, mark("own"))
+	api.HandlePublicFunc("GET /bare", h)
 
 	for _, tc := range []struct {
 		name, path string
 		allow      bool
 		status     int
+		err        error
 		order      []string
 		rejectSaw  any
 	}{
-		{"protected, rejected", "/private", false, http.StatusUnauthorized, []string{"route", "first", "second", "reject"}, "route"},
-		{"protected, allowed", "/private", true, http.StatusNoContent, []string{"route", "first", "second", "reject", "handler"}, "route"},
-		{"public", "/public", false, http.StatusNoContent, []string{"route", "handler"}, nil},
+		{"protected, rejected", "/private", false, http.StatusUnauthorized, errRejected, []string{"route", "first", "second", "reject"}, "route"},
+		{"protected, allowed", "/private", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "own", "own 2", "handler"}, "route"},
+		{"public", "/public", false, http.StatusNoContent, nil, []string{"route", "own", "handler"}, nil},
+		{"public, none of its own", "/bare", false, http.StatusNoContent, nil, []string{"route", "handler"}, nil},
 	} {
-		order, rejectSaw = nil, nil
+		order, rejectSaw, gotErr = nil, nil, nil
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
 		if tc.allow {
 			r.Header.Set("X-Allow", "1")
@@ -254,6 +262,9 @@ func TestAPI_ProtectedMiddleware(t *testing.T) {
 		api.ServeHTTP(rec, r)
 		if rec.Code != tc.status {
 			t.Errorf("%s: status %d, want %d", tc.name, rec.Code, tc.status)
+		}
+		if gotErr != tc.err { //nolint:errorlint // OnError must get the step's error as is.
+			t.Errorf("%s: OnError got %v, want %v", tc.name, gotErr, tc.err)
 		}
 		if !slices.Equal(order, tc.order) {
 			t.Errorf("%s: order %v, want %v", tc.name, order, tc.order)
@@ -271,9 +282,9 @@ func TestNewAPI_Panics(t *testing.T) {
 		name string
 		cfg  APIConfig
 	}{
-		{"no OnError", APIConfig{Protected: []Middleware{passThrough}}},
+		{"no OnError", APIConfig{Protected: []RouteMiddleware{passThrough}}},
 		{"nil Protected", APIConfig{OnError: onError}},
-		{"empty Protected", APIConfig{OnError: onError, Protected: []Middleware{}}},
+		{"empty Protected", APIConfig{OnError: onError, Protected: []RouteMiddleware{}}},
 	} {
 		func() {
 			defer func() {

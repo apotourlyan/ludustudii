@@ -6,6 +6,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/currentsession"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/currentuser"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/extendsession"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/login"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/logout"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/register"
@@ -39,10 +40,23 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 }
 
 // Authenticate returns the route middleware that resolves every API
-// request's session cookie into the user for authn.UserID, extending the
-// session while it's used. It is authenticate.Handler adapted with
-// httpkit.Before, so store errors go to onError and the route doesn't run.
-func (s *Service) Authenticate(onError httpkit.ErrorHandler) httpkit.Middleware {
+// request's session cookie into the user for authn.UserID, without
+// recording its use: ExtendSession does, on the routes that require a
+// session (ADR 0060). It is authenticate.Handler's Handle adapted with
+// httpkit.Before, so a store error is returned and the route doesn't run.
+func (s *Service) Authenticate() httpkit.RouteMiddleware {
 	h := authenticate.NewHandler(authenticate.NewStore(s.db), s.policy)
-	return httpkit.Before(h.Handle, onError)
+	return httpkit.Before(h.Handle)
+}
+
+// ExtendSession returns the route middleware that records the use of the
+// session Authenticate resolved, at most once per
+// domain.SessionTouchInterval, which extends its idle expiry. It runs after
+// Authenticate, on routes that require a session, so public routes, such as
+// client error reports, don't keep an idle session alive. It is
+// extendsession.Handler's Handle adapted with httpkit.Before, so a store
+// error is returned and the route doesn't run.
+func (s *Service) ExtendSession() httpkit.RouteMiddleware {
+	h := extendsession.NewHandler(extendsession.NewStore(s.db))
+	return httpkit.Before(h.Handle)
 }
