@@ -15,10 +15,7 @@ type Middleware func(http.Handler) http.Handler
 // With no middleware, the returned wrapper leaves the handler unchanged.
 func Chain(middlewares ...Middleware) Middleware {
 	return func(next http.Handler) http.Handler {
-		for _, middleware := range slices.Backward(middlewares) {
-			next = middleware(next)
-		}
-		return next
+		return wrap(next, middlewares...)
 	}
 }
 
@@ -39,8 +36,9 @@ func Lift(m RouteMiddleware, onError ErrorHandler) Middleware {
 }
 
 // wrap returns h behind middlewares in request order: the first runs
-// outermost.
-func wrap(h HandlerFunc, middlewares ...RouteMiddleware) HandlerFunc {
+// outermost. It serves both kinds of middleware: Middleware around an
+// http.Handler, and RouteMiddleware around a HandlerFunc.
+func wrap[H any, M ~func(H) H](h H, middlewares ...M) H {
 	for _, middleware := range slices.Backward(middlewares) {
 		h = middleware(h)
 	}
