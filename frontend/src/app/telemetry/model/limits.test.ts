@@ -1,0 +1,46 @@
+// The reporter's limits are the spec's: each constant against the bundled
+// spec, the file make fe-api-types reads, so a limit changed in the spec
+// fails here until the reporter follows.
+
+import { expect, test } from "vitest";
+
+import specText from "../../../../../backend/internal/infra/apidocs/dist/openapi.json?raw";
+import { BODY_LIMIT_BYTES, reportLimits } from "./limits";
+
+const spec: unknown = JSON.parse(specText);
+
+// The value at a path of keys in the spec, or undefined where there's
+// none.
+function at(...path: string[]): unknown {
+  let value = spec;
+  for (const key of path) {
+    if (typeof value !== "object" || value === null) {
+      return undefined;
+    }
+    value = new Map(Object.entries(value)).get(key);
+  }
+  return value;
+}
+
+const schema = (name: string, ...path: string[]) => at("components", "schemas", name, ...path);
+const report = (field: string, keyword: string) =>
+  schema("ClientErrorReport", "properties", field, keyword);
+
+test.each([
+  ["batchReports", schema("ClientErrorReports", "properties", "reports", "maxItems")],
+  ["message", report("message", "maxLength")],
+  ["stack", report("stack", "maxLength")],
+  ["route", report("route", "maxLength")],
+  ["appVersion", report("app_version", "maxLength")],
+  ["count", report("count", "maximum")],
+] as const)("%s is the spec's", (name, inSpec) => {
+  expect(reportLimits[name]).toBe(inSpec);
+});
+
+// The body limit is in the operation's description only.
+test("the body limit is the one the operation's description states", () => {
+  const description = at("paths", "/api/client-errors", "post", "description");
+
+  expect(BODY_LIMIT_BYTES).toBe(65_536);
+  expect(description).toContain("limited to 65,536 bytes");
+});

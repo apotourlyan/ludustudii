@@ -255,7 +255,7 @@ const queryWritesInWidgets: RestrictedPath = {
 // ---- Component structure (ADR 0042)
 
 const modelMessage =
-  "A module's model/ is plain TypeScript: rules and decisions as functions, without React, TanStack, UI or components, and only types from the API layer (ADR 0042).";
+  "A model/ folder is plain TypeScript: rules and decisions as functions, without React, TanStack, UI or components, and only types from the API layer (ADR 0042).";
 
 // React and the React DOM renderer, and their subpaths.
 const reactInModel: RestrictedPattern = {
@@ -455,6 +455,42 @@ export default defineConfig({
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
           moduleIndexOnly,
+        ),
+      },
+    },
+    {
+      // A model/ folder in the shell, such as the error reporter's (ADR
+      // 0042, 0057), is plain functions too: no React, no TanStack, no UI,
+      // and from the API layer only types; the shell's boundaries above
+      // still apply. Comes after them, so it applies to these files instead.
+      files: ["src/app/**/model/*"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          openapiFetchOutsideApi,
+          serviceIndexOnly,
+          fakesOnlyInMock,
+          moduleIndexOnly,
+          reactInModel,
+          tanstackInModel,
+          sharedUiInModel,
+          apiValuesInModel,
+        ),
+      },
+    },
+    {
+      // The shell's model/ tests (ADR 0043) build the API layer's errors
+      // and may use the fakes; the rest of model/'s boundaries apply.
+      files: ["src/app/**/model/*.test.ts", "src/app/**/model/*.test.tsx"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          openapiFetchOutsideApi,
+          serviceIndexOnlyInMock,
+          moduleIndexOnly,
+          reactInModel,
+          tanstackInModel,
+          sharedUiInModel,
         ),
       },
     },

@@ -1,0 +1,188 @@
+import type { ClientErrorReport } from "@/api/telemetry";
+
+import { errorFields } from "./model/error-fields";
+import { fitReport } from "./model/fit";
+import { BATCH_DELAY_MS, ReportQueue } from "./model/queue";
+
+// A failure the window tells the reporter of: an uncaught error, and a
+// rejection nobody handled.
+export type DirectFailureKind = Extract<ClientErrorReport["kind"], "uncaught" | "rejection">;
+
+// What a reporter needs from its surroundings, injected so tests drive
+// them.
+export interface ErrorReporterOptions {
+  // Sends a batch; rejects on failure, which the reporter drops.
+  send: (reports: ClientErrorReport[]) => Promise<void>;
+  // Random, made when the app loads, kept in memory only.
+  appLoadId: string;
+  appVersion: string;
+  // The route pattern the app is on or going to, if the router has one.
+  currentRoute: () => string | undefined;
+  now?: () => Date;
+  setTimer?: (callback: () => void, ms: number) => Timer;
+  clearTimer?: (timer: Timer) => void;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+
+// The window whose error and unhandledrejection events the reporter
+// reports, and the document whose visibility it follows: the browser's, or
+// a test's stand-in.
+export interface ReporterWindow extends Listenable {
+  readonly document: Listenable & { readonly visibilityState: DocumentVisibilityState };
+}
+
+type Listenable = Pick<EventTarget, "addEventListener" | "removeEventListener">;
+
+// Runs one of the reporter's entry points. Reporting a failure must never
+// cause one (ADR 0057), so whatever it throws stops here, unreported.
+function guarded(run: () => void): void {
+  try {
+    run();
+  } catch {
+    // Dropped: a failure of the reporter's own is invisible by design.
+  }
+}
+
+// The client app's error reporter (ADR 0057): it turns failures into
+// reports, fitted to the spec's limits, and queues them, then sends them in
+// batches, one request at a time: 5 seconds after a batch's first report,
+// at once when a batch's worth waits, and when the page is hidden, the
+// last chance before it may close. A request carries what fits in it, and
+// what doesn't goes in the next, sent as soon as the last one settles.
+// A failed send is dropped, never reported, and none of its entry points
+// throws.
+//
+// The app makes one, at startup (start.ts); its tests make their own.
+export class ErrorReporter {
+  readonly #options: ErrorReporterOptions;
+  readonly #now: () => Date;
+  readonly #setTimer: (callback: () => void, ms: number) => Timer;
+  readonly #clearTimer: (timer: Timer) => void;
+  readonly #queue = new ReportQueue();
+  // The timer of the batch under way, if any.
+  #timer: Timer | undefined;
+  // Whether a request is in flight, and whether a flush waits for it.
+  #sending = false;
+  #flushWaiting = false;
+
+  constructor(options: ErrorReporterOptions) {
+    this.#options = options;
+    this.#now = options.now ?? (() => new Date());
+    // Read when called, not now, so a test's fake timers apply.
+    this.#setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
+    this.#clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+  }
+
+  // Reports an uncaught error or a rejection nobody handled.
+  report(kind: DirectFailureKind, error: unknown): void {
+    guarded(() => {
+      this.#queueReport({ kind, ...errorFields(error) });
+    });
+  }
+
+  // Sends what's queued, as far as one request carries it; the rest
+  // follows once it settles.
+  flush(): void {
+    guarded(() => {
+      this.#flush();
+    });
+  }
+
+  // Reports the window's uncaught errors and unhandled rejections, and
+  // sends what's queued when the page is hidden, until the returned
+  // function is called.
+  listen(target: ReporterWindow): () => void {
+    // An ErrorEvent and a PromiseRejectionEvent, read without trusting
+    // their types. A script of another origin's error has no error
+    // object, only a generic message.
+    const uncaught = (event: Event) => {
+      const error = "error" in event ? event.error : undefined;
+      this.report("uncaught", error ?? ("message" in event ? event.message : undefined));
+    };
+    const rejection = (event: Event) => {
+      this.report("rejection", "reason" in event ? event.reason : undefined);
+    };
+    const visibility = () => {
+      if (target.document.visibilityState === "hidden") {
+        this.flush();
+      }
+    };
+    target.addEventListener("error", uncaught);
+    target.addEventListener("unhandledrejection", rejection);
+    target.document.addEventListener("visibilitychange", visibility);
+    return () => {
+      target.removeEventListener("error", uncaught);
+      target.removeEventListener("unhandledrejection", rejection);
+      target.document.removeEventListener("visibilitychange", visibility);
+    };
+  }
+
+  // Builds the report from what the caller says of the failure and what
+  // the reporter knows of the app, fits it and queues it, and sends when a
+  // batch's worth waits, or sets the batch's timer.
+  #queueReport(failure: Pick<ClientErrorReport, "kind" | "message" | "stack">): void {
+    const { appLoadId, appVersion, currentRoute } = this.#options;
+    const route = currentRoute();
+    this.#queue.add(
+      fitReport({
+        ...failure,
+        occurred_at: this.#now().toISOString(),
+        ...(route === undefined ? {} : { route }),
+        app_load_id: appLoadId,
+        app_version: appVersion,
+        count: 1,
+      }),
+    );
+    if (this.#queue.full) {
+      this.#flush();
+    } else {
+      this.#startTimer();
+    }
+  }
+
+  #flush(): void {
+    if (this.#sending) {
+      this.#flushWaiting = true;
+      return;
+    }
+    this.#cancelTimer();
+    const batch = this.#queue.take();
+    if (batch.length === 0) {
+      return;
+    }
+    // What didn't fit follows at once, as does a flush asked for meanwhile.
+    this.#flushWaiting = this.#queue.length > 0;
+    this.#sending = true;
+    // Called from a promise, so a send that throws rather than rejects is
+    // dropped the same way.
+    void Promise.resolve(batch)
+      .then((reports) => this.#options.send(reports))
+      .catch(() => {
+        // Dropped, never reported (ADR 0057).
+      })
+      .finally(() => {
+        this.#sending = false;
+        if (this.#flushWaiting) {
+          this.flush();
+        } else {
+          this.#startTimer();
+        }
+      });
+  }
+
+  // Sets the timer of the batch under way, unless it's set or nothing
+  // waits.
+  #startTimer(): void {
+    if (this.#queue.length > 0 && this.#timer === undefined) {
+      this.#timer = this.#setTimer(() => this.flush(), BATCH_DELAY_MS);
+    }
+  }
+
+  #cancelTimer(): void {
+    if (this.#timer !== undefined) {
+      this.#clearTimer(this.#timer);
+      this.#timer = undefined;
+    }
+  }
+}
