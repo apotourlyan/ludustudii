@@ -41,6 +41,14 @@ backend source paths and `PKG` values below are relative to `backend/`.
   request updates automatically.
 - Never merge, approve, enable auto-merge, or rebase onto `main` and
   force-push. The maintainer reviews and squash-merges.
+- When asked to resolve a pull request's conflicts with `main`, merge
+  `origin/main` into the branch (`git fetch origin main`,
+  `git merge origin/main`), resolve the conflicts in that merge commit, and
+  push it as a new commit. Never rebase a pushed branch onto `main`: it
+  rewrites commits already reviewed and needs a force-push, and the
+  squash-merge folds the merge commit away anyway. Verify the merge commit
+  with one `make check` before pushing it, not with `git rebase -x`, which
+  drops merge commits and checks something other than what's pushed.
 - Commits are authored by the maintainer only. Don't add `Co-authored-by`
   trailers, "Generated with" lines, or any other agent attribution to commit
   messages, pull request text, issues or issue comments.
@@ -72,7 +80,8 @@ reader can follow in order, one feature at a time.
   commit of the branch. For later pushes, such as review fixes, run it from
   the pushed branch instead (`git rebase -x 'make check' origin/<branch>`),
   so only the new commits are checked; the pushed ones were checked before
-  and haven't changed. Don't also run `make check` after each commit while
+  and haven't changed. A merge of `main` into the branch is the exception;
+  see "Git workflow". Don't also run `make check` after each commit while
   working; use focused tests for that (see "Definition of done").
 - **No fixup commits before review.** Fold a fix into the commit it belongs
   to while the branch is still yours. Once the pull request is open, fixes
