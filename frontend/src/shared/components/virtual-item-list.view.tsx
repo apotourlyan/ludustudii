@@ -66,6 +66,9 @@ export function VirtualItemListView<Item extends { id: string }>({
     }
   }, [atEnd, lastVisibleRow, rows, loadMore]);
 
+  // -1 is an unknown size: more items follow the ones held.
+  const setSize = loadMore === undefined ? items.length : -1;
+
   return (
     // The items are the list's items, placed in rows: the rows have no
     // element of their own, which a list couldn't hold. Tailwind removes
@@ -86,8 +89,7 @@ export function VirtualItemListView<Item extends { id: string }>({
       {slots.map(({ item, position, style }) => (
         <li
           key={item.id}
-          // -1 is an unknown size: more items follow the ones held.
-          aria-setsize={loadMore === undefined ? items.length : -1}
+          aria-setsize={setSize}
           aria-posinset={position}
           className="absolute top-0"
           style={style}
