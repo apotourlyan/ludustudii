@@ -1187,7 +1187,9 @@ The server's side is [Client error reports](#client-error-reports).
   `model/` folder's lint boundary ([Boundaries](#boundaries)).
 - **What's reported**, with its `kind`:
   - `uncaught` and `rejection`: the window's `error` and
-    `unhandledrejection` events, from the moment the reporter starts;
+    `unhandledrejection` events, from the moment the reporter starts. A
+    rejection with an `ApiError`, such as an unawaited `mutateAsync`'s,
+    is left to the caches;
   - `server` and `contract`: a query or mutation that fails after its
     retries, which `useReportFailedRequests`, a sibling of
     `useWatchSession` in the root layout, hears from the query and

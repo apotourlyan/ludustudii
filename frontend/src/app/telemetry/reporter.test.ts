@@ -474,6 +474,21 @@ test("a rejection nobody handled is reported, by its reason", async () => {
   ]);
 });
 
+// The caches report it, if it's reported at all: a 401 never is.
+test.each([
+  ["a server error", () => httpError(500, "unexpected_error")],
+  ["a 401 unauthenticated", () => httpError(401, "unauthenticated")],
+])("a rejection with %s isn't reported", async (_name, error) => {
+  const { reporter, send } = makeReporter();
+  const target = standInWindow();
+  reporter.listen(target);
+
+  target.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: error() }));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("the page being hidden sends what's queued at once", async () => {
   const { reporter, batches } = makeReporter();
   const target = standInWindow();

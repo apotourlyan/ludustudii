@@ -87,9 +87,15 @@ export class ErrorReporter {
     this.#clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
   }
 
-  // Reports an uncaught error or a rejection nobody handled.
+  // Reports an uncaught error or a rejection nobody handled. A rejection
+  // with an ApiError, such as an unawaited mutateAsync's, isn't reported:
+  // the query or the mutation that failed is reported by the caches, if
+  // its failure is reported at all, as on the route error page.
   report(kind: DirectFailureKind, error: unknown): void {
     guarded(() => {
+      if (kind === "rejection" && error instanceof ApiError) {
+        return;
+      }
       this.#queueReport({ kind, ...errorFields(error) });
     });
   }
