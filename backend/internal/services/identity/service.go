@@ -3,9 +3,10 @@
 // its endpoints and builds the middleware that authenticates API requests,
 // and jobs.go declares its periodic jobs (ADR 0051). Each endpoint lives in
 // its own subpackage with a Handler and a Store, which holds the endpoint's
-// SQL. So do the session lookup in authenticate, whose Handler Authenticate
-// and ExtendSession adapt into route middleware, and the deletion of
-// expired sessions in cleanup, whose Handler runs as a job. The rules they
+// SQL. So do the session lookup in authenticate and the recording of its
+// use in extendsession, whose Handlers Authenticate and ExtendSession adapt
+// into route middleware, and the deletion of expired sessions in cleanup,
+// whose Handler runs as a job. The rules they
 // share, such as the session policy and cookie, are in domain.
 //
 // Other services never import this package: they read the authenticated user

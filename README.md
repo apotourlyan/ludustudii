@@ -58,7 +58,8 @@ backend/
     │   │   ├── logout/    # handler.go + store.go: ends the session the cookie carries
     │   │   ├── currentuser/ # handler.go + store.go: reads the current user
     │   │   ├── currentsession/ # handler.go + store.go: reads the session the cookie carries
-    │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie, records its use
+    │   │   ├── authenticate/ # handler.go + store.go: resolves the session cookie
+    │   │   ├── extendsession/ # handler.go + store.go: records the session's use, extending it
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # shared rules, limits and constants
@@ -484,15 +485,17 @@ Routing). The public routes are `POST /api/users` (register),
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
 - **Only routes that require a session extend it**: `Service.ExtendSession`,
-  the handler's `Extend`, runs in `Protected` after `authn.Require`. A
-  session's use is recorded at most once per `domain.SessionTouchInterval`,
-  which ADR 0047 sets to a minute: a request whose session was last
-  recorded that long ago or more records its use, which extends its idle
-  expiry up to the absolute limit, and a session at its absolute limit
-  counts as expired on every route. Public routes resolve the session
-  without extending it: registration and login replace it, logout deletes
-  it, and client error reports only name who sent them, so a tab that
-  reports failures on its own doesn't keep an idle session alive
+  `extendsession.Handler`'s `Handle`, runs in `Protected` after
+  `authn.Require` and records the use `authenticate.Handler` left in the
+  request's context (`domain.WithSessionUse`). A session's use is recorded
+  at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
+  minute: a request whose session was last recorded that long ago or more
+  records its use, which extends its idle expiry up to the absolute limit,
+  and a session at its absolute limit counts as expired on every route.
+  Public routes resolve the session without extending it: registration and
+  login replace it, logout deletes it, and client error reports only name
+  who sent them, so a tab that reports failures on its own doesn't keep an
+  idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background

@@ -14,9 +14,6 @@ import (
 //go:embed find_session.sql
 var findSessionSQL string
 
-//go:embed touch_session.sql
-var touchSessionSQL string
-
 // findSessionParams is what FindSession looks up: the session whose token
 // has TokenHash, unexpired at Now.
 type findSessionParams struct {
@@ -33,15 +30,7 @@ type findSessionResult struct {
 	CreatedAt  time.Time
 }
 
-// touchSessionParams is the use TouchSession records: the session with ID,
-// used at LastSeenAt, and its new expiry.
-type touchSessionParams struct {
-	ID         string
-	LastSeenAt time.Time
-	ExpiresAt  time.Time
-}
-
-// Store finds sessions and records their use in the database.
+// Store finds sessions in the database.
 type Store struct {
 	db *sql.DB
 }
@@ -65,15 +54,4 @@ func (s *Store) FindSession(ctx context.Context, p findSessionParams) (findSessi
 		return findSessionResult{}, fmt.Errorf("find session: %w", err)
 	}
 	return out, nil
-}
-
-// TouchSession records a use of the session with p.ID at p.LastSeenAt and
-// its new expiry, unless its recorded use is already at or after
-// p.LastSeenAt.
-// Touching nothing, such as a session deleted meanwhile, isn't an error.
-func (s *Store) TouchSession(ctx context.Context, p touchSessionParams) error {
-	if _, err := s.db.ExecContext(ctx, touchSessionSQL, p.ID, p.LastSeenAt, p.ExpiresAt); err != nil {
-		return fmt.Errorf("touch session: %w", err)
-	}
-	return nil
 }
