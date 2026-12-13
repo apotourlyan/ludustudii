@@ -5,7 +5,7 @@
 import { expect, test } from "vitest";
 
 import specText from "../../../../../backend/internal/infra/apidocs/dist/openapi.json?raw";
-import { BODY_LIMIT_BYTES, reportLimits } from "./limits";
+import { BODY_LIMIT_BYTES, REQUEST_ID_PATTERN, reportLimits } from "./limits";
 
 const spec: unknown = JSON.parse(specText);
 
@@ -33,8 +33,17 @@ test.each([
   ["route", report("route", "maxLength")],
   ["appVersion", report("app_version", "maxLength")],
   ["count", report("count", "maximum")],
+  ["failedRequestCode", schema("ClientFailedRequest", "properties", "code", "maxLength")],
+  ["requestId", schema("ClientRequestId", "maxLength")],
 ] as const)("%s is the spec's", (name, inSpec) => {
   expect(reportLimits[name]).toBe(inSpec);
+});
+
+// The spec's pattern allows an empty ID, which it counts as none, so the
+// reporter's leaves it out.
+test("the request ID pattern is the spec's, with its length and without an empty ID", () => {
+  expect(schema("ClientRequestId", "pattern")).toBe("^[A-Za-z0-9._-]*$");
+  expect(REQUEST_ID_PATTERN.source).toBe(`^[A-Za-z0-9._-]{1,${reportLimits.requestId}}$`);
 });
 
 // The body limit is in the operation's description only.

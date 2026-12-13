@@ -5,6 +5,7 @@
 import { network } from "virtual:msw";
 
 import { fakeHandlers } from "@/api/fake";
+import { clientErrorStore, type ClientErrorReport } from "@/api/telemetry/fake/store";
 
 import {
   applyScenario,
@@ -14,6 +15,14 @@ import {
   scenarios,
   unhandledApiHandlers,
 } from "./scenarios";
+
+declare global {
+  interface Window {
+    // Set in the mock mode: the error reports the fake backend received,
+    // for the integration tests, which check what the app reported.
+    fakeClientErrorReports?: () => readonly ClientErrorReport[];
+  }
+}
 
 // Reads the scenario and the delay from the app's URL when it loads,
 // seeds the fake for that scenario and starts intercepting requests. The
@@ -45,6 +54,7 @@ export async function startFakeBackend(): Promise<void> {
     onUnhandledFrame: "bypass",
   });
   await network.enable();
+  window.fakeClientErrorReports = () => clientErrorStore.reports();
 
   console.info(
     `[fake backend] scenario "${scenario}"${delayMs > 0 ? `, ${delayMs} ms delay` : ""}`,

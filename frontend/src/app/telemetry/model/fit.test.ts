@@ -48,6 +48,8 @@ const fields = [
   ["app_version", reportLimits.appVersion],
 ] as const;
 
+const failedRequest = { status: 500, code: "unexpected_error", request_id: "REQ-1.a_b" };
+
 test.each(fields)("%s at its limit is kept", (field, max) => {
   const value = "a".repeat(max);
 
@@ -84,4 +86,40 @@ test.each([
   ["over its maximum", 1001, 1000],
 ])("a count %s", (_name, count, fitted) => {
   expect(fitReport(makeReport({ count })).count).toBe(fitted);
+});
+
+// The code of a failed request with this one, once fitted.
+const fittedCode = (code: string) =>
+  fitReport(makeReport({ failed_request: { ...failedRequest, code } })).failed_request?.code;
+
+test("a failed request's code at its limit is kept, and over it cut", () => {
+  const at = "c".repeat(reportLimits.failedRequestCode);
+  const over = `${"😀".repeat(reportLimits.failedRequestCode)}!`;
+
+  expect(fittedCode(at)).toBe(at);
+  expect(fittedCode(over)).toBe(`${"😀".repeat(reportLimits.failedRequestCode - 1)}…`);
+});
+
+test("a failed request's valid request ID is kept, up to its limit", () => {
+  const longest = "R".repeat(reportLimits.requestId);
+
+  expect(fitReport(makeReport({ failed_request: failedRequest })).failed_request).toEqual(
+    failedRequest,
+  );
+  expect(
+    fitReport(makeReport({ failed_request: { status: 500, request_id: longest } })).failed_request,
+  ).toEqual({ status: 500, request_id: longest });
+});
+
+// Cutting an ID wouldn't make it the request's, and the server refuses
+// one that isn't an ID.
+test.each([
+  ["too long", "R".repeat(reportLimits.requestId + 1)],
+  ["with a space", "REQ 1"],
+  ["empty", ""],
+])("a request ID %s is left out", (_name, requestId) => {
+  expect(
+    fitReport(makeReport({ failed_request: { status: 502, request_id: requestId } }))
+      .failed_request,
+  ).toEqual({ status: 502 });
 });

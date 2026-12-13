@@ -1,0 +1,63 @@
+// Error reports (ADR 0057), as the fake backend receives them: a server
+// error on the cards page is reported with the failed request, and what
+// the user typed appears nowhere in a report. Cards fail with a server
+// error in the failing-cards scenario; the reports go through.
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { awaitReports } from "../support/client-errors";
+import { fastForwardUntil } from "../support/clock";
+import { toast } from "../support/toasts";
+
+// The X-Request-Id of each response to the page's requests whose path
+// matches, in the order they arrive.
+function recordRequestIds(page: Page, path: RegExp): string[] {
+  const ids: string[] = [];
+  page.on("response", (response) => {
+    if (path.test(new URL(response.url()).pathname)) {
+      ids.push(response.headers()["x-request-id"] ?? "");
+    }
+  });
+  return ids;
+}
+
+test("a server error on the cards page is reported with its request ID", async ({ page }) => {
+  const requestIds = recordRequestIds(page, /^\/api\/library\/cards$/);
+  await page.clock.install();
+  await page.goto("/library/cards?scenario=failing-cards");
+
+  // Server errors are retried twice before the error page shows.
+  await fastForwardUntil(page, () =>
+    expect(page.getByRole("heading", { level: 1 })).toHaveText("This page couldn't load", {
+      timeout: 100,
+    }),
+  );
+  const [report] = await awaitReports(page, 1);
+
+  expect(requestIds).toHaveLength(3);
+  expect(report).toMatchObject({
+    kind: "server",
+    route: "/library/cards",
+    count: 1,
+    failed_request: { status: 500, code: "unexpected_error", request_id: requestIds[2] },
+  });
+  expect(report?.app_load_id).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("what the user typed appears nowhere in a report", async ({ page }) => {
+  const title = "A title only the user knows";
+  const description = "A description only the user knows";
+  await page.clock.install();
+  await page.goto("/library/cards/new?scenario=failing-cards");
+
+  await page.getByLabel("Title").fill(title);
+  await page.getByLabel("Description").fill(description);
+  await page.getByRole("button", { name: "Create card" }).click();
+  await expect(toast(page, "Something went wrong while trying to create the card.")).toBeVisible();
+  const reports = await awaitReports(page, 1);
+
+  expect(reports[0]).toMatchObject({ kind: "server", route: "/library/cards/new" });
+  const sent = JSON.stringify(reports);
+  expect(sent).not.toContain(title);
+  expect(sent).not.toContain(description);
+});

@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ApiError, type ApiErrorCode } from "@/api/http";
 import type { ClientErrorReport } from "@/api/telemetry";
 import { SAMPLE_APP_LOAD_ID } from "@/api/telemetry/fake/factories";
 
@@ -224,6 +225,66 @@ test("it never throws: not when its surroundings do, nor when sending does", asy
   throwing.reporter.report("uncaught", new Error("x"));
   expect(() => throwing.reporter.flush()).not.toThrow();
   await settled();
+});
+
+// A failed request's error, as unwrap throws it.
+const httpError = (status: number, code: ApiErrorCode | undefined, requestId?: string) =>
+  new ApiError({
+    kind: "http",
+    status,
+    code,
+    fieldErrors: [],
+    requestId,
+    retryAfterSeconds: undefined,
+  });
+
+test("a server error is reported with its failed request", async () => {
+  const { reporter, batches } = makeReporter();
+  const error = httpError(500, "unexpected_error", "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI");
+
+  reporter.reportFailedRequest(error);
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]).toEqual([
+    {
+      kind: "server",
+      message: error.message,
+      stack: error.stack,
+      occurred_at: NOW.toISOString(),
+      route: "/library/cards",
+      app_load_id: SAMPLE_APP_LOAD_ID,
+      app_version: "abc1234",
+      count: 1,
+      failed_request: {
+        status: 500,
+        code: "unexpected_error",
+        request_id: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+      },
+    },
+  ]);
+});
+
+test("a contract mismatch is reported, without the code or ID it lacks", async () => {
+  const { reporter, batches } = makeReporter();
+
+  reporter.reportFailedRequest(httpError(415, undefined));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]?.[0]).toMatchObject({ kind: "contract", failed_request: { status: 415 } });
+});
+
+test.each([
+  ["a 401 unauthenticated", httpError(401, "unauthenticated")],
+  ["a 404 not_found", httpError(404, "not_found")],
+  ["a network failure", new ApiError({ kind: "network" })],
+  ["an error that isn't an API failure", new TypeError("x is undefined")],
+])("%s isn't reported as a failed request", async (_name, error) => {
+  const { reporter, send } = makeReporter();
+
+  reporter.reportFailedRequest(error);
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(send).not.toHaveBeenCalled();
 });
 
 // A stand-in for the window: events the test dispatches, and a document

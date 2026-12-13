@@ -1,6 +1,6 @@
 import type { ClientErrorReport } from "@/api/telemetry";
 
-import { reportLimits } from "./limits";
+import { REQUEST_ID_PATTERN, reportLimits } from "./limits";
 
 // What a cut string ends in.
 const ELLIPSIS = "…";
@@ -37,5 +37,31 @@ export function fitReport(report: ClientErrorReport): ClientErrorReport {
   if (report.route !== undefined) {
     fitted.route = cutToLength(report.route, reportLimits.route);
   }
+  if (report.failed_request !== undefined) {
+    fitted.failed_request = fitFailedRequest(report.failed_request);
+  }
   return fitted;
+}
+
+type FailedRequest = NonNullable<ClientErrorReport["failed_request"]>;
+
+// The failed request with its code cut to its limit, and its request ID
+// only when it's one the server accepts.
+function fitFailedRequest({ status, code, request_id }: FailedRequest): FailedRequest {
+  const fitted: FailedRequest = { status };
+  if (code !== undefined) {
+    fitted.code = cutToLength(code, reportLimits.failedRequestCode);
+  }
+  const requestId = validRequestId(request_id);
+  if (requestId !== undefined) {
+    fitted.request_id = requestId;
+  }
+  return fitted;
+}
+
+// The request ID, or undefined when there's none, or it isn't one the
+// server accepts, such as a proxy's: cutting it wouldn't make it the
+// request's.
+export function validRequestId(requestId: string | undefined): string | undefined {
+  return requestId !== undefined && REQUEST_ID_PATTERN.test(requestId) ? requestId : undefined;
 }

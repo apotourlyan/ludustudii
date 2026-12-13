@@ -1,6 +1,8 @@
+import { ApiError } from "@/api/http";
 import type { ClientErrorReport } from "@/api/telemetry";
 
 import { errorFields } from "./model/error-fields";
+import { failureKind } from "./model/failure-kind";
 import { fitReport } from "./model/fit";
 import { BATCH_DELAY_MS, ReportQueue } from "./model/queue";
 
@@ -81,6 +83,33 @@ export class ErrorReporter {
     });
   }
 
+  // Reports a query or a mutation that failed after its retries, when its
+  // failure is a server error or a contract mismatch (failure-kind.ts),
+  // with the failed response's status, code and request ID. Any other
+  // failure, and anything but an ApiError, such as a cancellation, isn't
+  // reported.
+  reportFailedRequest(error: unknown): void {
+    guarded(() => {
+      if (!(error instanceof ApiError) || error.failure.kind !== "http") {
+        return;
+      }
+      const kind = failureKind(error.failure);
+      if (kind === undefined) {
+        return;
+      }
+      const { status, code, requestId } = error.failure;
+      this.#queueReport({
+        kind,
+        ...errorFields(error),
+        failed_request: {
+          status,
+          ...(code === undefined ? {} : { code }),
+          ...(requestId === undefined ? {} : { request_id: requestId }),
+        },
+      });
+    });
+  }
+
   // Sends what's queued, as far as one request carries it; the rest
   // follows once it settles.
   flush(): void {
@@ -121,7 +150,9 @@ export class ErrorReporter {
   // Builds the report from what the caller says of the failure and what
   // the reporter knows of the app, fits it and queues it, and sends when a
   // batch's worth waits, or sets the batch's timer.
-  #queueReport(failure: Pick<ClientErrorReport, "kind" | "message" | "stack">): void {
+  #queueReport(
+    failure: Pick<ClientErrorReport, "kind" | "message" | "stack" | "failed_request">,
+  ): void {
     const { appLoadId, appVersion, currentRoute } = this.#options;
     const route = currentRoute();
     this.#queue.add(
