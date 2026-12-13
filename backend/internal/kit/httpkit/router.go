@@ -78,7 +78,7 @@ func (a *API) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddle
 
 // handle registers h for pattern behind middlewares, adapted once.
 func (a *API) handle(pattern string, h HandlerFunc, middlewares []RouteMiddleware) {
-	a.mux.Handle(pattern, Adapt(wrap(h, middlewares...), a.onError))
+	a.mux.Handle(pattern, AsHandler(wrap(h, middlewares...), a.onError))
 }
 
 // ServeHTTP serves the request through the API's mux with ServeMux, so the

@@ -52,10 +52,10 @@ func TestChain(t *testing.T) {
 	}
 }
 
-// Lift runs route middleware before routing: next gets the request the
-// middleware passes on, and the middleware's error goes to onError, with the
-// request Lift's handler got, instead of next.
-func TestLift(t *testing.T) {
+// AsMiddleware runs route middleware before routing: next gets the request
+// the middleware passes on, and the middleware's error goes to onError, with
+// the request AsMiddleware's handler got, instead of next.
+func TestAsMiddleware(t *testing.T) {
 	t.Parallel()
 	errStop := &StatusError{Code: http.StatusTeapot}
 	for _, tc := range []struct {
@@ -95,7 +95,7 @@ func TestLift(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			rec := httptest.NewRecorder()
-			Lift(m, onError)(next).ServeHTTP(rec, r)
+			AsMiddleware(m, onError)(next).ServeHTTP(rec, r)
 			if rec.Code != tc.status || !slices.Equal(calls, tc.calls) {
 				t.Fatalf("status %d, calls %v; want %d, %v", rec.Code, calls, tc.status, tc.calls)
 			}

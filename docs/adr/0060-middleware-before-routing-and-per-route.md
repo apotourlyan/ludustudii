@@ -59,12 +59,12 @@ cross-origin check like any API response.
   `HandlePublicFunc` take the route's own as `...RouteMiddleware`.
 - **Middleware that can fail is route middleware.** `BodyLimit(limit)`,
   `Before(f)` and `CrossOriginProtection()` return route middleware.
-  `httpkit.Lift(m, onError)` runs one before routing, as the router does
-  with the server-wide body limit and the API surface with cross-origin
-  protection. Only the router and the API surface, which hold the error
-  handler, lift. `Recover(onError)` is the one middleware that takes the
-  error handler itself: it turns panics into errors, around everything
-  else, rather than failing on its own.
+  `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
+  router does with the server-wide body limit and the API surface with
+  cross-origin protection. Only the router and the API surface, which
+  hold the error handler, call it. `Recover(onError)` is the one
+  middleware that takes the error handler itself: it turns panics into
+  errors, around everything else, rather than failing on its own.
 - **The client error route's limit is its own middleware**, given at
   registration (`httpkit.BodyLimit(domain.MaxBodyBytes)` after the
   handler), and its handler has no body limit code.

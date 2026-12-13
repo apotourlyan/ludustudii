@@ -56,7 +56,7 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, on
 		// Both run before the API's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(
 			httpkit.NoStore(),
-			httpkit.Lift(httpkit.CrossOriginProtection(), onError),
+			httpkit.AsMiddleware(httpkit.CrossOriginProtection(), onError),
 		)(api),
 	}
 }

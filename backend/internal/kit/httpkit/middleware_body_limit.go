@@ -7,7 +7,8 @@ import (
 // BodyLimit returns route middleware that rejects a body declared over
 // limit with ErrPayloadTooLarge before the next handler runs, and limits
 // the bytes read from any other with http.MaxBytesReader. It passes on the
-// same request, so the router can run it before routing through Lift.
+// same request, so the router can run it before routing through
+// AsMiddleware.
 func BodyLimit(limit int64) RouteMiddleware {
 	return func(next HandlerFunc) HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) error {

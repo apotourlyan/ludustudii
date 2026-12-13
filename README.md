@@ -198,10 +198,10 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `httpkit.Before(f)` builds route middleware from a function that returns
   the request to serve or an error, and `httpkit.BodyLimit(limit)` and
   `httpkit.CrossOriginProtection()` are route middleware too.
-  `httpkit.Lift(m, onError)` runs one before routing, as the router does
-  with the server-wide body limit and the API surface with cross-origin
-  protection; only they hold the error handler. `Recover(onError)` is the
-  one middleware that takes it itself.
+  `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
+  router does with the server-wide body limit and the API surface with
+  cross-origin protection; only they hold the error handler.
+  `Recover(onError)` is the one middleware that takes it itself.
 - **A route's steps run in order**: the `Route` middleware of the
   `httpkit.APIConfig` that `httpkit.NewAPI` takes, its `Protected`
   middleware, then the route's own, then the handler. `Route` wraps every

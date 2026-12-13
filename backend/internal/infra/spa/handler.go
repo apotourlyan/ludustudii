@@ -40,7 +40,7 @@ func NewHandler(clientApp *ClientApp, onError httpkit.ErrorHandler) *Handler {
 // method-less because "GET /" conflicts with method-less prefixes of other
 // surfaces, such as "/api/"; serve checks the method itself.
 func (h *Handler) Mount(mux *http.ServeMux) {
-	mux.Handle("/", httpkit.Adapt(h.serve, h.onError))
+	mux.Handle("/", httpkit.AsHandler(h.serve, h.onError))
 }
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request) error {
