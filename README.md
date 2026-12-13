@@ -190,8 +190,9 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
   routing, so it reaches every request, matched or not: the router's chain
-  around the root mux, and `NoStore` and cross-origin protection around
-  the API's mux. `httpkit.RouteMiddleware`
+  around the root mux (`NoSniff`, recovery, request IDs, the request
+  logger and the server-wide body limit), and `NoStore` and cross-origin
+  protection around the API's mux. `httpkit.RouteMiddleware`
   (`func(HandlerFunc) HandlerFunc`) runs on a matched route and returns its
   errors like a handler: the API adapts each route once, so an error from
   any step goes to the API's `OnError`, and no route middleware takes the
@@ -332,6 +333,10 @@ reports), and counts as open.
   digits, `.`, `_` or `-`. Missing, empty or invalid values are replaced with a
   random base32 ID, without rejecting the request. The selected ID is attached
   to every log record for that request.
+- **Content sniffing**: every response, on every surface, carries
+  `X-Content-Type-Options: nosniff`, so browsers use its declared
+  `Content-Type` rather than guess one. The router's chain sets it
+  outermost, so error responses, recovered panics' included, carry it too.
 - **Errors** share one JSON shape. Errors from shared middleware, such as
   oversized bodies and recovered panics, use it on every path, client-app
   paths included; the client app's own errors are plain text. `errors` is
