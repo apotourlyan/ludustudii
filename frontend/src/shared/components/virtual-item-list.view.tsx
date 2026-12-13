@@ -14,11 +14,12 @@ import type { VirtualItemListState } from "./virtual-item-list.state";
 // of the window stay rendered, enough that the item after the focused one is
 // always there to tab to. initialScrollOffset is where the window is about to
 // be scrolled, such as the position Back restores, so the first render shows
-// the rows there. With loadMore, the list holds only its first items: it
-// calls loadMore when the rendered rows reach its last row, again on each
-// row scrolled while they do, when items arrive and when loadMore changes,
-// and its items say their set's size is unknown. Takes at least one item:
-// an empty list is its parent's to show.
+// the rows there. With onEndReached, the list holds only its first items: it
+// calls onEndReached when its rendered rows reach its last row, again on each
+// row scrolled while they do, when items arrive and when onEndReached
+// changes, and its items say their set's size is unknown. Without it, the
+// list holds every item. Takes at least one item: an empty list is its
+// parent's to show.
 export function VirtualItemListView<Item extends { id: string }>({
   items,
   label,
@@ -28,7 +29,7 @@ export function VirtualItemListView<Item extends { id: string }>({
   overscan,
   initialScrollOffset,
   renderItem,
-  loadMore,
+  onEndReached,
   keptRow,
   onFocus,
   onBlur,
@@ -59,15 +60,15 @@ export function VirtualItemListView<Item extends { id: string }>({
 
   // The last row in the window, without the overscan or the kept row.
   const lastVisibleRow = virtualizer.calculateRange()?.endIndex ?? null;
-  const atEnd = loadMore !== undefined && reachesLastRow(lastVisibleRow, overscan, rows);
+  const atEnd = onEndReached !== undefined && reachesLastRow(lastVisibleRow, overscan, rows);
   useEffect(() => {
     if (atEnd) {
-      loadMore?.();
+      onEndReached?.();
     }
-  }, [atEnd, lastVisibleRow, rows, loadMore]);
+  }, [atEnd, lastVisibleRow, rows, onEndReached]);
 
   // -1 is an unknown size: more items follow the ones held.
-  const setSize = loadMore === undefined ? items.length : -1;
+  const setSize = onEndReached === undefined ? items.length : -1;
 
   return (
     // The items are the list's items, placed in rows: the rows have no

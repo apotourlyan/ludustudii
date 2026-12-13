@@ -67,27 +67,29 @@ test("lays out rows of several items", async () => {
   expect(top(4)).toBe((top(1) ?? 0) + 60);
 });
 
-test("with loadMore, says its set's size is unknown", async () => {
-  await render(<VirtualItemListView {...props({ loadMore: () => {} })} />);
+test("with onEndReached, says its set's size is unknown", async () => {
+  await render(<VirtualItemListView {...props({ onEndReached: () => {} })} />);
 
   await expect.element(page.getByRole("button", { name: "Item 1", exact: true })).toBeVisible();
   expect(item(1)).toHaveAttribute("aria-setsize", "-1");
 });
 
-test("doesn't call loadMore while the rendered rows are far from the last", async () => {
-  const loadMore = vi.fn();
-  await render(<VirtualItemListView {...props({ loadMore })} />);
+test("doesn't call onEndReached while the rendered rows are far from the last", async () => {
+  const onEndReached = vi.fn();
+  await render(<VirtualItemListView {...props({ onEndReached })} />);
 
   await expect.element(page.getByRole("button", { name: "Item 1", exact: true })).toBeVisible();
-  expect(loadMore).not.toHaveBeenCalled();
+  expect(onEndReached).not.toHaveBeenCalled();
 });
 
-test("calls loadMore when the rendered rows reach the last, and again when items arrive", async () => {
-  const loadMore = vi.fn();
+test("calls onEndReached when the rendered rows reach the last, and again when items arrive", async () => {
+  const onEndReached = vi.fn();
   const few = items.slice(0, 3);
-  const { rerender } = await render(<VirtualItemListView {...props({ items: few, loadMore })} />);
+  const { rerender } = await render(
+    <VirtualItemListView {...props({ items: few, onEndReached })} />,
+  );
 
-  await expect.poll(() => loadMore.mock.calls.length).toBe(1);
-  await rerender(<VirtualItemListView {...props({ items: items.slice(0, 6), loadMore })} />);
-  await expect.poll(() => loadMore.mock.calls.length).toBe(2);
+  await expect.poll(() => onEndReached.mock.calls.length).toBe(1);
+  await rerender(<VirtualItemListView {...props({ items: items.slice(0, 6), onEndReached })} />);
+  await expect.poll(() => onEndReached.mock.calls.length).toBe(2);
 });

@@ -32,16 +32,17 @@ export function LearningCardsPage() {
   const initialScrollOffset =
     useElementScrollRestoration({ getElement: () => window })?.scrollY ?? 0;
 
-  // The cards after the ones loaded, a page at a time: a call while the page
-  // is on its way waits for it. A refetch of the loaded pages, after a change
-  // or on focus, comes first, since it ends with the cursor the next page
-  // starts from: until it is done, a call does nothing, and its end changes
-  // loadMore, which the view calls again if it is still at the end. A next
-  // page that failed changes nothing, so the view tries again only when
-  // scrolled, rather than in a loop; the failure stays silent, like a
+  // Called when the view's rendered rows reach its last row: loads the cards
+  // after the ones loaded, a page at a time, and a call while the page is on
+  // its way waits for it. A refetch of the loaded pages, after a change or
+  // on focus, comes first, since it ends with the cursor the next page starts
+  // from: until it is done, a call does nothing, and its end changes
+  // handleEndReached, which the view calls again if it is still at the end.
+  // A next page that failed changes nothing, so the view tries again only
+  // when scrolled, rather than in a loop; the failure stays silent, like a
   // refetch's (ADR 0041). Absent once the last page is loaded, which tells
-  // the view it holds all the cards.
-  const loadMore = useMemo(() => {
+  // the view it holds every card.
+  const handleEndReached = useMemo(() => {
     if (!hasNextPage) {
       return undefined;
     }
@@ -78,7 +79,7 @@ export function LearningCardsPage() {
         view={view}
         now={now}
         initialScrollOffset={initialScrollOffset}
-        loadMore={loadMore}
+        onEndReached={handleEndReached}
       />
     </div>
   );
