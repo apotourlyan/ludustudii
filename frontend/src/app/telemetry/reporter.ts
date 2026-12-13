@@ -37,9 +37,9 @@ export interface ReporterWindow extends Listenable {
 
 type Listenable = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
-// Runs one of the reporter's entry points. Reporting a failure must never
-// cause one (ADR 0057), so whatever it throws stops here, unreported.
-function guarded(run: () => void): void {
+// Runs one of the reporter's entry points and swallows whatever it throws,
+// unreported: reporting a failure must never cause one (ADR 0057).
+function swallowErrors(run: () => void): void {
   try {
     run();
   } catch {
@@ -92,7 +92,7 @@ export class ErrorReporter {
   // the query or the mutation that failed is reported by the caches, if
   // its failure is reported at all, as on the route error page.
   report(kind: DirectFailureKind, error: unknown): void {
-    guarded(() => {
+    swallowErrors(() => {
       if (kind === "rejection" && error instanceof ApiError) {
         return;
       }
@@ -105,7 +105,7 @@ export class ErrorReporter {
   // mutation that failed is reported by the caches, if its failure is
   // reported at all.
   reportRouteError(error: unknown): void {
-    guarded(() => {
+    swallowErrors(() => {
       if (error instanceof ApiError) {
         return;
       }
@@ -125,7 +125,7 @@ export class ErrorReporter {
   // failure, and anything but an ApiError, such as a cancellation, isn't
   // reported.
   reportFailedRequest(error: unknown): void {
-    guarded(() => {
+    swallowErrors(() => {
       if (!(error instanceof ApiError) || error.failure.kind !== "http") {
         return;
       }
@@ -150,7 +150,7 @@ export class ErrorReporter {
   // reached, if any, and the route's params, which are IDs. Never the
   // search string, which holds what users type and where they were going.
   recordNavigation(route: string | undefined, params: Readonly<Record<string, string>>): void {
-    guarded(() => {
+    swallowErrors(() => {
       const named = navigationParams(params);
       this.#record({
         kind: "navigation",
@@ -163,7 +163,7 @@ export class ErrorReporter {
   // Records an API response, by its method, path template, status and
   // request ID; a network failure has no status.
   recordResponse({ method, path, status, requestId }: ApiResponseEvent): void {
-    guarded(() => {
+    swallowErrors(() => {
       this.#record({
         kind: "response",
         method,
@@ -177,14 +177,14 @@ export class ErrorReporter {
   // Records an error notification shown, by its message, which the app
   // words and never builds from what the user typed.
   recordNotification(message: string): void {
-    guarded(() => {
+    swallowErrors(() => {
       this.#record({ kind: "notification", message });
     });
   }
 
   // Records the session ending, or another one starting.
   recordSession(change: NonNullable<ClientTrailEntry["change"]>): void {
-    guarded(() => {
+    swallowErrors(() => {
       this.#record({ kind: "session", change });
     });
   }
@@ -192,7 +192,7 @@ export class ErrorReporter {
   // Starts over for a new user: sends what's queued, which carries the
   // last user's trail, then empties the trail.
   startOver(): void {
-    guarded(() => {
+    swallowErrors(() => {
       this.#flush();
       this.#trail = [];
     });
@@ -201,7 +201,7 @@ export class ErrorReporter {
   // Sends what's queued, as far as one request carries it; the rest
   // follows once it settles.
   flush(): void {
-    guarded(() => {
+    swallowErrors(() => {
       this.#flush();
     });
   }
