@@ -4,7 +4,7 @@
 // one test to the next. The tests
 // run in this order.
 
-import { useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
+import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { Link, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -18,9 +18,16 @@ import { cardStore } from "@/api/lcards/fake/store";
 import { fakeBackend } from "./fake-backend";
 import { renderHookWithProviders, renderWithProviders } from "./render";
 
+// The cards of every page of the list the cache holds, as a page reads them.
+function cachedCards(queryClient: QueryClient) {
+  return queryClient
+    .getQueryData(lcardQueries.list().queryKey)
+    ?.pages.flatMap((listPage) => listPage.items);
+}
+
 // A component that reads the cards query and links to each card.
 function CardLinks() {
-  const { data: cards } = useSuspenseQuery(lcardQueries.list());
+  const { data: cards } = useSuspenseInfiniteQuery(lcardQueries.list());
   if (cards.length === 0) {
     return <p>No cards</p>;
   }
@@ -57,20 +64,22 @@ test("a component reads the fake's cards and links to them in the router", async
   await expect
     .element(page.getByRole("link", { name: "Seeded 1" }))
     .toHaveAttribute("href", `/library/cards/${first!.id}`);
-  expect(queryClient.getQueryData(lcardQueries.list().queryKey)).toHaveLength(2);
+  expect(cachedCards(queryClient)).toHaveLength(2);
 });
 
 test("the next test starts with an empty fake and an empty cache", async () => {
   const { queryClient } = await renderWithProviders(<CardLinks />, { url: "/library/cards" });
 
   await expect.element(page.getByText("No cards")).toBeVisible();
-  expect(queryClient.getQueryData(lcardQueries.list().queryKey)).toEqual([]);
+  expect(cachedCards(queryClient)).toEqual([]);
 });
 
 test("a hook reads the fake's cards", async () => {
   cardStore.seed(owner, makeCards(3));
 
-  const { result } = await renderHookWithProviders(() => useSuspenseQuery(lcardQueries.list()));
+  const { result } = await renderHookWithProviders(() =>
+    useSuspenseInfiniteQuery(lcardQueries.list()),
+  );
 
   await expect.poll(() => result.current?.data).toHaveLength(3);
 });

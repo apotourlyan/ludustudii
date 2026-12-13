@@ -10,15 +10,17 @@ import { LearningCardTitleMarkdown } from "./learning-card-markdown";
 // The cards as a list of titles, one row each, the title cut to one line,
 // led by the card's mark if it was created or updated recently, as of
 // `now`, with the card's actions on the right. Virtualized by
-// VirtualItemList, which takes the same initialScrollOffset.
+// VirtualItemList, which takes the same initialScrollOffset and onEndReached.
 export function LearningCardList({
   cards,
   now,
   initialScrollOffset,
+  onEndReached,
 }: {
   cards: LearningCard[];
   now: number;
   initialScrollOffset: number;
+  onEndReached?: () => void;
 }) {
   return (
     <VirtualItemList
@@ -30,6 +32,7 @@ export function LearningCardList({
       // About a screen's worth of rows.
       overscan={12}
       initialScrollOffset={initialScrollOffset}
+      onEndReached={onEndReached}
       renderItem={(card) => <ListRow card={card} now={now} />}
     />
   );

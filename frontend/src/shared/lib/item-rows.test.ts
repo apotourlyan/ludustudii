@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { itemSlots, rowCount, rowOfItem, withRow } from "./item-rows";
+import { itemSlots, reachesLastRow, rowCount, rowOfItem, withRow } from "./item-rows";
 
 const items = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
 
@@ -12,6 +12,22 @@ test.each([
   { count: 150, columns: 3, rows: 50 },
 ])("$count items in rows of $columns take $rows rows", ({ count, columns, rows }) => {
   expect(rowCount(count, columns)).toBe(rows);
+});
+
+describe("reachesLastRow", () => {
+  test.each([
+    { lastVisible: 99, overscan: 0, rows: 100, reaches: true },
+    { lastVisible: 98, overscan: 0, rows: 100, reaches: false },
+    { lastVisible: 95, overscan: 4, rows: 100, reaches: true },
+    { lastVisible: 94, overscan: 4, rows: 100, reaches: false },
+    { lastVisible: 2, overscan: 12, rows: 3, reaches: true },
+    { lastVisible: null, overscan: 12, rows: 3, reaches: false },
+  ])(
+    "with row $lastVisible last in the window and $overscan beyond it, of $rows: $reaches",
+    ({ lastVisible, overscan, rows, reaches }) => {
+      expect(reachesLastRow(lastVisible, overscan, rows)).toBe(reaches);
+    },
+  );
 });
 
 describe("rowOfItem", () => {

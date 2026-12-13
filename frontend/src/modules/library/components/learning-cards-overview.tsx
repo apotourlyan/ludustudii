@@ -6,17 +6,20 @@ import { LearningCardList } from "./learning-card-list";
 
 // The cards in the overview's view, `view`, as of `now`, or the empty state
 // when there are none. The list and the grid start at
-// initialScrollOffset.
+// initialScrollOffset, and call onEndReached when their rendered rows reach
+// their last row. Its absence means `cards` holds every card.
 export function LearningCardsOverview({
   cards,
   view,
   now,
   initialScrollOffset,
+  onEndReached,
 }: {
   cards: LearningCard[];
   view: CollectionView;
   now: number;
   initialScrollOffset: number;
+  onEndReached?: () => void;
 }) {
   if (cards.length === 0) {
     return <LearningCardsEmptyState />;
@@ -24,7 +27,14 @@ export function LearningCardsOverview({
 
   const CardsViewComponent = view === "list" ? LearningCardList : LearningCardGrid;
 
-  return <CardsViewComponent cards={cards} now={now} initialScrollOffset={initialScrollOffset} />;
+  return (
+    <CardsViewComponent
+      cards={cards}
+      now={now}
+      initialScrollOffset={initialScrollOffset}
+      onEndReached={onEndReached}
+    />
+  );
 }
 
 // What the overview shows before there are any cards.

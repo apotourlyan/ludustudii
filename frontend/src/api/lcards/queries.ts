@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { getLearningCard, getLearningCards } from "./requests";
 
@@ -12,10 +12,17 @@ export const lcardKeys = {
 };
 
 export const lcardQueries = {
+  // The cards, newest first, a page at a time: the cache keeps the pages
+  // fetched so far, and a refetch fetches as many again from the first, each
+  // after the cursor of the page just fetched. Readers get the cards of every
+  // page fetched, in one list.
   list: () =>
-    queryOptions({
+    infiniteQueryOptions({
       queryKey: lcardKeys.lists(),
-      queryFn: ({ signal }) => getLearningCards(signal),
+      queryFn: ({ pageParam, signal }) => getLearningCards(pageParam, signal),
+      initialPageParam: null as string | null,
+      getNextPageParam: (page) => page.next_cursor,
+      select: (data) => data.pages.flatMap((page) => page.items),
     }),
   detail: (id: string) =>
     queryOptions({

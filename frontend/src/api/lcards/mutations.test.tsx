@@ -2,7 +2,7 @@
 // 0043): the list a page shows refetches, so it stops showing the card,
 // whether this delete removed it or another client already had.
 
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, test } from "vitest";
 
 import { logInSampleUser } from "@/api/identity/fake/factories";
@@ -26,10 +26,17 @@ const SAMPLE_TITLES = [
   "Binary search",
 ];
 
+// The cards of every page of the list the cache holds, as a page reads them.
+function cachedCards(queryClient: QueryClient) {
+  return queryClient
+    .getQueryData(lcardQueries.list().queryKey)
+    ?.pages.flatMap((listPage) => listPage.items);
+}
+
 // The list's titles as a page reads them, and the delete, in one client.
 async function renderListAndDelete() {
   const rendered = await renderHookWithProviders(() => ({
-    titles: useSuspenseQuery(lcardQueries.list()).data.map((card) => card.title),
+    titles: useSuspenseInfiniteQuery(lcardQueries.list()).data.map((card) => card.title),
     deleteCard: useDeleteLearningCard(),
   }));
   await expect.poll(() => rendered.result.current?.titles).toEqual(SAMPLE_TITLES);
@@ -65,7 +72,7 @@ test("the list is the fake's cards, newest first", async () => {
 
   const { queryClient } = await renderListAndDelete();
 
-  expect(queryClient.getQueryData(lcardQueries.list().queryKey)).toHaveLength(8);
+  expect(cachedCards(queryClient)).toHaveLength(8);
 });
 
 test("a delete refetches the list, without the card", async () => {

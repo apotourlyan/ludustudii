@@ -1,7 +1,8 @@
 // Each of the cards overview's views: rendered only near the window, with
 // every item's place among all the cards, long titles cut, the actions,
 // and Back returning to where the page was scrolled. The "many" scenario
-// has 150 cards; the overview loads the first page of 100.
+// has 150 cards; the overview loads them 100 at a time, the rest as the
+// window nears the end of the first 100.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -12,13 +13,19 @@ import {
   cardItems,
   cardList,
   expectCardAt,
+  failListRequests,
+  listRequestCount,
   scrollWindow,
   VIEWS,
+  watchListRequests,
   type View,
 } from "../support/overview";
+import { toasts } from "../support/toasts";
 
 const MANY_TOTAL = 150;
-const LOADED = 100;
+const FIRST_PAGE = 100;
+// What aria-setsize says while more cards follow the ones loaded.
+const UNKNOWN_SIZE = -1;
 
 // The "many" scenario's title of the card at this position, newest first.
 function manyTitle(position: number): string {
@@ -30,17 +37,23 @@ async function openOverview(page: Page, view: View, scenario = "default"): Promi
   await expect(cardItems(page).first()).toBeVisible();
 }
 
-// Each rendered item's position and set size, and the title its position
-// says it should show.
-async function expectPositions(page: Page): Promise<void> {
+// Each rendered item's position and set size, `size`, and the title its
+// position says it should show, so no card is missing or twice.
+async function expectPositions(page: Page, size: number): Promise<void> {
   const items = cardItems(page);
   const count = await items.count();
   for (let index = 0; index < count; index++) {
     const item = items.nth(index);
-    await expect(item).toHaveAttribute("aria-setsize", String(LOADED));
+    await expect(item).toHaveAttribute("aria-setsize", String(size));
     const position = Number(await item.getAttribute("aria-posinset"));
     await expect(item.getByText(manyTitle(position), { exact: true })).toBeVisible();
   }
+}
+
+// Scrolls to the bottom of the first page, and waits for the rest to load.
+async function loadAll(page: Page): Promise<void> {
+  await scrollWindow(page, "bottom");
+  await expect(cardAt(page, FIRST_PAGE)).toHaveAttribute("aria-setsize", String(MANY_TOTAL));
 }
 
 // The name of the switch's button for this view.
@@ -63,23 +76,27 @@ for (const view of VIEWS) {
       await openOverview(page, view, "many");
 
       await expect(cardList(page)).toBeVisible();
-      await expectCardAt(page, 1, manyTitle(1), LOADED);
+      await expectCardAt(page, 1, manyTitle(1), UNKNOWN_SIZE);
       const rendered = await cardItems(page).count();
-      expect(rendered, "items in the DOM").toBeLessThanOrEqual(LOADED / 2);
-      await expectPositions(page);
+      expect(rendered, "items in the DOM").toBeLessThanOrEqual(FIRST_PAGE / 2);
+      await expectPositions(page, UNKNOWN_SIZE);
     });
 
-    test("scrolling to the bottom shows the last card", async ({ page }) => {
+    test("scrolling to the bottom loads the rest, up to the last card", async ({ page }) => {
       await openOverview(page, view, "many");
 
-      await scrollWindow(page, "bottom");
+      await loadAll(page);
+      // The items around the end of the first page, in order across it.
+      await expect(cardAt(page, FIRST_PAGE + 1)).toBeAttached();
+      await expectPositions(page, MANY_TOTAL);
 
-      const last = cardAt(page, LOADED);
+      await scrollWindow(page, "bottom");
+      const last = cardAt(page, MANY_TOTAL);
       await expect(last).toBeInViewport();
-      await expect(last.getByText(manyTitle(LOADED), { exact: true })).toBeVisible();
+      await expect(last.getByText(manyTitle(MANY_TOTAL), { exact: true })).toBeVisible();
       await expect(cardAt(page, 1)).toHaveCount(0);
-      expect(await cardItems(page).count(), "items in the DOM").toBeLessThanOrEqual(LOADED / 2);
-      await expectPositions(page);
+      expect(await cardItems(page).count(), "items in the DOM").toBeLessThanOrEqual(FIRST_PAGE / 2);
+      await expectPositions(page, MANY_TOTAL);
     });
 
     test("tabbing through the actions keeps going past the first screen", async ({ page }) => {
@@ -104,7 +121,7 @@ for (const view of VIEWS) {
 
       await scrollWindow(page, "bottom");
 
-      await expect(cardAt(page, LOADED)).toBeInViewport();
+      await expect(cardAt(page, FIRST_PAGE)).toBeInViewport();
       await expect(edit).toBeFocused();
       await expect(edit).not.toBeInViewport();
       // The next Tab goes on from it, to its Delete button.
@@ -154,6 +171,21 @@ for (const view of VIEWS) {
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(3000);
     });
 
+    test("Back from a card on a later page returns to it", async ({ page }) => {
+      await openOverview(page, view, "many");
+      await loadAll(page);
+      await scrollWindow(page, "bottom");
+      const position = MANY_TOTAL - 2;
+      const title = manyTitle(position);
+
+      await openCardFromList(page, cardAt(page, position));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      await page.goBack();
+
+      await expect(cardAt(page, position)).toBeInViewport();
+      await expectCardAt(page, position, title, MANY_TOTAL);
+    });
+
     test("a long title is cut with an ellipsis", async ({ page }) => {
       await page.goto(`/library/cards/new`);
       await page.getByLabel("Title").fill(LONG_TITLE);
@@ -183,6 +215,30 @@ for (const view of VIEWS) {
     });
   });
 }
+
+// A later page that fails is tried again when the window scrolls back to
+// the end, not over and over while it stays there. A failed request is
+// tried three times, with the two retries of src/app/query-client.ts.
+test("a later page that fails to load stays silent, and is tried again on scrolling", async ({
+  page,
+}) => {
+  await watchListRequests(page);
+  await openOverview(page, "list", "many");
+  await failListRequests(page);
+  const before = await listRequestCount(page);
+
+  await scrollWindow(page, "bottom");
+  await expect.poll(() => listRequestCount(page), { timeout: 10_000 }).toBe(before + 3);
+  await expect(cardAt(page, FIRST_PAGE)).toHaveAttribute("aria-setsize", String(UNKNOWN_SIZE));
+  await expect(toasts(page)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // A loop would have sent the next request at once, on the failure.
+  expect(await listRequestCount(page), "list requests at the end").toBe(before + 3);
+
+  await scrollWindow(page, -2000);
+  await scrollWindow(page, "bottom");
+  await expect.poll(() => listRequestCount(page), { timeout: 10_000 }).toBe(before + 6);
+});
 
 // The cards of the first rows rendered, each one's box.
 async function cardBoxes(page: Page) {

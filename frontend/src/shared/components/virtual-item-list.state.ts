@@ -12,6 +12,9 @@ export interface VirtualItemListProps<Item extends { id: string }> {
   overscan: number;
   initialScrollOffset: number;
   renderItem: (item: Item) => ReactNode;
+  // Called when the list's rendered rows reach its last row, for a list
+  // that doesn't hold all its items yet; absent when it holds every item.
+  onEndReached?: () => void;
 }
 
 // Which item holds the keyboard focus, so its row stays rendered wherever
