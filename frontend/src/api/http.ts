@@ -57,13 +57,87 @@ function describe(failure: ApiFailure): string {
   return [`HTTP ${status}`, code, requestId && `(request ${requestId})`].filter(Boolean).join(" ");
 }
 
+// One API response, or a request that failed on the network, as
+// onApiResponse's listeners hear of it: the request's method, its path
+// template from the spec (/api/library/cards/{id}), never its URL, which
+// carries IDs and search strings, the response's status, undefined for a
+// network failure, and its X-Request-Id.
+export interface ApiResponseEvent {
+  readonly method: string;
+  readonly path: string;
+  readonly status: number | undefined;
+  readonly requestId: string | undefined;
+}
+
+type ApiResponseListener = (event: ApiResponseEvent) => void;
+
+const responseListeners = new Set<ApiResponseListener>();
+
+// Calls the listener with each response of a client from createApiClient,
+// and each of its requests that fail on the network, until the returned
+// function is called. An aborted request has no response, and isn't told.
+// The listener runs inside the request, so it must not throw. The error
+// reporter listens, for its trail (ADR 0057).
+export function onApiResponse(listener: ApiResponseListener): () => void {
+  responseListeners.add(listener);
+  return () => {
+    responseListeners.delete(listener);
+  };
+}
+
+function tellResponseListeners(event: ApiResponseEvent): void {
+  for (const listener of responseListeners) {
+    listener(event);
+  }
+}
+
+export interface ApiClientOptions {
+  // Whether onApiResponse's listeners hear of the client's responses: all
+  // but the error reports' do, so reporting never shows in the trail it
+  // sends.
+  observed?: boolean;
+}
+
 // Creates the client for one backend service from its generated paths type
 // and its base URL in apiBaseUrls.
-export function createApiClient<Paths extends {}>(baseUrl: string): Client<Paths> {
+export function createApiClient<Paths extends {}>(
+  baseUrl: string,
+  { observed = true }: ApiClientOptions = {},
+): Client<Paths> {
   const client = createClient<Paths>({ baseUrl });
+  // Registered first, so its onError runs last, after networkFailures has
+  // made a network failure an ApiError.
+  if (observed) {
+    client.use(responseEvents);
+  }
   client.use(networkFailures);
   return client;
 }
+
+// Tells onApiResponse's listeners of each response, and of each network
+// failure, by the path template openapi-fetch matched (schemaPath).
+const responseEvents: Middleware = {
+  onResponse({ request, response, schemaPath }) {
+    tellResponseListeners({
+      method: request.method,
+      path: schemaPath,
+      status: response.status,
+      requestId: response.headers.get("X-Request-Id") ?? undefined,
+    });
+    return undefined;
+  },
+  onError({ request, error, schemaPath }) {
+    if (error instanceof ApiError && error.failure.kind === "network") {
+      tellResponseListeners({
+        method: request.method,
+        path: schemaPath,
+        status: undefined,
+        requestId: undefined,
+      });
+    }
+    return undefined;
+  },
+};
 
 // openapi-fetch calls onError only when the fetch call itself rejects, so a
 // TypeError here is the network failing, not a TypeError thrown while building

@@ -311,6 +311,116 @@ test("a route's API error isn't reported as a route error", async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+// The trail.
+
+test("a report carries the trail of what happened before it, oldest first", async () => {
+  const { reporter, batches } = makeReporter();
+
+  reporter.recordNavigation("/library/cards/$cardId", {
+    cardId: "019a0000-0000-7000-8000-000000000001",
+  });
+  vi.advanceTimersByTime(1000);
+  reporter.recordResponse({
+    method: "GET",
+    path: "/api/library/cards/{id}",
+    status: 404,
+    requestId: "REQ1",
+  });
+  reporter.recordResponse({
+    method: "DELETE",
+    path: "/api/library/cards/{id}",
+    status: undefined,
+    requestId: undefined,
+  });
+  reporter.recordNotification("Something went wrong while trying to delete the card.");
+  reporter.recordSession("ended");
+  reporter.report("uncaught", new Error("x"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  const later = new Date(NOW.getTime() + 1000).toISOString();
+  expect(batches[0]?.[0]?.trail).toEqual([
+    {
+      at: NOW.toISOString(),
+      kind: "navigation",
+      route: "/library/cards/$cardId",
+      params: { cardId: "019a0000-0000-7000-8000-000000000001" },
+    },
+    {
+      at: later,
+      kind: "response",
+      method: "GET",
+      path: "/api/library/cards/{id}",
+      status: 404,
+      request_id: "REQ1",
+    },
+    { at: later, kind: "response", method: "DELETE", path: "/api/library/cards/{id}" },
+    {
+      at: later,
+      kind: "notification",
+      message: "Something went wrong while trying to delete the card.",
+    },
+    { at: later, kind: "session", change: "ended" },
+  ]);
+});
+
+test("a navigation without a route or params records neither, and never the * copy", async () => {
+  const { reporter, batches } = makeReporter();
+
+  reporter.recordNavigation(undefined, {});
+  reporter.recordNavigation("/docs/$", { "*": "a/b", _splat: "a/b" });
+  reporter.report("uncaught", new Error("x"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]?.[0]?.trail).toEqual([
+    { at: NOW.toISOString(), kind: "navigation" },
+    { at: NOW.toISOString(), kind: "navigation", route: "/docs/$", params: { _splat: "a/b" } },
+  ]);
+});
+
+test("a report carries the trail as it was then, and the trail its last 30 entries", async () => {
+  const { reporter, batches } = makeReporter();
+  for (let index = 0; index < 31; index += 1) {
+    reporter.recordNotification(`notification ${index}`);
+  }
+
+  reporter.report("uncaught", new Error("first"));
+  reporter.recordNotification("after the first");
+  reporter.report("uncaught", new Error("second"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  const [first, second] = batches[0] ?? [];
+  expect(first?.trail).toHaveLength(30);
+  expect(first?.trail?.[0]?.message).toBe("notification 1");
+  expect(first?.trail?.at(-1)?.message).toBe("notification 30");
+  expect(second?.trail?.at(-1)?.message).toBe("after the first");
+});
+
+test("without a trail, a report has none", async () => {
+  const { reporter, batches } = makeReporter();
+
+  reporter.report("uncaught", new Error("x"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]?.[0]).not.toHaveProperty("trail");
+});
+
+test("starting over sends what's queued, with its trail, then empties the trail", async () => {
+  const { reporter, batches } = makeReporter();
+  reporter.recordNavigation("/library/cards", {});
+  reporter.report("uncaught", new Error("the last user's"));
+
+  reporter.startOver();
+  await settled();
+  reporter.report("uncaught", new Error("the next user's"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches).toHaveLength(2);
+  expect(batches[0]?.[0]?.trail).toEqual([
+    { at: NOW.toISOString(), kind: "navigation", route: "/library/cards" },
+  ]);
+  expect(batches[1]?.[0]).not.toHaveProperty("trail");
+});
+
 // A stand-in for the window: events the test dispatches, and a document
 // whose visibility it sets.
 function standInWindow() {

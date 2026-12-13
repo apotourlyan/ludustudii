@@ -1,4 +1,7 @@
+import { onApiResponse } from "@/api/http";
+import { onCurrentSessionReplaced } from "@/api/identity";
 import { sendClientErrors } from "@/api/telemetry";
+import { onErrorNotification } from "@/shared/lib/notify";
 
 import { router } from "../router";
 import { routePattern } from "./model/route-pattern";
@@ -8,6 +11,13 @@ import { ErrorReporter } from "./reporter";
 // window, for main.tsx to call before the app renders, so that failures
 // from the first moment on are reported. Its app load ID is new on every
 // load and kept in memory only.
+//
+// Its trail follows the router's navigations, the API's responses and the
+// error notifications, through the listeners the router, src/api/ and
+// src/shared/ offer, so neither lower layer knows the reporter. Where the
+// cache is cleared for another session, it starts over, and records the
+// change when a user logs in; useWatchSession records a session ending.
+// They stay for the app's life.
 export function startErrorReporter(): ErrorReporter {
   const reporter = new ErrorReporter({
     send: sendClientErrors,
@@ -16,6 +26,22 @@ export function startErrorReporter(): ErrorReporter {
     currentRoute,
   });
   reporter.listen(window);
+  // A change of the search string alone, such as the overview's view, is
+  // no navigation the trail records: it would only repeat the route.
+  router.subscribe("onResolved", ({ toLocation, pathChanged }) => {
+    if (pathChanged) {
+      const [, params, route] = router.getMatchedRoutes(toLocation.pathname);
+      reporter.recordNavigation(route && routePattern(route.fullPath), params);
+    }
+  });
+  onApiResponse((response) => reporter.recordResponse(response));
+  onErrorNotification((message) => reporter.recordNotification(message));
+  onCurrentSessionReplaced((userFollows) => {
+    reporter.startOver();
+    if (userFollows) {
+      reporter.recordSession("changed");
+    }
+  });
   return reporter;
 }
 

@@ -4,7 +4,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { Toaster } from "@/shared/ui/toast";
 
-import { notifyError, type CloseToast } from "./notify";
+import { notifyError, onErrorNotification, type CloseToast } from "./notify";
 
 // The error toasts on screen, newest first. Until the user moves into the
 // toaster, it hides an error toast from assistive technology
@@ -110,4 +110,18 @@ test("an error toast goes when dismissed with the keyboard", async () => {
   await userEvent.keyboard("{Escape}");
 
   await expect.poll(() => toasts.elements()).toHaveLength(0);
+});
+
+// The error reporter's trail hears of each, by its message (ADR 0057).
+test("each error toast shown is heard by its message, until unsubscribing", async () => {
+  await renderToaster();
+  const heard: string[] = [];
+  const unsubscribe = onErrorNotification((message) => heard.push(message));
+
+  notify(DELETE_FAILED);
+  notify(DELETE_FAILED);
+  unsubscribe();
+  notify(SAVE_FAILED);
+
+  expect(heard).toEqual([DELETE_FAILED, DELETE_FAILED]);
 });

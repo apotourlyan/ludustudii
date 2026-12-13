@@ -36,10 +36,22 @@ export function reportsThatFit(reports: readonly ClientErrorReport[]): number {
   return Math.max(count, Math.min(reports.length, 1));
 }
 
-// The report, made to fit alone within BODY_LIMIT_BYTES: it loses the end
-// of its stack, as little as it takes (ADR 0057). The rest of a fitted
-// report is far below the limit, so that's enough.
+// The report, made to fit alone within BODY_LIMIT_BYTES: it loses its
+// oldest trail entries, then the end of its stack, as little as it takes
+// (ADR 0057). The rest of a fitted report is far below the limit, so
+// that's enough.
 export function shrinkToFit(report: ClientErrorReport): ClientErrorReport {
+  let shrunk = report;
+  while (bodySize([shrunk]) > BODY_LIMIT_BYTES && shrunk.trail !== undefined) {
+    const { trail, ...rest } = shrunk;
+    shrunk = trail.length > 1 ? { ...rest, trail: trail.slice(1) } : rest;
+  }
+  return shrinkStack(shrunk);
+}
+
+// The report with as much of its stack's start as fits it within
+// BODY_LIMIT_BYTES.
+function shrinkStack(report: ClientErrorReport): ClientErrorReport {
   const { stack } = report;
   if (bodySize([report]) <= BODY_LIMIT_BYTES || !stack) {
     return report;

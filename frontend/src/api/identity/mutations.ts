@@ -42,6 +42,9 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // src/app/use-watch-session.ts) uses it too, with nothing, as a logout does
 // (ADR 0054): when a session ends while the app is open, and when another
 // tab logs in.
+//
+// Its listeners (onCurrentSessionReplaced) hear of each call once it's
+// done.
 export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
   const userKey = identityQueries.currentUser().queryKey;
   const sessionKey = identityQueries.currentSession().queryKey;
@@ -63,6 +66,26 @@ export function replaceCurrentSession(queryClient: QueryClient, next: NewSession
   } else {
     queryClient.getQueryCache().find({ queryKey: sessionKey, exact: true })?.reset();
   }
+  for (const listener of sessionReplacedListeners) {
+    listener(user !== undefined);
+  }
+}
+
+type SessionReplacedListener = (userFollows: boolean) => void;
+
+const sessionReplacedListeners = new Set<SessionReplacedListener>();
+
+// Calls the listener each time replaceCurrentSession has cleared the cache
+// for a new session, with whether a user follows: one that a login or a
+// registration made current, rather than nobody or a user the next request
+// tells. It's the one place the cache is cleared for another user, so the
+// error reporter starts over there (ADR 0057). Until the returned function
+// is called.
+export function onCurrentSessionReplaced(listener: SessionReplacedListener): () => void {
+  sessionReplacedListeners.add(listener);
+  return () => {
+    sessionReplacedListeners.delete(listener);
+  };
 }
 
 // Logs in, and makes the new session and its user the current ones. The

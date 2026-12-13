@@ -72,3 +72,43 @@ test("a report too large alone loses the end of its stack until it fits", () => 
   expect(shrunk.stack?.endsWith("\u0001…")).toBe(true);
   expect({ ...shrunk, stack: undefined }).toEqual({ ...report, stack: undefined });
 });
+
+// A trail entry of about 1.2 KiB: 290 emoji of 4 bytes.
+const largeEntry = (index: number) => ({
+  at: "2026-12-09T09:29:58.004Z",
+  kind: "notification" as const,
+  message: `${index} ${"😀".repeat(reportLimits.trailMessage - 10)}`,
+});
+
+test("a report too large alone loses its oldest trail entries first", () => {
+  // About 36 KiB of stack and 30 entries of about 1.2 KiB: 71 KiB.
+  const trail = Array.from({ length: 30 }, (_, index) => largeEntry(index));
+  const report = { ...reportOfAbout(36_000), trail };
+  expect(bodySize([report])).toBeGreaterThan(BODY_LIMIT_BYTES);
+
+  const shrunk = shrinkToFit(report);
+
+  expect(bodySize([shrunk])).toBeLessThanOrEqual(BODY_LIMIT_BYTES);
+  expect(shrunk.stack).toBe(report.stack);
+  expect(shrunk.trail?.length).toBeLessThan(30);
+  expect(shrunk.trail?.at(-1)).toEqual(trail.at(-1));
+  // No more than it took: one more entry wouldn't fit.
+  const kept = shrunk.trail?.length ?? 0;
+  expect(bodySize([{ ...shrunk, trail: trail.slice(-kept - 1) }])).toBeGreaterThan(
+    BODY_LIMIT_BYTES,
+  );
+});
+
+test("a report too large without its trail loses its whole trail, then the end of its stack", () => {
+  const report = makeReport({
+    message: "\u0001".repeat(reportLimits.message),
+    stack: "\u0001".repeat(reportLimits.stack),
+    trail: [largeEntry(1)],
+  });
+
+  const shrunk = shrinkToFit(report);
+
+  expect(shrunk).not.toHaveProperty("trail");
+  expect(shrunk.stack?.endsWith("…")).toBe(true);
+  expect(bodySize([shrunk])).toBeLessThanOrEqual(BODY_LIMIT_BYTES);
+});

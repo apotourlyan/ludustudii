@@ -6,8 +6,11 @@ type Schemas = components["schemas"];
 
 // One failure in the client app, with what happened before it (ADR 0057).
 export type ClientErrorReport = Schemas["ClientErrorReport"];
+// One thing that happened before a failure, in a report's trail.
+export type ClientTrailEntry = Schemas["ClientTrailEntry"];
 
-const client = createApiClient<paths>(apiBaseUrls.telemetry);
+// Unobserved, so sending reports never shows in the trail they carry.
+const client = createApiClient<paths>(apiBaseUrls.telemetry, { observed: false });
 
 // Sends a batch of error reports. keepalive lets the request finish when
 // the page closes, as it may while the page is hidden, which is when the

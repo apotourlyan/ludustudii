@@ -21,11 +21,17 @@ function recordRequestIds(page: Page, path: RegExp): string[] {
   return ids;
 }
 
-test("a server error on the cards page is reported with its request ID", async ({ page }) => {
+// The trail records a navigation once it resolves, so the report, made
+// while the overview's navigation still loads, holds the page before it.
+test("a server error on the cards page is reported with its request ID and trail", async ({
+  page,
+}) => {
   const requestIds = recordRequestIds(page, /^\/api\/library\/cards$/);
   await page.clock.install();
-  await page.goto("/library/cards?scenario=failing-cards");
+  await page.goto("/library/cards/new?scenario=failing-cards");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
 
+  await page.getByRole("navigation").getByRole("link", { name: "Learning cards" }).click();
   // Server errors are retried twice before the error page shows.
   await fastForwardUntil(page, () =>
     expect(page.getByRole("heading", { level: 1 })).toHaveText("This page couldn't load", {
@@ -42,6 +48,20 @@ test("a server error on the cards page is reported with its request ID", async (
     failed_request: { status: 500, code: "unexpected_error", request_id: requestIds[2] },
   });
   expect(report?.app_load_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(report?.trail).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "navigation", route: "/library/cards/new" }),
+      expect.objectContaining({
+        kind: "response",
+        method: "GET",
+        path: "/api/library/cards",
+        status: 500,
+        request_id: requestIds[2],
+      }),
+    ]),
+  );
+  // Never a search string, such as the scenario's.
+  expect(JSON.stringify(report)).not.toContain("scenario");
 });
 
 test("what the user typed appears nowhere in a report", async ({ page }) => {

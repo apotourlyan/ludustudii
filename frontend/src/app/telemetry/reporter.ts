@@ -1,10 +1,11 @@
-import { ApiError } from "@/api/http";
-import type { ClientErrorReport } from "@/api/telemetry";
+import { ApiError, type ApiResponseEvent } from "@/api/http";
+import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 
 import { errorFields } from "./model/error-fields";
 import { failureKind } from "./model/failure-kind";
 import { fitReport } from "./model/fit";
 import { BATCH_DELAY_MS, ReportQueue } from "./model/queue";
+import { navigationParams, withEntry } from "./model/trail";
 
 // A failure the window tells the reporter of: an uncaught error, and a
 // rejection nobody handled.
@@ -55,6 +56,11 @@ function guarded(run: () => void): void {
 // A failed send is dropped, never reported, and none of its entry points
 // throws.
 //
+// Each report carries the trail of what happened before it in this app
+// load, its last 30 entries: navigations, API responses, error
+// notifications, and the session ending or changing. A new user starts
+// over (startOver), so one user's trail never shows in another's report.
+//
 // The app makes one, at startup (start.ts); its tests make their own.
 export class ErrorReporter {
   readonly #options: ErrorReporterOptions;
@@ -67,6 +73,8 @@ export class ErrorReporter {
   readonly #routeErrors = new WeakSet<object>();
   // The timer of the batch under way, if any.
   #timer: Timer | undefined;
+  // What happened before, oldest first.
+  #trail: ClientTrailEntry[] = [];
   // Whether a request is in flight, and whether a flush waits for it.
   #sending = false;
   #flushWaiting = false;
@@ -132,6 +140,58 @@ export class ErrorReporter {
     });
   }
 
+  // Records a navigation, once resolved: the pattern of the route it
+  // reached, if any, and the route's params, which are IDs. Never the
+  // search string, which holds what users type and where they were going.
+  recordNavigation(route: string | undefined, params: Readonly<Record<string, string>>): void {
+    guarded(() => {
+      const named = navigationParams(params);
+      this.#record({
+        kind: "navigation",
+        ...(route === undefined ? {} : { route }),
+        ...(named === undefined ? {} : { params: named }),
+      });
+    });
+  }
+
+  // Records an API response, by its method, path template, status and
+  // request ID; a network failure has no status.
+  recordResponse({ method, path, status, requestId }: ApiResponseEvent): void {
+    guarded(() => {
+      this.#record({
+        kind: "response",
+        method,
+        path,
+        ...(status === undefined ? {} : { status }),
+        ...(requestId === undefined ? {} : { request_id: requestId }),
+      });
+    });
+  }
+
+  // Records an error notification shown, by its message, which the app
+  // words and never builds from what the user typed.
+  recordNotification(message: string): void {
+    guarded(() => {
+      this.#record({ kind: "notification", message });
+    });
+  }
+
+  // Records the session ending, or another one starting.
+  recordSession(change: NonNullable<ClientTrailEntry["change"]>): void {
+    guarded(() => {
+      this.#record({ kind: "session", change });
+    });
+  }
+
+  // Starts over for a new user: sends what's queued, which carries the
+  // last user's trail, then empties the trail.
+  startOver(): void {
+    guarded(() => {
+      this.#flush();
+      this.#trail = [];
+    });
+  }
+
   // Sends what's queued, as far as one request carries it; the rest
   // follows once it settles.
   flush(): void {
@@ -185,6 +245,7 @@ export class ErrorReporter {
         app_load_id: appLoadId,
         app_version: appVersion,
         count: 1,
+        ...(this.#trail.length > 0 ? { trail: [...this.#trail] } : {}),
       }),
     );
     if (this.#queue.full) {
@@ -192,6 +253,10 @@ export class ErrorReporter {
     } else {
       this.#startTimer();
     }
+  }
+
+  #record(entry: Omit<ClientTrailEntry, "at">): void {
+    this.#trail = withEntry(this.#trail, { at: this.#now().toISOString(), ...entry });
   }
 
   #flush(): void {

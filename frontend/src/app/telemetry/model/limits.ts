@@ -17,11 +17,25 @@ export const reportLimits = {
   // failed request and a trail entry carry: maxLength.
   failedRequestCode: 64,
   requestId: 128,
+  // ClientErrorReport.trail: maxItems; and ClientTrailEntry's fields:
+  // maxLength, and params' maxProperties and its values' maxLength.
+  trailEntries: 30,
+  trailRoute: 200,
+  trailPath: 200,
+  trailMethod: 16,
+  trailMessage: 300,
+  trailParams: 10,
+  trailParamValue: 200,
 } as const;
 
 // ClientRequestId's pattern, with its maxLength: what the API's request
 // IDs are, and the only values the server accepts for one.
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+
+// What a trail entry's param name must be, as the description of
+// ClientTrailEntry.params states it, with its 64 characters at most: the
+// server refuses a batch for any other.
+export const PARAM_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 // The most bytes a request's body may have: the endpoint's body limit,
 // 64 KiB, which the description of POST /api/client-errors states rather

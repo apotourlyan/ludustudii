@@ -4,6 +4,7 @@
 
 import { expect, test } from "vitest";
 
+import type { ClientTrailEntry } from "@/api/telemetry";
 import { makeReport } from "@/api/telemetry/fake/factories";
 
 import { cutToLength, fitReport } from "./fit";
@@ -122,4 +123,94 @@ test.each([
     fitReport(makeReport({ failed_request: { status: 502, request_id: requestId } }))
       .failed_request,
   ).toEqual({ status: 502 });
+});
+
+// A trail entry with every field set, for the tests of its limits.
+const responseEntry = {
+  at: "2026-12-09T09:29:58.004Z",
+  kind: "response" as const,
+  method: "GET",
+  path: "/api/library/cards/{id}",
+  status: 500,
+  request_id: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+};
+
+// The first entry of a report's trail, once fitted.
+const fittedEntry = (entry: ClientTrailEntry) =>
+  fitReport(makeReport({ trail: [entry] })).trail?.[0];
+
+const entryFields = [
+  ["route", reportLimits.trailRoute],
+  ["path", reportLimits.trailPath],
+  ["method", reportLimits.trailMethod],
+  ["message", reportLimits.trailMessage],
+] as const;
+
+test("a trail entry within its limits is kept as it is", () => {
+  expect(fittedEntry(responseEntry)).toEqual(responseEntry);
+});
+
+test.each(entryFields)("a trail entry's %s at its limit is kept, and over it cut", (field, max) => {
+  expect(fittedEntry({ ...responseEntry, [field]: "a".repeat(max) })?.[field]).toBe(
+    "a".repeat(max),
+  );
+  expect(fittedEntry({ ...responseEntry, [field]: "😀".repeat(max + 1) })?.[field]).toBe(
+    `${"😀".repeat(max - 1)}…`,
+  );
+});
+
+test("a trail entry's invalid request ID is left out", () => {
+  expect(fittedEntry({ ...responseEntry, request_id: "not an ID" })).not.toHaveProperty(
+    "request_id",
+  );
+});
+
+test("the trail keeps its last 30 entries", () => {
+  const trail = Array.from({ length: 31 }, (_, index) => ({
+    ...responseEntry,
+    path: `/api/${index}`,
+  }));
+
+  const fitted = fitReport(makeReport({ trail })).trail;
+
+  expect(fitted).toHaveLength(reportLimits.trailEntries);
+  expect(fitted?.[0]?.path).toBe("/api/1");
+});
+
+// A navigation entry with these params.
+const navigation = (params: Record<string, string>): ClientTrailEntry => ({
+  at: "2026-12-09T09:29:58.004Z",
+  kind: "navigation",
+  route: "/library/cards/$cardId",
+  params,
+});
+
+test("an entry keeps its first 10 params", () => {
+  const params = Object.fromEntries(Array.from({ length: 11 }, (_, index) => [`p${index}`, "v"]));
+
+  expect(Object.keys(fittedEntry(navigation(params))?.params ?? {})).toEqual(
+    Array.from({ length: 10 }, (_, index) => `p${index}`),
+  );
+});
+
+test("a param's value at its limit is kept, and over it cut", () => {
+  const at = "v".repeat(reportLimits.trailParamValue);
+  const over = "😀".repeat(reportLimits.trailParamValue + 1);
+
+  expect(fittedEntry(navigation({ id: at, other: over }))?.params).toEqual({
+    id: at,
+    other: `${"😀".repeat(reportLimits.trailParamValue - 1)}…`,
+  });
+});
+
+// The server refuses a batch for one, so it's left out, and the next
+// valid one takes its place among the 10.
+test("a param whose name the server refuses is left out", () => {
+  const longest = "n".repeat(64);
+
+  expect(
+    fittedEntry(
+      navigation({ "*": "a/b", "1st": "x", [`${longest}n`]: "x", [longest]: "y", _splat: "a/b" }),
+    )?.params,
+  ).toEqual({ [longest]: "y", _splat: "a/b" });
 });

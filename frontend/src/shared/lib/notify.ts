@@ -3,6 +3,20 @@ import { toast } from "@/shared/ui/toast";
 // The open error toast's ID for each message, so a message has one toast.
 const openErrors = new Map<string, string>();
 
+type NotificationListener = (message: string) => void;
+
+const notificationListeners = new Set<NotificationListener>();
+
+// Calls the listener with the message of each error notification shown,
+// until the returned function is called. The error reporter listens, for
+// its trail (ADR 0057).
+export function onErrorNotification(listener: NotificationListener): () => void {
+  notificationListeners.add(listener);
+  return () => {
+    notificationListeners.delete(listener);
+  };
+}
+
 // Reports a failure that isn't about a field, such as a failed delete or a
 // save no field can show, as an error toast (ADR 0041). The caller words the
 // message (see errorMessage). The toast stays until the user dismisses it,
@@ -40,5 +54,8 @@ export function notifyError(message: string): CloseToast {
     },
   });
   openErrors.set(message, id);
+  for (const listener of notificationListeners) {
+    listener(message);
+  }
   return () => toast.close(id);
 }

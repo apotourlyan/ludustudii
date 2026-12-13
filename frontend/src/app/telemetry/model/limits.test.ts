@@ -5,7 +5,7 @@
 import { expect, test } from "vitest";
 
 import specText from "../../../../../backend/internal/infra/apidocs/dist/openapi.json?raw";
-import { BODY_LIMIT_BYTES, REQUEST_ID_PATTERN, reportLimits } from "./limits";
+import { BODY_LIMIT_BYTES, PARAM_NAME_PATTERN, REQUEST_ID_PATTERN, reportLimits } from "./limits";
 
 const spec: unknown = JSON.parse(specText);
 
@@ -25,6 +25,8 @@ function at(...path: string[]): unknown {
 const schema = (name: string, ...path: string[]) => at("components", "schemas", name, ...path);
 const report = (field: string, keyword: string) =>
   schema("ClientErrorReport", "properties", field, keyword);
+const entry = (field: string, ...path: string[]) =>
+  schema("ClientTrailEntry", "properties", field, ...path);
 
 test.each([
   ["batchReports", schema("ClientErrorReports", "properties", "reports", "maxItems")],
@@ -35,6 +37,13 @@ test.each([
   ["count", report("count", "maximum")],
   ["failedRequestCode", schema("ClientFailedRequest", "properties", "code", "maxLength")],
   ["requestId", schema("ClientRequestId", "maxLength")],
+  ["trailEntries", report("trail", "maxItems")],
+  ["trailRoute", entry("route", "maxLength")],
+  ["trailPath", entry("path", "maxLength")],
+  ["trailMethod", entry("method", "maxLength")],
+  ["trailMessage", entry("message", "maxLength")],
+  ["trailParams", entry("params", "maxProperties")],
+  ["trailParamValue", entry("params", "additionalProperties", "maxLength")],
 ] as const)("%s is the spec's", (name, inSpec) => {
   expect(reportLimits[name]).toBe(inSpec);
 });
@@ -44,6 +53,16 @@ test.each([
 test("the request ID pattern is the spec's, with its length and without an empty ID", () => {
   expect(schema("ClientRequestId", "pattern")).toBe("^[A-Za-z0-9._-]*$");
   expect(REQUEST_ID_PATTERN.source).toBe(`^[A-Za-z0-9._-]{1,${reportLimits.requestId}}$`);
+});
+
+// A param name's rule is in the params' description only.
+test("the param name pattern is the one the params' description states", () => {
+  const description = entry("params", "description");
+
+  expect(PARAM_NAME_PATTERN.source).toBe("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
+  expect(description).toContain(
+    "A name is at most\n64 characters, matching ^[A-Za-z_][A-Za-z0-9_]*$",
+  );
 });
 
 // The body limit is in the operation's description only.
