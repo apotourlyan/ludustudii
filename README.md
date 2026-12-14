@@ -1239,11 +1239,13 @@ The server's side is [Client error reports](#client-error-reports).
   that ended, and another tab's login.
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
-  server adds from the request's cookie. The report request's own
-  client is unobserved (`createApiClient(…, { observed: false })`), so
-  reporting never shows in a trail. A change of user, where
-  `replaceCurrentSession` runs, sends what's queued, then empties the
-  trail.
+  server adds from the request's cookie. An error's message and stack go
+  as thrown, so the app's errors carry no user input ([ADR
+  0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
+  The report request's own client is unobserved
+  (`createApiClient(…, { observed: false })`), so reporting never shows
+  in a trail. A change of user, where `replaceCurrentSession` runs, sends
+  what's queued, then empties the trail.
 - **Batches within the limits**: a report is fitted before it's queued
   (`fitReport`): every string cut to its spec limit in code points,
   ending in "…", an invalid request ID or param name left out, the count

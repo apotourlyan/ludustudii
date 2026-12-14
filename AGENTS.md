@@ -283,6 +283,14 @@ the steps of its work instead: one file per step, which reads as a unit,
 with its tests beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and
 `trail.ts`), rather than one small file per helper.
 
+## Client app errors
+
+An error the app throws carries no user input in its message: no form
+values, mutation variables, search strings or request bodies. Name a value
+by its kind or its ID instead. The error reporter sends an error's message
+and stack as thrown, and can't tell input from the code's own text
+([ADR 0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
+
 ## Service structure
 
 Every service package has two files besides its subpackages; `identity` and

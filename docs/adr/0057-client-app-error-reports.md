@@ -2,7 +2,9 @@
 
 - Status: Accepted, Amended by
   [0060](0060-middleware-before-routing-and-per-route.md) (reports don't
-  extend the session)
+  extend the session),
+  [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) (an
+  error's message and stack are sent as thrown)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)

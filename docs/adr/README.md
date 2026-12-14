@@ -96,8 +96,9 @@ Records in force. Superseded records are kept as history in
 | [0054](0054-client-app-authentication.md) | Client app authentication | Accepted | front-end, security, ux |
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
 | [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |
-| [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md) | front-end, back-end, observability, security |
+| [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md), [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) | front-end, back-end, observability, security |
 | [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted, Amended by [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | back-end, api, security |
 | [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | Validation rules run lazily, field rules in domain | Accepted | back-end, api |
 | [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted | back-end, architecture, api |
 | [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | Generic client code in kit, and layered imports | Accepted | front-end, architecture |
+| [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) | Errors the client app throws carry no user input | Accepted | front-end, observability, security |
