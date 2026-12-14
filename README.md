@@ -1245,7 +1245,10 @@ The server's side is [Client error reports](#client-error-reports).
   The report request's own client is unobserved
   (`createApiClient(…, { observed: false })`), so reporting never shows
   in a trail. A change of user, where `replaceCurrentSession` runs, sends
-  what's queued, then empties the trail.
+  at once what can go, one request's worth unless a send is in flight or
+  a wait runs, drops the rest and empties the trail, so nothing queued
+  before the change is sent after it, under the next user's session
+  ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
 - **Batches within the limits**: a report is fitted before it's queued
   (`fitReport`): every string cut to its spec limit in code points,
   ending in "…", an invalid request ID or param name left out, the count
