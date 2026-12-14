@@ -1492,6 +1492,12 @@ decides how the client app reports outcomes and waits.
 - Only `src/shared/` and `src/app/` import the toast component
   (`@/shared/ui/toast`, or Base UI's `Toast`); everything else reports a
   failure with `notifyError` (ADR 0041).
+- Only `src/app/telemetry/` and `src/app/app.tsx`, which provides it,
+  import the error reporter's context (`error-reporter-context`); the rest
+  of the app reports through the folder's hooks, `useReportRouteError`,
+  `useRecordSession` and `useReportFailedRequests` (ADR 0057). Tests may
+  import it, to provide a reporter of their own. An override for
+  `src/app/app.tsx` and `src/app/telemetry/**` lifts the rule there.
 - The API layer's boundaries apply everywhere outside `src/api/`: a service
   only through `@/api/<service>`, no `fetch`, `openapi-fetch` or `useQuery`,
   and the fakes only from `src/mock/` and tests.
