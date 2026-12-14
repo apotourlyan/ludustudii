@@ -2,7 +2,7 @@ import { ApiError, type ApiResponseEvent } from "@/api/http";
 import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 
 import { BATCH_DELAY_MS, ReportQueue } from "./model/batch";
-import { errorFields, failureKind } from "./model/failure";
+import { errorFields, failureKind, isAppFailure } from "./model/failure";
 import { fitReport } from "./model/fit";
 import { navigationParams, withEntry } from "./model/trail";
 
@@ -97,20 +97,27 @@ export class ErrorReporter {
     this.#clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
   }
 
-  // Reports an error nothing caught.
-  reportUncaughtError(error: unknown): void {
+  // Reports an error nothing caught, given the script the browser says
+  // raised it, if it says, unless it's browser noise rather than the app's
+  // (model/failure.ts). Noise is never queued, so it doesn't count toward
+  // an app load's reports.
+  reportUncaughtError(error: unknown, filename?: string): void {
     swallowErrors(() => {
+      if (!isAppFailure(error, filename)) {
+        return;
+      }
       this.#queueReport({ kind: "uncaught", ...errorFields(error) });
     });
   }
 
   // Reports a rejection nobody handled, by its reason, unless the reason
-  // is an ApiError, such as an unawaited mutateAsync's: the query or the
-  // mutation that failed is reported by the caches, if its failure is
-  // reported at all, as on the route error page.
+  // is browser noise, as for an uncaught error, or an ApiError, such as an
+  // unawaited mutateAsync's: the query or the mutation that failed is
+  // reported by the caches, if its failure is reported at all, as on the
+  // route error page.
   reportUnhandledRejection(reason: unknown): void {
     swallowErrors(() => {
-      if (reason instanceof ApiError) {
+      if (reason instanceof ApiError || !isAppFailure(reason)) {
         return;
       }
       this.#queueReport({ kind: "rejection", ...errorFields(reason) });
@@ -229,10 +236,16 @@ export class ErrorReporter {
   listen(target: ReporterWindow): () => void {
     // An ErrorEvent and a PromiseRejectionEvent, read without trusting
     // their types. A script of another origin's error has no error
-    // object, only a generic message.
+    // object, only a generic message, and ResizeObserver's has none
+    // either. The filename, the script that raised the error, is empty
+    // when the browser doesn't say.
     const uncaught = (event: Event) => {
       const error = "error" in event ? event.error : undefined;
-      this.reportUncaughtError(error ?? ("message" in event ? event.message : undefined));
+      const filename =
+        "filename" in event && typeof event.filename === "string" && event.filename !== ""
+          ? event.filename
+          : undefined;
+      this.reportUncaughtError(error ?? ("message" in event ? event.message : undefined), filename);
     };
     const rejection = (event: Event) => {
       this.reportUnhandledRejection("reason" in event ? event.reason : undefined);

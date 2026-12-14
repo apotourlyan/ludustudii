@@ -2,7 +2,7 @@
 // builds from a failure, when it sends (5 seconds after a batch's first
 // report, at a batch's worth, when the page is hidden), one request at a
 // time, and that it never throws and drops a failed send. The window is a
-// stand-in, whose events the tests dispatch.
+// stand-in, whose events the tests dispatch, browser noise among them.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -10,7 +10,7 @@ import { ApiError, type ApiErrorCode } from "@/api/http";
 import type { ClientErrorReport } from "@/api/telemetry";
 import { SAMPLE_APP_LOAD_ID } from "@/api/telemetry/fake/factories";
 
-import { BATCH_DELAY_MS } from "./model/batch";
+import { BATCH_DELAY_MS, REPORTS_PER_LOAD } from "./model/batch";
 import { ErrorReporter, type ErrorReporterOptions } from "./reporter";
 
 const NOW = new Date("2026-12-09T09:30:00.123Z");
@@ -459,17 +459,57 @@ test("an uncaught error on the window is reported", async () => {
   expect(batches[0]?.[0]).toMatchObject({ kind: "uncaught", message: "x is undefined" });
 });
 
-// The browser hides another origin's script's error behind a message.
 test("an uncaught error without an error object is reported by its message", async () => {
   const { reporter, batches } = makeReporter();
   const target = standInWindow();
   reporter.listen(target);
 
-  target.dispatchEvent(Object.assign(new Event("error"), { message: "Script error." }));
+  target.dispatchEvent(
+    Object.assign(new Event("error"), { message: "Uncaught TypeError: x is undefined" }),
+  );
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
-  expect(batches[0]?.[0]).toMatchObject({ kind: "uncaught", message: "Script error." });
+  expect(batches[0]?.[0]).toMatchObject({
+    kind: "uncaught",
+    message: "Uncaught TypeError: x is undefined",
+  });
   expect(batches[0]?.[0]).not.toHaveProperty("stack");
+});
+
+// Browser noise (model/failure.ts), by message, error object and the
+// event's filename, many times over: never queued, it leaves the app
+// load's reports to the app's own errors.
+test("browser noise on the window isn't reported, nor counted toward a load's reports", async () => {
+  const { reporter, batches } = makeReporter();
+  const target = standInWindow();
+  reporter.listen(target);
+
+  for (let index = 0; index < REPORTS_PER_LOAD; index += 1) {
+    target.dispatchEvent(
+      Object.assign(new Event("error"), {
+        error: null,
+        message: "ResizeObserver loop completed with undelivered notifications.",
+      }),
+    );
+    target.dispatchEvent(Object.assign(new Event("error"), { message: "Script error." }));
+    target.dispatchEvent(
+      Object.assign(new Event("error"), {
+        error: new Error(`extension failure ${index}`),
+        filename: "chrome-extension://abcdefghijklmnop/content.js",
+      }),
+    );
+    target.dispatchEvent(
+      Object.assign(new Event("unhandledrejection"), {
+        reason: Object.assign(new Error(`extension rejection ${index}`), {
+          stack: "f@moz-extension://0a1b2c3d/content.js:1:2",
+        }),
+      }),
+    );
+  }
+  target.dispatchEvent(Object.assign(new Event("error"), { error: new Error("the app's") }));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches.flat().map(({ message }) => message)).toEqual(["the app's"]);
 });
 
 test("a rejection nobody handled is reported, by its reason", async () => {

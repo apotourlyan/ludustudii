@@ -1201,7 +1201,11 @@ The server's side is [Client error reports](#client-error-reports).
   - `uncaught` and `rejection`: the window's `error` and
     `unhandledrejection` events, from the moment the reporter starts. A
     rejection with an `ApiError`, such as an unawaited `mutateAsync`'s,
-    is left to the caches;
+    is left to the caches. Browser noise is left out before it's queued,
+    so it never counts toward a load's reports (`isAppFailure` in
+    `model/failure.ts`): "ResizeObserver loop" messages, "Script error."
+    without an error object, and errors whose script or top stack frame
+    is a browser extension's;
   - `server` and `contract`: a query or mutation that fails after its
     retries, which `useReportFailedRequests`, a sibling of
     `useWatchSession` in the root layout, hears from the query and
