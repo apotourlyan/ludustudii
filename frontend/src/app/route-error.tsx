@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/shared/ui/card";
 import { FieldError } from "@/shared/ui/field";
 
 import { RoutePending } from "./route-pending";
+import { useReportRouteError } from "./telemetry/use-report-route-error";
 
 // The router's default error component, shown when a route's loader or a
 // suspense query in its component fails: a heading, the reason and a way
@@ -15,9 +16,12 @@ import { RoutePending } from "./route-pending";
 // about, a session that ended, shows the pending page instead: the
 // session-end watcher is already leading to the login page (ADR 0054),
 // and an error card would flash before it goes.
+//
+// The error is reported (useReportRouteError).
 export function RouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
   const queryErrorResetBoundary = useQueryErrorResetBoundary();
+  useReportRouteError(error);
 
   // Let queries that failed inside this boundary fetch again on the next
   // render.

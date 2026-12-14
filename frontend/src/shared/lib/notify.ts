@@ -1,7 +1,15 @@
+import { createListeners, type Subscribable } from "@/kit/listeners";
 import { toast } from "@/shared/ui/toast";
 
 // The open error toast's ID for each message, so a message has one toast.
 const openErrors = new Map<string, string>();
+
+const notificationListeners = createListeners<string>();
+
+// Calls the listener with the message of each error notification shown,
+// until the returned function is called. The error reporter listens, for
+// its trail (ADR 0057).
+export const errorNotifications: Subscribable<string> = notificationListeners;
 
 // Reports a failure that isn't about a field, such as a failed delete or a
 // save no field can show, as an error toast (ADR 0041). The caller words the
@@ -40,5 +48,6 @@ export function notifyError(message: string): CloseToast {
     },
   });
   openErrors.set(message, id);
+  notificationListeners.tell(message);
   return () => toast.close(id);
 }

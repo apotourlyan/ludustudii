@@ -5,4 +5,5 @@
 export const apiBaseUrls = {
   identity: "",
   lcards: "",
+  telemetry: "",
 } as const;

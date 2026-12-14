@@ -1,5 +1,7 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { createListeners, type Subscribable } from "@/kit/listeners";
+
 import { identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
 import { announceSessionChange } from "./session-channel";
@@ -42,6 +44,9 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // src/app/use-watch-session.ts) uses it too, with nothing, as a logout does
 // (ADR 0054): when a session ends while the app is open, and when another
 // tab logs in.
+//
+// Its listeners (sessionReplacements) hear of each call once it's
+// done.
 export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
   const userKey = identityQueries.currentUser().queryKey;
   const sessionKey = identityQueries.currentSession().queryKey;
@@ -63,7 +68,18 @@ export function replaceCurrentSession(queryClient: QueryClient, next: NewSession
   } else {
     queryClient.getQueryCache().find({ queryKey: sessionKey, exact: true })?.reset();
   }
+  sessionReplacedListeners.tell(user !== undefined);
 }
+
+const sessionReplacedListeners = createListeners<boolean>();
+
+// Calls the listener each time replaceCurrentSession has cleared the cache
+// for a new session, with whether a user follows: one that a login or a
+// registration made current, rather than nobody or a user the next request
+// tells. It's the one place the cache is cleared for another user, so the
+// error reporter starts over there (ADR 0057). Until the returned function
+// is called.
+export const sessionReplacements: Subscribable<boolean> = sessionReplacedListeners;
 
 // Logs in, and makes the new session and its user the current ones. The
 // cache is reset in the mutation's own onSuccess, which runs even if the

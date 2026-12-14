@@ -6,7 +6,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
@@ -17,7 +17,7 @@ import { ApiError, isUnauthenticated } from "../http";
 import { lcardKeys } from "../lcards";
 import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
-import { useLogIn, useLogOut, useRegister } from "./mutations";
+import { sessionReplacements, useLogIn, useLogOut, useRegister } from "./mutations";
 import { identityQueries } from "./queries";
 
 const currentSession = identityQueries.currentSession().queryKey;
@@ -321,4 +321,22 @@ test("a failed logout leaves the cache alone, and announces nothing", async () =
   expect(queryClient.getMutationCache().getAll()).toHaveLength(2);
   expect(result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
   expect(announced()).toEqual([]);
+});
+
+// The error reporter starts over there (ADR 0057).
+test("each reset is heard, with whether a user follows", async () => {
+  identityStore.seed([sampleUser()]);
+  const heard: boolean[] = [];
+  onTestFinished(sessionReplacements.on((userFollows) => heard.push(userFollows)));
+  const { act, result } = await renderHookWithProviders(() => ({
+    logIn: useLogIn(),
+    logOut: useLogOut(),
+  }));
+
+  await act(() =>
+    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
+  );
+  await act(() => result.current.logOut.mutateAsync());
+
+  expect(heard).toEqual([true, false]);
 });

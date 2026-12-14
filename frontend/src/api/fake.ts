@@ -9,14 +9,18 @@ import { identityHandlers } from "./identity/fake/handlers";
 import { identityStore } from "./identity/fake/store";
 import { lcardsHandlers } from "./lcards/fake/handlers";
 import { cardStore } from "./lcards/fake/store";
+import { telemetryHandlers } from "./telemetry/fake/handlers";
+import { clientErrorStore } from "./telemetry/fake/store";
 
 export const fakeHandlers: readonly RequestHandler[] = [
   ...identityHandlers(apiBaseUrls.identity),
   ...lcardsHandlers(apiBaseUrls.lcards),
+  ...telemetryHandlers(apiBaseUrls.telemetry),
 ];
 
 // Empties every fake store, which logs out.
 export function resetFakeStores(): void {
   identityStore.reset();
   cardStore.reset();
+  clientErrorStore.reset();
 }

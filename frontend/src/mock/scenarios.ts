@@ -71,6 +71,13 @@ export const scenarios = {
     logInSampleUser();
     return failingHandlers();
   },
+  // The default scenario's cards, but every learning cards request fails
+  // with a server error; the rest of the API, error reports included,
+  // works.
+  "failing-cards": () => {
+    cardStore.seed(logInSampleUser(), sampleCards());
+    return failingHandlers([`${apiBaseUrls.lcards}/api/library/*`]);
+  },
   // The sample user exists, but nobody is logged in, with the default
   // scenario's cards.
   "logged-out": () => {
@@ -95,10 +102,11 @@ export function applyScenario(name: ScenarioName): RequestHandler[] {
   return scenarios[name]();
 }
 
-// Answers every API request with 500 unexpected_error, the way the backend
-// reports a failure it can't describe.
-export function failingHandlers(): RequestHandler[] {
-  return apiPaths.map((path) =>
+// Answers every API request, or every one under these paths, with 500
+// unexpected_error, the way the backend reports a failure it can't
+// describe.
+export function failingHandlers(paths: readonly string[] = apiPaths): RequestHandler[] {
+  return paths.map((path) =>
     http.all(path, () =>
       HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
     ),

@@ -725,7 +725,7 @@ the module's `model/`
 frontend/
 ├── src/
 │   ├── main.tsx            # bootstrap: starts the mock mode's fake backend, if any, then renders the app
-│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, and the routes' check for the current user
+│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, the routes' check for the current user, and in telemetry/ the error reporter
 │   ├── routes/             # TanStack Router's file routes: path, params, a loader calling the page's load function, and the page
 │   │   ├── _authenticated.tsx # the pathless layout route that requires a logged-in user
 │   │   ├── _authenticated/ # every page that needs a user, by module: library/
@@ -744,7 +744,9 @@ frontend/
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
-│   │   └── lcards/         # learning cards
+│   │   ├── lcards/         # learning cards
+│   │   └── telemetry/      # the client app's error reports
+│   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners (ADR 0061)
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
 │   └── styles/             # Tailwind theme and the ejected shadcn CSS
@@ -752,6 +754,15 @@ frontend/
 └── tools/                  # the API type generator with its own pinned TypeScript 5, the line width check and the CI test summary script
 ```
 
+- **The layers import downwards only**
+  ([ADR 0061](docs/adr/0061-generic-client-code-in-kit-and-layered-imports.md)):
+  `src/kit/` ← `src/api/` ← `src/shared/` ← `src/modules/`, `src/app/`,
+  `src/routes/`. `src/kit/` imports nothing from `src/`, and `src/api/`
+  nothing from `src/shared/`, `src/modules/`, `src/app/` or `src/routes/`;
+  lint enforces both. A new generic file goes in `src/kit/` when the API
+  layer needs it, and in `src/shared/lib/` when only the layers above do. A
+  generic file already in `src/shared/` moves to `src/kit/` when a lower
+  layer first needs it.
 - **`src/app/`** is the only code that may combine several modules, such as
   a navigation or, later, a dashboard built from what each module exports.
 - **`src/routes/`** stays thin: a route file declares its path and params,
@@ -1169,6 +1180,92 @@ session's absolute end.
   `useQuery`, the one exception to the API layer's `useSuspenseQuery`
   rule, since a 401 must not throw to the error page.
 
+#### Error reports
+
+[ADR 0057](docs/adr/0057-client-app-error-reports.md) decides which of the
+client app's failures reach the server's log, and what a report carries.
+The server's side is [Client error reports](#client-error-reports).
+
+- **One reporter**: `ErrorReporter` (`src/app/telemetry/reporter.ts`),
+  which `startErrorReporter` (`src/app/telemetry/start.ts`) makes in
+  `main.tsx` before the app renders, and `App` provides through
+  `ErrorReporterContext`. Only the hooks in `src/app/telemetry/` read it:
+  `useReportFailedRequests`, `useReportRouteError` and `useRecordSession`,
+  which the rest of the app calls. It owns the `app_load_id`, a random UUID
+  kept in memory only, so a reload makes a new one, and the app's version,
+  `import.meta.env.APP_VERSION`, the commit's short hash that
+  `vite.config.ts` sets at build time (`dev` outside a Git checkout). Its
+  rules are plain functions in `src/app/telemetry/model/`, with a
+  `model/` folder's lint boundary ([Boundaries](#boundaries)).
+- **What's reported**, with its `kind`:
+  - `uncaught` and `rejection`: the window's `error` and
+    `unhandledrejection` events, from the moment the reporter starts. A
+    rejection with an `ApiError`, such as an unawaited `mutateAsync`'s,
+    is left to the caches. Browser noise is left out before it's queued,
+    so it never counts toward a load's reports (`isAppFailure` in
+    `model/failure.ts`): "ResizeObserver loop" messages, "Script error."
+    without an error object, and errors whose script or top stack frame
+    is a browser extension's;
+  - `server` and `contract`: a query or mutation that fails after its
+    retries, which `useReportFailedRequests`, a sibling of
+    `useWatchSession` in the root layout, hears from the query and
+    mutation caches, a background refetch and a later page of the
+    overview included. `failureKind` (`model/failure.ts`) decides: a
+    status from 500 is `server`; `bind_error`, `method_not_allowed`,
+    `unsupported_media_type`, `payload_too_large`,
+    `cross_origin_request` and an error body that isn't the API's shape
+    are `contract`. It names every code of the spec, so a new code fails
+    `make fe-typecheck` until it's classified. The report's
+    `failed_request` carries the response's status, code and request ID,
+    which `make logs-request` finds on the server;
+  - `route`: the error `RouteError` shows, once per error however often
+    it renders, unless it's an `ApiError`, which the caches report.
+
+  Not reported: network failures, a 401, and the failures the app expects
+  and shows, such as `validation_error`, `not_found` or
+  `too_many_requests`.
+- **The trail**: each report carries the last 30 things that happened
+  before it in the app load, oldest first. The lower layers offer
+  listeners and never import the reporter: `apiResponses`
+  (`src/api/http.ts`) tells each response's method, path template
+  (openapi-fetch's `schemaPath`), status, or none for a network failure,
+  and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
+  error toast's message; and `sessionReplacements` (`src/api/identity/`)
+  each reset of the cache for a new session, with whether a user follows.
+  Each is a `Subscribable` (`src/kit/listeners.ts`), which the reporter
+  listens to with `.on(...)`; only the code that owns the event tells it.
+  Navigations come from the router's `onResolved`, by route pattern and
+  params, a splat's as `_splat` only; `useWatchSession` records a session
+  that ended, and another tab's login.
+- **Never what the user entered**: no form values, mutation variables,
+  search strings or request bodies, and no user or session, which the
+  server adds from the request's cookie. An error's message and stack go
+  as thrown, so the app's errors carry no user input ([ADR
+  0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
+  The report request's own client is unobserved
+  (`createApiClient(…, { observed: false })`), so reporting never shows
+  in a trail. A change of user, where `replaceCurrentSession` runs, sends
+  at once what can go, one request's worth unless a send is in flight or
+  a wait runs, drops the rest and empties the trail, so nothing queued
+  before the change is sent after it, under the next user's session
+  ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
+- **Batches within the limits**: a report is fitted before it's queued
+  (`fitReport`): every string cut to its spec limit in code points,
+  ending in "…", an invalid request ID or param name left out, the count
+  stopped at 1000, at most 30 trail entries of at most 10 params.
+  `model/fit.test.ts` checks each limit against the bundled spec. A
+  repeat of a queued report (same kind, message and route) adds to its
+  count; at most 50 reports are queued per app load. A batch goes 5
+  seconds after its first report, at 10, or when the page is hidden,
+  with `fetch` and `keepalive` (`sendClientErrors` in
+  `src/api/telemetry/`), one request at a time, each within 64 KiB of
+  JSON: what doesn't fit goes in the next, and a report too large alone
+  loses its oldest trail entries, then the end of its stack. A send
+  refused with a `Retry-After` (a 429 past a rate limit) goes back to the
+  front of the queue, and nothing is sent until the wait has passed
+  ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)). Any
+  other failed send is dropped, and no entry point throws.
+
 #### Pages, components and widgets
 
 [ADR 0036](docs/adr/0036-pages-read-route-data-components-take-props.md)
@@ -1379,7 +1476,9 @@ decides how the client app reports outcomes and waits.
   `@/shared/components/`, none of the module's
   `components/`, `pages/` or `widgets/`, and from the API layer only
   `import type` (the rule's `allowTypeImports`). Its tests may also import
-  the API layer's values and the fakes.
+  the API layer's values and the fakes. A `model/` folder in the shell,
+  such as the error reporter's (`src/app/**/model/*`), has the same rule,
+  without the module's folders.
 - A component's or a widget's view (`components/<name>.view.tsx` or
   `widgets/<name>.view.tsx`, ADR 0042) imports nothing from `@/api/`,
   types included, and nothing from `@tanstack/react-query`; its props type
@@ -1392,9 +1491,25 @@ decides how the client app reports outcomes and waits.
   `src/shared/**`, covers all three of its folders: `lib/` (helpers, hooks
   and rules), `components/` (the app's own components) and `ui/`
   (shadcn's).
+- `src/kit/` imports nothing from `src/`: no `@/` import, its own files
+  included, which it imports relatively, and no relative path that climbs
+  out of it, nor a `..` after a folder name (ADR 0061). Its tests keep the
+  same rule. `src/kit/` has no folders, so any `..` climbs out; a folder in
+  it would need the rule to change.
+- `src/api/` imports nothing from the layers above it: `src/shared/`,
+  `src/modules/`, `src/app/` or `src/routes/`, by alias or relative path,
+  and no `..` after a folder name (ADR 0061). Its production files, its
+  tests and the fakes all keep this rule; the fakes have an override of
+  their own, since the API layer's other two leave them out.
 - Only `src/shared/` and `src/app/` import the toast component
   (`@/shared/ui/toast`, or Base UI's `Toast`); everything else reports a
   failure with `notifyError` (ADR 0041).
+- Only `src/app/telemetry/` and `src/app/app.tsx`, which provides it,
+  import the error reporter's context (`error-reporter-context`); the rest
+  of the app reports through the folder's hooks, `useReportRouteError`,
+  `useRecordSession` and `useReportFailedRequests` (ADR 0057). Tests may
+  import it, to provide a reporter of their own. An override for
+  `src/app/app.tsx` and `src/app/telemetry/**` lifts the rule there.
 - The API layer's boundaries apply everywhere outside `src/api/`: a service
   only through `@/api/<service>`, no `fetch`, `openapi-fetch` or `useQuery`,
   and the fakes only from `src/mock/` and tests.
@@ -1806,6 +1921,7 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=empty` | No cards |
 | `scenario=many` | 150 cards, more than one page |
 | `scenario=failing` | Every API request answers `500 unexpected_error` |
+| `scenario=failing-cards` | The default scenario's cards, but every learning cards request answers `500 unexpected_error`; the rest of the API, error reports included, works |
 | `scenario=logged-out` | The default scenario's cards, with nobody logged in |
 | `scenario=session-ending` | The default scenario's cards, in a session that started 29 days and 12 hours ago, so it ends in 12 hours and the session-ending alert shows at once. Its ID is the same on every load, so a dismissal survives a reload |
 | `delay=<ms>` | Adds that many milliseconds to every API response, for example `?scenario=many&delay=2000` |
@@ -1835,6 +1951,10 @@ await fetch(`/api/library/cards/${id}`, {
   body: JSON.stringify({ title: 'Changed elsewhere', description: card.description }),
 })
 ```
+
+The telemetry fake keeps the error reports it receives in memory, and the
+mock mode sets `window.fakeClientErrorReports()` to read them, which the
+integration tests use (`tests/support/client-errors.ts`).
 
 Production builds contain neither MSW's worker nor the fake.
 

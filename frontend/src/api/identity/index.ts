@@ -3,5 +3,11 @@
 // folder.
 export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from "./requests";
 export { identityQueries } from "./queries";
-export { replaceCurrentSession, useLogIn, useLogOut, useRegister } from "./mutations";
+export {
+  replaceCurrentSession,
+  sessionReplacements,
+  useLogIn,
+  useLogOut,
+  useRegister,
+} from "./mutations";
 export { announceSessionChange, onSessionChange } from "./session-channel";

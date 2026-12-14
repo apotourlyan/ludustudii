@@ -11,6 +11,8 @@ import {
   replaceCurrentSession,
 } from "@/api/identity";
 
+import { useRecordSession } from "./telemetry/use-record-session";
+
 // Watches for the session changing without this tab changing it (ADR
 // 0054), from either of two sources, and follows:
 // - the server: the session ended, at its idle or absolute timeout, or on
@@ -42,6 +44,9 @@ import {
 //   hook act once: the first 401 resets the user, so the ones that
 //   follow, from several queries failing together, find no user.
 //
+// Each change goes in the error reporter's trail (ADR 0057), after the
+// reset that empties it: a session that ended, or another tab's login.
+//
 // The tab where the session changes announces it; the others follow, and
 // never announce it again. A 401 is this tab's own finding, so it
 // announces; following another tab's announcement doesn't, and calls
@@ -60,6 +65,7 @@ import {
 export function useWatchSession(): void {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const recordSession = useRecordSession();
 
   useEffect(() => {
     const currentUserKey = identityQueries.currentUser().queryKey;
@@ -70,7 +76,7 @@ export function useWatchSession(): void {
       if (!isUnauthenticated(error) || queryHash === currentUserHash || !hasUser()) {
         return;
       }
-      sendToLogin(queryClient, router);
+      sendToLogin(queryClient, router, recordSession);
       // The session ended for every tab, since they share it: the others
       // are told, so they leave the user's pages together with this one.
       announceSessionChange("logged-out");
@@ -93,11 +99,12 @@ export function useWatchSession(): void {
           // rather than read the last one from the cache. A failure shows on
           // the route's error page, so nothing waits for the checks.
           replaceCurrentSession(queryClient, undefined);
+          recordSession("changed");
           void router.invalidate();
           return;
         case "logged-out":
           if (hasUser()) {
-            sendToLogin(queryClient, router);
+            sendToLogin(queryClient, router, recordSession);
           }
           return;
         default:
@@ -111,15 +118,20 @@ export function useWatchSession(): void {
       unsubscribeMutations();
       unsubscribeTabs();
     };
-  }, [queryClient, router]);
+  }, [queryClient, router, recordSession]);
 }
 
 // Resets the cache as a logout does, then leads to the login page, which
 // says the session ended.
-function sendToLogin(queryClient: QueryClient, router: AnyRouter): void {
+function sendToLogin(
+  queryClient: QueryClient,
+  router: AnyRouter,
+  recordSession: ReturnType<typeof useRecordSession>,
+): void {
   // The reset comes first, so the login route's beforeLoad finds nobody
   // logged in and doesn't send the user back.
   replaceCurrentSession(queryClient, undefined);
+  recordSession("ended");
   // The login page, with where the user was as its redirect, so logging in
   // returns there. The router's latestLocation is where a navigation under
   // way is going, such as the page whose loader found the session ended,

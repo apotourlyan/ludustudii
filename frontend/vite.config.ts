@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -10,7 +11,25 @@ import { defineConfig } from "vite";
 // app's API requests in the browser (ADR 0032).
 const MOCK_MODE = "mock";
 
+// The app's version, which its error reports carry (ADR 0057): the short
+// hash of the commit it's built from, or "dev" where Git or the checkout
+// isn't there.
+function appVersion(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "dev";
+  }
+}
+
 export default defineConfig(({ mode }) => ({
+  define: {
+    "import.meta.env.APP_VERSION": JSON.stringify(appVersion()),
+  },
   plugins: [
     tanstackRouter({
       target: "react",

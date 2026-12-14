@@ -7,6 +7,7 @@ import { identityQueries, type User } from "@/api/identity";
 import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
 import { NavigationProgress } from "./navigation-progress";
+import { useReportFailedRequests } from "./telemetry/use-report-failed-requests";
 import { useLoggedOut } from "./use-logged-out";
 import { useWatchSession } from "./use-watch-session";
 
@@ -85,9 +86,11 @@ function NavigationWaysIn() {
 // between the navigation and the page, in its last 24 hours. The layout
 // also watches the session for changes this tab didn't make (ADR 0054): it
 // leads to the login page when a session ends while the app is open, and
-// follows the logins and logouts of the app's other tabs.
+// follows the logins and logouts of the app's other tabs, and reports the
+// requests that fail with a server error or a contract mismatch (ADR 0057).
 export function RootLayout() {
   useWatchSession();
+  useReportFailedRequests();
   const { data: user } = useQuery(identityQueries.currentUser());
   const loggedOut = useLoggedOut();
 

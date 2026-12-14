@@ -174,6 +174,36 @@ const sharedKnowsNoModule: RestrictedPattern = {
     "src/shared/ knows no module: it imports nothing from src/app/, src/routes/ or src/modules/ (ADR 0035).",
 };
 
+// ---- The error reporter (ADR 0057)
+
+// The reporter's context, by alias or relative path. Only the hooks in
+// src/app/telemetry/ read it, and the rest of the app reports through
+// them; app.tsx provides it, and tests may provide their own.
+const reporterContextOutsideTelemetry: RestrictedPattern = {
+  regex: "(^|/)error-reporter-context(\\.tsx?)?$",
+  message:
+    "Report through src/app/telemetry/'s hooks (useReportRouteError, useRecordSession, useReportFailedRequests); only they read the error reporter's context, which app.tsx provides (ADR 0057).",
+};
+
+// ---- The layers (ADR 0061)
+
+// Any import by alias, src/kit/'s own files included, and any relative
+// import that climbs. src/kit/ has no folders, so a .. always climbs out of
+// it; a folder in it would need this rule to change.
+const kitImportsNothingFromSrc: RestrictedPattern = {
+  regex: "^@/|^(\\./)*\\.\\.(/|$)",
+  message:
+    "src/kit/ is generic code with no knowledge of the app: it imports nothing from src/, and its own files relatively (ADR 0061).",
+};
+
+// The layers above the API layer, by alias or relative path.
+const apiImportsNoLayerAbove: RestrictedPattern = {
+  regex:
+    "^(@|\\.{1,2}(/\\.{1,2})*)/(shared|modules|app|routes)(/|$)|^(@|\\.{1,2}(/\\.{1,2})*)/routeTree\\.gen",
+  message:
+    "The layers import downwards only: src/api/ imports nothing from src/shared/, src/modules/, src/app/ or src/routes/ (ADR 0061).",
+};
+
 // ---- Feedback (ADR 0041)
 
 // Base UI's Toast, through its subpath or its main entry, and the shadcn
@@ -255,7 +285,7 @@ const queryWritesInWidgets: RestrictedPath = {
 // ---- Component structure (ADR 0042)
 
 const modelMessage =
-  "A module's model/ is plain TypeScript: rules and decisions as functions, without React, TanStack, UI or components, and only types from the API layer (ADR 0042).";
+  "A model/ folder is plain TypeScript: rules and decisions as functions, without React, TanStack, UI or components, and only types from the API layer (ADR 0042).";
 
 // React and the React DOM renderer, and their subpaths.
 const reactInModel: RestrictedPattern = {
@@ -391,9 +421,9 @@ export default defineConfig({
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
       // notifyError (ADR 0041). A fake inside a service folder gets both
-      // messages. src/app/, src/mock/, src/shared/ and src/modules/ set their
-      // own import rule below; the fetch rule still applies to src/app/,
-      // src/shared/ and src/modules/.
+      // messages. src/kit/, src/app/, src/mock/, src/shared/ and src/modules/
+      // set their own import rule below; the fetch rule still applies to
+      // src/kit/, src/app/, src/shared/ and src/modules/.
       files: ["src/**"],
       excludeFiles: ["src/api/**", "src/mock/**"],
       rules: {
@@ -407,6 +437,7 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          reporterContextOutsideTelemetry,
         ),
       },
     },
@@ -431,9 +462,45 @@ export default defineConfig({
       },
     },
     {
+      // src/kit/ is the lowest layer (ADR 0061): it imports nothing from
+      // src/, and its tests neither. The packages' boundaries above still
+      // apply. Comes after the two overrides above, so it applies to these
+      // files instead.
+      files: ["src/kit/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          toastEntryOutsideShell,
+          kitImportsNothingFromSrc,
+          dotDotAfterFolder,
+        ),
+      },
+    },
+    {
       // The shell mounts the toaster (ADR 0041); the boundaries above
       // still apply.
       files: ["src/app/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          serviceIndexOnly,
+          fakesOnlyInMock,
+          moduleIndexOnly,
+          reporterContextOutsideTelemetry,
+        ),
+      },
+    },
+    {
+      // The error reporter's folder, whose hooks read its context, and
+      // app.tsx, which provides it (ADR 0057); the shell's other
+      // boundaries still apply. Comes after the override above, so it
+      // applies to these files instead, and before the tests' and
+      // model/'s, which apply to theirs.
+      files: ["src/app/app.tsx", "src/app/telemetry/**"],
       rules: {
         "no-restricted-imports": restrictImports(
           phosphorMainEntry,
@@ -455,6 +522,43 @@ export default defineConfig({
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
           moduleIndexOnly,
+        ),
+      },
+    },
+    {
+      // A model/ folder in the shell, such as the error reporter's (ADR
+      // 0042, 0057), is plain functions too: no React, no TanStack, no UI,
+      // and from the API layer only types; the shell's boundaries above
+      // still apply. Comes after them, so it applies to these files instead.
+      files: ["src/app/**/model/*"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          openapiFetchOutsideApi,
+          serviceIndexOnly,
+          fakesOnlyInMock,
+          moduleIndexOnly,
+          reactInModel,
+          tanstackInModel,
+          sharedUiInModel,
+          apiValuesInModel,
+          reporterContextOutsideTelemetry,
+        ),
+      },
+    },
+    {
+      // The shell's model/ tests (ADR 0043) build the API layer's errors
+      // and may use the fakes; the rest of model/'s boundaries apply.
+      files: ["src/app/**/model/*.test.ts", "src/app/**/model/*.test.tsx"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          openapiFetchOutsideApi,
+          serviceIndexOnlyInMock,
+          moduleIndexOnly,
+          reactInModel,
+          tanstackInModel,
+          sharedUiInModel,
         ),
       },
     },
@@ -787,6 +891,7 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          reporterContextOutsideTelemetry,
         ),
       },
     },
@@ -795,7 +900,8 @@ export default defineConfig({
       // so they import neither the fakes nor MSW (ADR 0032). The fakes
       // themselves are excluded: they import each other and MSW, and only
       // the mock mode loads them. excludeFiles rather than negated patterns,
-      // which would cancel the other patterns of the group.
+      // which would cancel the other patterns of the group. Like every file
+      // in src/api/, they import none of the layers above it (ADR 0061).
       files: ["src/api/**"],
       excludeFiles: ["src/api/fake.ts", "src/api/fake/**", "src/api/*/fake/**"],
       rules: {
@@ -806,6 +912,8 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
         ),
       },
     },
@@ -820,6 +928,24 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
+        ),
+      },
+    },
+    {
+      // The fakes and their tests (ADR 0032), which the overrides above
+      // leave out, are in src/api/ too, so they import none of the layers
+      // above it (ADR 0061).
+      files: ["src/api/fake.ts", "src/api/fake/**", "src/api/*/fake/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          moduleIndexOnly,
+          toastEntryOutsideShell,
+          toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
         ),
       },
     },

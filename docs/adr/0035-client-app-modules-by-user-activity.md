@@ -4,7 +4,9 @@
   [0036](0036-pages-read-route-data-components-take-props.md) (widgets/ folder;
   .load.ts files next to pages), Amended by
   [0042](0042-component-structure-logic-state-and-view.md) (model/ has a lint
-  boundary)
+  boundary), Amended by
+  [0061](0061-generic-client-code-in-kit-and-layered-imports.md) (src/kit/,
+  and the layers import downwards only)
 - Date: 2026-11-15
 - Tags: front-end, architecture
 
