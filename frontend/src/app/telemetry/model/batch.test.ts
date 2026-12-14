@@ -133,6 +133,21 @@ test("a batch put back doesn't count toward the app load's reports again", () =>
   expect(queue.length).toBe(REPORTS_PER_LOAD);
 });
 
+test("a repeat merged into a batch put back gives its place in the app load back", () => {
+  const queue = new ReportQueue();
+  for (let index = 0; index < REPORTS_PER_LOAD - 1; index += 1) {
+    queue.add(makeReport({ message: `failure ${index}` }));
+  }
+  const batch = queue.take();
+  queue.add(makeReport({ message: "failure 0" }));
+
+  queue.putBack(batch);
+  queue.add(makeReport({ message: "the last" }));
+  queue.add(makeReport({ message: "one too many" }));
+
+  expect(queue.length).toBe(REPORTS_PER_LOAD);
+});
+
 test("a repeat queued since a batch was taken adds its count to it once put back", () => {
   const queue = queueOf(makeReport({ stack: "first" }));
   const batch = queue.take();

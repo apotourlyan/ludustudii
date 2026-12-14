@@ -51,7 +51,8 @@ export class ReportQueue {
   // Puts a batch the server asked to send again later back at the front,
   // as take gave it. Its reports counted toward the app load when they
   // were queued, so they don't again. A repeat of one, queued since it was
-  // taken, adds its count to it, so each failure still waits once.
+  // taken, adds its count to it and gives its place in the app load back,
+  // so each failure still waits once and counts once.
   putBack(batch: readonly ClientErrorReport[]): void {
     const returned = batch.map((report) => {
       const repeat = this.#reports.find((queued) => sameFailure(queued, report));
@@ -59,6 +60,7 @@ export class ReportQueue {
         return { ...report };
       }
       this.#reports = this.#reports.filter((queued) => queued !== repeat);
+      this.#queuedInLoad -= 1;
       return { ...report, count: Math.min(report.count + repeat.count, reportLimits.count) };
     });
     this.#reports = [...returned, ...this.#reports];
