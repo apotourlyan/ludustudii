@@ -151,6 +151,10 @@ const networkFailures: Middleware = {
 // taken for a bug in the app (ADR 0031, 0064). The response itself is
 // handed on unread, its body kept by the copy. Any other rejection, such
 // as the AbortError of a cancelled query, is rethrown unchanged.
+//
+// So a client from createApiClient reads whole bodies: a response is handed
+// on only once its body has ended, which an open-ended stream never does. A
+// streaming endpoint needs its own fetch.
 const bodyFailures: Middleware = {
   async onResponse({ response }) {
     try {
