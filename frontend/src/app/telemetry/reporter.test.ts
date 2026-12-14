@@ -101,7 +101,7 @@ test("before the router has a route, a report has none", async () => {
   reporter.reportUnhandledRejection("no route yet");
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
-  expect(batches[0]?.[0]).not.toHaveProperty("route");
+  expect(batches[0]?.[0]?.route).toBeUndefined();
   expect(batches[0]?.[0]).toMatchObject({ kind: "rejection", message: "no route yet" });
 });
 

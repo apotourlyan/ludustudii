@@ -1,6 +1,5 @@
 import { ApiError, type ApiResponseEvent } from "@/api/http";
 import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
-import { optional } from "@/kit/optional";
 
 import { BATCH_DELAY_MS, ReportQueue } from "./model/batch";
 import { errorFields, failureKind } from "./model/failure";
@@ -155,8 +154,8 @@ export class ErrorReporter {
         ...errorFields(error),
         failed_request: {
           status,
-          ...optional("code", code),
-          ...optional("request_id", requestId),
+          code,
+          request_id: requestId,
         },
       });
     });
@@ -170,8 +169,8 @@ export class ErrorReporter {
       const named = navigationParams(params);
       this.#record({
         kind: "navigation",
-        ...optional("route", route),
-        ...optional("params", named),
+        route,
+        params: named,
       });
     });
   }
@@ -184,8 +183,8 @@ export class ErrorReporter {
         kind: "response",
         method,
         path,
-        ...optional("status", status),
-        ...optional("request_id", requestId),
+        status,
+        request_id: requestId,
       });
     });
   }
@@ -263,7 +262,7 @@ export class ErrorReporter {
       fitReport({
         ...failure,
         occurred_at: this.#now().toISOString(),
-        ...optional("route", route),
+        route,
         app_load_id: appLoadId,
         app_version: appVersion,
         count: 1,
