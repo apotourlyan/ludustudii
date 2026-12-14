@@ -53,8 +53,10 @@ function swallowErrors(run: () => void): void {
 //   (@/api/telemetry) makes them.
 // Alongside, the trail (model/trail.ts) keeps what happened before each
 // report. start.ts makes the app's reporter and connects it to its
-// sources, use-report-failed-requests.ts reports the caches' failures, and
-// error-reporter-context.ts gives the reporter to components.
+// sources. error-reporter-context.ts holds it for the hooks the rest of
+// the app uses: use-report-failed-requests.ts reports the caches'
+// failures, use-report-route-error.ts a route error page's, and
+// use-record-session.ts records the session's changes.
 //
 // It turns failures into reports, fitted to the spec's limits, and queues them,
 // then sends them in batches, one request at a time: 5 seconds after a batch's

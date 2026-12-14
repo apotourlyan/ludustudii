@@ -1188,8 +1188,10 @@ The server's side is [Client error reports](#client-error-reports).
 
 - **One reporter**: `ErrorReporter` (`src/app/telemetry/reporter.ts`),
   which `startErrorReporter` (`src/app/telemetry/start.ts`) makes in
-  `main.tsx` before the app renders, and `App` provides to the components
-  through `ErrorReporterContext`. It owns the `app_load_id`, a random UUID
+  `main.tsx` before the app renders, and `App` provides through
+  `ErrorReporterContext`. Only the hooks in `src/app/telemetry/` read it:
+  `useReportFailedRequests`, `useReportRouteError` and `useRecordSession`,
+  which the rest of the app calls. It owns the `app_load_id`, a random UUID
   kept in memory only, so a reload makes a new one, and the app's version,
   `import.meta.env.APP_VERSION`, the commit's short hash that
   `vite.config.ts` sets at build time (`dev` outside a Git checkout). Its
