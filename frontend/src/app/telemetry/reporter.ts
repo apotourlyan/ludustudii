@@ -151,7 +151,7 @@ export class ErrorReporter {
   // reported at all, as on the route error page.
   reportUnhandledRejection(reason: unknown): void {
     swallowErrors(() => {
-      if (reason instanceof ApiError || !isAppFailure(reason) || !this.#markReported(reason)) {
+      if (reason instanceof ApiError || !isAppFailure(reason) || !this.#reportOnce(reason)) {
         return;
       }
       this.#queueReport({ kind: "rejection", ...errorFields(reason) });
@@ -164,7 +164,7 @@ export class ErrorReporter {
   // failed is reported by the caches, if its failure is reported at all.
   reportRouteError(error: unknown): void {
     swallowErrors(() => {
-      if (error instanceof ApiError || !this.#markReported(error)) {
+      if (error instanceof ApiError || !this.#reportOnce(error)) {
         return;
       }
       this.#queueReport({ kind: "route", ...errorFields(error) });
@@ -181,7 +181,7 @@ export class ErrorReporter {
   reportFailedRequest(error: unknown, cache: "query" | "mutation"): void {
     swallowErrors(() => {
       if (!(error instanceof ApiError)) {
-        if (!isCancellation(error) && this.#markReported(error)) {
+        if (!isCancellation(error) && this.#reportOnce(error)) {
           this.#queueReport({ kind: cache, ...errorFields(error) });
         }
         return;
@@ -335,10 +335,10 @@ export class ErrorReporter {
     }
   }
 
-  // Marks the error reported, and says whether it wasn't already. An
-  // error is told apart by its identity, so a value that isn't an object,
-  // which has none, never was.
-  #markReported(error: unknown): boolean {
+  // Whether to report the error: true the first time, when it's marked
+  // reported, and false after. An error is told apart by its identity, so
+  // a value that isn't an object, which has none, is always true.
+  #reportOnce(error: unknown): boolean {
     if (typeof error !== "object" || error === null) {
       return true;
     }
