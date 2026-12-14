@@ -1,20 +1,16 @@
+import { createListeners } from "@/kit/listeners";
 import { toast } from "@/shared/ui/toast";
 
 // The open error toast's ID for each message, so a message has one toast.
 const openErrors = new Map<string, string>();
 
-type NotificationListener = (message: string) => void;
-
-const notificationListeners = new Set<NotificationListener>();
+const notificationListeners = createListeners<string>();
 
 // Calls the listener with the message of each error notification shown,
 // until the returned function is called. The error reporter listens, for
 // its trail (ADR 0057).
-export function onErrorNotification(listener: NotificationListener): () => void {
-  notificationListeners.add(listener);
-  return () => {
-    notificationListeners.delete(listener);
-  };
+export function onErrorNotification(listener: (message: string) => void): () => void {
+  return notificationListeners.on(listener);
 }
 
 // Reports a failure that isn't about a field, such as a failed delete or a
@@ -54,8 +50,6 @@ export function notifyError(message: string): CloseToast {
     },
   });
   openErrors.set(message, id);
-  for (const listener of notificationListeners) {
-    listener(message);
-  }
+  notificationListeners.tell(message);
   return () => toast.close(id);
 }

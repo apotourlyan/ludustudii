@@ -1,5 +1,7 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
+import { createListeners } from "@/kit/listeners";
+
 import type { components } from "./schema.gen";
 
 type ErrorResponse = components["schemas"]["ErrorResponse"];
@@ -69,26 +71,15 @@ export interface ApiResponseEvent {
   readonly requestId: string | undefined;
 }
 
-type ApiResponseListener = (event: ApiResponseEvent) => void;
-
-const responseListeners = new Set<ApiResponseListener>();
+const responseListeners = createListeners<ApiResponseEvent>();
 
 // Calls the listener with each response of a client from createApiClient,
 // and each of its requests that fail on the network, until the returned
 // function is called. An aborted request has no response, and isn't told.
-// The listener runs inside the request, so it must not throw. The error
-// reporter listens, for its trail (ADR 0057).
-export function onApiResponse(listener: ApiResponseListener): () => void {
-  responseListeners.add(listener);
-  return () => {
-    responseListeners.delete(listener);
-  };
-}
-
-function tellResponseListeners(event: ApiResponseEvent): void {
-  for (const listener of responseListeners) {
-    listener(event);
-  }
+// The listener runs inside the request; one that throws doesn't fail it.
+// The error reporter listens, for its trail (ADR 0057).
+export function onApiResponse(listener: (event: ApiResponseEvent) => void): () => void {
+  return responseListeners.on(listener);
 }
 
 export interface ApiClientOptions {
@@ -118,7 +109,7 @@ export function createApiClient<Paths extends {}>(
 // failure, by the path template openapi-fetch matched (schemaPath).
 const responseEvents: Middleware = {
   onResponse({ request, response, schemaPath }) {
-    tellResponseListeners({
+    responseListeners.tell({
       method: request.method,
       path: schemaPath,
       status: response.status,
@@ -128,7 +119,7 @@ const responseEvents: Middleware = {
   },
   onError({ request, error, schemaPath }) {
     if (error instanceof ApiError && error.failure.kind === "network") {
-      tellResponseListeners({
+      responseListeners.tell({
         method: request.method,
         path: schemaPath,
         status: undefined,

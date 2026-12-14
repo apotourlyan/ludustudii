@@ -1,5 +1,7 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { createListeners } from "@/kit/listeners";
+
 import { identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
 import { announceSessionChange } from "./session-channel";
@@ -66,14 +68,10 @@ export function replaceCurrentSession(queryClient: QueryClient, next: NewSession
   } else {
     queryClient.getQueryCache().find({ queryKey: sessionKey, exact: true })?.reset();
   }
-  for (const listener of sessionReplacedListeners) {
-    listener(user !== undefined);
-  }
+  sessionReplacedListeners.tell(user !== undefined);
 }
 
-type SessionReplacedListener = (userFollows: boolean) => void;
-
-const sessionReplacedListeners = new Set<SessionReplacedListener>();
+const sessionReplacedListeners = createListeners<boolean>();
 
 // Calls the listener each time replaceCurrentSession has cleared the cache
 // for a new session, with whether a user follows: one that a login or a
@@ -81,11 +79,8 @@ const sessionReplacedListeners = new Set<SessionReplacedListener>();
 // tells. It's the one place the cache is cleared for another user, so the
 // error reporter starts over there (ADR 0057). Until the returned function
 // is called.
-export function onCurrentSessionReplaced(listener: SessionReplacedListener): () => void {
-  sessionReplacedListeners.add(listener);
-  return () => {
-    sessionReplacedListeners.delete(listener);
-  };
+export function onCurrentSessionReplaced(listener: (userFollows: boolean) => void): () => void {
+  return sessionReplacedListeners.on(listener);
 }
 
 // Logs in, and makes the new session and its user the current ones. The

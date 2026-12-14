@@ -174,6 +174,25 @@ const sharedKnowsNoModule: RestrictedPattern = {
     "src/shared/ knows no module: it imports nothing from src/app/, src/routes/ or src/modules/ (ADR 0035).",
 };
 
+// ---- The layers (ADR 0061)
+
+// Any import by alias, src/kit/'s own files included, and any relative
+// import that climbs. src/kit/ has no folders, so a .. always climbs out of
+// it; a folder in it would need this rule to change.
+const kitImportsNothingFromSrc: RestrictedPattern = {
+  regex: "^@/|^(\\./)*\\.\\.(/|$)",
+  message:
+    "src/kit/ is generic code with no knowledge of the app: it imports nothing from src/, and its own files relatively (ADR 0061).",
+};
+
+// The layers above the API layer, by alias or relative path.
+const apiImportsNoLayerAbove: RestrictedPattern = {
+  regex:
+    "^(@|\\.{1,2}(/\\.{1,2})*)/(shared|modules|app|routes)(/|$)|^(@|\\.{1,2}(/\\.{1,2})*)/routeTree\\.gen",
+  message:
+    "The layers import downwards only: src/api/ imports nothing from src/shared/, src/modules/, src/app/ or src/routes/ (ADR 0061).",
+};
+
 // ---- Feedback (ADR 0041)
 
 // Base UI's Toast, through its subpath or its main entry, and the shadcn
@@ -391,9 +410,9 @@ export default defineConfig({
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
       // notifyError (ADR 0041). A fake inside a service folder gets both
-      // messages. src/app/, src/mock/, src/shared/ and src/modules/ set their
-      // own import rule below; the fetch rule still applies to src/app/,
-      // src/shared/ and src/modules/.
+      // messages. src/kit/, src/app/, src/mock/, src/shared/ and src/modules/
+      // set their own import rule below; the fetch rule still applies to
+      // src/kit/, src/app/, src/shared/ and src/modules/.
       files: ["src/**"],
       excludeFiles: ["src/api/**", "src/mock/**"],
       rules: {
@@ -427,6 +446,23 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+        ),
+      },
+    },
+    {
+      // src/kit/ is the lowest layer (ADR 0061): it imports nothing from
+      // src/, and its tests neither. The packages' boundaries above still
+      // apply. Comes after the two overrides above, so it applies to these
+      // files instead.
+      files: ["src/kit/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          toastEntryOutsideShell,
+          kitImportsNothingFromSrc,
+          dotDotAfterFolder,
         ),
       },
     },
@@ -831,7 +867,8 @@ export default defineConfig({
       // so they import neither the fakes nor MSW (ADR 0032). The fakes
       // themselves are excluded: they import each other and MSW, and only
       // the mock mode loads them. excludeFiles rather than negated patterns,
-      // which would cancel the other patterns of the group.
+      // which would cancel the other patterns of the group. Like every file
+      // in src/api/, they import none of the layers above it (ADR 0061).
       files: ["src/api/**"],
       excludeFiles: ["src/api/fake.ts", "src/api/fake/**", "src/api/*/fake/**"],
       rules: {
@@ -842,6 +879,8 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
         ),
       },
     },
@@ -856,6 +895,24 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
+        ),
+      },
+    },
+    {
+      // The fakes and their tests (ADR 0032), which the overrides above
+      // leave out, are in src/api/ too, so they import none of the layers
+      // above it (ADR 0061).
+      files: ["src/api/fake.ts", "src/api/fake/**", "src/api/*/fake/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          moduleIndexOnly,
+          toastEntryOutsideShell,
+          toastOutsideShell,
+          apiImportsNoLayerAbove,
+          dotDotAfterFolder,
         ),
       },
     },
