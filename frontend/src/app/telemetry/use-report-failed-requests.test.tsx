@@ -1,8 +1,10 @@
 // The hook's wiring to the caches, against the fake backend (ADR 0043): a
 // query or a mutation that ends with a server error, after its retries, is
-// reported once, and a 401 isn't. Which failures count is the reporter's,
-// tested in Node (reporter.test.ts, model/failure-kind.test.ts).
+// reported once, as is one whose own code throws (ADR 0064), and a 401 and
+// a cancelled query aren't. Which failures count is the reporter's, tested
+// in Node (reporter.test.ts, model/failure.test.ts).
 
+import { MutationObserver } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -81,6 +83,65 @@ test("a mutation that ends with a server error is reported", async () => {
       failed_request: expect.objectContaining({ status: 503 }),
     }),
   ]);
+});
+
+test("a queryFn that throws something other than an ApiError is reported once, as query", async () => {
+  const { queryClient, reported } = await renderReporting();
+  const error = new TypeError("cards is undefined");
+  let calls = 0;
+
+  await queryClient
+    .query({
+      queryKey: ["broken"],
+      queryFn: () => {
+        calls += 1;
+        throw error;
+      },
+    })
+    .catch(() => {});
+
+  expect(calls).toBe(1);
+  await expect
+    .poll(reported)
+    .toEqual([expect.objectContaining({ kind: "query", message: "cards is undefined", count: 1 })]);
+  expect((await reported())[0]).not.toHaveProperty("failed_request");
+});
+
+test("a mutationFn that throws something other than an ApiError is reported, as mutation", async () => {
+  const { queryClient, reported } = await renderReporting();
+  const observer = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(new TypeError("card is undefined")),
+  });
+
+  await observer.mutate().catch(() => {});
+
+  await expect
+    .poll(reported)
+    .toEqual([
+      expect.objectContaining({ kind: "mutation", message: "card is undefined", count: 1 }),
+    ]);
+});
+
+// Cancelled without reverting, the query ends with TanStack Query's
+// CancelledError, which the cache tells of as its failure.
+test("a cancelled query isn't reported", async () => {
+  const { queryClient, reported } = await renderReporting();
+  const queryKey = ["cancelled"];
+
+  const query = queryClient
+    .query({
+      queryKey,
+      queryFn: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    })
+    .catch(() => {});
+  await queryClient.cancelQueries({ queryKey }, { revert: false });
+  await query;
+
+  expect(queryClient.getQueryState(queryKey)?.status).toBe("error");
+  expect(await reported()).toEqual([]);
 });
 
 test("a 401 isn't reported", async () => {
