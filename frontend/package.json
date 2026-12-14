@@ -64,5 +64,8 @@
   },
   "engines": {
     "node": "26.x"
+  },
+  "allowScripts": {
+    "vue-demi": false
   }
 }
