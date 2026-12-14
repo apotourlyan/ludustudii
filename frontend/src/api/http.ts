@@ -94,8 +94,11 @@ export function createApiClient<Paths extends {}>(
   { observed = true }: ApiClientOptions = {},
 ): Client<Paths> {
   const client = createClient<Paths>({ baseUrl });
-  // Registered first, so its onError runs last, after networkFailures has
-  // made a network failure an ApiError.
+  // Middleware runs onResponse and onError last to first. bodyFailures is
+  // registered first, so its onResponse runs after responseEvents has
+  // told of the response; responseEvents next, so its onError runs after
+  // networkFailures has made a network failure an ApiError.
+  client.use(bodyFailures);
   if (observed) {
     client.use(responseEvents);
   }
@@ -136,6 +139,27 @@ const networkFailures: Middleware = {
   onError({ error }) {
     if (error instanceof TypeError) {
       return new ApiError({ kind: "network" }, { cause: error });
+    }
+    return undefined;
+  },
+};
+
+// openapi-fetch reads a response's body after its middleware, outside the
+// try that hands a failed fetch to onError, so a connection lost while the
+// body arrives would reject with a bare TypeError. Reading a copy of the
+// body first makes that a network failure like any other: retried, and not
+// taken for a bug in the app (ADR 0031, 0064). The response itself is
+// handed on unread, its body kept by the copy. Any other rejection, such
+// as the AbortError of a cancelled query, is rethrown unchanged.
+const bodyFailures: Middleware = {
+  async onResponse({ response }) {
+    try {
+      await response.clone().arrayBuffer();
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new ApiError({ kind: "network" }, { cause: error });
+      }
+      throw error;
     }
     return undefined;
   },

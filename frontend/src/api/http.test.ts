@@ -1,10 +1,16 @@
 // What unwrap reads from an HTTP error response's headers: Retry-After as
-// a whole number of seconds, and nothing it can't read that way; and which
-// failures mean nobody is logged in.
+// a whole number of seconds, and nothing it can't read that way; that a
+// body lost on the way is a network failure; and which failures mean
+// nobody is logged in.
 
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { ApiError, isUnauthenticated, unwrap, type ApiErrorCode } from "./http";
+import { ApiError, createApiClient, isUnauthenticated, unwrap, type ApiErrorCode } from "./http";
+import type { paths } from "./schema.gen";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 // The failure unwrap throws for a 429 with these headers.
 async function failureOf(headers: Record<string, string>): Promise<unknown> {
@@ -40,6 +46,59 @@ test.each([
   expect(await failureOf({ "Retry-After": value })).toMatchObject({
     retryAfterSeconds: undefined,
   });
+});
+
+// A 200 whose JSON body starts to arrive, then ends as this stream says.
+function partlyArrivingBody(end: (stream: ReadableStreamDefaultController) => void) {
+  return new Response(
+    new ReadableStream({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('{"id":'));
+        end(stream);
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+// The current user's request, made by a client whose fetch answers this.
+function requestAnswered(response: Response) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(response)),
+  );
+  const client = createApiClient<paths>("http://localhost");
+  return unwrap(client.GET("/api/users/current"));
+}
+
+test("a body lost on the way is a network failure", async () => {
+  const lost = new TypeError("network error");
+
+  const error = await requestAnswered(partlyArrivingBody((stream) => stream.error(lost))).catch(
+    (thrown: unknown) => thrown,
+  );
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ failure: { kind: "network" }, cause: lost });
+});
+
+test("a body aborted on the way stays an abort", async () => {
+  const abort = new DOMException("The operation was aborted.", "AbortError");
+
+  const error = await requestAnswered(partlyArrivingBody((stream) => stream.error(abort))).catch(
+    (thrown: unknown) => thrown,
+  );
+
+  expect(error).toBe(abort);
+});
+
+test("a body that arrives whole is read", async () => {
+  const response = partlyArrivingBody((stream) => {
+    stream.enqueue(new TextEncoder().encode('"1"}'));
+    stream.close();
+  });
+
+  expect(await requestAnswered(response)).toEqual({ id: "1" });
 });
 
 // An HTTP failure with this status and code.
