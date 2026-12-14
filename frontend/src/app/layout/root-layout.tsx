@@ -20,7 +20,8 @@ import { NavigationProgress } from "./navigation-progress";
 // also watches the session for changes this tab didn't make (ADR 0054): it
 // leads to the login page when a session ends while the app is open, and
 // follows the logins and logouts of the app's other tabs, and reports the
-// requests that fail with a server error or a contract mismatch (ADR 0057).
+// queries and mutations that fail with a server error or a contract
+// mismatch (ADR 0057), or with an error of their own code (ADR 0064).
 export function RootLayout() {
   useWatchSession();
   useReportFailedRequests();

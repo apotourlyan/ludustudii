@@ -1,3 +1,5 @@
+import { CancelledError } from "@tanstack/react-query";
+
 import { ApiError, type ApiResponseEvent } from "@/api/http";
 import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 
@@ -48,6 +50,13 @@ function swallowErrors(run: () => void): void {
   }
 }
 
+// Whether a query's or a mutation's failure is a cancellation rather than
+// a bug: TanStack Query's CancelledError, which a query cancelled without
+// reverting fails with, or the AbortError of an aborted fetch.
+function isCancellation(error: unknown): boolean {
+  return error instanceof CancelledError || (error instanceof Error && error.name === "AbortError");
+}
+
 // How many seconds a failed send's response asks to wait before the next,
 // from its Retry-After, if it asks.
 function retryAfterSeconds(error: unknown): number | undefined {
@@ -96,9 +105,11 @@ export class ErrorReporter {
   readonly #setTimer: (callback: () => void, ms: number) => Timer;
   readonly #clearTimer: (timer: Timer) => void;
   readonly #queue = new ReportQueue();
-  // The route errors reported, so an error page that renders again, or
-  // that React's strict mode mounts twice, reports its error once.
-  readonly #routeErrors = new WeakSet<object>();
+  // The errors the caches, a route's error page or the window's
+  // unhandled rejections reported, so an error that reaches more than one
+  // of them, or an error page that renders again or that React's strict
+  // mode mounts twice, is reported once.
+  readonly #reported = new WeakSet<object>();
   // The timer of the batch under way, if any.
   #timer: Timer | undefined;
   // The timer of the wait the server asked for, while it lasts.
@@ -134,13 +145,13 @@ export class ErrorReporter {
   }
 
   // Reports a rejection nobody handled, by its reason, unless the reason
-  // is browser noise, as for an uncaught error, or an ApiError, such as an
-  // unawaited mutateAsync's: the query or the mutation that failed is
-  // reported by the caches, if its failure is reported at all, as on the
-  // route error page.
+  // is browser noise, as for an uncaught error, an ApiError, or an error
+  // the caches reported, such as an unawaited mutateAsync's: the query or
+  // the mutation that failed is reported by the caches, if its failure is
+  // reported at all, as on the route error page.
   reportUnhandledRejection(reason: unknown): void {
     swallowErrors(() => {
-      if (reason instanceof ApiError || !isAppFailure(reason)) {
+      if (reason instanceof ApiError || !isAppFailure(reason) || !this.#reportOnce(reason)) {
         return;
       }
       this.#queueReport({ kind: "rejection", ...errorFields(reason) });
@@ -148,48 +159,28 @@ export class ErrorReporter {
   }
 
   // Reports an error a route shows on its error page, once however often
-  // the page renders it, unless it's an ApiError: the query or the
-  // mutation that failed is reported by the caches, if its failure is
-  // reported at all.
+  // the page renders it, unless it's an ApiError or an error the caches
+  // reported, such as a suspense query's: the query or the mutation that
+  // failed is reported by the caches, if its failure is reported at all.
   reportRouteError(error: unknown): void {
     swallowErrors(() => {
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError || !this.#reportOnce(error)) {
         return;
-      }
-      if (typeof error === "object" && error !== null) {
-        if (this.#routeErrors.has(error)) {
-          return;
-        }
-        this.#routeErrors.add(error);
       }
       this.#queueReport({ kind: "route", ...errorFields(error) });
     });
   }
 
-  // Reports a query or a mutation that failed after its retries, when its
-  // failure is a server error or a contract mismatch (model/failure.ts),
-  // with the failed response's status, code and request ID. Any other
-  // failure, and anything but an ApiError, such as a cancellation, isn't
-  // reported.
-  reportFailedRequest(error: unknown): void {
+  // Reports a query or a mutation that failed after its retries, given
+  // the cache it failed in: an ApiError as a failed request, anything else
+  // as a bug in its own code.
+  reportFailedRequest(error: unknown, cache: "query" | "mutation"): void {
     swallowErrors(() => {
-      if (!(error instanceof ApiError) || error.failure.kind !== "http") {
-        return;
+      if (error instanceof ApiError) {
+        this.#reportApiError(error);
+      } else {
+        this.#reportCodeError(error, cache);
       }
-      const kind = failureKind(error.failure);
-      if (kind === undefined) {
-        return;
-      }
-      const { status, code, requestId } = error.failure;
-      this.#queueReport({
-        kind,
-        ...errorFields(error),
-        failed_request: {
-          status,
-          code,
-          request_id: requestId,
-        },
-      });
     });
   }
 
@@ -320,6 +311,53 @@ export class ErrorReporter {
     } else {
       this.#startTimer();
     }
+  }
+
+  // Reports a failed request's ApiError when it's a server error or a
+  // contract mismatch (model/failure.ts), with the failed response's
+  // status, code and request ID. Any other, such as a network failure or
+  // a 401, isn't reported.
+  #reportApiError(error: ApiError): void {
+    const { failure } = error;
+    const kind = failureKind(failure);
+    if (kind === undefined || failure.kind !== "http") {
+      return;
+    }
+    const { status, code, requestId } = failure;
+    this.#queueReport({
+      kind,
+      ...errorFields(error),
+      failed_request: {
+        status,
+        code,
+        request_id: requestId,
+      },
+    });
+  }
+
+  // Reports what a query or a mutation failed with that isn't an
+  // ApiError: a bug in its own code, with its cache as its kind, unless
+  // it's a cancellation or browser noise, such as a browser extension's
+  // fetch failing, as for an uncaught error (ADR 0064).
+  #reportCodeError(error: unknown, kind: "query" | "mutation"): void {
+    if (isCancellation(error) || !isAppFailure(error) || !this.#reportOnce(error)) {
+      return;
+    }
+    this.#queueReport({ kind, ...errorFields(error) });
+  }
+
+  // Whether to report the error: true the first time, when it's marked
+  // reported, and false after. An error is told apart by its identity, so
+  // a value that isn't an object, which has none, is always true.
+  #reportOnce(error: unknown): boolean {
+    if (typeof error !== "object" || error === null) {
+      return true;
+    }
+    if (this.#reported.has(error)) {
+      return false;
+    }
+    this.#reported.add(error);
+    return true;
   }
 
   #record(entry: Omit<ClientTrailEntry, "at">): void {

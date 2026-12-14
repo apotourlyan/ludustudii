@@ -5,12 +5,13 @@ import { useEffect } from "react";
 import { useErrorReporter } from "./error-reporter-context";
 
 // Reports the queries and mutations that fail after their retries, when the
-// failure is one the reporter reports (ADR 0057): a server error or a
-// contract mismatch, whatever happens to it in the page. That includes a
-// later page of the overview's infinite query, and a background refetch,
-// which fail silently for the user (ADR 0041). A query's or a mutation's
-// cache tells of its last failure with an "error" action; each retry before
-// it is a "failed" one.
+// failure is one the reporter reports (ADR 0057, 0064): a server error, a
+// contract mismatch, or an error that isn't an ApiError, such as a bug in a
+// queryFn or a mutationFn, whatever happens to it in the page. That
+// includes a later page of the overview's infinite query, and a background
+// refetch, which fail silently for the user (ADR 0041). A query's or a
+// mutation's cache tells of its last failure with an "error" action; each
+// retry before it is a "failed" one.
 //
 // The root layout runs it, next to useWatchSession, which subscribes to the
 // same events the same way, rather than setting onError on the caches, so
@@ -27,12 +28,12 @@ export function useReportFailedRequests(): void {
     }
     const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
       if (event.type === "updated" && event.action.type === "error") {
-        reporter.reportFailedRequest(event.action.error);
+        reporter.reportFailedRequest(event.action.error, "query");
       }
     });
     const unsubscribeMutations = queryClient.getMutationCache().subscribe((event) => {
       if (event.type === "updated" && event.action.type === "error") {
-        reporter.reportFailedRequest(event.action.error);
+        reporter.reportFailedRequest(event.action.error, "mutation");
       }
     });
     return () => {

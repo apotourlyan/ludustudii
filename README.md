@@ -1222,8 +1222,25 @@ The server's side is [Client error reports](#client-error-reports).
     `make fe-typecheck` until it's classified. The report's
     `failed_request` carries the response's status, code and request ID,
     which `make logs-request` finds on the server;
+  - `query` and `mutation`: a query or mutation that fails with anything
+    other than an `ApiError`, a bug in its own code, which the same hook
+    reports by the cache it failed in: a query whose fetch failed, its
+    `queryFn` included, or a mutation whose `mutationFn` or callbacks
+    threw ([ADR
+    0064](docs/adr/0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md)).
+    A cancellation, TanStack Query's `CancelledError` or an
+    `AbortError`, isn't, nor browser noise, as for `uncaught`. A body
+    lost on the way is a network failure, which the API client's
+    `bodyFailures` (`src/api/http.ts`) makes an `ApiError`. A `select`
+    that throws never reaches the cache: a suspense query's reaches
+    `RouteError`;
   - `route`: the error `RouteError` shows, once per error however often
     it renders, unless it's an `ApiError`, which the caches report.
+
+  An error is reported once, by whichever source tells of it first, so a
+  suspense query's failure the cache reported as `query` isn't reported
+  again as `route`, nor an unawaited `mutateAsync`'s as `rejection`, nor
+  one rejection's reason twice when two callers leave it unhandled.
 
   Not reported: network failures, a 401, and the failures the app expects
   and shows, such as `validation_error`, `not_found` or

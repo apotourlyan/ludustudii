@@ -98,7 +98,12 @@ func newServerOn(t *testing.T, db *sql.DB, cfg func(*telemetry.Config)) (*httpte
 
 // report is a valid report with only the required fields and message msg.
 func report(msg string) string {
-	return `{"kind":"uncaught","message":` + jsonString(msg) + `,` +
+	return reportOf("uncaught", msg)
+}
+
+// reportOf is report, of this kind.
+func reportOf(kind, msg string) string {
+	return `{"kind":` + jsonString(kind) + `,"message":` + jsonString(msg) + `,` +
 		`"occurred_at":"2026-12-09T09:30:00Z","route":"/library",` +
 		`"app_load_id":"3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",` +
 		`"app_version":"1.0.0","count":1,"trail":[]}`
@@ -151,6 +156,30 @@ func TestClientErrors_WithoutASession(t *testing.T) {
 			if v, ok := rec[key]; ok {
 				t.Errorf("record %d %s: got %v, want none", i, key, v)
 			}
+		}
+	}
+}
+
+// Every kind the spec lists is accepted, and logged as sent.
+func TestClientErrors_EveryKind(t *testing.T) {
+	t.Parallel()
+	srv, logs := newServer(t, nil)
+	kinds := []string{"uncaught", "rejection", "route", "server", "contract", "query", "mutation"}
+	reports := make([]string, len(kinds))
+	for i, kind := range kinds {
+		reports[i] = reportOf(kind, kind+" failure")
+	}
+
+	resp := send(t, srv, `{"reports":[`+strings.Join(reports, ",")+`]}`)
+	testkit.AssertStatus(t, resp, http.StatusAccepted)
+
+	recs := logs.clientErrors(t)
+	if len(recs) != len(kinds) {
+		t.Fatalf("client error records: got %d, want %d", len(recs), len(kinds))
+	}
+	for i, kind := range kinds {
+		if client, _ := recs[i]["client"].(map[string]any); client["kind"] != kind {
+			t.Errorf("record %d kind: got %v, want %s", i, client["kind"], kind)
 		}
 	}
 }

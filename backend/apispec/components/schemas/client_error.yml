@@ -28,8 +28,11 @@ ClientErrorReport:
         uncaught: an uncaught error; rejection: a rejected promise nobody
         handled; route: an error a route showed on its error page; server: a
         server error (5xx) a query or mutation ended with; contract: a
-        response that means the client and the API disagree.
-      enum: [uncaught, rejection, route, server, contract]
+        response that means the client and the API disagree; query: an
+        error other than an API error that a query's fetch ended with;
+        mutation: an error other than an API error that a mutation's
+        function or callbacks threw.
+      enum: [uncaught, rejection, route, server, contract, query, mutation]
     message:
       type: string
       maxLength: 1000

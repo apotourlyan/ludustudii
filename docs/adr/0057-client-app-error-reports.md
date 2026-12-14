@@ -7,7 +7,10 @@
   error's message and stack are sent as thrown),
   [0063](0063-error-reports-wait-out-a-rate-limit.md) (a send refused with
   `Retry-After` is sent again after the wait, and a change of user drops
-  what can't be sent at once)
+  what can't be sent at once),
+  [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md)
+  (a query or mutation that fails with an error that isn't an API error is
+  reported, as `query` or `mutation`)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)

@@ -1,11 +1,12 @@
 // The reporter, with fake timers and a send of the test's own: what it
-// builds from a failure, when it sends (5 seconds after a batch's first
-// report, at a batch's worth, when the page is hidden), one request at a
-// time, that it waits as long as a 429 asks and drops any other failed
-// send, that a change of user drops what can't go at once, and that it
-// never throws. The window is a stand-in, whose events the tests
-// dispatch, browser noise among them.
+// builds from a failure, that it reports an error once, when it sends (5
+// seconds after a batch's first report, at a batch's worth, when the page
+// is hidden), one request at a time, that it waits as long as a 429 asks
+// and drops any other failed send, that a change of user drops what can't
+// go at once, and that it never throws. The window is a stand-in, whose
+// events the tests dispatch, browser noise among them.
 
+import { CancelledError } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError, type ApiErrorCode } from "@/api/http";
@@ -337,7 +338,7 @@ test("a server error is reported with its failed request", async () => {
   const { reporter, batches } = makeReporter();
   const error = httpError(500, "unexpected_error", "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI");
 
-  reporter.reportFailedRequest(error);
+  reporter.reportFailedRequest(error, "query");
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]).toEqual([
@@ -362,7 +363,7 @@ test("a server error is reported with its failed request", async () => {
 test("a contract mismatch is reported, without the code or ID it lacks", async () => {
   const { reporter, batches } = makeReporter();
 
-  reporter.reportFailedRequest(httpError(415, undefined));
+  reporter.reportFailedRequest(httpError(415, undefined), "mutation");
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]?.[0]).toMatchObject({ kind: "contract", failed_request: { status: 415 } });
@@ -372,14 +373,67 @@ test.each([
   ["a 401 unauthenticated", httpError(401, "unauthenticated")],
   ["a 404 not_found", httpError(404, "not_found")],
   ["a network failure", new ApiError({ kind: "network" })],
-  ["an error that isn't an API failure", new TypeError("x is undefined")],
+  ["a cancellation", new CancelledError()],
+  ["an aborted fetch", new DOMException("The operation was aborted.", "AbortError")],
+  [
+    "an error a browser extension raised",
+    Object.assign(new Error("Request blocked"), {
+      stack: "Error: Request blocked\n    at chrome-extension://abcdefghijklmnop/content.js:1:2",
+    }),
+  ],
 ])("%s isn't reported as a failed request", async (_name, error) => {
   const { reporter, send } = makeReporter();
 
-  reporter.reportFailedRequest(error);
+  reporter.reportFailedRequest(error, "query");
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(send).not.toHaveBeenCalled();
+});
+
+// A bug in the query's or the mutation's own code (ADR 0064).
+test.each(["query", "mutation"] as const)(
+  "a %s's error that isn't an API failure is reported with its cache as its kind",
+  async (cache) => {
+    const { reporter, batches } = makeReporter();
+    const error = new TypeError("cards is undefined");
+
+    reporter.reportFailedRequest(error, cache);
+    await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+    expect(batches[0]).toEqual([
+      {
+        kind: cache,
+        message: "cards is undefined",
+        stack: error.stack,
+        occurred_at: NOW.toISOString(),
+        route: "/library/cards",
+        app_load_id: SAMPLE_APP_LOAD_ID,
+        app_version: "abc1234",
+        count: 1,
+      },
+    ]);
+  },
+);
+
+// As a suspense query's on the route error page, or an unawaited
+// mutateAsync's as a rejection.
+test("an error the caches reported isn't reported again elsewhere", async () => {
+  const { reporter, batches } = makeReporter();
+  const target = standInWindow();
+  reporter.listen(target);
+  const queryError = new TypeError("cards is undefined");
+  const mutationError = new TypeError("card is undefined");
+
+  reporter.reportFailedRequest(queryError, "query");
+  reporter.reportRouteError(queryError);
+  reporter.reportFailedRequest(mutationError, "mutation");
+  target.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: mutationError }));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]?.map(({ kind, count }) => ({ kind, count }))).toEqual([
+    { kind: "query", count: 1 },
+    { kind: "mutation", count: 1 },
+  ]);
 });
 
 test("a route's error is reported once, however often its page shows it", async () => {
