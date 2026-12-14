@@ -3,6 +3,7 @@
 // folder.
 export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from "./requests";
 export { identityQueries } from "./queries";
+export { currentUserOrNone } from "./current-user";
 export {
   replaceCurrentSession,
   sessionReplacements,

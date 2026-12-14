@@ -1128,11 +1128,12 @@ session's absolute end.
     the login succeeds, so leaving the page loses nothing.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
-  Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
-  the user and, with none, redirects to `/account/login` with the URL the
-  visitor was going to, its query string and fragment included, as
-  `redirect`. Any other failure goes to the route's error page. The login
-  and register routes use the same check the other way round: a
+  Its `beforeLoad` asks `currentUserOrNone`
+  (`src/api/identity/current-user.ts`) for the user and, with none,
+  redirects to `/account/login` with the URL the visitor was going to, its
+  query string and fragment included, as `redirect`. Any other failure
+  goes to the route's error page. The login and register routes use the
+  same check the other way round: a
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip

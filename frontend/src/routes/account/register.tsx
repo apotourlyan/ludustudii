@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { currentUserOrNone } from "@/app/current-user";
+import { currentUserOrNone } from "@/api/identity";
 import { RegisterPage, validateRegisterPageSearch } from "@/modules/account";
 import { redirectOrHome } from "@/shared/lib/safe-redirect";
 

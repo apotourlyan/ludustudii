@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { currentUserOrNone } from "@/app/current-user";
+import { currentUserOrNone } from "@/api/identity";
 
 // The pathless layout around every page that needs a logged-in user (ADR
 // 0054): it adds no URL segment, and before any page below it loads, it

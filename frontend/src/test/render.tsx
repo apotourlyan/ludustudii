@@ -27,7 +27,7 @@ export interface RenderWithProvidersOptions {
 
 // A new query client with the app's defaults, retrying at once instead of
 // after a growing delay, so a test of a failure doesn't wait for retries.
-function createTestQueryClient(): QueryClient {
+export function createTestQueryClient(): QueryClient {
   const queryClient = createQueryClient();
   const defaults = queryClient.getDefaultOptions();
   queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
