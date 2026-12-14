@@ -763,13 +763,15 @@
             "$ref": "#/components/schemas/ClientFailedRequest"
           },
           "kind": {
-            "description": "uncaught: an uncaught error; rejection: a rejected promise nobody\nhandled; route: an error a route showed on its error page; server: a\nserver error (5xx) a query or mutation ended with; contract: a\nresponse that means the client and the API disagree.\n",
+            "description": "uncaught: an uncaught error; rejection: a rejected promise nobody\nhandled; route: an error a route showed on its error page; server: a\nserver error (5xx) a query or mutation ended with; contract: a\nresponse that means the client and the API disagree; query: an\nerror other than an API error that a query's fetch ended with;\nmutation: an error other than an API error that a mutation's\nfunction or callbacks threw.\n",
             "enum": [
               "uncaught",
               "rejection",
               "route",
               "server",
-              "contract"
+              "contract",
+              "query",
+              "mutation"
             ],
             "type": "string"
           },

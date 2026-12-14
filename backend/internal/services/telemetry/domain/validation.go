@@ -36,7 +36,7 @@ const (
 
 // The values of a report's kind, a trail entry's kind and a session change.
 var (
-	ReportKinds    = []string{"uncaught", "rejection", "route", "server", "contract"}
+	ReportKinds    = []string{"uncaught", "rejection", "route", "server", "contract", "query", "mutation"}
 	TrailKinds     = []string{"navigation", "response", "notification", "session"}
 	SessionChanges = []string{"ended", "changed"}
 )

@@ -384,10 +384,13 @@ export interface components {
              * @description uncaught: an uncaught error; rejection: a rejected promise nobody
              *     handled; route: an error a route showed on its error page; server: a
              *     server error (5xx) a query or mutation ended with; contract: a
-             *     response that means the client and the API disagree.
+             *     response that means the client and the API disagree; query: an
+             *     error other than an API error that a query's fetch ended with;
+             *     mutation: an error other than an API error that a mutation's
+             *     function or callbacks threw.
              * @enum {string}
              */
-            kind: "uncaught" | "rejection" | "route" | "server" | "contract";
+            kind: "uncaught" | "rejection" | "route" | "server" | "contract" | "query" | "mutation";
             /**
              * @description The error's message. It may be empty, as for an Error with no
              *     message.
