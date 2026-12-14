@@ -25,6 +25,10 @@ export interface ErrorReporterOptions {
 
 type Timer = ReturnType<typeof setTimeout>;
 
+// The longest delay a timer takes, about 24.8 days: setTimeout fires at
+// once for a longer one, which overflows its 32-bit signed integer.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 // The window whose error and unhandledrejection events the reporter
 // reports, and the document whose visibility it follows: the browser's, or
 // a test's stand-in.
@@ -365,14 +369,18 @@ export class ErrorReporter {
       });
   }
 
-  // Sends nothing for this many seconds, then sends what's queued. The
-  // batch's timer stops meanwhile: the wait's end sends what came.
+  // Sends nothing for this many seconds, up to the longest delay a timer
+  // takes, then sends what's queued. The batch's timer stops meanwhile:
+  // the wait's end sends what came.
   #wait(seconds: number): void {
     this.#cancelTimer();
-    this.#waitTimer = this.#setTimer(() => {
-      this.#waitTimer = undefined;
-      this.flush();
-    }, seconds * 1000);
+    this.#waitTimer = this.#setTimer(
+      () => {
+        this.#waitTimer = undefined;
+        this.flush();
+      },
+      Math.min(seconds * 1000, MAX_TIMER_MS),
+    );
   }
 
   // Sets the timer of the batch under way, unless it's set, nothing

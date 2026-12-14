@@ -293,6 +293,21 @@ test("after a 429 with a Retry-After, nothing is sent until the wait has passed"
   ]);
 });
 
+test("a wait longer than a timer takes lasts the longest one, not none", async () => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.reportUncaughtError(new Error("first"));
+  reporter.flush();
+  await settled();
+
+  await settle(tooManyRequests(10 ** 9));
+  await vi.advanceTimersByTimeAsync(2 ** 31 - 2);
+  expect(batches).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(batches).toHaveLength(2);
+});
+
 // Neither retried nor reported: what comes next goes on its own timer.
 test.each([
   ["a 429 without a Retry-After", () => tooManyRequests(undefined)],
