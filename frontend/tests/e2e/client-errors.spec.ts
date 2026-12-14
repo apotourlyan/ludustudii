@@ -21,10 +21,13 @@ test("an uncaught error is reported, with its trail, and the server accepts it",
   await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
 
+  // The request that carries this test's error, whatever else the page
+  // reports.
   const reported = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/client-errors" &&
-      response.request().method() === "POST",
+      response.request().method() === "POST" &&
+      (response.request().postData() ?? "").includes(message),
     { timeout: BATCH_TIMEOUT_MS },
   );
   await page.evaluate((thrown) => {
@@ -37,15 +40,15 @@ test("an uncaught error is reported, with its trail, and the server accepts it",
   expect(response.status()).toBe(202);
   const body: unknown = response.request().postDataJSON();
   expect(body).toMatchObject({
-    reports: [
-      {
+    reports: expect.arrayContaining([
+      expect.objectContaining({
         kind: "uncaught",
         message,
         route: "/library/cards/new",
         trail: expect.arrayContaining([
           expect.objectContaining({ kind: "navigation", route: "/library/cards/new" }),
         ]),
-      },
-    ],
+      }),
+    ]),
   });
 });
