@@ -174,6 +174,17 @@ const sharedKnowsNoModule: RestrictedPattern = {
     "src/shared/ knows no module: it imports nothing from src/app/, src/routes/ or src/modules/ (ADR 0035).",
 };
 
+// ---- The error reporter (ADR 0057)
+
+// The reporter's context, by alias or relative path. Only the hooks in
+// src/app/telemetry/ read it, and the rest of the app reports through
+// them; app.tsx provides it, and tests may provide their own.
+const reporterContextOutsideTelemetry: RestrictedPattern = {
+  regex: "(^|/)error-reporter-context(\\.tsx?)?$",
+  message:
+    "Report through src/app/telemetry/'s hooks (useReportRouteError, useRecordSession, useReportFailedRequests); only they read the error reporter's context, which app.tsx provides (ADR 0057).",
+};
+
 // ---- The layers (ADR 0061)
 
 // Any import by alias, src/kit/'s own files included, and any relative
@@ -426,6 +437,7 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          reporterContextOutsideTelemetry,
         ),
       },
     },
@@ -478,6 +490,25 @@ export default defineConfig({
           serviceIndexOnly,
           fakesOnlyInMock,
           moduleIndexOnly,
+          reporterContextOutsideTelemetry,
+        ),
+      },
+    },
+    {
+      // The error reporter's folder, whose hooks read its context, and
+      // app.tsx, which provides it (ADR 0057); the shell's other
+      // boundaries still apply. Comes after the override above, so it
+      // applies to these files instead, and before the tests' and
+      // model/'s, which apply to theirs.
+      files: ["src/app/app.tsx", "src/app/telemetry/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          serviceIndexOnly,
+          fakesOnlyInMock,
+          moduleIndexOnly,
         ),
       },
     },
@@ -511,6 +542,7 @@ export default defineConfig({
           tanstackInModel,
           sharedUiInModel,
           apiValuesInModel,
+          reporterContextOutsideTelemetry,
         ),
       },
     },
@@ -859,6 +891,7 @@ export default defineConfig({
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
+          reporterContextOutsideTelemetry,
         ),
       },
     },
