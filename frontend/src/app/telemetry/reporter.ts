@@ -1,10 +1,9 @@
 import { ApiError, type ApiResponseEvent } from "@/api/http";
 import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 
-import { errorFields } from "./model/error-fields";
-import { failureKind } from "./model/failure-kind";
+import { BATCH_DELAY_MS, ReportQueue } from "./model/batch";
+import { errorFields, failureKind } from "./model/failure";
 import { fitReport } from "./model/fit";
-import { BATCH_DELAY_MS, ReportQueue } from "./model/queue";
 import { navigationParams, withEntry } from "./model/trail";
 
 // What a reporter needs from its surroundings, injected so tests drive
@@ -43,12 +42,25 @@ function swallowErrors(run: () => void): void {
   }
 }
 
-// The client app's error reporter (ADR 0057): it turns failures into
-// reports, fitted to the spec's limits, and queues them, then sends them in
-// batches, one request at a time: 5 seconds after a batch's first report,
-// at once when a batch's worth waits, and when the page is hidden, the
-// last chance before it may close. A request carries what fits in it, and
-// what doesn't goes in the next, sent as soon as the last one settles.
+// The client app's error reporter (ADR 0057). A failure goes through four
+// steps, each in a file of its own in this folder:
+// - failure (model/failure.ts): whether a failure is reported, and what its
+//   report says of it;
+// - fit (model/fit.ts): the spec's limits, and the report fitted to them;
+// - batch (model/batch.ts): the queue, which counts a repeat and caps an
+//   app load, and what one request carries;
+// - send: this class times the requests, and sendClientErrors
+//   (@/api/telemetry) makes them.
+// Alongside, the trail (model/trail.ts) keeps what happened before each
+// report. start.ts makes the app's reporter and connects it to its
+// sources, use-report-failed-requests.ts reports the caches' failures, and
+// error-reporter-context.ts gives the reporter to components.
+//
+// It turns failures into reports, fitted to the spec's limits, and queues them,
+// then sends them in batches, one request at a time: 5 seconds after a batch's
+// first report, at once when a batch's worth waits, and when the page is
+// hidden, the last chance before it may close. A request carries what fits in
+// it, and what doesn't goes in the next, sent as soon as the last one settles.
 // A failed send is dropped, never reported, and none of its entry points
 // throws.
 //
@@ -123,7 +135,7 @@ export class ErrorReporter {
   }
 
   // Reports a query or a mutation that failed after its retries, when its
-  // failure is a server error or a contract mismatch (failure-kind.ts),
+  // failure is a server error or a contract mismatch (model/failure.ts),
   // with the failed response's status, code and request ID. Any other
   // failure, and anything but an ApiError, such as a cancellation, isn't
   // reported.

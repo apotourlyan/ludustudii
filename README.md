@@ -1204,7 +1204,7 @@ The server's side is [Client error reports](#client-error-reports).
     retries, which `useReportFailedRequests`, a sibling of
     `useWatchSession` in the root layout, hears from the query and
     mutation caches, a background refetch and a later page of the
-    overview included. `failureKind` (`model/failure-kind.ts`) decides: a
+    overview included. `failureKind` (`model/failure.ts`) decides: a
     status from 500 is `server`; `bind_error`, `method_not_allowed`,
     `unsupported_media_type`, `payload_too_large`,
     `cross_origin_request` and an error body that isn't the API's shape
@@ -1242,7 +1242,7 @@ The server's side is [Client error reports](#client-error-reports).
   (`fitReport`): every string cut to its spec limit in code points,
   ending in "…", an invalid request ID or param name left out, the count
   stopped at 1000, at most 30 trail entries of at most 10 params.
-  `model/limits.test.ts` checks each limit against the bundled spec. A
+  `model/fit.test.ts` checks each limit against the bundled spec. A
   repeat of a queued report (same kind, message and route) adds to its
   count; at most 50 reports are queued per app load. A batch goes 5
   seconds after its first report, at 10, or when the page is hidden,

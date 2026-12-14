@@ -1,6 +1,6 @@
 import type { ClientTrailEntry } from "@/api/telemetry";
 
-import { reportLimits } from "./limits";
+import { reportLimits } from "./fit";
 
 // The trail with the entry added last, and its oldest entries dropped past
 // the most a report carries (ADR 0057).
@@ -20,4 +20,11 @@ export function navigationParams(
 ): Record<string, string> | undefined {
   const named = Object.entries(params).filter(([name]) => name !== "*");
   return named.length > 0 ? Object.fromEntries(named) : undefined;
+}
+
+// A route's pattern as reports carry it: the router's full path, such as
+// /library/cards/$cardId, without the trailing slash of an index route's
+// (/library/cards/), so a page has one pattern. The root stays /.
+export function routePattern(fullPath: string): string {
+  return fullPath.length > 1 && fullPath.endsWith("/") ? fullPath.slice(0, -1) : fullPath;
 }

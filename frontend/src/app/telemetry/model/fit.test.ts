@@ -1,14 +1,90 @@
-// Fitting a report to the spec's limits: every string cut to its limit in
-// code points, its start kept and "…" last, never splitting a surrogate
-// pair, and the count stopped at its maximum.
+// The reporter's limits are the spec's: each constant against the bundled
+// spec, the file make fe-api-types reads, so a limit changed in the spec
+// fails here until the reporter follows. Then fitting a report to them:
+// every string cut to its limit in code points, its start kept and "…"
+// last, never splitting a surrogate pair, and the count stopped at its
+// maximum.
 
 import { expect, test } from "vitest";
 
 import type { ClientTrailEntry } from "@/api/telemetry";
 import { makeReport } from "@/api/telemetry/fake/factories";
 
-import { cutToLength, fitReport } from "./fit";
-import { reportLimits } from "./limits";
+import specText from "../../../../../backend/internal/infra/apidocs/dist/openapi.json?raw";
+import {
+  BODY_LIMIT_BYTES,
+  cutToLength,
+  fitReport,
+  PARAM_NAME_PATTERN,
+  REQUEST_ID_PATTERN,
+  reportLimits,
+} from "./fit";
+
+const spec: unknown = JSON.parse(specText);
+
+// The value at a path of keys in the spec, or undefined where there's
+// none.
+function specAt(...path: string[]): unknown {
+  let value = spec;
+  for (const key of path) {
+    if (typeof value !== "object" || value === null) {
+      return undefined;
+    }
+    value = new Map(Object.entries(value)).get(key);
+  }
+  return value;
+}
+
+const schema = (name: string, ...path: string[]) => specAt("components", "schemas", name, ...path);
+const reportSchema = (field: string, keyword: string) =>
+  schema("ClientErrorReport", "properties", field, keyword);
+const entrySchema = (field: string, ...path: string[]) =>
+  schema("ClientTrailEntry", "properties", field, ...path);
+
+test.each([
+  ["batchReports", schema("ClientErrorReports", "properties", "reports", "maxItems")],
+  ["message", reportSchema("message", "maxLength")],
+  ["stack", reportSchema("stack", "maxLength")],
+  ["route", reportSchema("route", "maxLength")],
+  ["appVersion", reportSchema("app_version", "maxLength")],
+  ["count", reportSchema("count", "maximum")],
+  ["failedRequestCode", schema("ClientFailedRequest", "properties", "code", "maxLength")],
+  ["requestId", schema("ClientRequestId", "maxLength")],
+  ["trailEntries", reportSchema("trail", "maxItems")],
+  ["trailRoute", entrySchema("route", "maxLength")],
+  ["trailPath", entrySchema("path", "maxLength")],
+  ["trailMethod", entrySchema("method", "maxLength")],
+  ["trailMessage", entrySchema("message", "maxLength")],
+  ["trailParams", entrySchema("params", "maxProperties")],
+  ["trailParamValue", entrySchema("params", "additionalProperties", "maxLength")],
+] as const)("%s is the spec's", (name, inSpec) => {
+  expect(reportLimits[name]).toBe(inSpec);
+});
+
+// The spec's pattern allows an empty ID, which it counts as none, so the
+// reporter's leaves it out.
+test("the request ID pattern is the spec's, with its length and without an empty ID", () => {
+  expect(schema("ClientRequestId", "pattern")).toBe("^[A-Za-z0-9._-]*$");
+  expect(REQUEST_ID_PATTERN.source).toBe(`^[A-Za-z0-9._-]{1,${reportLimits.requestId}}$`);
+});
+
+// A param name's rule is in the params' description only.
+test("the param name pattern is the one the params' description states", () => {
+  const description = entrySchema("params", "description");
+
+  expect(PARAM_NAME_PATTERN.source).toBe("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
+  expect(description).toContain(
+    "A name is at most\n64 characters, matching ^[A-Za-z_][A-Za-z0-9_]*$",
+  );
+});
+
+// The body limit is in the operation's description only.
+test("the body limit is the one the operation's description states", () => {
+  const description = specAt("paths", "/api/client-errors", "post", "description");
+
+  expect(BODY_LIMIT_BYTES).toBe(65_536);
+  expect(description).toContain("limited to 65,536 bytes");
+});
 
 // A letter takes one code point, and so does an emoji, which takes two
 // UTF-16 units.

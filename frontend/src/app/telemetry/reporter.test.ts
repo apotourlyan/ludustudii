@@ -10,7 +10,7 @@ import { ApiError, type ApiErrorCode } from "@/api/http";
 import type { ClientErrorReport } from "@/api/telemetry";
 import { SAMPLE_APP_LOAD_ID } from "@/api/telemetry/fake/factories";
 
-import { BATCH_DELAY_MS } from "./model/queue";
+import { BATCH_DELAY_MS } from "./model/batch";
 import { ErrorReporter, type ErrorReporterOptions } from "./reporter";
 
 const NOW = new Date("2026-12-09T09:30:00.123Z");

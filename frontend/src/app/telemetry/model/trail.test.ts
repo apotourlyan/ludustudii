@@ -1,8 +1,13 @@
+// The trail: an entry is added last, and the oldest go past the most a
+// report carries; a navigation's params go by their names, a splat's as
+// _splat only. Then a route's pattern, as reports and trail entries carry
+// it.
+
 import { expect, test } from "vitest";
 
 import type { ClientTrailEntry } from "@/api/telemetry";
 
-import { navigationParams, withEntry } from "./trail";
+import { navigationParams, routePattern, withEntry } from "./trail";
 
 // A notification entry, told apart by its message.
 const entry = (index: number) => ({
@@ -37,4 +42,12 @@ test("a splat goes as _splat only, without the router's * copy", () => {
 
 test("a route without params has none", () => {
   expect(navigationParams({})).toBeUndefined();
+});
+
+test.each([
+  ["an index route's trailing slash goes", "/library/cards/", "/library/cards"],
+  ["a route without one stays", "/library/cards/$cardId/edit", "/library/cards/$cardId/edit"],
+  ["the root stays", "/", "/"],
+])("%s", (_name, fullPath, pattern) => {
+  expect(routePattern(fullPath)).toBe(pattern);
 });

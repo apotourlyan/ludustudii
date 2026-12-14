@@ -4,7 +4,7 @@ import { sendClientErrors } from "@/api/telemetry";
 import { errorNotifications } from "@/shared/lib/notify";
 
 import { router } from "../router";
-import { routePattern } from "./model/route-pattern";
+import { routePattern } from "./model/trail";
 import { ErrorReporter } from "./reporter";
 
 // Makes the app's one error reporter (ADR 0057) and has it listen to the
