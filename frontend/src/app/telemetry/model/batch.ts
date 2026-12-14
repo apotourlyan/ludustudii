@@ -64,6 +64,12 @@ export class ReportQueue {
     this.#reports = [...returned, ...this.#reports];
   }
 
+  // Drops every report that waits. They counted toward the app load when
+  // they were queued, and still do.
+  clear(): void {
+    this.#reports = [];
+  }
+
   // Takes the reports the next request carries, oldest first: as many as
   // fit in one request (reportsThatFit), the rest left for the next. Empty
   // when none wait.

@@ -82,7 +82,8 @@ function retryAfterSeconds(error: unknown): number | undefined {
 // Each report carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
 // notifications, and the session ending or changing. A new user starts
-// over (startOver), so one user's trail never shows in another's report.
+// over (startOver), so one user's trail never shows in another's report,
+// and nothing queued before the change is sent after it.
 //
 // The app makes one, at startup (start.ts); its tests make their own.
 export class ErrorReporter {
@@ -103,6 +104,9 @@ export class ErrorReporter {
   // Whether a request is in flight, and whether a flush waits for it.
   #sending = false;
   #flushWaiting = false;
+  // How many times the user has changed, so a send refused with a
+  // Retry-After puts its batch back only while its user is still current.
+  #userChanges = 0;
 
   constructor(options: ErrorReporterOptions) {
     this.#options = options;
@@ -228,11 +232,19 @@ export class ErrorReporter {
     });
   }
 
-  // Starts over for a new user: sends what's queued, which carries the
-  // last user's trail, then empties the trail.
+  // Starts over for a new user: sends at once what can go, one request's
+  // worth unless a send is in flight or the server asked to wait, and
+  // drops the rest, then empties the trail. A send in flight isn't put
+  // back if it's refused. The server names the user from the request's
+  // cookie, which is the next user's or nobody's by then, so nothing queued
+  // before the change is sent after it (ADR 0063).
   startOver(): void {
     swallowErrors(() => {
       this.#flush();
+      this.#queue.clear();
+      this.#flushWaiting = false;
+      this.#cancelTimer();
+      this.#userChanges += 1;
       this.#trail = [];
     });
   }
@@ -327,17 +339,20 @@ export class ErrorReporter {
     // What didn't fit follows at once, as does a flush asked for meanwhile.
     this.#flushWaiting = this.#queue.length > 0;
     this.#sending = true;
+    const userChanges = this.#userChanges;
     // Called from a promise, so a send that throws rather than rejects is
     // dropped the same way.
     void Promise.resolve(batch)
       .then((reports) => this.#options.send(reports))
       .catch((error: unknown) => {
-        // Put back to wait when the server asks; otherwise dropped. Never
-        // reported (ADR 0057).
+        // Put back to wait when the server asks, unless the user changed
+        // meanwhile; otherwise dropped. Never reported (ADR 0057).
         swallowErrors(() => {
           const seconds = retryAfterSeconds(error);
           if (seconds !== undefined) {
-            this.#queue.putBack(batch);
+            if (userChanges === this.#userChanges) {
+              this.#queue.putBack(batch);
+            }
             this.#wait(seconds);
           }
         });

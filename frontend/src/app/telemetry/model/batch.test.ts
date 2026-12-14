@@ -1,7 +1,7 @@
 // The queue: a repeat of a waiting report adds to its count, up to the
 // spec's maximum; a batch's worth makes it full; one app load queues at
-// most 50 reports; a take carries what fits in one request; and a batch put
-// back waits at the front, uncounted, with its repeats. Then
+// most 50 reports, cleared or not; a take carries what fits in one request;
+// and a batch put back waits at the front, uncounted, with its repeats. Then
 // keeping each request within 64 KiB: a batch that would exceed it is split
 // across requests, and a report too large alone loses the end of its stack
 // until it fits.
@@ -92,6 +92,18 @@ test("one app load queues at most 50 reports, sent or not", () => {
   }
   expect(queue.length).toBe(0);
 
+  queue.add(makeReport({ message: "one too many" }));
+
+  expect(queue.length).toBe(0);
+});
+
+test("a cleared queue is empty, and its reports still count toward the app load", () => {
+  const queue = new ReportQueue();
+  for (let index = 0; index < REPORTS_PER_LOAD; index += 1) {
+    queue.add(makeReport({ message: `failure ${index}` }));
+  }
+
+  queue.clear();
   queue.add(makeReport({ message: "one too many" }));
 
   expect(queue.length).toBe(0);

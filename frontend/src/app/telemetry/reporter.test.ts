@@ -2,8 +2,9 @@
 // builds from a failure, when it sends (5 seconds after a batch's first
 // report, at a batch's worth, when the page is hidden), one request at a
 // time, that it waits as long as a 429 asks and drops any other failed
-// send, and that it never throws. The window is a
-// stand-in, whose events the tests dispatch, browser noise among them.
+// send, that a change of user drops what can't go at once, and that it
+// never throws. The window is a stand-in, whose events the tests
+// dispatch, browser noise among them.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -498,6 +499,59 @@ test("starting over sends what's queued, with its trail, then empties the trail"
     { at: NOW.toISOString(), kind: "navigation", route: "/library/cards" },
   ]);
   expect(batches[1]?.[0]).not.toHaveProperty("trail");
+});
+
+test("starting over sends one request's worth at once, and drops what doesn't fit", async () => {
+  const { reporter, batches } = makeReporter();
+  reporter.reportUncaughtError(large("the last user's first"));
+  reporter.reportUncaughtError(large("the last user's second"));
+
+  reporter.startOver();
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches.map((batch) => batch.map(({ message }) => message))).toEqual([
+    ["the last user's first"],
+  ]);
+});
+
+test("starting over during a wait drops what waits, sending none of it after", async () => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.reportUncaughtError(new Error("the last user's"));
+  reporter.flush();
+  await settled();
+  await settle(tooManyRequests(30));
+  reporter.reportUncaughtError(new Error("the last user's, during the wait"));
+
+  reporter.startOver();
+  reporter.reportUncaughtError(new Error("the next user's"));
+  await vi.advanceTimersByTimeAsync(30_000);
+
+  expect(batches.map((batch) => batch.map(({ message }) => message))).toEqual([
+    ["the last user's"],
+    ["the next user's"],
+  ]);
+});
+
+test("starting over during a send drops what waits for it, and doesn't put it back", async () => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.reportUncaughtError(new Error("the last user's, in flight"));
+  reporter.flush();
+  await settled();
+  reporter.reportUncaughtError(new Error("the last user's, waiting for it"));
+
+  reporter.startOver();
+  reporter.reportUncaughtError(new Error("the next user's"));
+  await settle(tooManyRequests(30));
+  await vi.advanceTimersByTimeAsync(30_000 - 1);
+  expect(batches).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(batches.map((batch) => batch.map(({ message }) => message))).toEqual([
+    ["the last user's, in flight"],
+    ["the next user's"],
+  ]);
 });
 
 // A stand-in for the window: events the test dispatches, and a document
