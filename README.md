@@ -1173,14 +1173,16 @@ session's absolute end.
     after a logout, the last answer was a user, so there are no ways in
     to keep.
 
-  `useLoggedOut` (`src/app/use-logged-out.ts`) decides whether the ways
-  in show: the query's answer when it has one, and while it asks, the
-  last answer it had, kept in state set during render, since an effect
-  would render a frame without them. `isUnauthenticated`
-  (`src/api/http.ts`) tells that 401 apart, for the navigation and for
-  `currentUserOrNone`. The navigation reads the current user with
-  `useQuery`, the one exception to the API layer's `useSuspenseQuery`
-  rule, since a 401 must not throw to the error page.
+  `useVisitor` (`src/app/session/use-visitor.ts`) gives the state as one
+  `Visitor`, of kind `user`, `nobody` or `unknown`, which the layout
+  renders with an exhaustive switch: the query's answer when it has one,
+  and while it asks, `nobody` if that was the last answer it had, kept in
+  state set during render, since an effect would render a frame without
+  the ways in. `isUnauthenticated` (`src/api/http.ts`) tells that 401
+  apart, for the navigation and for `currentUserOrNone`. `useVisitor`
+  reads the current user with `useQuery`, the one exception to the API
+  layer's `useSuspenseQuery` rule, since a 401 must not throw to the
+  error page.
 
 #### Error reports
 

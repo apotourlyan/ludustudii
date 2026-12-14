@@ -1,14 +1,12 @@
-// oxlint-disable-next-line no-restricted-imports -- the navigation must render without suspending: logged out, the current user query fails with 401, which useSuspenseQuery would throw to the error page
-import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import { identityQueries, type User } from "@/api/identity";
+import type { User } from "@/api/identity";
 import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
+import { useVisitor, type Visitor } from "../session/use-visitor";
 import { useWatchSession } from "../session/use-watch-session";
 import { useReportFailedRequests } from "../telemetry/use-report-failed-requests";
-import { useLoggedOut } from "../use-logged-out";
 import { NavigationProgress } from "./navigation-progress";
 
 // Conditionally load devtools only in development
@@ -66,51 +64,56 @@ function NavigationWaysIn() {
   );
 }
 
+// What the navigation shows for each kind of visitor (Visitor): for a user,
+// the links and the account; for nobody, the app's name and the ways in;
+// and while who it is is unknown, the app's name alone.
+function NavigationContent({ visitor }: { visitor: Visitor }) {
+  switch (visitor.kind) {
+    case "user":
+      return (
+        <>
+          <NavigationLinks />
+          <NavigationAccount user={visitor.user} />
+        </>
+      );
+    case "nobody":
+      return (
+        <>
+          <span>Ludus Studii</span>
+          <NavigationWaysIn />
+        </>
+      );
+    case "unknown":
+      return <span>Ludus Studii</span>;
+    default:
+      return visitor satisfies never;
+  }
+}
+
 // The layout around every page: the navigation progress bar (ADR 0041),
 // the navigation, then the current route in the page's one <main>
 // landmark, which pages leave to this layout (ADR 0036).
 //
-// The navigation follows the current user query (ADR 0054), in three
-// states:
-// - a user: the links, and the user's email with the logout button;
-// - 401 unauthenticated, nobody logged in: the app's name, then the links
-//   to log in and to register, since the library's links would only lead
-//   back to the login page. They stay while a later check asks again,
-//   until it answers otherwise (useLoggedOut);
-// - anything else: the app's name alone. That is the first load, while it
-//   asks who is logged in, so the ways in don't flash for a logged-in user;
-//   the moment a logout succeeds, until the server confirms the 401; and a
-//   failing server, where the ways in would lead nowhere.
-//
-// While a user is logged in, the alert that their session ends soon shows
-// between the navigation and the page, in its last 24 hours. The layout
-// also watches the session for changes this tab didn't make (ADR 0054): it
-// leads to the login page when a session ends while the app is open, and
-// follows the logins and logouts of the app's other tabs, and reports the
-// requests that fail with a server error or a contract mismatch (ADR 0057).
+// The navigation follows who the visitor is, from the current user query
+// (ADR 0054): a user, nobody, or unknown (Visitor). While a user is logged
+// in, the alert that their session ends soon shows between the navigation
+// and the page, in its last 24 hours. The layout also watches the session
+// for changes this tab didn't make (ADR 0054): it leads to the login page
+// when a session ends while the app is open, and follows the logins and
+// logouts of the app's other tabs, and reports the requests that fail with
+// a server error or a contract mismatch (ADR 0057).
 export function RootLayout() {
   useWatchSession();
   useReportFailedRequests();
-  const { data: user } = useQuery(identityQueries.currentUser());
-  const loggedOut = useLoggedOut();
+  const visitor = useVisitor();
 
   return (
     <React.Fragment>
       <NavigationProgress />
       <nav className="flex items-center gap-4 p-6 whitespace-nowrap">
-        {user ? (
-          <>
-            <NavigationLinks />
-            <NavigationAccount user={user} />
-          </>
-        ) : (
-          <>
-            <span>Ludus Studii</span>
-            {loggedOut && <NavigationWaysIn />}
-          </>
-        )}
+        <NavigationContent visitor={visitor} />
       </nav>
-      {user && <SessionEndingAlert />}
+      {visitor.kind === "user" && <SessionEndingAlert />}
       <main>
         <Outlet />
       </main>
