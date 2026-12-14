@@ -9,7 +9,9 @@ import { navigationParams, withEntry } from "./model/trail";
 // What a reporter needs from its surroundings, injected so tests drive
 // them.
 export interface ErrorReporterOptions {
-  // Sends a batch; rejects on failure, which the reporter drops.
+  // Sends a batch; rejects on failure. The reporter sends the batch again
+  // after the wait an ApiError's Retry-After asks for, and drops it on any
+  // other failure.
   send: (reports: ClientErrorReport[]) => Promise<void>;
   // Random, made when the app loads, kept in memory only.
   appLoadId: string;
@@ -42,6 +44,14 @@ function swallowErrors(run: () => void): void {
   }
 }
 
+// How many seconds a failed send's response asks to wait before the next,
+// from its Retry-After, if it asks.
+function retryAfterSeconds(error: unknown): number | undefined {
+  return error instanceof ApiError && error.failure.kind === "http"
+    ? error.failure.retryAfterSeconds
+    : undefined;
+}
+
 // The client app's error reporter (ADR 0057). A failure goes through four
 // steps, each in a file of its own in this folder:
 // - failure (model/failure.ts): whether a failure is reported, and what its
@@ -63,8 +73,11 @@ function swallowErrors(run: () => void): void {
 // first report, at once when a batch's worth waits, and when the page is
 // hidden, the last chance before it may close. A request carries what fits in
 // it, and what doesn't goes in the next, sent as soon as the last one settles.
-// A failed send is dropped, never reported, and none of its entry points
-// throws.
+// A send the server refuses with a Retry-After, as it does past a rate limit
+// (429), goes back to the front of the queue, and nothing is sent until the
+// wait has passed, when the batch goes with what was queued meanwhile. Any
+// other failed send is dropped. Neither is reported, and none of its entry
+// points throws.
 //
 // Each report carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
@@ -83,6 +96,8 @@ export class ErrorReporter {
   readonly #routeErrors = new WeakSet<object>();
   // The timer of the batch under way, if any.
   #timer: Timer | undefined;
+  // The timer of the wait the server asked for, while it lasts.
+  #waitTimer: Timer | undefined;
   // What happened before, oldest first.
   #trail: ClientTrailEntry[] = [];
   // Whether a request is in flight, and whether a flush waits for it.
@@ -300,6 +315,10 @@ export class ErrorReporter {
       this.#flushWaiting = true;
       return;
     }
+    // Sent when the wait ends.
+    if (this.#waitTimer !== undefined) {
+      return;
+    }
     this.#cancelTimer();
     const batch = this.#queue.take();
     if (batch.length === 0) {
@@ -312,8 +331,16 @@ export class ErrorReporter {
     // dropped the same way.
     void Promise.resolve(batch)
       .then((reports) => this.#options.send(reports))
-      .catch(() => {
-        // Dropped, never reported (ADR 0057).
+      .catch((error: unknown) => {
+        // Put back to wait when the server asks; otherwise dropped. Never
+        // reported (ADR 0057).
+        swallowErrors(() => {
+          const seconds = retryAfterSeconds(error);
+          if (seconds !== undefined) {
+            this.#queue.putBack(batch);
+            this.#wait(seconds);
+          }
+        });
       })
       .finally(() => {
         this.#sending = false;
@@ -323,10 +350,20 @@ export class ErrorReporter {
       });
   }
 
-  // Sets the timer of the batch under way, unless it's set or nothing
-  // waits.
+  // Sends nothing for this many seconds, then sends what's queued. The
+  // batch's timer stops meanwhile: the wait's end sends what came.
+  #wait(seconds: number): void {
+    this.#cancelTimer();
+    this.#waitTimer = this.#setTimer(() => {
+      this.#waitTimer = undefined;
+      this.flush();
+    }, seconds * 1000);
+  }
+
+  // Sets the timer of the batch under way, unless it's set, nothing
+  // waits, or the server asked to wait.
   #startTimer(): void {
-    if (this.#queue.length > 0 && this.#timer === undefined) {
+    if (this.#queue.length > 0 && this.#timer === undefined && this.#waitTimer === undefined) {
       this.#timer = this.#setTimer(() => this.flush(), BATCH_DELAY_MS);
     }
   }

@@ -1,6 +1,7 @@
 // The queue: a repeat of a waiting report adds to its count, up to the
 // spec's maximum; a batch's worth makes it full; one app load queues at
-// most 50 reports; and a take carries what fits in one request. Then
+// most 50 reports; a take carries what fits in one request; and a batch put
+// back waits at the front, uncounted, with its repeats. Then
 // keeping each request within 64 KiB: a batch that would exceed it is split
 // across requests, and a report too large alone loses the end of its stack
 // until it fits.
@@ -94,6 +95,40 @@ test("one app load queues at most 50 reports, sent or not", () => {
   queue.add(makeReport({ message: "one too many" }));
 
   expect(queue.length).toBe(0);
+});
+
+test("a batch put back waits at the front, before what was queued since", () => {
+  const queue = queueOf(makeReport({ message: "first" }), makeReport({ message: "second" }));
+  const batch = queue.take();
+  queue.add(makeReport({ message: "third" }));
+
+  queue.putBack(batch);
+
+  expect(queue.take().map(({ message }) => message)).toEqual(["first", "second", "third"]);
+});
+
+test("a batch put back doesn't count toward the app load's reports again", () => {
+  const queue = new ReportQueue();
+  for (let index = 0; index < REPORTS_PER_LOAD - 1; index += 1) {
+    queue.add(makeReport({ message: `failure ${index}` }));
+  }
+  const batch = queue.take();
+
+  queue.putBack(batch);
+  queue.add(makeReport({ message: "the last" }));
+  queue.add(makeReport({ message: "one too many" }));
+
+  expect(queue.length).toBe(REPORTS_PER_LOAD);
+});
+
+test("a repeat queued since a batch was taken adds its count to it once put back", () => {
+  const queue = queueOf(makeReport({ stack: "first" }));
+  const batch = queue.take();
+  queue.add(makeReport({ stack: "second", count: 2 }));
+
+  queue.putBack(batch);
+
+  expect(queue.take()).toEqual([makeReport({ stack: "first", count: 3 })]);
 });
 
 test("past the cap, a repeat of a waiting report still adds to its count", () => {

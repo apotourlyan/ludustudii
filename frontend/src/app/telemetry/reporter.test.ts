@@ -1,7 +1,8 @@
 // The reporter, with fake timers and a send of the test's own: what it
 // builds from a failure, when it sends (5 seconds after a batch's first
 // report, at a batch's worth, when the page is hidden), one request at a
-// time, and that it never throws and drops a failed send. The window is a
+// time, that it waits as long as a 429 asks and drops any other failed
+// send, and that it never throws. The window is a
 // stand-in, whose events the tests dispatch, browser noise among them.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -44,13 +45,14 @@ function sends() {
     hold: () => {
       hold = true;
     },
-    // Settles the oldest send that waits, and lets the reporter follow.
-    settle: async (outcome: "sent" | "failed" = "sent") => {
+    // Settles the oldest send that waits, sent or failed with this error,
+    // and lets the reporter follow.
+    settle: async (outcome: "sent" | Error = "sent") => {
       const next = pending.shift()!;
       if (outcome === "sent") {
         next.resolve();
       } else {
-        next.reject(new Error("offline"));
+        next.reject(outcome);
       }
       await vi.advanceTimersByTimeAsync(0);
     },
@@ -204,19 +206,6 @@ test("what doesn't fit in one request goes in the next, once it settles", async 
   expect(batches.map((batch) => batch[0]?.message)).toEqual(["first", "second"]);
 });
 
-test("a failed send is dropped: neither retried nor reported", async () => {
-  const { reporter, batches, hold, settle } = makeReporter();
-  hold();
-  reporter.reportUncaughtError(new Error("first"));
-  reporter.flush();
-  await settled();
-
-  await settle("failed");
-  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS * 2);
-
-  expect(batches).toHaveLength(1);
-});
-
 test("a flush with nothing queued sends nothing", async () => {
   const { reporter, send } = makeReporter();
 
@@ -254,6 +243,79 @@ const httpError = (status: number, code: ApiErrorCode | undefined, requestId?: s
     requestId,
     retryAfterSeconds: undefined,
   });
+
+// A send refused past a rate limit, with the wait its Retry-After asks
+// for, if any.
+const tooManyRequests = (retryAfterSeconds: number | undefined) =>
+  new ApiError({
+    kind: "http",
+    status: 429,
+    code: "too_many_requests",
+    fieldErrors: [],
+    requestId: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+    retryAfterSeconds,
+  });
+
+test("after a 429 with a Retry-After, nothing is sent until the wait has passed", async () => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.reportUncaughtError(new Error("first"));
+  reporter.flush();
+  await settled();
+  reporter.reportUncaughtError(new Error("during the send"));
+
+  await settle(tooManyRequests(30));
+  reporter.reportUncaughtError(new Error("during the wait"));
+  for (let index = 0; index < 10; index += 1) {
+    reporter.reportUncaughtError(new Error(`a batch's worth ${index}`));
+  }
+  reporter.flush();
+  await vi.advanceTimersByTimeAsync(30_000 - 1);
+  expect(batches).toHaveLength(1);
+
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(batches.map((batch) => batch.map(({ message }) => message))).toEqual([
+    ["first"],
+    [
+      "first",
+      "during the send",
+      "during the wait",
+      ...Array.from({ length: 7 }, (_, index) => `a batch's worth ${index}`),
+    ],
+  ]);
+  await settle();
+  expect(batches[2]?.map(({ message }) => message)).toEqual([
+    "a batch's worth 7",
+    "a batch's worth 8",
+    "a batch's worth 9",
+  ]);
+});
+
+// Neither retried nor reported: what comes next goes on its own timer.
+test.each([
+  ["a 429 without a Retry-After", () => tooManyRequests(undefined)],
+  ["a server error", () => httpError(503, "unexpected_error")],
+  ["a network failure", () => new ApiError({ kind: "network" })],
+  ["an error that isn't an API failure", () => new Error("offline")],
+])("a send that fails with %s is dropped", async (_name, error) => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.reportUncaughtError(new Error("first"));
+  reporter.flush();
+  await settled();
+
+  await settle(error());
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS * 2);
+  expect(batches).toHaveLength(1);
+  reporter.reportUncaughtError(new Error("the next"));
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches.map((batch) => batch.map(({ message }) => message))).toEqual([
+    ["first"],
+    ["the next"],
+  ]);
+});
 
 test("a server error is reported with its failed request", async () => {
   const { reporter, batches } = makeReporter();
