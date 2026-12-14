@@ -337,9 +337,10 @@ export class ErrorReporter {
 
   // Reports what a query or a mutation failed with that isn't an
   // ApiError: a bug in its own code, with its cache as its kind, unless
-  // it's a cancellation (ADR 0064).
+  // it's a cancellation or browser noise, such as a browser extension's
+  // fetch failing, as for an uncaught error (ADR 0064).
   #reportCodeError(error: unknown, kind: "query" | "mutation"): void {
-    if (isCancellation(error) || !this.#reportOnce(error)) {
+    if (isCancellation(error) || !isAppFailure(error) || !this.#reportOnce(error)) {
       return;
     }
     this.#queueReport({ kind, ...errorFields(error) });

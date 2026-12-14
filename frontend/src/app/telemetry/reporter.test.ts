@@ -375,6 +375,12 @@ test.each([
   ["a network failure", new ApiError({ kind: "network" })],
   ["a cancellation", new CancelledError()],
   ["an aborted fetch", new DOMException("The operation was aborted.", "AbortError")],
+  [
+    "an error a browser extension raised",
+    Object.assign(new Error("Request blocked"), {
+      stack: "Error: Request blocked\n    at chrome-extension://abcdefghijklmnop/content.js:1:2",
+    }),
+  ],
 ])("%s isn't reported as a failed request", async (_name, error) => {
   const { reporter, send } = makeReporter();
 
