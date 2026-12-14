@@ -1427,7 +1427,7 @@ decides how the client app reports outcomes and waits.
 - **A decision is an alert in the page, never a toast**: it stays until the
   user resolves it. None exists yet; the first one chooses its component.
 - **A navigation shows progress**: `NavigationProgress`
-  (`src/app/navigation-progress.tsx`), a thin bar at the top of the
+  (`src/app/layout/navigation-progress.tsx`), a thin bar at the top of the
   viewport while the router loads, after `NAVIGATION_PROGRESS_DELAY_MS`
   (150 ms), still under reduced motion, and hidden from assistive
   technology, since the pending page announces a long wait. No skeletons.
