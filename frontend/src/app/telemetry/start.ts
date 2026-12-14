@@ -1,7 +1,7 @@
-import { onApiResponse } from "@/api/http";
-import { onCurrentSessionReplaced } from "@/api/identity";
+import { apiResponses } from "@/api/http";
+import { sessionReplacements } from "@/api/identity";
 import { sendClientErrors } from "@/api/telemetry";
-import { onErrorNotification } from "@/shared/lib/notify";
+import { errorNotifications } from "@/shared/lib/notify";
 
 import { router } from "../router";
 import { routePattern } from "./model/route-pattern";
@@ -34,9 +34,9 @@ export function startErrorReporter(): ErrorReporter {
       reporter.recordNavigation(route && routePattern(route.fullPath), params);
     }
   });
-  onApiResponse((response) => reporter.recordResponse(response));
-  onErrorNotification((message) => reporter.recordNotification(message));
-  onCurrentSessionReplaced((userFollows) => {
+  apiResponses.on((response) => reporter.recordResponse(response));
+  errorNotifications.on((message) => reporter.recordNotification(message));
+  sessionReplacements.on((userFollows) => {
     reporter.startOver();
     if (userFollows) {
       reporter.recordSession("changed");

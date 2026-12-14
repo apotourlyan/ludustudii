@@ -4,8 +4,8 @@
 export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from "./requests";
 export { identityQueries } from "./queries";
 export {
-  onCurrentSessionReplaced,
   replaceCurrentSession,
+  sessionReplacements,
   useLogIn,
   useLogOut,
   useRegister,

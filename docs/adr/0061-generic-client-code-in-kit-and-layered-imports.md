@@ -14,12 +14,13 @@ module uses in `src/shared/`, which imports from the API layer only
 for code that the API layer needs too.
 
 The error reporter ([0057](0057-client-app-error-reports.md)) listens to
-three hooks: `onApiResponse` in `src/api/http.ts`, `onCurrentSessionReplaced`
-in `src/api/identity/` and `onErrorNotification` in
-`src/shared/lib/notify.ts`. Each keeps its own set of listeners and calls
-them in a loop, so a listener that throws stops the listeners after it and
-throws into the caller: into a request, a cache reset or a toast. Fixing
-that once needs one helper that knows nothing of the app. In
+three events: API responses (`apiResponses` in `src/api/http.ts`), cache
+resets for a new session (`sessionReplacements` in `src/api/identity/`) and
+error toasts (`errorNotifications` in `src/shared/lib/notify.ts`). Each
+keeps its own set of listeners and calls them in a loop, so a listener
+that throws stops the listeners after it and throws into the caller: into a
+request, a cache reset or a toast. Fixing that once needs one helper that
+knows nothing of the app. In
 `src/shared/lib/`, two of its users in `src/api/` would import upwards, and
 `src/shared/` already imports `@/api/http`, so the two layers would import
 each other. In `src/api/`, a helper that has nothing to do with the API

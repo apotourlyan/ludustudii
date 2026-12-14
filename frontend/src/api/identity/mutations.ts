@@ -1,6 +1,6 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { createListeners } from "@/kit/listeners";
+import { createListeners, type Subscribable } from "@/kit/listeners";
 
 import { identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
@@ -45,7 +45,7 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // (ADR 0054): when a session ends while the app is open, and when another
 // tab logs in.
 //
-// Its listeners (onCurrentSessionReplaced) hear of each call once it's
+// Its listeners (sessionReplacements) hear of each call once it's
 // done.
 export function replaceCurrentSession(queryClient: QueryClient, next: NewSession) {
   const userKey = identityQueries.currentUser().queryKey;
@@ -79,9 +79,7 @@ const sessionReplacedListeners = createListeners<boolean>();
 // tells. It's the one place the cache is cleared for another user, so the
 // error reporter starts over there (ADR 0057). Until the returned function
 // is called.
-export function onCurrentSessionReplaced(listener: (userFollows: boolean) => void): () => void {
-  return sessionReplacedListeners.on(listener);
-}
+export const sessionReplacements: Subscribable<boolean> = sessionReplacedListeners;
 
 // Logs in, and makes the new session and its user the current ones. The
 // cache is reset in the mutation's own onSuccess, which runs even if the

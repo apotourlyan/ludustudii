@@ -1,6 +1,6 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
-import { createListeners } from "@/kit/listeners";
+import { createListeners, type Subscribable } from "@/kit/listeners";
 
 import type { components } from "./schema.gen";
 
@@ -60,7 +60,7 @@ function describe(failure: ApiFailure): string {
 }
 
 // One API response, or a request that failed on the network, as
-// onApiResponse's listeners hear of it: the request's method, its path
+// apiResponses' listeners hear of it: the request's method, its path
 // template from the spec (/api/library/cards/{id}), never its URL, which
 // carries IDs and search strings, the response's status, undefined for a
 // network failure, and its X-Request-Id.
@@ -78,12 +78,10 @@ const responseListeners = createListeners<ApiResponseEvent>();
 // function is called. An aborted request has no response, and isn't told.
 // The listener runs inside the request; one that throws doesn't fail it.
 // The error reporter listens, for its trail (ADR 0057).
-export function onApiResponse(listener: (event: ApiResponseEvent) => void): () => void {
-  return responseListeners.on(listener);
-}
+export const apiResponses: Subscribable<ApiResponseEvent> = responseListeners;
 
 export interface ApiClientOptions {
-  // Whether onApiResponse's listeners hear of the client's responses: all
+  // Whether apiResponses' listeners hear of the client's responses: all
   // but the error reports' do, so reporting never shows in the trail it
   // sends.
   observed?: boolean;
@@ -105,7 +103,7 @@ export function createApiClient<Paths extends {}>(
   return client;
 }
 
-// Tells onApiResponse's listeners of each response, and of each network
+// Tells apiResponses' listeners of each response, and of each network
 // failure, by the path template openapi-fetch matched (schemaPath).
 const responseEvents: Middleware = {
   onResponse({ request, response, schemaPath }) {

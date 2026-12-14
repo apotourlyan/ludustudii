@@ -17,7 +17,7 @@ import { ApiError, isUnauthenticated } from "../http";
 import { lcardKeys } from "../lcards";
 import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
-import { onCurrentSessionReplaced, useLogIn, useLogOut, useRegister } from "./mutations";
+import { sessionReplacements, useLogIn, useLogOut, useRegister } from "./mutations";
 import { identityQueries } from "./queries";
 
 const currentSession = identityQueries.currentSession().queryKey;
@@ -327,7 +327,7 @@ test("a failed logout leaves the cache alone, and announces nothing", async () =
 test("each reset is heard, with whether a user follows", async () => {
   identityStore.seed([sampleUser()]);
   const heard: boolean[] = [];
-  onTestFinished(onCurrentSessionReplaced((userFollows) => heard.push(userFollows)));
+  onTestFinished(sessionReplacements.on((userFollows) => heard.push(userFollows)));
   const { act, result } = await renderHookWithProviders(() => ({
     logIn: useLogIn(),
     logOut: useLogOut(),

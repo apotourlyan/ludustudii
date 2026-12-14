@@ -1,4 +1,4 @@
-// What onApiResponse's listeners hear of a client's requests, against the
+// What apiResponses' listeners hear of a client's requests, against the
 // fake backend (ADR 0043): each response's method, path template, status
 // and request ID; a network failure without a status; and nothing of the
 // error reports' own requests, nor of a listener that unsubscribed.
@@ -8,7 +8,7 @@ import { expect, onTestFinished, test } from "vitest";
 
 import { fakeBackend } from "@/test/fake-backend";
 
-import { type ApiResponseEvent, onApiResponse } from "./http";
+import { apiResponses, type ApiResponseEvent } from "./http";
 import { logInSampleUser } from "./identity/fake/factories";
 import { getLearningCard } from "./lcards/requests";
 import { makeReport } from "./telemetry/fake/factories";
@@ -19,7 +19,7 @@ const CARD_ID = "019a0000-0000-7000-8000-000000000001";
 // What the listener hears, from now on until the test finishes.
 function listen(): ApiResponseEvent[] {
   const heard: ApiResponseEvent[] = [];
-  onTestFinished(onApiResponse((event) => heard.push(event)));
+  onTestFinished(apiResponses.on((event) => heard.push(event)));
   return heard;
 }
 
@@ -73,7 +73,7 @@ test("the error reports' requests aren't heard", async () => {
 
 test("after unsubscribing, a listener hears nothing", async () => {
   const heard: ApiResponseEvent[] = [];
-  onApiResponse((event) => heard.push(event))();
+  apiResponses.on((event) => heard.push(event))();
 
   await getLearningCard(CARD_ID).catch(() => {});
 
