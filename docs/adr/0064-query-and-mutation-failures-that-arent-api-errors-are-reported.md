@@ -36,12 +36,21 @@ suspense query's still reaches the route's error page.
   failed, its `queryFn` included; `mutation` for a mutation whose
   `mutationFn` or callbacks threw. The report carries the error's message
   and stack, and no `failed_request`.
-- **Cancellations stay unreported:** a `CancelledError`, and an error named
-  `AbortError`.
-- **An error is reported once**, by the first that tells of it. A
-  suspense query's failure that the query cache reported isn't reported
-  again from the route's error page, nor an unawaited `mutateAsync`'s
-  rejection as unhandled.
+- **Cancellations and browser noise stay unreported:** a
+  `CancelledError`, an error named `AbortError`, and what 0057 leaves out
+  of uncaught errors, such as an error a browser extension raised.
+- **A body lost on the way is a network failure.** openapi-fetch reads a
+  response's body outside the try that turns a failed fetch into an
+  `ApiError`, so the API client reads a copy of it first, and a
+  `TypeError` while reading becomes a network `ApiError`: retried, and not
+  reported, as [0031](0031-generated-api-types-and-typed-fetch-client.md) has
+  every network failure be.
+- **An error is reported once**, by the first that tells of it, by its
+  identity. A suspense query's failure that the query cache reported isn't
+  reported again from the route's error page, nor an unawaited
+  `mutateAsync`'s rejection as unhandled, and one reason that goes
+  unhandled twice, as a promise two callers await without handling, is
+  reported once.
 - **The endpoint accepts both kinds**, in the spec's enum and the server's
   validation.
 
@@ -65,7 +74,9 @@ suspense query's still reaches the route's error page.
   a `select`'s among them.
 - A `select` outside a suspense query that throws isn't reported.
 - Tests: the reporter's unit tests check each kind, that a cancellation
-  isn't reported and that an error is reported once; the hook's browser
+  and browser noise aren't reported and that an error is reported once;
+  the API client's unit tests check that a body lost on the way is a
+  network failure and an aborted one stays an abort; the hook's browser
   tests check a `queryFn` and a `mutationFn` that throw against the fake
   backend, and that a cancelled query isn't reported; the server's
   validation, handler and API tests accept each kind.
