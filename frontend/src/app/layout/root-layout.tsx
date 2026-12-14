@@ -6,9 +6,9 @@ import * as React from "react";
 import { identityQueries, type User } from "@/api/identity";
 import { LogOutButton, SessionEndingAlert } from "@/modules/account";
 
+import { useWatchSession } from "../session/use-watch-session";
 import { useReportFailedRequests } from "../telemetry/use-report-failed-requests";
 import { useLoggedOut } from "../use-logged-out";
-import { useWatchSession } from "../use-watch-session";
 import { NavigationProgress } from "./navigation-progress";
 
 // Conditionally load devtools only in development

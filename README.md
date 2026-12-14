@@ -1008,14 +1008,15 @@ session's absolute end.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces as the next request's
   `401 unauthenticated`. One hook reacts to it:
-  - **What counts**: `useWatchSession` (`src/app/use-watch-session.ts`),
-    which the root layout runs, as the one component inside both the
-    router and the query client that stays mounted for the whole app. In
-    one effect, it subscribes to the query cache's and the mutation
-    cache's events, rather than setting `onError` on them, so the query
-    client stays as `createQueryClient` builds it, and to the other tabs'
-    announcements (below), and unsubscribes from all three on cleanup. A failed
-    query or mutation counts when its error is that 401
+  - **What counts**: `useWatchSession`
+    (`src/app/session/use-watch-session.ts`), which the root layout runs,
+    as the one component inside both the router and the query client that
+    stays mounted for the whole app. In one effect, it subscribes to the
+    query cache's and the mutation cache's events, rather than setting
+    `onError` on them, so the query client stays as `createQueryClient`
+    builds it, and to the other tabs' announcements (below), and
+    unsubscribes from all three on cleanup. A failed query or mutation
+    counts when its error is that 401
     (`isUnauthenticated`; login's `invalid_credentials` is the form's
     own), it isn't the current user query's own failure, and the current
     user query has a user. The current user query's 401 means nobody is
