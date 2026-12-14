@@ -1,7 +1,8 @@
 import { CancelledError, type QueryClient } from "@tanstack/react-query";
 
-import { isUnauthenticated } from "@/api/http";
-import { identityQueries, type User } from "@/api/identity";
+import { isUnauthenticated } from "../http";
+import { identityQueries } from "./queries";
+import type { User } from "./requests";
 
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in

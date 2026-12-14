@@ -16,7 +16,7 @@ import { type AnyRouter, redirect } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 
-import { identityQueries, onSessionChange } from "@/api/identity";
+import { currentUserOrNone, identityQueries, onSessionChange } from "@/api/identity";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
@@ -27,7 +27,6 @@ import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders, type RouteCheck } from "@/test/render";
 import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
-import { currentUserOrNone } from "./current-user";
 import { useWatchSession } from "./use-watch-session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;

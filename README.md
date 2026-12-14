@@ -1008,14 +1008,15 @@ session's absolute end.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces as the next request's
   `401 unauthenticated`. One hook reacts to it:
-  - **What counts**: `useWatchSession` (`src/app/use-watch-session.ts`),
-    which the root layout runs, as the one component inside both the
-    router and the query client that stays mounted for the whole app. In
-    one effect, it subscribes to the query cache's and the mutation
-    cache's events, rather than setting `onError` on them, so the query
-    client stays as `createQueryClient` builds it, and to the other tabs'
-    announcements (below), and unsubscribes from all three on cleanup. A failed
-    query or mutation counts when its error is that 401
+  - **What counts**: `useWatchSession`
+    (`src/app/session/use-watch-session.ts`), which the root layout runs,
+    as the one component inside both the router and the query client that
+    stays mounted for the whole app. In one effect, it subscribes to the
+    query cache's and the mutation cache's events, rather than setting
+    `onError` on them, so the query client stays as `createQueryClient`
+    builds it, and to the other tabs' announcements (below), and
+    unsubscribes from all three on cleanup. A failed query or mutation
+    counts when its error is that 401
     (`isUnauthenticated`; login's `invalid_credentials` is the form's
     own), it isn't the current user query's own failure, and the current
     user query has a user. The current user query's 401 means nobody is
@@ -1128,11 +1129,12 @@ session's absolute end.
     the login succeeds, so leaving the page loses nothing.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
-  Its `beforeLoad` asks `currentUserOrNone` (`src/app/current-user.ts`) for
-  the user and, with none, redirects to `/account/login` with the URL the
-  visitor was going to, its query string and fragment included, as
-  `redirect`. Any other failure goes to the route's error page. The login
-  and register routes use the same check the other way round: a
+  Its `beforeLoad` asks `currentUserOrNone`
+  (`src/api/identity/current-user.ts`) for the user and, with none,
+  redirects to `/account/login` with the URL the visitor was going to, its
+  query string and fragment included, as `redirect`. Any other failure
+  goes to the route's error page. The login and register routes use the
+  same check the other way round: a
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
@@ -1171,14 +1173,16 @@ session's absolute end.
     after a logout, the last answer was a user, so there are no ways in
     to keep.
 
-  `useLoggedOut` (`src/app/use-logged-out.ts`) decides whether the ways
-  in show: the query's answer when it has one, and while it asks, the
-  last answer it had, kept in state set during render, since an effect
-  would render a frame without them. `isUnauthenticated`
-  (`src/api/http.ts`) tells that 401 apart, for the navigation and for
-  `currentUserOrNone`. The navigation reads the current user with
-  `useQuery`, the one exception to the API layer's `useSuspenseQuery`
-  rule, since a 401 must not throw to the error page.
+  `useVisitor` (`src/app/session/use-visitor.ts`) gives the state as one
+  `Visitor`, of kind `user`, `nobody` or `unknown`, which the layout
+  renders with an exhaustive switch: the query's answer when it has one,
+  and while it asks, `nobody` if that was the last answer it had, kept in
+  state set during render, since an effect would render a frame without
+  the ways in. `isUnauthenticated` (`src/api/http.ts`) tells that 401
+  apart, for the navigation and for `currentUserOrNone`. `useVisitor`
+  reads the current user with `useQuery`, the one exception to the API
+  layer's `useSuspenseQuery` rule, since a 401 must not throw to the
+  error page.
 
 #### Error reports
 
@@ -1426,7 +1430,7 @@ decides how the client app reports outcomes and waits.
 - **A decision is an alert in the page, never a toast**: it stays until the
   user resolves it. None exists yet; the first one chooses its component.
 - **A navigation shows progress**: `NavigationProgress`
-  (`src/app/navigation-progress.tsx`), a thin bar at the top of the
+  (`src/app/layout/navigation-progress.tsx`), a thin bar at the top of the
   viewport while the router loads, after `NAVIGATION_PROGRESS_DELAY_MS`
   (150 ms), still under reduced motion, and hidden from assistive
   technology, since the pending page announces a long wait. No skeletons.
@@ -1721,6 +1725,8 @@ disabled states and errors from given props. The pages still import
 | Hook | One component's: in its `.state.ts`. Several of a module's components': `src/modules/<module>/components/use-<name>.ts`. Every module's: `src/shared/lib/` | A relative path, or `@/shared/lib/<name>` |
 | Widget | `src/modules/<module>/widgets/`, created with the first one: data the page shouldn't wait for, with its own query, loading and failure | A relative path by a page, or `@/modules/<module>` by `src/app/` |
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
+| Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
+| Shell process | A process the app shell starts with no page of its own, such as the session watcher, the error reporter and later the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |

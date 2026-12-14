@@ -11,7 +11,7 @@ import {
   replaceCurrentSession,
 } from "@/api/identity";
 
-import { useRecordSession } from "./telemetry/use-record-session";
+import { useRecordSession } from "../telemetry/use-record-session";
 
 // Watches for the session changing without this tab changing it (ADR
 // 0054), from either of two sources, and follows:

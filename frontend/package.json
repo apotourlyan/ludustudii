@@ -42,6 +42,8 @@
     "@playwright/test": "1.65.1",
     "@scalar/api-reference": "1.76.4",
     "@tailwindcss/vite": "^4.3.3",
+    "@tanstack/react-devtools": "^0.10.15",
+    "@tanstack/react-query-devtools": "^5.104.5",
     "@tanstack/react-router-devtools": "^1.167.2",
     "@tanstack/router-plugin": "^1.168.47",
     "@types/node": "^26.6.5",

@@ -41,9 +41,9 @@ export type NewSession = { session: Session } | { user: User } | undefined;
 // session-ending alert, goes with the user.
 //
 // The hook that watches the session (useWatchSession, in
-// src/app/use-watch-session.ts) uses it too, with nothing, as a logout does
-// (ADR 0054): when a session ends while the app is open, and when another
-// tab logs in.
+// src/app/session/use-watch-session.ts) uses it too, with nothing, as a
+// logout does (ADR 0054): when a session ends while the app is open, and
+// when another tab logs in.
 //
 // Its listeners (sessionReplacements) hear of each call once it's
 // done.
