@@ -1259,7 +1259,8 @@ The server's side is [Client error reports](#client-error-reports).
   JSON: what doesn't fit goes in the next, and a report too large alone
   loses its oldest trail entries, then the end of its stack. A send
   refused with a `Retry-After` (a 429 past a rate limit) goes back to the
-  front of the queue, and nothing is sent until the wait has passed. Any
+  front of the queue, and nothing is sent until the wait has passed
+  ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)). Any
   other failed send is dropped, and no entry point throws.
 
 #### Pages, components and widgets
