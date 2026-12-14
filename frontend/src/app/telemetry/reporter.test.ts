@@ -170,6 +170,23 @@ test("one request at a time: what comes while one is in flight waits for it", as
   expect(batches.map((batch) => batch[0]?.message)).toEqual(["first", "second"]);
 });
 
+test("what comes while one is in flight is sent 5 seconds after it came", async () => {
+  const { reporter, batches, hold, settle } = makeReporter();
+  hold();
+  reporter.report("uncaught", new Error("first"));
+  reporter.flush();
+  await settled();
+
+  reporter.report("uncaught", new Error("second"));
+  await settle();
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS - 1);
+  expect(batches).toHaveLength(1);
+
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(batches.map((batch) => batch[0]?.message)).toEqual(["first", "second"]);
+});
+
 // An error with about 36 KiB of stack: one fits a request, two don't.
 const large = (message: string) => Object.assign(new Error(message), { stack: "😀".repeat(9000) });
 

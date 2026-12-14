@@ -289,8 +289,6 @@ export class ErrorReporter {
         this.#sending = false;
         if (this.#flushWaiting) {
           this.flush();
-        } else {
-          this.#startTimer();
         }
       });
   }
