@@ -74,7 +74,7 @@ Records in force. Superseded records are kept as history in
 | [0032](0032-stateful-fake-backend-with-msw.md) | Stateful fake backend with MSW | Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, testing, api |
 | [0033](0033-oxlint-and-oxfmt-for-the-client-app.md) | Oxlint and oxfmt for the client app | Accepted, Amended by [0037](0037-client-lint-config-written-in-typescript.md) | front-end, tooling |
 | [0034](0034-browser-tests-with-playwright.md) | Browser tests with Playwright | Accepted | front-end, testing, tooling |
-| [0035](0035-client-app-modules-by-user-activity.md) | Client app modules by user activity | Accepted, Amended by [0036](0036-pages-read-route-data-components-take-props.md), [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
+| [0035](0035-client-app-modules-by-user-activity.md) | Client app modules by user activity | Accepted, Amended by [0036](0036-pages-read-route-data-components-take-props.md), [0042](0042-component-structure-logic-state-and-view.md), [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | front-end, architecture |
 | [0036](0036-pages-read-route-data-components-take-props.md) | Pages read route data, components take props, widgets own theirs | Accepted, Amended by [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
 | [0037](0037-client-lint-config-written-in-typescript.md) | Client lint config written in TypeScript | Accepted | front-end, tooling |
 | [0038](0038-form-validation-errors.md) | Form validation errors | Accepted, Amended by [0041](0041-feedback-toasts-page-states-and-navigation-progress.md), [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | front-end, forms, api |
@@ -100,3 +100,4 @@ Records in force. Superseded records are kept as history in
 | [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted, Amended by [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | back-end, api, security |
 | [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | Validation rules run lazily, field rules in domain | Accepted | back-end, api |
 | [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted | back-end, architecture, api |
+| [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | Generic client code in kit, and layered imports | Accepted | front-end, architecture |
