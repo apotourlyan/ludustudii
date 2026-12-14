@@ -172,37 +172,15 @@ export class ErrorReporter {
   }
 
   // Reports a query or a mutation that failed after its retries, given
-  // the cache it failed in. An ApiError is reported when it's a server
-  // error or a contract mismatch (model/failure.ts), with the failed
-  // response's status, code and request ID, and any other isn't. Anything
-  // else is a bug in the query's or the mutation's own code, reported with
-  // its cache as its kind, query or mutation, unless it's a cancellation
-  // (ADR 0064).
+  // the cache it failed in: an ApiError as a failed request, anything else
+  // as a bug in its own code.
   reportFailedRequest(error: unknown, cache: "query" | "mutation"): void {
     swallowErrors(() => {
-      if (!(error instanceof ApiError)) {
-        if (!isCancellation(error) && this.#reportOnce(error)) {
-          this.#queueReport({ kind: cache, ...errorFields(error) });
-        }
-        return;
+      if (error instanceof ApiError) {
+        this.#reportApiError(error);
+      } else {
+        this.#reportCodeError(error, cache);
       }
-      if (error.failure.kind !== "http") {
-        return;
-      }
-      const kind = failureKind(error.failure);
-      if (kind === undefined) {
-        return;
-      }
-      const { status, code, requestId } = error.failure;
-      this.#queueReport({
-        kind,
-        ...errorFields(error),
-        failed_request: {
-          status,
-          code,
-          request_id: requestId,
-        },
-      });
     });
   }
 
@@ -333,6 +311,38 @@ export class ErrorReporter {
     } else {
       this.#startTimer();
     }
+  }
+
+  // Reports a failed request's ApiError when it's a server error or a
+  // contract mismatch (model/failure.ts), with the failed response's
+  // status, code and request ID. Any other, such as a network failure or
+  // a 401, isn't reported.
+  #reportApiError(error: ApiError): void {
+    const { failure } = error;
+    const kind = failureKind(failure);
+    if (kind === undefined || failure.kind !== "http") {
+      return;
+    }
+    const { status, code, requestId } = failure;
+    this.#queueReport({
+      kind,
+      ...errorFields(error),
+      failed_request: {
+        status,
+        code,
+        request_id: requestId,
+      },
+    });
+  }
+
+  // Reports what a query or a mutation failed with that isn't an
+  // ApiError: a bug in its own code, with its cache as its kind, unless
+  // it's a cancellation (ADR 0064).
+  #reportCodeError(error: unknown, kind: "query" | "mutation"): void {
+    if (isCancellation(error) || !this.#reportOnce(error)) {
+      return;
+    }
+    this.#queueReport({ kind, ...errorFields(error) });
   }
 
   // Whether to report the error: true the first time, when it's marked
