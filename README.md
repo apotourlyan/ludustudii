@@ -1476,6 +1476,16 @@ decides how the client app reports outcomes and waits.
   `src/shared/**`, covers all three of its folders: `lib/` (helpers, hooks
   and rules), `components/` (the app's own components) and `ui/`
   (shadcn's).
+- `src/kit/` imports nothing from `src/`: no `@/` import, its own files
+  included, which it imports relatively, and no relative path that climbs
+  out of it, nor a `..` after a folder name (ADR 0061). Its tests keep the
+  same rule. `src/kit/` has no folders, so any `..` climbs out; a folder in
+  it would need the rule to change.
+- `src/api/` imports nothing from the layers above it: `src/shared/`,
+  `src/modules/`, `src/app/` or `src/routes/`, by alias or relative path,
+  and no `..` after a folder name (ADR 0061). Its production files, its
+  tests and the fakes all keep this rule; the fakes have an override of
+  their own, since the API layer's other two leave them out.
 - Only `src/shared/` and `src/app/` import the toast component
   (`@/shared/ui/toast`, or Base UI's `Toast`); everything else reports a
   failure with `notifyError` (ADR 0041).
