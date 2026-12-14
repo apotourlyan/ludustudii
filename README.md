@@ -746,6 +746,7 @@ frontend/
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
+│   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners (ADR 0061)
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
 │   └── styles/             # Tailwind theme and the ejected shadcn CSS
@@ -753,6 +754,15 @@ frontend/
 └── tools/                  # the API type generator with its own pinned TypeScript 5, the line width check and the CI test summary script
 ```
 
+- **The layers import downwards only**
+  ([ADR 0061](docs/adr/0061-generic-client-code-in-kit-and-layered-imports.md)):
+  `src/kit/` ← `src/api/` ← `src/shared/` ← `src/modules/`, `src/app/`,
+  `src/routes/`. `src/kit/` imports nothing from `src/`, and `src/api/`
+  nothing from `src/shared/`, `src/modules/`, `src/app/` or `src/routes/`;
+  lint enforces both. A new generic file goes in `src/kit/` when the API
+  layer needs it, and in `src/shared/lib/` when only the layers above do. A
+  generic file already in `src/shared/` moves to `src/kit/` when a lower
+  layer first needs it.
 - **`src/app/`** is the only code that may combine several modules, such as
   a navigation or, later, a dashboard built from what each module exports.
 - **`src/routes/`** stays thin: a route file declares its path and params,
