@@ -274,6 +274,15 @@ Follow the card form (`src/modules/library/`) and the login form
   backend (`<form>.test.tsx`), which covers focus after a failed submit and
   how its toasts behave.
 
+## Client app processes
+
+ADR 0042's split, rules in `model/` and a component as a state hook and a
+view, is for components. A process the app shell starts with no page of its
+own, such as the error reporter in `src/app/telemetry/`, groups its code by
+the steps of its work instead: one file per step, which reads as a unit,
+with its tests beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and
+`trail.ts`), rather than one small file per helper.
+
 ## Service structure
 
 Every service package has two files besides its subpackages; `identity` and
