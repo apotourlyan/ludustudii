@@ -76,7 +76,7 @@ test("a report carries the error, the time, the route and the app load", async (
   const { reporter, batches } = makeReporter();
   const error = new Error("x is undefined");
 
-  reporter.report("uncaught", error);
+  reporter.reportUncaughtError(error);
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches).toEqual([
@@ -98,7 +98,7 @@ test("a report carries the error, the time, the route and the app load", async (
 test("before the router has a route, a report has none", async () => {
   const { reporter, batches } = makeReporter({ currentRoute: () => undefined });
 
-  reporter.report("rejection", "no route yet");
+  reporter.reportUnhandledRejection("no route yet");
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]?.[0]).not.toHaveProperty("route");
@@ -108,7 +108,7 @@ test("before the router has a route, a report has none", async () => {
 test("a report is fitted to the spec's limits", async () => {
   const { reporter, batches } = makeReporter({ appVersion: "v".repeat(65) });
 
-  reporter.report("uncaught", new Error("m".repeat(1001)));
+  reporter.reportUncaughtError(new Error("m".repeat(1001)));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]?.[0]?.message).toBe(`${"m".repeat(999)}â€¦`);
@@ -118,10 +118,10 @@ test("a report is fitted to the spec's limits", async () => {
 test("a batch is sent 5 seconds after its first report, with what came since", async () => {
   const { reporter, batches } = makeReporter();
 
-  reporter.report("uncaught", new Error("first"));
+  reporter.reportUncaughtError(new Error("first"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS - 1000);
-  reporter.report("uncaught", new Error("second"));
-  reporter.report("uncaught", new Error("second"));
+  reporter.reportUncaughtError(new Error("second"));
+  reporter.reportUncaughtError(new Error("second"));
   await vi.advanceTimersByTimeAsync(999);
   expect(batches).toEqual([]);
 
@@ -139,13 +139,13 @@ test("a batch's worth is sent at once, and the next batch has a timer of its own
   const { reporter, batches } = makeReporter();
 
   for (let index = 0; index < 10; index += 1) {
-    reporter.report("uncaught", new Error(`failure ${index}`));
+    reporter.reportUncaughtError(new Error(`failure ${index}`));
   }
   await settled();
   expect(batches).toHaveLength(1);
   expect(batches[0]).toHaveLength(10);
 
-  reporter.report("uncaught", new Error("the next"));
+  reporter.reportUncaughtError(new Error("the next"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS - 1);
   expect(batches).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1);
@@ -156,11 +156,11 @@ test("a batch's worth is sent at once, and the next batch has a timer of its own
 test("one request at a time: what comes while one is in flight waits for it", async () => {
   const { reporter, batches, hold, settle } = makeReporter();
   hold();
-  reporter.report("uncaught", new Error("first"));
+  reporter.reportUncaughtError(new Error("first"));
   reporter.flush();
   await settled();
 
-  reporter.report("uncaught", new Error("second"));
+  reporter.reportUncaughtError(new Error("second"));
   reporter.flush();
   await settled();
   expect(batches).toHaveLength(1);
@@ -173,11 +173,11 @@ test("one request at a time: what comes while one is in flight waits for it", as
 test("what comes while one is in flight is sent 5 seconds after it came", async () => {
   const { reporter, batches, hold, settle } = makeReporter();
   hold();
-  reporter.report("uncaught", new Error("first"));
+  reporter.reportUncaughtError(new Error("first"));
   reporter.flush();
   await settled();
 
-  reporter.report("uncaught", new Error("second"));
+  reporter.reportUncaughtError(new Error("second"));
   await settle();
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS - 1);
   expect(batches).toHaveLength(1);
@@ -193,8 +193,8 @@ const large = (message: string) => Object.assign(new Error(message), { stack: "ð
 test("what doesn't fit in one request goes in the next, once it settles", async () => {
   const { reporter, batches, hold, settle } = makeReporter();
   hold();
-  reporter.report("uncaught", large("first"));
-  reporter.report("uncaught", large("second"));
+  reporter.reportUncaughtError(large("first"));
+  reporter.reportUncaughtError(large("second"));
   reporter.flush();
   await settled();
   expect(batches.map((batch) => batch.length)).toEqual([1]);
@@ -207,7 +207,7 @@ test("what doesn't fit in one request goes in the next, once it settles", async 
 test("a failed send is dropped: neither retried nor reported", async () => {
   const { reporter, batches, hold, settle } = makeReporter();
   hold();
-  reporter.report("uncaught", new Error("first"));
+  reporter.reportUncaughtError(new Error("first"));
   reporter.flush();
   await settled();
 
@@ -238,8 +238,8 @@ test("it never throws: not when its surroundings do, nor when sending does", asy
     },
   });
 
-  expect(() => failing.reporter.report("uncaught", new Error("x"))).not.toThrow();
-  throwing.reporter.report("uncaught", new Error("x"));
+  expect(() => failing.reporter.reportUncaughtError(new Error("x"))).not.toThrow();
+  throwing.reporter.reportUncaughtError(new Error("x"));
   expect(() => throwing.reporter.flush()).not.toThrow();
   await settled();
 });
@@ -351,7 +351,7 @@ test("a report carries the trail of what happened before it, oldest first", asyn
   });
   reporter.recordNotification("Something went wrong while trying to delete the card.");
   reporter.recordSession("ended");
-  reporter.report("uncaught", new Error("x"));
+  reporter.reportUncaughtError(new Error("x"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   const later = new Date(NOW.getTime() + 1000).toISOString();
@@ -385,7 +385,7 @@ test("a navigation without a route or params records neither, and never the * co
 
   reporter.recordNavigation(undefined, {});
   reporter.recordNavigation("/docs/$", { "*": "a/b", _splat: "a/b" });
-  reporter.report("uncaught", new Error("x"));
+  reporter.reportUncaughtError(new Error("x"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]?.[0]?.trail).toEqual([
@@ -400,9 +400,9 @@ test("a report carries the trail as it was then, and the trail its last 30 entri
     reporter.recordNotification(`notification ${index}`);
   }
 
-  reporter.report("uncaught", new Error("first"));
+  reporter.reportUncaughtError(new Error("first"));
   reporter.recordNotification("after the first");
-  reporter.report("uncaught", new Error("second"));
+  reporter.reportUncaughtError(new Error("second"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   const [first, second] = batches[0] ?? [];
@@ -415,7 +415,7 @@ test("a report carries the trail as it was then, and the trail its last 30 entri
 test("without a trail, a report has none", async () => {
   const { reporter, batches } = makeReporter();
 
-  reporter.report("uncaught", new Error("x"));
+  reporter.reportUncaughtError(new Error("x"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches[0]?.[0]).not.toHaveProperty("trail");
@@ -424,11 +424,11 @@ test("without a trail, a report has none", async () => {
 test("starting over sends what's queued, with its trail, then empties the trail", async () => {
   const { reporter, batches } = makeReporter();
   reporter.recordNavigation("/library/cards", {});
-  reporter.report("uncaught", new Error("the last user's"));
+  reporter.reportUncaughtError(new Error("the last user's"));
 
   reporter.startOver();
   await settled();
-  reporter.report("uncaught", new Error("the next user's"));
+  reporter.reportUncaughtError(new Error("the next user's"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
   expect(batches).toHaveLength(2);
@@ -510,7 +510,7 @@ test("the page being hidden sends what's queued at once", async () => {
   const { reporter, batches } = makeReporter();
   const target = standInWindow();
   reporter.listen(target);
-  reporter.report("uncaught", new Error("x"));
+  reporter.reportUncaughtError(new Error("x"));
 
   target.document.visibilityState = "hidden";
   target.document.dispatchEvent(new Event("visibilitychange"));
@@ -523,7 +523,7 @@ test("the page becoming visible sends nothing", async () => {
   const { reporter, batches } = makeReporter();
   const target = standInWindow();
   reporter.listen(target);
-  reporter.report("uncaught", new Error("x"));
+  reporter.reportUncaughtError(new Error("x"));
 
   target.document.dispatchEvent(new Event("visibilitychange"));
   await settled();

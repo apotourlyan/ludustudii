@@ -7,10 +7,6 @@ import { fitReport } from "./model/fit";
 import { BATCH_DELAY_MS, ReportQueue } from "./model/queue";
 import { navigationParams, withEntry } from "./model/trail";
 
-// A failure the window tells the reporter of: an uncaught error, and a
-// rejection nobody handled.
-export type DirectFailureKind = Extract<ClientErrorReport["kind"], "uncaught" | "rejection">;
-
 // What a reporter needs from its surroundings, injected so tests drive
 // them.
 export interface ErrorReporterOptions {
@@ -87,16 +83,23 @@ export class ErrorReporter {
     this.#clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
   }
 
-  // Reports an uncaught error or a rejection nobody handled. A rejection
-  // with an ApiError, such as an unawaited mutateAsync's, isn't reported:
-  // the query or the mutation that failed is reported by the caches, if
-  // its failure is reported at all, as on the route error page.
-  report(kind: DirectFailureKind, error: unknown): void {
+  // Reports an error nothing caught.
+  reportUncaughtError(error: unknown): void {
     swallowErrors(() => {
-      if (kind === "rejection" && error instanceof ApiError) {
+      this.#queueReport({ kind: "uncaught", ...errorFields(error) });
+    });
+  }
+
+  // Reports a rejection nobody handled, by its reason, unless the reason
+  // is an ApiError, such as an unawaited mutateAsync's: the query or the
+  // mutation that failed is reported by the caches, if its failure is
+  // reported at all, as on the route error page.
+  reportUnhandledRejection(reason: unknown): void {
+    swallowErrors(() => {
+      if (reason instanceof ApiError) {
         return;
       }
-      this.#queueReport({ kind, ...errorFields(error) });
+      this.#queueReport({ kind: "rejection", ...errorFields(reason) });
     });
   }
 
@@ -215,10 +218,10 @@ export class ErrorReporter {
     // object, only a generic message.
     const uncaught = (event: Event) => {
       const error = "error" in event ? event.error : undefined;
-      this.report("uncaught", error ?? ("message" in event ? event.message : undefined));
+      this.reportUncaughtError(error ?? ("message" in event ? event.message : undefined));
     };
     const rejection = (event: Event) => {
-      this.report("rejection", "reason" in event ? event.reason : undefined);
+      this.reportUnhandledRejection("reason" in event ? event.reason : undefined);
     };
     const visibility = () => {
       if (target.document.visibilityState === "hidden") {
