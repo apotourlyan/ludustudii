@@ -90,8 +90,12 @@ own database, and they don't import each other
 ### Holding a stream open
 
 - **A write deadline per write replaces the server's.** The handler clears
-  the server's deadline through `http.ResponseController`, then sets the
-  write timeout from now before each write, and flushes after it.
+  the server's deadline through `http.ResponseController`, then sets a
+  deadline of the stream's own from now before each write, and flushes
+  after it. The stream's write timeout is a constant of the events
+  service, not the server's write timeout: it bounds how long one write
+  may wait for the client to take it, which a live client never makes a
+  small event do.
 - **Shutdown ends every stream**: `internal/app` registers the events
   service's `Close`, which closes the broker, with
   `http.Server.RegisterOnShutdown`. `internal/app/server` knows no surface.
