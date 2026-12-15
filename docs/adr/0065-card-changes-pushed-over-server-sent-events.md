@@ -73,8 +73,11 @@ own database, and they don't import each other
 ### Publishing
 
 - **A broker in `kit/pubsub` fans out encoded events by user**, with no
-  knowledge of any service. It's in memory, built in `internal/app` and
-  given to `events` and to the services that publish.
+  knowledge of any service. It's in memory, built by the events service,
+  which gives the services that publish a way to publish, and
+  `internal/app` a way to close it at shutdown. Its buffer and limits are
+  the stream's configuration, so the service that owns the stream builds
+  it.
 - **A service publishes through an interface it declares**, after its store
   call returns, so only a committed change is published. A publish never
   fails the request: a lost event is recovered when the stream reconnects.
@@ -89,9 +92,9 @@ own database, and they don't import each other
 - **A write deadline per write replaces the server's.** The handler clears
   the server's deadline through `http.ResponseController`, then sets the
   write timeout from now before each write, and flushes after it.
-- **Shutdown ends every stream**: `internal/app` registers the broker's
-  `Close` with `http.Server.RegisterOnShutdown`. `internal/app/server`
-  knows no surface.
+- **Shutdown ends every stream**: `internal/app` registers the events
+  service's `Close`, which closes the broker, with
+  `http.Server.RegisterOnShutdown`. `internal/app/server` knows no surface.
 - **A stream ends with its session**, and says so first in a
   `session.ended` event. Identity reports a session that logout deletes or
   a login replaces through a narrow interface wired in `internal/app`. A
