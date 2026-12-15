@@ -1,10 +1,13 @@
 # NNNN. Decision title as a short statement
 
-- Status: Proposed | Accepted | Rejected | Superseded by NNNN | Deprecated
+- Status: Proposed | In progress | Accepted | Rejected | Superseded by NNNN |
+  Deprecated
 - Date: YYYY-MM-DD
 - Tags: tag-1, tag-2
 - Consolidates: NNNN, NNNN (optional; only in a consolidating record, linking
   each number to its file in `archive/`)
+- Work: #N, #N (required while In progress, and kept after: the issues whose
+  pull requests build the decision)
 
 ## Context
 
