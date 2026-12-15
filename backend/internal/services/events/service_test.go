@@ -6,14 +6,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 )
 
 func validConfig() Config {
 	return Config{
-		WriteTimeout:       10 * time.Second,
 		StreamLimit:        2000,
 		StreamLimitPerUser: 8,
 	}
@@ -67,10 +65,10 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// New reports each wrong value, its stream limits as the broker does.
+// New reports each wrong stream limit, as the broker does.
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
-	cfg := Config{WriteTimeout: 0, StreamLimit: 0, StreamLimitPerUser: 0}
+	cfg := Config{StreamLimit: 0, StreamLimitPerUser: 0}
 	s, err := New(cfg)
 	if err == nil {
 		t.Fatal("got no error")
@@ -78,7 +76,7 @@ func TestNew_Errors(t *testing.T) {
 	if s != nil {
 		t.Error("got a service with the error")
 	}
-	for _, want := range []string{"write timeout", "total limit", "limit per key"} {
+	for _, want := range []string{"total limit", "limit per key"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't name the %s", err, want)
 		}

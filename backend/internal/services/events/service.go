@@ -15,9 +15,7 @@
 package events
 
 import (
-	"errors"
 	"fmt"
-	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
@@ -25,9 +23,6 @@ import (
 
 // Config is what the service is configured with.
 type Config struct {
-	// WriteTimeout is how long each write to a stream may take, the
-	// server's write timeout, which a stream clears for its own.
-	WriteTimeout time.Duration
 	// StreamLimit is how many streams the server may have open at once, a
 	// capacity limit.
 	StreamLimit int
@@ -44,30 +39,22 @@ type Publisher interface {
 // Service holds the dependencies of the event stream.
 type Service struct {
 	broker *pubsub.Broker
-	cfg    Config
 }
 
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits. It reports a write timeout or stream limit, the server's or a
-// user's, that isn't positive, joined when several are wrong.
+// limits. It reports a stream limit, the server's or a user's, that isn't
+// positive, joined when both are.
 func New(cfg Config) (*Service, error) {
-	var errs []error
-	if cfg.WriteTimeout <= 0 {
-		errs = append(errs, errors.New("events: write timeout must be positive"))
-	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,
 		Total:  cfg.StreamLimit,
 		PerKey: cfg.StreamLimitPerUser,
 	})
 	if err != nil {
-		errs = append(errs, fmt.Errorf("events: build broker: %w", err))
+		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return &Service{broker: broker, cfg: cfg}, nil
+	return &Service{broker: broker}, nil
 }
 
 // Publisher returns what the services that change a user's data publish

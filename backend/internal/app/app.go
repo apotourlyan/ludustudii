@@ -97,7 +97,6 @@ func Run() (err error) {
 	// holds, through its Publisher, and identity reports the sessions it
 	// deletes to the events service, which ends their streams (ADR 0065).
 	evs, err := events.New(events.Config{
-		WriteTimeout:       ev.AppWriteTimeout,
 		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})

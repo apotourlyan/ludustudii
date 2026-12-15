@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
-	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
@@ -74,12 +73,11 @@ func Events(t *testing.T, cfg events.Config) *events.Service {
 }
 
 // EventsConfig returns the configuration New builds the events service
-// from, through Events: the default write timeout, and limits on the
-// server's streams and a user's so generous that no test reaches them.
-// Tests of a limit set a low one on the returned value.
+// from, through Events: limits on the server's streams and a user's so
+// generous that no test reaches them. Tests of a limit set a low one on the
+// returned value.
 func EventsConfig() events.Config {
 	return events.Config{
-		WriteTimeout:       env.DefaultAppWriteTimeout,
 		StreamLimit:        1_000_000,
 		StreamLimitPerUser: 1_000_000,
 	}

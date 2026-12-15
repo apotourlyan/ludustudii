@@ -20,7 +20,7 @@ import (
 // request without a session with 401 unauthenticated.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	h := stream.NewHandler(s.broker, stream.Timing{
-		WriteTimeout:      s.cfg.WriteTimeout,
+		WriteTimeout:      domain.WriteTimeout,
 		HeartbeatInterval: domain.HeartbeatInterval,
 		RetryDelay:        domain.RetryDelay,
 	})

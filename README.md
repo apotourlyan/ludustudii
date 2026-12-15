@@ -145,13 +145,12 @@ Every surface reports errors to the same `router.ErrorHandler`.
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
 reference and the database, and builds every service with its `New`. It maps
-the `EVENTS_` variables and `APP_WRITE_TIMEOUT` to an `events.Config` and
-passes it to `events.New`, which builds the `pubsub.Broker` the services
-publish their events to, with the stream's buffer and limits (see
-[Event stream](#event-stream)). It maps the `AUTH_`
-variables to an `identity.Config` and passes it to `identity.New` with the
-events service, which ends the streams of each session identity deletes;
-`identity.New` builds the password hasher and the session policy
+the `EVENTS_` variables to an `events.Config` and passes it to `events.New`,
+which builds the `pubsub.Broker` the services publish their events to, with
+the stream's buffer and limits (see [Event stream](#event-stream)). It maps
+the `AUTH_` variables to an `identity.Config` and passes it to `identity.New`
+with the events service, which ends the streams of each session identity
+deletes; `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
 `lcards.New` needs only the database and the events service's `Publisher()`.
 It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
@@ -619,10 +618,13 @@ so a change made in one tab or device shows in the others.
   would end it, and answers `200` as `text/event-stream` with
   `X-Accel-Buffering: no`. It starts with `retry: 3000`, then writes each
   event as it arrives, and a `: heartbeat` comment after 25 seconds
-  without one, so proxies don't drop it as idle. Each write gets
-  `APP_WRITE_TIMEOUT` from when it starts and is flushed. A `HEAD` ends
-  after the first flush. Last-Event-ID is ignored and nothing is replayed:
-  a client reloads what it shows each time the stream opens.
+  without one, so proxies don't drop it as idle. Each write gets 10
+  seconds of its own from when it starts, unrelated to the server's
+  `APP_WRITE_TIMEOUT`: a write waits only once the connection's send
+  buffer is full, which a live client never lets a small event do. Each
+  is flushed. A `HEAD` ends after the first flush. Last-Event-ID is
+  ignored and nothing is replayed: a client reloads what it shows each
+  time the stream opens.
 - **A stream ends** when its client leaves, when it falls behind (its
   subscription's 64-event buffer fills: `Publish` never waits for a
   subscriber, and closes the full subscription instead), when its session
