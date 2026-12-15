@@ -13,14 +13,33 @@ records explain *why*.
   notes. To replace a decision, write a new record that supersedes it, and set
   the old record's status to `Superseded by NNNN`.
 - To change part of a decision, write a new record that states which rules it
-  amends. Once the amendment is Accepted, keep the original record Accepted
+  amends. Once the amendment is in force, keep the original record's status
   and add an `Amended by NNNN` note linking to the amendment and describing its
   scope. Include that link in the index. The remaining rules stay in force.
+- "Superseded by" and "Amended by" apply once the new record is in force
+  (In progress or Accepted), not only once it's Accepted. The amended record
+  keeps its own status.
 - Keep each record to about a page. Anything longer is a design doc.
 - Add every record in force to the index below; superseded records are
   listed in [`archive/README.md`](archive/README.md).
-- New records start as Proposed. Only the maintainer moves a record to
-  Accepted or Rejected; agents may propose but never accept.
+- New records start as Proposed; agents may propose. Only the maintainer
+  moves a record to In progress, Accepted or Rejected. The one exception is
+  the status edit that closes an In progress record, which the maintainer
+  accepts by merging it.
+- A decision built in one pull request becomes Accepted when it's merged. One
+  built over several pull requests is moved to In progress, with a `Work:`
+  line naming the issues that build it.
+- An In progress record is in force: code follows it as if it were Accepted.
+  A pull request for one of its listed issues may edit it in place, in its
+  record commit, whose body says what changed and why. An edit that changes
+  a rule already built changes that code in the same pull request, so the
+  record never describes code that doesn't exist. Any other change waits
+  until the maintainer adds its issue to the `Work:` line.
+- The pull request that completes the last listed issue sets the record to
+  Accepted, in the record and its index row, keeps the `Work:` line, and says
+  so in its description. If the work stops before then, the maintainer
+  decides the record's status: Accepted for what was built, with the rest
+  edited out, or Rejected, with what was built removed.
 - Record decisions, not details. Contract details (limits, formats, status
   codes) belong in the OpenAPI spec and the README; change them there.
 - When a topic needs three or more records to understand, consolidate: write
@@ -33,6 +52,7 @@ records explain *why*.
 | Status | Meaning |
 | --- | --- |
 | Proposed | Written down but not yet in force. Code doesn't rely on it and nobody has to follow it yet. |
+| In progress | In force while the issues in its `Work:` line are built. Code follows it, and the pull requests for those issues edit it in place. It becomes Accepted when the last one is done. |
 | Accepted | In force. Code follows it; changes require an amending or superseding record. |
 | Rejected | Considered and turned down. Kept so the idea isn't proposed again without new arguments. |
 | Accepted, Amended by NNNN | A note on an Accepted record linking to a partial change. The record remains Accepted; unaffected rules stay in force. |

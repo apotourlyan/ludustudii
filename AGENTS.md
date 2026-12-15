@@ -379,12 +379,18 @@ Surfaces and startup).
 
 ## Decisions
 
-Architecture decisions are recorded in `docs/adr/` (index:
-`docs/adr/README.md`). Before changing an area, check whether a decision
-record covers it. Follow accepted decisions. If one seems wrong, stop and
-propose an amending or superseding record instead of changing the code to
-contradict it. `docs/adr/archive/` is history only: ignore it and never follow
-an archived record.
+Architecture decisions are recorded in `docs/adr/`. Before changing an area,
+check the index in `docs/adr/README.md` for a record that covers it. Follow
+Accepted and In progress decisions. If one seems wrong, stop and propose an
+amending or superseding record instead of changing the code to contradict it.
+Before writing a record or changing one, read the Rules in
+`docs/adr/README.md`. `docs/adr/archive/` is history only: ignore it and never
+follow an archived record.
+
+Edit an In progress record only in a pull request for one of the issues in its
+`Work:` line. Never change a record's status, except to set Accepted, in the
+record and its index row, in the pull request that completes the last of those
+issues.
 
 ## Checks handled by tooling
 
