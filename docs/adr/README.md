@@ -89,7 +89,7 @@ Records in force. Superseded records are kept as history in
 | [0027](0027-liveness-and-readiness-probes.md) | Liveness and readiness probes | Accepted | back-end, operations, observability |
 | [0028](0028-ci-reuses-the-devcontainer-test-database.md) | CI reuses the devcontainer test database and tool versions | Accepted | back-end, tooling |
 | [0029](0029-http-surfaces-composed-in-one-place.md) | HTTP surfaces composed in one place | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md) | back-end, architecture |
-| [0030](0030-server-state-owned-by-tanstack-query.md) | Server state owned by TanStack Query, organized by backend service | Accepted, Amended by [0031](0031-generated-api-types-and-typed-fetch-client.md), [0036](0036-pages-read-route-data-components-take-props.md), [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, architecture, api |
+| [0030](0030-server-state-owned-by-tanstack-query.md) | Server state owned by TanStack Query, organized by backend service | Accepted, Amended by [0031](0031-generated-api-types-and-typed-fetch-client.md), [0036](0036-pages-read-route-data-components-take-props.md), [0039](0039-last-write-wins-for-user-edited-resources.md), [0065](0065-card-changes-pushed-over-server-sent-events.md) | front-end, architecture, api |
 | [0031](0031-generated-api-types-and-typed-fetch-client.md) | Generated API types and a typed fetch client | Accepted | front-end, api, tooling |
 | [0032](0032-stateful-fake-backend-with-msw.md) | Stateful fake backend with MSW | Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, testing, api |
 | [0033](0033-oxlint-and-oxfmt-for-the-client-app.md) | Oxlint and oxfmt for the client app | Accepted, Amended by [0037](0037-client-lint-config-written-in-typescript.md) | front-end, tooling |
@@ -119,8 +119,9 @@ Records in force. Superseded records are kept as history in
 | [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md), [0062](0062-errors-the-client-app-throws-carry-no-user-input.md), [0063](0063-error-reports-wait-out-a-rate-limit.md), [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | front-end, back-end, observability, security |
 | [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted, Amended by [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | back-end, api, security |
 | [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | Validation rules run lazily, field rules in domain | Accepted | back-end, api |
-| [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted | back-end, architecture, api |
+| [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted, Amended by [0065](0065-card-changes-pushed-over-server-sent-events.md) | back-end, architecture, api |
 | [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | Generic client code in kit, and layered imports | Accepted | front-end, architecture |
 | [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) | Errors the client app throws carry no user input | Accepted | front-end, observability, security |
 | [0063](0063-error-reports-wait-out-a-rate-limit.md) | Error reports wait out a rate limit | Accepted | front-end, observability |
 | [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | Query and mutation failures that aren't API errors are reported | Accepted | front-end, back-end, observability |
+| [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | In progress | back-end, front-end, api, architecture |

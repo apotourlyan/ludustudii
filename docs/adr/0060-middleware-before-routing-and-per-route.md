@@ -1,6 +1,8 @@
 # 0060. Middleware before routing and per route
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0065](0065-card-changes-pushed-over-server-sent-events.md) (a route that
+  requires a session without extending it)
 - Date: 2026-12-12
 - Tags: back-end, architecture, api
 - Amends: [0029](0029-http-surfaces-composed-in-one-place.md) (the shared
