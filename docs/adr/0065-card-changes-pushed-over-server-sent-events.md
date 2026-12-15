@@ -100,9 +100,11 @@ own database, and they don't import each other
   kind of interface, and either sets the timer again or ends the stream.
   The broker's subscriptions carry the session, so only that session's
   streams end.
-- **Streams per user are limited.** One over the limit gets 429 with an
-  error code of its own, and no `Retry-After`: a place frees when a stream
-  ends, not after a period. A browser normally holds one.
+- **Streams are limited for the whole server and per user.** The server's
+  limit is checked first: one stream over it gets 503 with an error code of
+  its own, and one over the user's limit gets 429 with another. Neither
+  sends `Retry-After`: a place frees when a stream ends, not after a
+  period. A browser normally holds one.
 - **The request log has one summary per stream**, written when it ends,
   with the stream's lifetime as its latency.
 
