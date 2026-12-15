@@ -18,7 +18,7 @@ import (
 )
 
 type subscriber interface {
-	Subscribe(key string, limit int) (*pubsub.Subscription, error)
+	Subscribe(key, group string, limit int) (*pubsub.Subscription, error)
 }
 
 // Timing is how a stream paces its writes.
@@ -45,10 +45,12 @@ func NewHandler(b subscriber, limit int, t Timing) *Handler {
 	return &Handler{broker: b, limit: limit, timing: t}
 }
 
-// Handle streams the events published for the user that authn.UserID
-// reports, each as its publisher encoded it, until the request's context
-// ends (the client left), the subscription closes (the stream fell behind,
-// or the server is shutting down) or a write fails.
+// Handle streams the events published for the user of the session that
+// authn.CurrentSession reports, each as its publisher encoded it, until the
+// request's context ends (the client left), the subscription closes (the
+// stream fell behind, its session was deleted, or the server is shutting
+// down) or a write fails. It subscribes in the session's group, so the
+// session's deletion ends its streams alone.
 //
 // It subscribes first, so a failure to subscribe is returned for the
 // router's error handler to report: 429 too_many_streams when the user
@@ -66,17 +68,17 @@ func NewHandler(b subscriber, limit int, t Timing) *Handler {
 // ends: there's no response left to change, and a client that leaves isn't
 // an error (ADR 0050). It always closes its subscription, so nothing
 // outlives the request. The API rejects anonymous requests before Handle
-// runs; the handler still checks UserID's ok as a safeguard, and returns
-// 401 unauthenticated without one.
+// runs; the handler still checks CurrentSession's ok as a safeguard, and
+// returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
-	userID, ok := authn.UserID(ctx)
+	session, ok := authn.CurrentSession(ctx)
 	if !ok {
 		return httpkit.ErrUnauthenticated
 	}
 
-	sub, err := h.broker.Subscribe(userID, h.limit)
+	sub, err := h.broker.Subscribe(session.UserID, session.ID, h.limit)
 	if errors.Is(err, pubsub.ErrLimit) {
 		return httpkit.ErrTooManyStreams
 	}

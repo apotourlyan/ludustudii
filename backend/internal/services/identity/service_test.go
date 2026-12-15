@@ -17,6 +17,11 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 )
 
+// noSessions is a session listener that ignores every report.
+type noSessions struct{}
+
+func (noSessions) SessionDeleted(string, string) {}
+
 func validConfig() Config {
 	return Config{
 		Argon2:                 password.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32},
@@ -26,6 +31,17 @@ func validConfig() Config {
 		LoginIPLimit:           ratelimit.Limit{Count: 10, Per: time.Minute},
 		LoginAccountLimit:      ratelimit.Limit{Count: 5, Per: 15 * time.Minute},
 		RegisterIPLimit:        ratelimit.Limit{Count: 5, Per: time.Hour},
+	}
+}
+
+func TestNew_NilListener(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, validConfig(), nil)
+	if err == nil || !strings.Contains(err.Error(), "session listener is nil") {
+		t.Fatalf("got %v, want an error naming the listener", err)
+	}
+	if s != nil {
+		t.Errorf("service: got %v, want nil", s)
 	}
 }
 
@@ -122,7 +138,7 @@ func TestNew_Errors(t *testing.T) {
 			t.Parallel()
 			cfg := validConfig()
 			tt.modify(&cfg)
-			s, err := New(nil, cfg)
+			s, err := New(nil, cfg, noSessions{})
 			if err == nil {
 				t.Fatal("got nil error")
 			}
@@ -147,7 +163,7 @@ func TestNew_Errors(t *testing.T) {
 // each path is method-not-allowed with Allow: POST, without reaching a handler.
 func TestNew_RegistersRoutes(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, validConfig())
+	s, err := New(nil, validConfig(), noSessions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +191,7 @@ func TestNew_RegistersRoutes(t *testing.T) {
 // the jobs runner accepts.
 func TestService_PeriodicJobs(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, validConfig())
+	s, err := New(nil, validConfig(), noSessions{})
 	if err != nil {
 		t.Fatal(err)
 	}

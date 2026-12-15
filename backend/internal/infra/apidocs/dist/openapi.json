@@ -1427,7 +1427,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nA user may have 8 streams open at once by default, across all of their\nsessions; a browser normally holds one. One more answers 429 with code\ntoo_many_streams, until one of the user's streams ends.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
+        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream ends when its session is deleted: by a logout\n(DELETE /api/sessions/current), or by a login or registration that\nreplaces it. The user's other sessions keep their streams. The stream\nisn't ended when its session expires; an EventSource that reconnects\nthen gets 401.\n\nA user may have 8 streams open at once by default, across all of their\nsessions; a browser normally holds one. One more answers 429 with code\ntoo_many_streams, until one of the user's streams ends.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, when its session is deleted, and\nwhen the server shuts down; an EventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
         "operationId": "streamEvents",
         "responses": {
           "200": {
@@ -1439,7 +1439,7 @@
                 }
               }
             },
-            "description": "The stream, open until the client leaves, falls behind or the\nserver shuts down. The body is a text/event-stream, its events\ndescribed above.\n",
+            "description": "The stream, open until the client leaves, falls behind, its session\nis deleted or the server shuts down. The body is a\ntext/event-stream, its events described above.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -1834,7 +1834,7 @@
         }
       ],
       "post": {
-        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session, replacing the one the request's\ncookie carried, if any: that session is deleted, whoever it belongs\nto. A failed login leaves it alone. An unknown email and a wrong\npassword get the same 401 invalid_credentials. Every attempt counts\nagainst a limit per client IP, checked before anything else, and\nevery failed login against a limit per account (the canonical email),\nchecked before the password: past either, login answers 429\ntoo_many_requests with Retry-After, even for the right password.\n",
+        "description": "Creates a session for the email and password and sets its cookie.\nEvery login creates a new session, replacing the one the request's\ncookie carried, if any: that session is deleted, whoever it belongs\nto, and its event streams end. A failed login leaves it alone. An\nunknown email and a wrong password get the same 401\ninvalid_credentials. Every attempt counts against a limit per client\nIP, checked before anything else, and every failed login against a\nlimit per account (the canonical email), checked before the password:\npast either, login answers 429 too_many_requests with Retry-After,\neven for the right password.\n",
         "operationId": "createSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/LoginRequest"
@@ -1902,7 +1902,7 @@
     },
     "/api/sessions/current": {
       "delete": {
-        "description": "Deletes the session the request's cookie carries, whether or not it is\nstill valid, and expires the session cookie. Succeeds without a\nsession too: the session is optional, so the operation never answers\n401. A failed deletion answers 500 and leaves the cookie alone, so the\nclient can retry.\n",
+        "description": "Deletes the session the request's cookie carries, whether or not it is\nstill valid, ends its event streams, and expires the session cookie.\nSucceeds without a session too: the session is optional, so the\noperation never answers 401. A failed deletion answers 500 and leaves\nthe cookie alone, so the client can retry.\n",
         "operationId": "deleteCurrentSession",
         "responses": {
           "204": {
@@ -2012,7 +2012,7 @@
         }
       ],
       "post": {
-        "description": "Creates an account and logs it in: the response sets the new\nsession's cookie, as POST /api/sessions does. Registration replaces\nthe session the request's cookie carried, if any: that session is\ndeleted, whoever it belongs to. A failed registration leaves it alone.\nThe response reveals whether an email has an account (taken).\nRegistrations are limited per client IP, and the limit slows down\nprobing for which emails have accounts.\n",
+        "description": "Creates an account and logs it in: the response sets the new\nsession's cookie, as POST /api/sessions does. Registration replaces\nthe session the request's cookie carried, if any: that session is\ndeleted, whoever it belongs to, and its event streams end. A failed\nregistration leaves it alone.\nThe response reveals whether an email has an account (taken).\nRegistrations are limited per client IP, and the limit slows down\nprobing for which emails have accounts.\n",
         "operationId": "registerUser",
         "requestBody": {
           "$ref": "#/components/requestBodies/RegisterRequest"

@@ -28,6 +28,10 @@ const (
 	userID     = "019a0000-0000-7000-8000-000000000001"
 	sessionID  = "019a0000-0000-7000-8000-000000000002"
 	storedHash = "$argon2id$stored"
+
+	// The session a request carries, which may be another user's.
+	carriedID     = "019a0000-0000-7000-8000-000000000003"
+	carriedUserID = "019a0000-0000-7000-8000-000000000004"
 )
 
 // The fixed clock of the test Handler. Under its policy (newPolicy with the
@@ -61,7 +65,7 @@ func defaultPolicy(t *testing.T) domain.SessionPolicy {
 type mockStore struct {
 	findFn       func(ctx context.Context, email string) (findUserResult, error)
 	updateHashFn func(ctx context.Context, userID, hash string) error
-	deleteFn     func(ctx context.Context, tokenHash []byte) error
+	deleteFn     func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
 	createFn     func(ctx context.Context, n createSessionParams) (createSessionResult, error)
 }
 
@@ -73,13 +77,18 @@ func (m *mockStore) UpdatePasswordHash(ctx context.Context, userID, hash string)
 	return m.updateHashFn(ctx, userID, hash)
 }
 
-func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) error {
+func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
 	return m.deleteFn(ctx, tokenHash)
 }
 
 func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (createSessionResult, error) {
 	return m.createFn(ctx, n)
 }
+
+// listenerFunc is a session listener that calls itself.
+type listenerFunc func(userID, sessionID string)
+
+func (f listenerFunc) SessionDeleted(userID, sessionID string) { f(userID, sessionID) }
 
 type mockHasher struct {
 	hashFn        func(ctx context.Context, password string) (string, error)
@@ -175,9 +184,9 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				t.Fatal("unexpected call to updateHashFn")
 				return nil
 			},
-			deleteFn: func(context.Context, []byte) error {
+			deleteFn: func(context.Context, []byte) (deletedSession, bool, error) {
 				t.Fatal("unexpected call to deleteFn")
-				return nil
+				return deletedSession{}, false, nil
 			},
 			createFn: func(context.Context, createSessionParams) (createSessionResult, error) {
 				t.Fatal("unexpected call to createFn")
@@ -210,6 +219,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
 		limits:   Limits{PerIP: m.ipLimit, PerAccount: m.accountLimit},
+		sessions: listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -235,7 +245,9 @@ func succeed(m *mocks) {
 	}
 	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
 	m.hasher.needsRehashFn = func(string) bool { return false }
-	m.store.deleteFn = func(context.Context, []byte) error { return nil }
+	m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
+		return deletedSession{}, false, nil
+	}
 	m.store.createFn = func(_ context.Context, n createSessionParams) (createSessionResult, error) {
 		return createSessionResult{ID: sessionID, ExpiresAt: n.ExpiresAt, CreatedAt: createdAt}, nil
 	}
@@ -711,8 +723,8 @@ func TestHandler_RehashError(t *testing.T) {
 
 // A carried session is deleted after the password is verified and rehashed
 // and before the new session is created: the store gets the hash of the
-// cookie's token, with the request's context, and the new cookie carries a
-// new token.
+// cookie's token, with the request's context, the deleted session is
+// reported once it's deleted, and the new cookie carries a new token.
 func TestHandler_DeletesCarriedSession(t *testing.T) {
 	t.Parallel()
 
@@ -720,15 +732,18 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: carried.Value})
 	var steps []string
-	h := testHandler(t, func(_ *Handler, m *mocks) {
+	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
+		h.sessions = listenerFunc(func(userID, sessionID string) {
+			steps = append(steps, "report "+userID+"/"+sessionID)
+		})
 		m.hasher.needsRehashFn = func(string) bool { return true }
 		m.hasher.hashFn = func(context.Context, string) (string, error) { return "$argon2id$new", nil }
 		m.store.updateHashFn = func(context.Context, string, string) error {
 			steps = append(steps, "update hash")
 			return nil
 		}
-		m.store.deleteFn = func(ctx context.Context, tokenHash []byte) error {
+		m.store.deleteFn = func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
 			if ctx != r.Context() {
 				t.Error("delete: got a context other than the request's")
 			}
@@ -736,7 +751,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 				t.Errorf("delete: got hash %x, want the carried token's %x", tokenHash, carried.Hash)
 			}
 			steps = append(steps, "delete session")
-			return nil
+			return deletedSession{ID: carriedID, UserID: carriedUserID}, true, nil
 		}
 		create := m.store.createFn
 		m.store.createFn = func(ctx context.Context, n createSessionParams) (createSessionResult, error) {
@@ -747,7 +762,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"update hash", "delete session", "create session"}
+	want := []string{"update hash", "delete session", "report " + carriedUserID + "/" + carriedID, "create session"}
 	if strings.Join(steps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("steps:\n got %q\nwant %q", steps, want)
 	}
@@ -778,9 +793,9 @@ func TestHandler_NoCarriedSession(t *testing.T) {
 			}
 			h := testHandler(t, func(_ *Handler, m *mocks) {
 				succeed(m)
-				m.store.deleteFn = func(context.Context, []byte) error {
+				m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
 					t.Fatal("unexpected call to deleteFn")
-					return nil
+					return deletedSession{}, false, nil
 				}
 			})
 			if err := h.Handle(rec, r); err != nil {
@@ -803,7 +818,9 @@ func TestHandler_DeleteSessionError(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
-		m.store.deleteFn = func(context.Context, []byte) error { return storeErr }
+		m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
+			return deletedSession{}, false, storeErr
+		}
 		m.store.createFn = func(context.Context, createSessionParams) (createSessionResult, error) {
 			t.Fatal("unexpected call to createFn")
 			return createSessionResult{}, nil
@@ -838,9 +855,9 @@ func TestHandler_InvalidCredentials_KeepsCarriedSession(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 			h := testHandler(t, func(_ *Handler, m *mocks) {
 				tt.setup(m)
-				m.store.deleteFn = func(context.Context, []byte) error {
+				m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
 					t.Fatal("unexpected call to deleteFn")
-					return nil
+					return deletedSession{}, false, nil
 				}
 			})
 			if err := h.Handle(rec, r); err != httpkit.ErrInvalidCredentials { //nolint:errorlint // The error must be the sentinel itself.
@@ -979,6 +996,7 @@ func TestHandler_Wiring(t *testing.T) {
 		}},
 		defaultPolicy(t),
 		Limits{PerIP: ipLimit, PerAccount: accountLimit},
+		listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
 	)
 
 	body, _ := json.Marshal(request{

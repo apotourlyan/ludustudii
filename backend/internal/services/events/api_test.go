@@ -259,6 +259,64 @@ func TestStream_Limit(t *testing.T) {
 	open(t, srv, u)
 }
 
+// assertOpen fails the test unless s, of u's stream, still receives u's
+// changes: it gets the card that u creates next.
+func assertOpen(t *testing.T, srv *httptest.Server, u apitest.User, s *testkit.Stream) {
+	t.Helper()
+	id := createCard(t, srv, u, "Still open")
+	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, u, id))
+}
+
+// A logout ends its session's streams, and not the streams of the user's
+// other sessions.
+func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := apitest.NewUser(t, srv)
+	other := apitest.LogIn(t, srv, u)
+	ended, alsoEnded, kept := open(t, srv, u), open(t, srv, u), open(t, srv, other)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodDelete, Path: "/api/sessions/current", Cookies: []*http.Cookie{u.Cookie},
+	})
+	testkit.AssertStatus(t, resp, http.StatusNoContent)
+
+	ended.AssertEnds(t)
+	alsoEnded.AssertEnds(t)
+	assertOpen(t, srv, other, kept)
+}
+
+// A login or a registration that carries a session replaces it, and ends
+// its streams, whoever's session it was. The user's other sessions keep
+// theirs.
+func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	for name, replace := range map[string]func(*testing.T, *httptest.Server, apitest.User){
+		"login": func(t *testing.T, srv *httptest.Server, u apitest.User) {
+			t.Helper()
+			apitest.LogIn(t, srv, u, u.Cookie)
+		},
+		"registration": func(t *testing.T, srv *httptest.Server, u apitest.User) {
+			t.Helper()
+			apitest.NewUser(t, srv, u.Cookie)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newServer(t)
+			u := apitest.NewUser(t, srv)
+			other := apitest.LogIn(t, srv, u)
+			replaced, kept := open(t, srv, u), open(t, srv, other)
+
+			replace(t, srv, u)
+
+			replaced.AssertEnds(t)
+			assertOpen(t, srv, other, kept)
+		})
+	}
+}
+
 // The stream requires a session but doesn't extend it: an open stream
 // isn't use of the app (ADR 0065).
 func TestStream_DoesNotExtendTheSession(t *testing.T) {

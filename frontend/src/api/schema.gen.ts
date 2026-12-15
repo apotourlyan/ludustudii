@@ -81,7 +81,11 @@ export interface paths {
          *
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
-         *     stream isn't ended when its session expires.
+         *     stream ends when its session is deleted: by a logout
+         *     (DELETE /api/sessions/current), or by a login or registration that
+         *     replaces it. The user's other sessions keep their streams. The stream
+         *     isn't ended when its session expires; an EventSource that reconnects
+         *     then gets 401.
          *
          *     A user may have 8 streams open at once by default, across all of their
          *     sessions; a browser normally holds one. One more answers 429 with code
@@ -90,8 +94,8 @@ export interface paths {
          *     The stream starts with the reconnection delay, retry: 3000 (in
          *     milliseconds), and sends a comment after 25 seconds without an event,
          *     so proxies don't drop it as idle. It ends when the client leaves, when
-         *     the client falls 64 events behind, and when the server shuts down; an
-         *     EventSource then reconnects.
+         *     the client falls 64 events behind, when its session is deleted, and
+         *     when the server shuts down; an EventSource then reconnects.
          *
          *     Each event has an id: line, an ID that's opaque to the client, an
          *     event: line with its name, and one data: line with its data as JSON,
@@ -226,12 +230,13 @@ export interface paths {
          * @description Creates a session for the email and password and sets its cookie.
          *     Every login creates a new session, replacing the one the request's
          *     cookie carried, if any: that session is deleted, whoever it belongs
-         *     to. A failed login leaves it alone. An unknown email and a wrong
-         *     password get the same 401 invalid_credentials. Every attempt counts
-         *     against a limit per client IP, checked before anything else, and
-         *     every failed login against a limit per account (the canonical email),
-         *     checked before the password: past either, login answers 429
-         *     too_many_requests with Retry-After, even for the right password.
+         *     to, and its event streams end. A failed login leaves it alone. An
+         *     unknown email and a wrong password get the same 401
+         *     invalid_credentials. Every attempt counts against a limit per client
+         *     IP, checked before anything else, and every failed login against a
+         *     limit per account (the canonical email), checked before the password:
+         *     past either, login answers 429 too_many_requests with Retry-After,
+         *     even for the right password.
          */
         post: operations["createSession"];
         delete?: never;
@@ -268,10 +273,10 @@ export interface paths {
         /**
          * Log out
          * @description Deletes the session the request's cookie carries, whether or not it is
-         *     still valid, and expires the session cookie. Succeeds without a
-         *     session too: the session is optional, so the operation never answers
-         *     401. A failed deletion answers 500 and leaves the cookie alone, so the
-         *     client can retry.
+         *     still valid, ends its event streams, and expires the session cookie.
+         *     Succeeds without a session too: the session is optional, so the
+         *     operation never answers 401. A failed deletion answers 500 and leaves
+         *     the cookie alone, so the client can retry.
          */
         delete: operations["deleteCurrentSession"];
         options?: never;
@@ -306,7 +311,8 @@ export interface paths {
          * @description Creates an account and logs it in: the response sets the new
          *     session's cookie, as POST /api/sessions does. Registration replaces
          *     the session the request's cookie carried, if any: that session is
-         *     deleted, whoever it belongs to. A failed registration leaves it alone.
+         *     deleted, whoever it belongs to, and its event streams end. A failed
+         *     registration leaves it alone.
          *     The response reveals whether an email has an account (taken).
          *     Registrations are limited per client IP, and the limit slows down
          *     probing for which emails have accounts.
@@ -1402,9 +1408,9 @@ export interface operations {
         requestBody?: never;
         responses: {
             /**
-             * @description The stream, open until the client leaves, falls behind or the
-             *     server shuts down. The body is a text/event-stream, its events
-             *     described above.
+             * @description The stream, open until the client leaves, falls behind, its session
+             *     is deleted or the server shuts down. The body is a
+             *     text/event-stream, its events described above.
              */
             200: {
                 headers: {

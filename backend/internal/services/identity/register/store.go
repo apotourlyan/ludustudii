@@ -39,9 +39,19 @@ type createParams struct {
 	CarriedTokenHash []byte // nil when the request carried no session
 }
 
+// row is the user Create stored and, when Replaced, the carried session it
+// deleted.
 type row struct {
-	ID    string
-	Email string
+	ID       string
+	Email    string
+	Deleted  deletedSession
+	Replaced bool
+}
+
+// deletedSession is a session the store deleted: its ID, and its user's.
+type deletedSession struct {
+	ID     string
+	UserID string
 }
 
 // Store inserts users and their first sessions into the database, deleting
@@ -58,9 +68,9 @@ func NewStore(db *sql.DB) *Store {
 // Create inserts a user, deletes the session with p.CarriedTokenHash unless
 // it is nil, and inserts the user's first session, all in one transaction.
 // Deleting a session that doesn't exist isn't an error. It returns the user
-// with its database-generated ID, or an error wrapping domain.ErrEmailTaken
-// when the email has an account. Nothing is stored or deleted unless every
-// step succeeds.
+// with its database-generated ID and the session it deleted, if any, or an
+// error wrapping domain.ErrEmailTaken when the email has an account.
+// Nothing is stored or deleted unless every step succeeds.
 func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -82,7 +92,13 @@ func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
 	}
 
 	if p.CarriedTokenHash != nil {
-		if _, err := tx.ExecContext(ctx, deleteSessionSQL, p.CarriedTokenHash); err != nil {
+		err := tx.
+			QueryRowContext(ctx, deleteSessionSQL, p.CarriedTokenHash).
+			Scan(&data.Deleted.ID, &data.Deleted.UserID)
+		switch {
+		case err == nil:
+			data.Replaced = true
+		case !errors.Is(err, sql.ErrNoRows):
 			return row{}, fmt.Errorf("delete session: %w", err)
 		}
 	}

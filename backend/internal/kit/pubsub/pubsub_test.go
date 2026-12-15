@@ -30,7 +30,7 @@ const noLimit = 100
 
 func subscribe(t *testing.T, b *Broker, key string) *Subscription {
 	t.Helper()
-	s, err := b.Subscribe(key, noLimit)
+	s, err := b.Subscribe(key, "", noLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestSubscription_Close(t *testing.T) {
 func TestBroker_Subscribe_Limit(t *testing.T) {
 	t.Parallel()
 	b := NewBroker(1)
-	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, 2) }
+	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, "", 2) }
 	first, err := limited("a")
 	if err != nil {
 		t.Fatal(err)
@@ -154,9 +154,39 @@ func TestBroker_Subscribe_Limit(t *testing.T) {
 		t.Fatalf("after a full buffer: %v", err)
 	}
 
-	if _, err := b.Subscribe("c", 0); !errors.Is(err, ErrLimit) {
+	if _, err := b.Subscribe("c", "", 0); !errors.Is(err, ErrLimit) {
 		t.Errorf("limit 0: got %v, want ErrLimit", err)
 	}
+}
+
+// CloseGroup closes the group's subscriptions of the key, after the events
+// each holds, and frees their places. Another group of the key, and the
+// same group of another key, stay open.
+func TestBroker_CloseGroup(t *testing.T) {
+	t.Parallel()
+	b := NewBroker(4)
+	subscribeTo := func(key, group string) *Subscription {
+		t.Helper()
+		s, err := b.Subscribe(key, group, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s1, s2 := subscribeTo("a", "1"), subscribeTo("a", "1")
+	b.Publish("a", []byte("x"))
+	b.CloseGroup("a", "1")
+	assertReceived(t, s1, []string{"x"}, false)
+	assertReceived(t, s2, []string{"x"}, false)
+
+	other, otherKey := subscribeTo("a", "2"), subscribeTo("b", "1")
+	b.CloseGroup("a", "1")
+	b.CloseGroup("a", "3")
+	b.Publish("a", []byte("y"))
+	b.Publish("b", []byte("z"))
+	assertReceived(t, other, []string{"y"}, true)
+	assertReceived(t, otherKey, []string{"z"}, true)
+	subscribeTo("a", "1") // The closed group's places are free.
 }
 
 // Close ends every subscription, after the events each holds, and refuses
@@ -171,23 +201,25 @@ func TestBroker_Close(t *testing.T) {
 
 	assertReceived(t, a, []string{"1"}, false)
 	assertReceived(t, other, nil, false)
-	if _, err := b.Subscribe("a", noLimit); !errors.Is(err, ErrClosed) {
+	if _, err := b.Subscribe("a", "", noLimit); !errors.Is(err, ErrClosed) {
 		t.Errorf("Subscribe after Close: got %v, want ErrClosed", err)
 	}
 	b.Publish("a", []byte("2"))
+	b.CloseGroup("a", "")
 	a.Close()
 	b.Close()
 }
 
-// Subscribing, publishing and closing from many goroutines at once is safe
-// (run with -race), and closes each subscription once.
+// Subscribing, publishing and closing, a group or the broker, from many
+// goroutines at once is safe (run with -race), and closes each
+// subscription once.
 func TestBroker_Concurrent(t *testing.T) {
 	t.Parallel()
 	b := NewBroker(1)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			s, err := b.Subscribe("a", 4)
+			s, err := b.Subscribe("a", "", 4)
 			if err != nil {
 				return // The broker closed first, or "a" is full.
 			}
@@ -197,6 +229,7 @@ func TestBroker_Concurrent(t *testing.T) {
 			s.Close()
 		})
 	}
+	wg.Go(func() { b.CloseGroup("a", "") })
 	wg.Go(b.Close)
 	wg.Wait()
 }

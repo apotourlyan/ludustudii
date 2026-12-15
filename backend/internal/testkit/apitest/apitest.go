@@ -38,8 +38,9 @@ type Services struct {
 // service as identitytest.New builds it, the telemetry service from
 // TelemetryConfig, discarding its reports, and the events service from
 // EventsConfig on a broker that Broker builds, which the learning cards
-// service publishes to, reporting handler errors to onError. It fails the
-// test if a service can't be built.
+// service publishes to, and which the identity service reports deleted
+// sessions to, reporting handler errors to onError. It fails the test if a
+// service can't be built.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
 	return NewWith(t, db, onError, Services{})
@@ -47,19 +48,21 @@ func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 
 // NewWith returns the API surface with the services of s, and every other
 // service built on db as New builds it, reporting handler errors to onError.
+// An identity service of s's own reports its deleted sessions wherever it
+// was built to.
 func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services) *api.Surface {
 	t.Helper()
-	if s.Identity == nil {
-		s.Identity = identitytest.New(t, db)
-	}
-	if s.Telemetry == nil {
-		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
-	}
 	if s.Broker == nil {
 		s.Broker = Broker(t)
 	}
 	if s.Events == nil {
 		s.Events = Events(t, s.Broker)
+	}
+	if s.Identity == nil {
+		s.Identity = identitytest.New(t, db, s.Events)
+	}
+	if s.Telemetry == nil {
+		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
 	return api.New(s.Identity, lcards.New(db, s.Broker), s.Telemetry, s.Events, onError)
 }

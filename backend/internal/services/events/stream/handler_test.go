@@ -128,23 +128,25 @@ type recordingBroker struct {
 	*pubsub.Broker
 	err error
 
-	mu   sync.Mutex
-	subs []*pubsub.Subscription
-	keys []string
+	mu     sync.Mutex
+	subs   []*pubsub.Subscription
+	keys   []string
+	groups []string
 }
 
 func newRecordingBroker() *recordingBroker {
 	return &recordingBroker{Broker: pubsub.NewBroker(4)}
 }
 
-func (b *recordingBroker) Subscribe(key string, limit int) (*pubsub.Subscription, error) {
+func (b *recordingBroker) Subscribe(key, group string, limit int) (*pubsub.Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.keys = append(b.keys, key)
+	b.groups = append(b.groups, group)
 	if b.err != nil {
 		return nil, b.err
 	}
-	s, err := b.Broker.Subscribe(key, limit)
+	s, err := b.Broker.Subscribe(key, group, limit)
 	if err == nil {
 		b.subs = append(b.subs, s)
 	}
@@ -152,13 +154,13 @@ func (b *recordingBroker) Subscribe(key string, limit int) (*pubsub.Subscription
 }
 
 // assertClosed fails the test unless the broker made one subscription, for
-// userID, and it's closed.
+// userID in sessionID's group, and it's closed.
 func (b *recordingBroker) assertClosed(t *testing.T) {
 	t.Helper()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.subs) != 1 || b.keys[0] != userID {
-		t.Fatalf("subscriptions: got %d for %q, want 1 for %s", len(b.subs), b.keys, userID)
+	if len(b.subs) != 1 || b.keys[0] != userID || b.groups[0] != sessionID {
+		t.Fatalf("subscriptions: got %d for %q in %q, want 1 for %s in %s", len(b.subs), b.keys, b.groups, userID, sessionID)
 	}
 	timeout := time.After(wait)
 	for {
@@ -394,7 +396,8 @@ func TestHandler_Handle_Heartbeat(t *testing.T) {
 
 // However a committed stream ends, Handle returns nil and closes its
 // subscription. A subscription closes when its buffer is full, as the
-// broker's tests show, or when the broker closes, which stands in for both.
+// broker's tests show, when its group closes, or when the broker closes,
+// which stands in for the full buffer.
 func TestHandler_Handle_Endings(t *testing.T) {
 	t.Parallel()
 
@@ -405,6 +408,9 @@ func TestHandler_Handle_Endings(t *testing.T) {
 		// As when the stream fell behind, or the server shuts down.
 		"the subscription closed": func(b *recordingBroker, _ *streamWriter, _ context.CancelFunc) {
 			b.Close()
+		},
+		"the session was deleted": func(b *recordingBroker, _ *streamWriter, _ context.CancelFunc) {
+			b.CloseGroup(userID, sessionID)
 		},
 		"a write failed": func(_ *recordingBroker, w *streamWriter, _ context.CancelFunc) {
 			w.setFailWrites() // The next heartbeat fails.

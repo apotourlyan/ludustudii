@@ -11,24 +11,33 @@ import (
 )
 
 type store interface {
-	DeleteSession(ctx context.Context, tokenHash []byte) error
+	DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
+}
+
+type sessionListener interface {
+	SessionDeleted(userID, sessionID string)
 }
 
 // Handler serves the DELETE /api/sessions/current endpoint.
 type Handler struct {
-	store store
+	store    store
+	sessions sessionListener
 }
 
-// NewHandler returns a Handler that deletes sessions from s.
-func NewHandler(s store) *Handler {
-	return &Handler{store: s}
+// NewHandler returns a Handler that deletes sessions from s, and reports
+// each one it deletes to l.
+func NewHandler(s store, l sessionListener) *Handler {
+	return &Handler{store: s, sessions: l}
 }
 
 // Handle logs out. If the request's session cookie holds a token, it
 // deletes that token's session, whether or not the session is still valid,
 // so it also ends one that authentication treated as expired; a session
-// that doesn't exist isn't an error. It then expires the session cookie and
-// responds 204, with or without a session.
+// that doesn't exist isn't an error. It reports a session it deleted to the
+// listener, which ends the session's event streams (ADR 0065): after the
+// deletion, so no stream ends for a session that's still there, and
+// without an error to return, so the report can't fail the logout. It then
+// expires the session cookie and responds 204, with or without a session.
 //
 // The deletion comes first: a store error is returned as is, for the
 // router's error handler to report, before any header is set. A failed
@@ -38,8 +47,12 @@ func NewHandler(s store) *Handler {
 // logging out when the token has leaked.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if carried, ok := domain.SessionToken(r); ok {
-		if err := h.store.DeleteSession(r.Context(), carried.Hash); err != nil {
+		deleted, ok, err := h.store.DeleteSession(r.Context(), carried.Hash)
+		if err != nil {
 			return err
+		}
+		if ok {
+			h.sessions.SessionDeleted(deleted.UserID, deleted.ID)
 		}
 	}
 

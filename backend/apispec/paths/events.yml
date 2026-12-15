@@ -15,7 +15,11 @@ get:
 
     Requires a session, but doesn't extend it: an open stream isn't use of
     the app, so a session left idle expires while its stream is open. The
-    stream isn't ended when its session expires.
+    stream ends when its session is deleted: by a logout
+    (DELETE /api/sessions/current), or by a login or registration that
+    replaces it. The user's other sessions keep their streams. The stream
+    isn't ended when its session expires; an EventSource that reconnects
+    then gets 401.
 
     A user may have 8 streams open at once by default, across all of their
     sessions; a browser normally holds one. One more answers 429 with code
@@ -24,8 +28,8 @@ get:
     The stream starts with the reconnection delay, retry: 3000 (in
     milliseconds), and sends a comment after 25 seconds without an event,
     so proxies don't drop it as idle. It ends when the client leaves, when
-    the client falls 64 events behind, and when the server shuts down; an
-    EventSource then reconnects.
+    the client falls 64 events behind, when its session is deleted, and
+    when the server shuts down; an EventSource then reconnects.
 
     Each event has an id: line, an ID that's opaque to the client, an
     event: line with its name, and one data: line with its data as JSON,
@@ -42,9 +46,9 @@ get:
   responses:
     '200':
       description: |
-        The stream, open until the client leaves, falls behind or the
-        server shuts down. The body is a text/event-stream, its events
-        described above.
+        The stream, open until the client leaves, falls behind, its session
+        is deleted or the server shuts down. The body is a
+        text/event-stream, its events described above.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'

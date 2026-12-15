@@ -46,3 +46,38 @@ func TestNew_Errors(t *testing.T) {
 		}
 	}
 }
+
+// SessionDeleted ends the session's subscriptions, and not another
+// session's of the same user.
+func TestService_SessionDeleted(t *testing.T) {
+	t.Parallel()
+	b := pubsub.NewBroker(1)
+	s, err := events.New(b, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := b.Subscribe("user", "deleted", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := b.Subscribe("user", "other", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.SessionDeleted("user", "deleted")
+
+	select {
+	case _, open := <-deleted.Events():
+		if open {
+			t.Error("the deleted session's subscription got an event")
+		}
+	default:
+		t.Error("the deleted session's subscription is open")
+	}
+	select {
+	case <-other.Events():
+		t.Error("another session's subscription closed")
+	default:
+	}
+}

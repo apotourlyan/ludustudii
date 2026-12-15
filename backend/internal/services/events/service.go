@@ -3,7 +3,8 @@
 // the broker the other services publish to and its Config, and routes.go
 // registers its endpoint, which lives in stream. The stream knows no other
 // service's events: it writes each one as the service that published it
-// encoded it. The stream's constants are in domain.
+// encoded it. Identity reports each session it deletes to SessionDeleted,
+// which ends the session's streams. The stream's constants are in domain.
 package events
 
 import (
@@ -56,4 +57,12 @@ func New(broker *pubsub.Broker, cfg Config) (*Service, error) {
 		return nil, err
 	}
 	return &Service{broker: broker, cfg: cfg}, nil
+}
+
+// SessionDeleted ends the streams of userID's session sessionID, and no
+// other session's: identity calls it once it has deleted the session, for
+// a logout or a login or registration that replaced it (ADR 0065). A
+// session without streams has none to end.
+func (s *Service) SessionDeleted(userID, sessionID string) {
+	s.broker.CloseGroup(userID, sessionID)
 }

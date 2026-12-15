@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,13 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
-const userID = "019a0000-0000-7000-8000-000000000001"
+const (
+	userID = "019a0000-0000-7000-8000-000000000001"
+
+	// The session a request carries, which may be another user's.
+	carriedID     = "019a0000-0000-7000-8000-000000000003"
+	carriedUserID = "019a0000-0000-7000-8000-000000000004"
+)
 
 // start is the fixed clock of the test Handler.
 var start = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
@@ -44,6 +51,11 @@ type mockStore struct {
 func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 	return m.createFn(ctx, p)
 }
+
+// listenerFunc is a session listener that calls itself.
+type listenerFunc func(userID, sessionID string)
+
+func (f listenerFunc) SessionDeleted(userID, sessionID string) { f(userID, sessionID) }
 
 type mockHasher struct {
 	hashFn func(ctx context.Context, password string) (string, error)
@@ -106,6 +118,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   testPolicy(t),
 		ipLimit:  m.ipLimit,
+		sessions: listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -344,8 +357,8 @@ func TestHandler_HashError(t *testing.T) {
 }
 
 // A carried session cookie whose value is a token has the store delete that
-// token's session: Create gets its hash, and the new cookie carries a new
-// token.
+// token's session: Create gets its hash, the session it deleted is
+// reported, and the new cookie carries a new token.
 func TestHandler_CarriedSession(t *testing.T) {
 	t.Parallel()
 
@@ -353,19 +366,29 @@ func TestHandler_CarriedSession(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: carried.Value})
 	var got []byte
-	h := testHandler(t, func(_ *Handler, m *mocks) {
+	var reported []string
+	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		create := m.store.createFn
 		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
 			got = p.CarriedTokenHash
-			return create(ctx, p)
+			data, err := create(ctx, p)
+			data.Deleted = deletedSession{ID: carriedID, UserID: carriedUserID}
+			data.Replaced = true
+			return data, err
 		}
+		h.sessions = listenerFunc(func(userID, sessionID string) {
+			reported = append(reported, userID+"/"+sessionID)
+		})
 	})
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, carried.Hash) {
 		t.Errorf("carried hash: got %x, want the carried token's %x", got, carried.Hash)
+	}
+	if want := []string{carriedUserID + "/" + carriedID}; !slices.Equal(reported, want) {
+		t.Errorf("reported: got %q, want %q", reported, want)
 	}
 	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Value == carried.Value {
 		t.Errorf("cookies: got %v, want one with a new token", c)
@@ -433,6 +456,7 @@ func TestHandler_Wiring(t *testing.T) {
 		}},
 		testPolicy(t),
 		ipLimit,
+		listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
 	)
 
 	body, _ := json.Marshal(request{

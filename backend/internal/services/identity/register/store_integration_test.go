@@ -126,8 +126,8 @@ func TestStore_Create_RollsBack(t *testing.T) {
 	}
 }
 
-// Create deletes the carried session, whoever it belongs to, and leaves
-// that user's other sessions alone.
+// Create deletes the carried session, whoever it belongs to, returns it,
+// and leaves that user's other sessions alone.
 func TestStore_Create_DeletesCarriedSession(t *testing.T) {
 	t.Parallel()
 
@@ -141,10 +141,21 @@ func TestStore_Create_DeletesCarriedSession(t *testing.T) {
 	kept := token.New().Hash
 	insertSession(t, db, data.ID, kept)
 
+	var carriedID string
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT id FROM sessions WHERE token_hash = $1`, owner.TokenHash,
+	).Scan(&carriedID); err != nil {
+		t.Fatal(err)
+	}
+
 	p := newParams("new@example.com", hash)
 	p.CarriedTokenHash = owner.TokenHash
-	if _, err := s.Create(t.Context(), p); err != nil {
+	created, err := s.Create(t.Context(), p)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (deletedSession{ID: carriedID, UserID: data.ID}); !created.Replaced || created.Deleted != want {
+		t.Errorf("deleted: got %+v, %v, want %+v, true", created.Deleted, created.Replaced, want)
 	}
 	if hasSession(t, db, owner.TokenHash) {
 		t.Error("the carried session survived")
@@ -165,8 +176,12 @@ func TestStore_Create_CarriedSessionUnknown(t *testing.T) {
 	db := testkit.NewDB(t)
 	p := newParams("new@example.com", hash)
 	p.CarriedTokenHash = token.New().Hash
-	if _, err := NewStore(db).Create(t.Context(), p); err != nil {
+	created, err := NewStore(db).Create(t.Context(), p)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if created.Replaced {
+		t.Errorf("deleted: got %+v, want none", created.Deleted)
 	}
 	if !hasSession(t, db, p.TokenHash) {
 		t.Error("the new user's session wasn't stored")

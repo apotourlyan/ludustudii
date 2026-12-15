@@ -94,6 +94,21 @@ func Run() (err error) {
 		}
 	}()
 
+	// The services publish their events to streams, which the events
+	// service holds, through one broker, and identity reports the sessions
+	// it deletes to the events service, which ends their streams (ADR
+	// 0065).
+	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
+	evs, err := events.New(streams, events.Config{
+		WriteTimeout:       ev.AppWriteTimeout,
+		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
+		RetryDelay:         eventsdomain.RetryDelay,
+		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
+	})
+	if err != nil {
+		return fmt.Errorf("create events service: %w", err)
+	}
+
 	id, err := identity.New(db, identity.Config{
 		Argon2: password.Params{
 			Memory:      ev.AuthArgon2Memory,
@@ -117,7 +132,7 @@ func Run() (err error) {
 			Count: ev.AuthRegisterIPLimitCount,
 			Per:   ev.AuthRegisterIPLimitPeriod,
 		},
-	})
+	}, evs)
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
 	}
@@ -139,19 +154,6 @@ func Run() (err error) {
 	})
 	if err != nil {
 		return fmt.Errorf("create telemetry service: %w", err)
-	}
-
-	// The services publish their events to streams, which the events
-	// service holds, through one broker (ADR 0065).
-	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
-	evs, err := events.New(streams, events.Config{
-		WriteTimeout:       ev.AppWriteTimeout,
-		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
-		RetryDelay:         eventsdomain.RetryDelay,
-		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
-	})
-	if err != nil {
-		return fmt.Errorf("create events service: %w", err)
 	}
 
 	runner, err := jobs.NewRunner(log, id.PeriodicJobs())

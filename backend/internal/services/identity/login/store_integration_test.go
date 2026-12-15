@@ -263,32 +263,42 @@ func TestStore_UpdatePasswordHash_CanceledContext(t *testing.T) {
 	}
 }
 
-// DeleteSession deletes the session with the hash and leaves the others; a
-// hash that matches none, such as one already deleted, isn't an error.
+// DeleteSession deletes the session with the hash, returns it, and leaves
+// the others; a hash that matches none, such as one already deleted, isn't
+// an error.
 func TestStore_DeleteSession(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
 	uid := insertUser(t, db)
 	store := NewStore(db)
+	var one createSessionResult
 	for _, tok := range []string{"one", "two"} {
-		if _, err := store.CreateSession(t.Context(), createSessionParams{
+		s, err := store.CreateSession(t.Context(), createSessionParams{
 			UserID: uid, TokenHash: hashOf(tok), LastSeenAt: lastSeen, ExpiresAt: lastSeen.Add(time.Hour),
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if tok == "one" {
+			one = s
 		}
 	}
 
-	if err := store.DeleteSession(t.Context(), hashOf("one")); err != nil {
+	deleted, ok, err := store.DeleteSession(t.Context(), hashOf("one"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (deletedSession{ID: one.ID, UserID: uid}); !ok || deleted != want {
+		t.Errorf("deleted: got %+v, %v, want %+v, true", deleted, ok, want)
 	}
 	if got := sessionHashes(t, db); len(got) != 1 || !bytes.Equal(got[0], hashOf("two")) {
 		t.Errorf("sessions left: got %x, want only %x", got, hashOf("two"))
 	}
 
 	for _, tok := range []string{"one", "none"} {
-		if err := store.DeleteSession(t.Context(), hashOf(tok)); err != nil {
-			t.Errorf("deleting %q, which matches none: %v", tok, err)
+		if _, ok, err := store.DeleteSession(t.Context(), hashOf(tok)); err != nil || ok {
+			t.Errorf("deleting %q, which matches none: got %v, %v, want false, nil", tok, ok, err)
 		}
 	}
 	if got := sessionHashes(t, db); len(got) != 1 {
@@ -301,7 +311,7 @@ func TestStore_DeleteSession_CanceledContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token")); !errors.Is(err, context.Canceled) {
+	if _, _, err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token")); !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}
 }
