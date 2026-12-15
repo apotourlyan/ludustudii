@@ -1,16 +1,21 @@
 // Package sse writes server-sent events, the text/event-stream format a
 // browser's EventSource reads: an event, a comment and the reconnection
 // delay. It writes to any io.Writer and knows nothing of HTTP, so an event
-// can be encoded once and sent to many streams.
+// can be encoded once, with EncodeJSON, and sent to many streams.
 package sse
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // ErrLineBreak is returned for a field value that contains a line break,
@@ -47,6 +52,27 @@ func WriteEvent(w io.Writer, e Event) error {
 	b.WriteString("\n\n")
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// EncodeJSON returns the event named name whose data is data as JSON,
+// with a new UUIDv7 as its ID, written as one event (WriteEvent). The ID
+// is opaque to clients: they may only hand it back. Invalid UTF-8 in a
+// string is encoded as U+FFFD, as httpkit.JSON encodes responses. It
+// refuses a name that contains a line break; JSON never has one.
+func EncodeJSON(name string, data any) ([]byte, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return nil, fmt.Errorf("encode %q: event ID: %w", name, err)
+	}
+	payload, err := json.Marshal(data, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		return nil, fmt.Errorf("encode %q: data: %w", name, err)
+	}
+	var b bytes.Buffer
+	if err := WriteEvent(&b, Event{ID: id.String(), Name: name, Data: payload}); err != nil {
+		return nil, fmt.Errorf("encode %q: %w", name, err)
+	}
+	return b.Bytes(), nil
 }
 
 // WriteComment writes text to w as a comment, which EventSource ignores,

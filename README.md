@@ -48,7 +48,7 @@ backend/
     │                      # authn (the authenticated user in a request's context, Require),
     │                      # jobs (the contract for declaring jobs, ADR 0051),
     │                      # ratelimit (token buckets per key or server-wide, ADR 0048),
-    │                      # sse (server-sent event fields), pubsub (in-memory fan-out, ADR 0065)
+    │                      # sse (server-sent event fields, JSON events), pubsub (in-memory fan-out, ADR 0065)
     ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint

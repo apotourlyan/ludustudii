@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestWriteEvent(t *testing.T) {
@@ -60,6 +62,86 @@ func TestWriteEvent_RefusesLineBreaks(t *testing.T) {
 					t.Errorf("wrote %q, want nothing", b.String())
 				}
 			})
+		}
+	}
+}
+
+// encodedFields splits an event EncodeJSON returned into its id:, event:
+// and data: values, failing the test unless it has exactly those lines,
+// ended by a blank line.
+func encodedFields(t *testing.T, encoded []byte) (id, name, data string) {
+	t.Helper()
+	s, ok := strings.CutSuffix(string(encoded), "\n\n")
+	if !ok {
+		t.Fatalf("event %q doesn't end with a blank line", encoded)
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) != 3 {
+		t.Fatalf("event %q: got %d lines, want 3", encoded, len(lines))
+	}
+	fields := make([]string, 3)
+	for i, prefix := range []string{"id: ", "event: ", "data: "} {
+		v, ok := strings.CutPrefix(lines[i], prefix)
+		if !ok {
+			t.Fatalf("line %q: want the prefix %q", lines[i], prefix)
+		}
+		fields[i] = v
+	}
+	return fields[0], fields[1], fields[2]
+}
+
+// EncodeJSON writes the name, the data as one line of JSON, and a new
+// UUIDv7 as the ID, a different one for each event.
+func TestEncodeJSON(t *testing.T) {
+	t.Parallel()
+	data := map[string]string{"text": "a line\nand another"}
+	first, err := EncodeJSON("card.created", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, name, got := encodedFields(t, first)
+	if u, err := uuid.Parse(id); err != nil || u.Version() != 7 || u.String() != id {
+		t.Errorf("ID %q: want a canonical UUIDv7", id)
+	}
+	if name != "card.created" {
+		t.Errorf("name: got %q, want card.created", name)
+	}
+	if want := `{"text":"a line\nand another"}`; got != want {
+		t.Errorf("data: got %s, want %s", got, want)
+	}
+
+	second, err := EncodeJSON("card.created", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondID, _, _ := encodedFields(t, second); secondID == id {
+		t.Errorf("two events share the ID %s", id)
+	}
+}
+
+// Invalid UTF-8 in a string is encoded as U+FFFD rather than refused, as
+// httpkit.JSON encodes responses.
+func TestEncodeJSON_InvalidUTF8(t *testing.T) {
+	t.Parallel()
+	encoded, err := EncodeJSON("e", map[string]string{"text": "a\xffb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, got := encodedFields(t, encoded); got != "{\"text\":\"a\uFFFDb\"}" {
+		t.Errorf("data: got %s, want the invalid byte as U+FFFD", got)
+	}
+}
+
+// A name with a line break is refused, as WriteEvent refuses it.
+func TestEncodeJSON_RefusesALineBreakInTheName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"card\ncreated", "card\rcreated"} {
+		encoded, err := EncodeJSON(name, struct{}{})
+		if !errors.Is(err, ErrLineBreak) {
+			t.Errorf("%q: got %v, want ErrLineBreak", name, err)
+		}
+		if encoded != nil {
+			t.Errorf("%q: got %q, want nothing", name, encoded)
 		}
 	}
 }
