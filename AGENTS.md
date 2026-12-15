@@ -189,7 +189,11 @@ the reference slice.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
    `authn.UserID` in the handler and filters on `owner_id` in every query;
    someone else's row is not found. Its store and API tests include a second
-   user.
+   user. An endpoint that changes such a resource publishes its event to the
+   owner's streams once the change is stored, and only when a row changed,
+   as `lcards`' `create`, `update` and `remove` do (ADR 0065): the event's
+   encoding goes in `<svc>/domain/`, its data schema, named after the event,
+   in the spec, and its API test opens a stream (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and call
    `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
@@ -299,11 +303,15 @@ Every service package has two files besides its subpackages; `identity` and
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
   `New` building them: `New(db *sql.DB, …)` when the service has a store,
-  with a `Config` after `db` when it has configuration. `New` returns
-  `(*Service, error)` when it takes a `Config` or construction can fail,
-  and `*Service` otherwise: `lcards` has `New(db *sql.DB) *Service`,
-  `identity` `New(db *sql.DB, cfg Config) (*Service, error)` and
-  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`.
+  with a `Config` after `db` when it has configuration, and then what other
+  parts of the app give it, each as an interface the service declares.
+  `New` returns `(*Service, error)` when it takes a `Config` or
+  construction can fail, and `*Service` otherwise: `lcards` has
+  `New(db *sql.DB, events Publisher) *Service`, `identity`
+  `New(db *sql.DB, cfg Config, sessions SessionListener) (*Service, error)`,
+  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
+  and `events`, which reads the broker the others publish to,
+  `New(broker *pubsub.Broker, cfg Config) (*Service, error)`.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
