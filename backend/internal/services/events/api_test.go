@@ -352,7 +352,8 @@ func TestStream_ServerLimit(t *testing.T) {
 }
 
 // The stream requires a session but doesn't extend it: an open stream
-// isn't use of the app (ADR 0065).
+// isn't use of the app (ADR 0065). A card request, which is, extends the
+// same session.
 func TestStream_DoesNotExtendTheSession(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
@@ -370,15 +371,32 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	lastSeen := func() time.Time {
+		t.Helper()
+		var got time.Time
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT last_seen_at FROM sessions WHERE user_id = $1`, u.ID,
+		).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
 	open(t, srv, u).Close()
 
-	var got time.Time
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT last_seen_at FROM sessions WHERE user_id = $1`, u.ID,
-	).Scan(&got); err != nil {
-		t.Fatal(err)
+	if got := lastSeen(); !got.Equal(lastSeenAt) {
+		t.Errorf("after the stream, last_seen_at: got %v, want it unchanged at %v", got, lastSeenAt)
 	}
-	if !got.Equal(lastSeenAt) {
-		t.Errorf("last_seen_at: got %v, want it unchanged at %v", got, lastSeenAt)
+
+	// The same session, due the extension, is extended by a card request,
+	// which is the user's activity.
+	resp := testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodGet, Path: "/api/library/cards", Cookies: []*http.Cookie{u.Cookie},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("card request: status %d, want 200", resp.StatusCode)
+	}
+	if got := lastSeen(); !got.After(lastSeenAt) {
+		t.Errorf("after a card request, last_seen_at: got %v, want it after %v", got, lastSeenAt)
 	}
 }

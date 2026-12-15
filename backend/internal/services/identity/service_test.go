@@ -172,6 +172,7 @@ func TestNew_RegistersRoutes(t *testing.T) {
 	api := httpkit.NewAPI(httpkit.APIConfig{
 		OnError:   func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
 		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
 	s.RegisterRoutes(api)
 

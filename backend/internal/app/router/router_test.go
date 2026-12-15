@@ -208,6 +208,7 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 			api := httpkit.NewAPI(httpkit.APIConfig{
 				OnError:   onError,
 				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 			api.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
@@ -280,6 +281,7 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 					}
 				}},
 				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusOK)
@@ -366,6 +368,7 @@ func TestMiddleware_Order(t *testing.T) {
 				OnError:   onError,
 				Route:     []httpkit.RouteMiddleware{step("route")},
 				Protected: []httpkit.RouteMiddleware{step("protected")},
+				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/x", func(w http.ResponseWriter, _ *http.Request) error {
 				steps = append(steps, "handler")

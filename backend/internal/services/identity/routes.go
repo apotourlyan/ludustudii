@@ -52,8 +52,9 @@ func (s *Service) Authenticate() httpkit.RouteMiddleware {
 // ExtendSession returns the route middleware that records the use of the
 // session Authenticate resolved, at most once per
 // domain.SessionTouchInterval, which extends its idle expiry. It runs after
-// Authenticate, on routes that require a session, so public routes, such as
-// client error reports, don't keep an idle session alive. It is
+// Authenticate, on the routes whose requests are the user's activity, so
+// public routes, such as client error reports, and background ones, such
+// as the event stream, don't keep an idle session alive. It is
 // extendsession.Handler's Handle adapted with httpkit.Before, so a store
 // error is returned and the route doesn't run.
 func (s *Service) ExtendSession() httpkit.RouteMiddleware {
