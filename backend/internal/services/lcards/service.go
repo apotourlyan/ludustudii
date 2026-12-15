@@ -9,7 +9,7 @@ import "database/sql"
 // Publisher sends an event, encoded for an event stream, to the streams of
 // the user whose ID is userID (ADR 0065). It never blocks and can't fail:
 // a stream that misses an event recovers when it reconnects. app.Run passes
-// the broker the events service streams from.
+// the events service's Publisher.
 type Publisher interface {
 	Publish(userID string, event []byte)
 }

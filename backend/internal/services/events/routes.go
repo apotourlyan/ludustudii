@@ -3,7 +3,6 @@ package events
 import (
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/events/stream"
 )
@@ -20,10 +19,7 @@ import (
 // it, and given authn.Require as its own middleware, which still answers a
 // request without a session with 401 unauthenticated.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	h := stream.NewHandler(s.broker, pubsub.Limits{
-		Total:  s.cfg.StreamLimit,
-		PerKey: s.cfg.StreamLimitPerUser,
-	}, stream.Timing{
+	h := stream.NewHandler(s.broker, stream.Timing{
 		WriteTimeout:      s.cfg.WriteTimeout,
 		HeartbeatInterval: s.cfg.HeartbeatInterval,
 		RetryDelay:        s.cfg.RetryDelay,

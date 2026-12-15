@@ -20,5 +20,6 @@ const (
 
 // StreamBuffer is how many events a stream holds while it writes others. A
 // stream that falls further behind is closed (see pubsub.Broker.Publish),
-// and its client reconnects. app.Run builds the broker with it.
+// and its client reconnects. The events service builds its broker with
+// it.
 const StreamBuffer = 64

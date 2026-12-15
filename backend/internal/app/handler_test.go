@@ -28,10 +28,9 @@ import (
 // so the tests that use it never reach a store.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	broker := apitest.Broker(t)
-	p.events = apitest.Events(t, broker)
+	p.events = apitest.Events(t, apitest.EventsConfig())
 	p.identity = identitytest.New(t, nil, p.events)
-	p.lcards = lcards.New(nil, broker)
+	p.lcards = lcards.New(nil, p.events.Publisher())
 	p.telemetry = apitest.Telemetry(t, log)
 	return newHandler(log, p)
 }

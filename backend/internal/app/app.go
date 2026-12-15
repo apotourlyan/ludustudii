@@ -24,7 +24,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
-	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
 	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
@@ -36,9 +35,10 @@ import (
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity, telemetry and events services from the environment,
-// and the broker that carries the services' events to the event streams, and
-// serves HTTP until the server fails or the process receives SIGINT or
-// SIGTERM (see server.Run), running the services' periodic jobs meanwhile.
+// and the learning cards service, which publishes its events through the
+// events service, and serves HTTP until the server fails or the process
+// receives SIGINT or SIGTERM (see server.Run), running the services'
+// periodic jobs meanwhile.
 // The database is closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
@@ -94,12 +94,10 @@ func Run() (err error) {
 		}
 	}()
 
-	// The services publish their events to streams, which the events
-	// service holds, through one broker, and identity reports the sessions
-	// it deletes to the events service, which ends their streams (ADR
-	// 0065).
-	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
-	evs, err := events.New(streams, events.Config{
+	// The services publish their events to the streams the events service
+	// holds, through its Publisher, and identity reports the sessions it
+	// deletes to the events service, which ends their streams (ADR 0065).
+	evs, err := events.New(events.Config{
 		WriteTimeout:       ev.AppWriteTimeout,
 		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
 		RetryDelay:         eventsdomain.RetryDelay,
@@ -165,7 +163,7 @@ func Run() (err error) {
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
 		identity:  id,
-		lcards:    lcards.New(db, streams),
+		lcards:    lcards.New(db, evs.Publisher()),
 		telemetry: tel,
 		events:    evs,
 		readiness: readiness,
@@ -176,7 +174,7 @@ func Run() (err error) {
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
 	// server.Run returns only after its tasks have returned, so the jobs
 	// runner stops before the deferred db.Close runs (ADR 0051).
-	return server.Run(newServer(&ev.AppVars, handler, streams), server.Options{
+	return server.Run(newServer(&ev.AppVars, handler, evs.Close), server.Options{
 		OnDrain:         readiness.MarkStopping,
 		DrainDelay:      ev.AppShutdownDrainDelay,
 		ShutdownTimeout: ev.AppShutdownTimeout,
@@ -185,12 +183,12 @@ func Run() (err error) {
 }
 
 // newServer returns the HTTP server of handler, configured by the APP_
-// variables in vars, which ends the event streams of streams when it shuts
-// down. A stream never goes idle, so Shutdown would otherwise wait it out
-// until its timeout (ADR 0065). The broker's Close ends every stream and
-// refuses new ones, and package server, which knows no surface, needn't
-// know of it.
-func newServer(vars *env.AppVars, handler http.Handler, streams *pubsub.Broker) *http.Server {
+// variables in vars, which calls closeStreams when it shuts down to end
+// the event streams. A stream never goes idle, so Shutdown would otherwise
+// wait it out until its timeout (ADR 0065). The events service's Close
+// ends every stream and refuses new ones, and package server, which knows
+// no surface, needn't know of it.
+func newServer(vars *env.AppVars, handler http.Handler, closeStreams func()) *http.Server {
 	srv := &http.Server{
 		Addr:         net.JoinHostPort("", vars.AppPort),
 		Handler:      handler,
@@ -198,6 +196,6 @@ func newServer(vars *env.AppVars, handler http.Handler, streams *pubsub.Broker) 
 		WriteTimeout: vars.AppWriteTimeout,
 		IdleTimeout:  vars.AppIdleTimeout,
 	}
-	srv.RegisterOnShutdown(streams.Close)
+	srv.RegisterOnShutdown(closeStreams)
 	return srv
 }

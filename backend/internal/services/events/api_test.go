@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
-	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -45,12 +44,7 @@ func newLimitedServer(t *testing.T, server, perUser int) *httptest.Server {
 	cfg := apitest.EventsConfig()
 	cfg.StreamLimit = server
 	cfg.StreamLimitPerUser = perUser
-	b := apitest.Broker(t)
-	evs, err := events.New(b, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv, _ := newServerWith(t, apitest.Services{Events: evs, Broker: b})
+	srv, _ := newServerWith(t, apitest.Services{Events: apitest.Events(t, cfg)})
 	return srv
 }
 

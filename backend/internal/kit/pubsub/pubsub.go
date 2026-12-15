@@ -18,14 +18,16 @@ var (
 	// ErrTotalLimit is returned when the broker has as many open
 	// subscriptions, over every key, as its total limit allows.
 	ErrTotalLimit = errors.New("pubsub: total subscription limit reached")
-	// ErrLimit is returned for a key that has as many open subscriptions
-	// as its limit allows.
-	ErrLimit = errors.New("pubsub: subscription limit reached")
+	// ErrKeyLimit is returned for a key that has as many open
+	// subscriptions as its limit allows.
+	ErrKeyLimit = errors.New("pubsub: key subscription limit reached")
 )
 
-// Limits bound the open subscriptions Subscribe allows. A limit less than
-// 1 refuses every subscription.
-type Limits struct {
+// Options are what a broker is built with, fixed for its life.
+type Options struct {
+	// Buffer is how many events each subscription holds before it's
+	// closed.
+	Buffer int
 	// Total is how many subscriptions may be open over every key.
 	Total int
 	// PerKey is how many subscriptions of one key may be open.
@@ -35,7 +37,7 @@ type Limits struct {
 // Broker delivers each event published for a key to every open
 // subscription of that key. It is safe for concurrent use.
 type Broker struct {
-	buffer int
+	opts Options
 
 	mu     sync.Mutex
 	subs   map[string]map[*Subscription]struct{}
@@ -43,14 +45,26 @@ type Broker struct {
 	closed bool
 }
 
-// NewBroker returns a broker whose subscriptions each buffer up to buffer
-// events. It panics when buffer is less than 1: a subscription that can't
-// hold an event would be closed by the first one.
-func NewBroker(buffer int) *Broker {
-	if buffer < 1 {
-		panic("pubsub.NewBroker: buffer is less than 1")
+// NewBroker returns a broker whose subscriptions each buffer up to
+// o.Buffer events, with up to o.Total open at once and o.PerKey of one
+// key. It reports each option less than 1, joined when several are: a
+// subscription that can't hold an event would be closed by the first one,
+// and a limit less than 1 would refuse every subscription.
+func NewBroker(o Options) (*Broker, error) {
+	var errs []error
+	if o.Buffer < 1 {
+		errs = append(errs, errors.New("pubsub: buffer must be positive"))
 	}
-	return &Broker{buffer: buffer, subs: map[string]map[*Subscription]struct{}{}}
+	if o.Total < 1 {
+		errs = append(errs, errors.New("pubsub: total limit must be positive"))
+	}
+	if o.PerKey < 1 {
+		errs = append(errs, errors.New("pubsub: limit per key must be positive"))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Broker{opts: o, subs: map[string]map[*Subscription]struct{}{}}, nil
 }
 
 // Subscription receives the events published for its key from the moment
@@ -62,25 +76,25 @@ type Subscription struct {
 	events chan []byte
 }
 
-// Subscribe returns a new subscription to the events of key, in group,
-// within l. The total limit is checked first: Subscribe returns
-// ErrTotalLimit while the broker has l.Total open subscriptions, and then
-// ErrLimit while key has l.PerKey, whatever their groups. A closed
+// Subscribe returns a new subscription to the events of key, in group.
+// The total limit is checked first: Subscribe returns ErrTotalLimit while
+// the broker has Options.Total open subscriptions, and then ErrKeyLimit
+// while key has Options.PerKey, whatever their groups. A closed
 // subscription frees its place in both, however it was closed. Subscribe
 // returns ErrClosed once the broker is closed.
-func (b *Broker) Subscribe(key, group string, l Limits) (*Subscription, error) {
+func (b *Broker) Subscribe(key, group string) (*Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return nil, ErrClosed
 	}
-	if b.open >= l.Total {
+	if b.open >= b.opts.Total {
 		return nil, ErrTotalLimit
 	}
-	if len(b.subs[key]) >= l.PerKey {
-		return nil, ErrLimit
+	if len(b.subs[key]) >= b.opts.PerKey {
+		return nil, ErrKeyLimit
 	}
-	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.buffer)}
+	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.opts.Buffer)}
 	if b.subs[key] == nil {
 		b.subs[key] = map[*Subscription]struct{}{}
 	}

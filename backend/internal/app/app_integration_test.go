@@ -11,8 +11,6 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
-	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
-	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -24,16 +22,15 @@ func TestNewServer_ShutdownEndsEventStreams(t *testing.T) {
 	t.Parallel()
 	log := discardLogger()
 	onError := router.ErrorHandler(log)
-	// Shutdown closes it.
-	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
-	surface := apitest.NewWith(t, testkit.NewDB(t), onError, apitest.Services{Broker: streams})
+	evs := apitest.Events(t, apitest.EventsConfig())
+	surface := apitest.NewWith(t, testkit.NewDB(t), onError, apitest.Services{Events: evs})
 
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Config = newServer(&env.AppVars{
 		AppReadTimeout:  env.DefaultAppReadTimeout,
 		AppWriteTimeout: env.DefaultAppWriteTimeout,
 		AppIdleTimeout:  env.DefaultAppIdleTimeout,
-	}, router.New(log, onError, surface), streams)
+	}, router.New(log, onError, surface), evs.Close)
 	srv.Start()
 	t.Cleanup(srv.Close)
 

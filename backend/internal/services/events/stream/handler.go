@@ -18,7 +18,7 @@ import (
 )
 
 type subscriber interface {
-	Subscribe(key, group string, l pubsub.Limits) (*pubsub.Subscription, error)
+	Subscribe(key, group string) (*pubsub.Subscription, error)
 }
 
 // Timing is how a stream paces its writes.
@@ -35,15 +35,13 @@ type Timing struct {
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
 	broker subscriber
-	limits pubsub.Limits
 	timing Timing
 }
 
-// NewHandler returns a Handler that streams the events b delivers, up to
-// l.Total streams at once for the whole server and l.PerKey per user,
-// paced by t.
-func NewHandler(b subscriber, l pubsub.Limits, t Timing) *Handler {
-	return &Handler{broker: b, limits: l, timing: t}
+// NewHandler returns a Handler that streams the events b delivers, within
+// b's limits on streams for the whole server and per user, paced by t.
+func NewHandler(b subscriber, t Timing) *Handler {
+	return &Handler{broker: b, timing: t}
 }
 
 // Handle streams the events published for the user of the session that
@@ -80,11 +78,11 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.ErrUnauthenticated
 	}
 
-	sub, err := h.broker.Subscribe(session.UserID, session.ID, h.limits)
+	sub, err := h.broker.Subscribe(session.UserID, session.ID)
 	if errors.Is(err, pubsub.ErrTotalLimit) {
 		return httpkit.ErrServerBusy
 	}
-	if errors.Is(err, pubsub.ErrLimit) {
+	if errors.Is(err, pubsub.ErrKeyLimit) {
 		return httpkit.ErrTooManyStreams
 	}
 	if err != nil {

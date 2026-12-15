@@ -13,7 +13,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
-	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
 	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
@@ -24,23 +23,21 @@ import (
 )
 
 // Services are services a test builds itself, from a configuration of its
-// own, such as one with a low limit, and the broker the services publish
-// their events to, for a test that closes it itself. NewWith builds those
-// left nil as New does.
+// own, such as one with a low limit. NewWith builds those left nil as New
+// does.
 type Services struct {
 	Identity  *identity.Service
 	Telemetry *telemetry.Service
 	Events    *events.Service
-	Broker    *pubsub.Broker
 }
 
 // New returns the API surface with every service built on db, the identity
 // service as identitytest.New builds it, the telemetry service from
-// TelemetryConfig, discarding its reports, and the events service from
-// EventsConfig on a broker that Broker builds, which the learning cards
-// service publishes to, and which the identity service reports deleted
-// sessions to, reporting handler errors to onError. It fails the test if a
-// service can't be built.
+// TelemetryConfig, discarding its reports, and the events service as Events
+// builds it from EventsConfig, which the learning cards service publishes
+// to, and which the identity service reports deleted sessions to,
+// reporting handler errors to onError. It fails the test if a service
+// can't be built.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
 	return NewWith(t, db, onError, Services{})
@@ -52,11 +49,8 @@ func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 // was built to.
 func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services) *api.Surface {
 	t.Helper()
-	if s.Broker == nil {
-		s.Broker = Broker(t)
-	}
 	if s.Events == nil {
-		s.Events = Events(t, s.Broker)
+		s.Events = Events(t, EventsConfig())
 	}
 	if s.Identity == nil {
 		s.Identity = identitytest.New(t, db, s.Events)
@@ -64,33 +58,26 @@ func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services)
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
-	return api.New(s.Identity, lcards.New(db, s.Broker), s.Telemetry, s.Events, onError)
+	return api.New(s.Identity, lcards.New(db, s.Events.Publisher()), s.Telemetry, s.Events, onError)
 }
 
-// Broker returns a broker of events, with the buffer app.Run gives each
-// stream, which is closed when the test ends, so no stream outlives it.
-func Broker(t *testing.T) *pubsub.Broker {
+// Events returns the events service built from cfg, which is closed when
+// the test ends, so no stream outlives it. It fails the test if the
+// service can't be built.
+func Events(t *testing.T, cfg events.Config) *events.Service {
 	t.Helper()
-	b := pubsub.NewBroker(eventsdomain.StreamBuffer)
-	t.Cleanup(b.Close)
-	return b
-}
-
-// Events returns the events service on b, built from EventsConfig. It
-// fails the test if the service can't be built.
-func Events(t *testing.T, b *pubsub.Broker) *events.Service {
-	t.Helper()
-	s, err := events.New(b, EventsConfig())
+	s, err := events.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.Close)
 	return s
 }
 
-// EventsConfig returns the configuration of the events service New and
-// Events build: app.Run's heartbeat interval and retry delay, the default
-// write timeout, and limits on the server's streams and a user's so
-// generous that no test reaches them. Tests of the heartbeat set a short
+// EventsConfig returns the configuration New builds the events service
+// from, through Events: app.Run's heartbeat interval and retry delay, the
+// default write timeout, and limits on the server's streams and a user's
+// so generous that no test reaches them. Tests of the heartbeat set a short
 // interval on the returned value, and tests of a limit a low one.
 func EventsConfig() events.Config {
 	return events.Config{
