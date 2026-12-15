@@ -15,7 +15,7 @@ type store interface {
 }
 
 type sessionListener interface {
-	SessionDeleted(userID, sessionID string)
+	SessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 // Handler serves the DELETE /api/sessions/current endpoint.
@@ -36,7 +36,9 @@ func NewHandler(s store, l sessionListener) *Handler {
 // that doesn't exist isn't an error. It reports a session it deleted to the
 // listener, which ends the session's event streams (ADR 0065): after the
 // deletion, so no stream ends for a session that's still there, and
-// without an error to return, so the report can't fail the logout. It then
+// without an error to return, so the report can't fail the logout, and
+// with a context the client's leaving doesn't cancel, so it can't cut the
+// report short. It then
 // expires the session cookie and responds 204, with or without a session.
 //
 // The deletion comes first: a store error is returned as is, for the
@@ -52,7 +54,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if ok {
-			h.sessions.SessionDeleted(deleted.UserID, deleted.ID)
+			h.sessions.SessionDeleted(context.WithoutCancel(r.Context()), deleted.UserID, deleted.ID)
 		}
 	}
 

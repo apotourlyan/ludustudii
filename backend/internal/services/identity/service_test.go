@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 // noSessions is a session listener that ignores every report.
 type noSessions struct{}
 
-func (noSessions) SessionDeleted(string, string) {}
+func (noSessions) SessionDeleted(context.Context, string, string) {}
 
 func validConfig() Config {
 	return Config{

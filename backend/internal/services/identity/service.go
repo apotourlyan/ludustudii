@@ -16,6 +16,7 @@
 package identity
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -29,11 +30,12 @@ import (
 // SessionListener is told of each session the service deletes for a
 // request: the one a logout ends, and the one a login or a registration
 // replaces. The events service is one, which ends the session's streams
-// (ADR 0065). It's told once the session is deleted, and has no error to
-// return, so it can't fail the request. The expired sessions the cleanup
-// job deletes aren't reported.
+// (ADR 0065). It's told once the session is deleted, with a context the
+// client's leaving doesn't cancel, and has no error to return, so it can't
+// fail the request. The expired sessions the cleanup job deletes aren't
+// reported.
 type SessionListener interface {
-	SessionDeleted(userID, sessionID string)
+	SessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 // Config is what the service is configured with.

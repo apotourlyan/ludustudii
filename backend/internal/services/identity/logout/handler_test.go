@@ -28,13 +28,16 @@ func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (delete
 	return m.deleteFn(ctx, tokenHash)
 }
 
-// recordingListener records the sessions reported to it, as "user/session".
+// recordingListener records the sessions reported to it, as "user/session",
+// and whether a report came with a context that can be cancelled.
 type recordingListener struct {
-	deleted []string
+	deleted     []string
+	cancellable bool
 }
 
-func (l *recordingListener) SessionDeleted(userID, sessionID string) {
+func (l *recordingListener) SessionDeleted(ctx context.Context, userID, sessionID string) {
 	l.deleted = append(l.deleted, userID+"/"+sessionID)
+	l.cancellable = l.cancellable || ctx.Done() != nil
 }
 
 // testContext returns a DELETE /api/sessions/current request carrying
@@ -64,11 +67,14 @@ func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingList
 }
 
 // assertReported checks that l was told of want, "user/session", and no
-// other.
+// other, each with a context the request's end doesn't cancel.
 func assertReported(t *testing.T, l *recordingListener, want ...string) {
 	t.Helper()
 	if !slices.Equal(l.deleted, want) {
 		t.Errorf("reported: got %q, want %q", l.deleted, want)
+	}
+	if l.cancellable {
+		t.Error("reported with a context the request's end cancels")
 	}
 }
 

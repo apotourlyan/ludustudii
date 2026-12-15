@@ -53,9 +53,21 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 }
 
 // listenerFunc is a session listener that calls itself.
-type listenerFunc func(userID, sessionID string)
+type listenerFunc func(ctx context.Context, userID, sessionID string)
 
-func (f listenerFunc) SessionDeleted(userID, sessionID string) { f(userID, sessionID) }
+func (f listenerFunc) SessionDeleted(ctx context.Context, userID, sessionID string) {
+	f(ctx, userID, sessionID)
+}
+
+// assertUncancelable fails the test if the request's end, or anything
+// else, can cancel ctx: the report comes after the change is committed,
+// and a client that leaves mustn't cut it short.
+func assertUncancelable(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if ctx.Done() != nil {
+		t.Error("reported with a context the request's end cancels")
+	}
+}
 
 type mockHasher struct {
 	hashFn func(ctx context.Context, password string) (string, error)
@@ -118,7 +130,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   testPolicy(t),
 		ipLimit:  m.ipLimit,
-		sessions: listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
+		sessions: listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -377,7 +389,8 @@ func TestHandler_CarriedSession(t *testing.T) {
 			data.Replaced = true
 			return data, err
 		}
-		h.sessions = listenerFunc(func(userID, sessionID string) {
+		h.sessions = listenerFunc(func(ctx context.Context, userID, sessionID string) {
+			assertUncancelable(t, ctx)
 			reported = append(reported, userID+"/"+sessionID)
 		})
 	})
@@ -456,7 +469,7 @@ func TestHandler_Wiring(t *testing.T) {
 		}},
 		testPolicy(t),
 		ipLimit,
-		listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
+		listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
 	)
 
 	body, _ := json.Marshal(request{

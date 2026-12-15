@@ -5,9 +5,13 @@
 // publish to it through Publisher, and app.Run registers Close to end
 // every stream at shutdown. routes.go registers the service's endpoint,
 // which lives in stream. The stream knows no other service's events: it
-// writes each one as the service that published it encoded it. Identity
-// reports each session it deletes to SessionDeleted, which ends the
-// session's streams. The stream's constants are in domain.
+// writes each one as the service that published it encoded it. The
+// stream's constants are in domain.
+//
+// The service receives these facts from other services, each through a
+// method in listeners.go, and names whose each is:
+//
+//	SessionDeleted  identity: a session was deleted; ends its streams
 package events
 
 import (
@@ -90,12 +94,4 @@ func (s *Service) Publisher() Publisher {
 // would otherwise wait it out (ADR 0065). Closing again does nothing.
 func (s *Service) Close() {
 	s.broker.Close()
-}
-
-// SessionDeleted ends the streams of userID's session sessionID, and no
-// other session's: identity calls it once it has deleted the session, for
-// a logout or a login or registration that replaced it (ADR 0065). A
-// session without streams has none to end.
-func (s *Service) SessionDeleted(userID, sessionID string) {
-	s.broker.CloseGroup(userID, sessionID)
 }

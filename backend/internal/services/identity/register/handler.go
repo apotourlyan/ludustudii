@@ -29,7 +29,7 @@ type creator interface {
 }
 
 type sessionListener interface {
-	SessionDeleted(userID, sessionID string)
+	SessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 type hasher interface {
@@ -83,7 +83,9 @@ func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, se
 // token planted before the registration is worthless after it. Once all of
 // this is stored, it reports the session the store deleted to the listener,
 // which ends the session's event streams (ADR 0065), without an error to
-// return, so the report can't fail the registration. Only then does it set
+// return, so the report can't fail the registration, and with a context
+// the client's leaving doesn't cancel, so it can't cut the report short.
+// Only then does it set
 // the session cookie carrying the new token,
 // and respond 201 with the user in the body and the current user's URL in
 // the Location header. An oversized body (413) or an unsupported
@@ -133,7 +135,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if data.Replaced {
-		h.sessions.SessionDeleted(data.Deleted.UserID, data.Deleted.ID)
+		h.sessions.SessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.ID)
 	}
 
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))

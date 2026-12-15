@@ -41,7 +41,7 @@ type store interface {
 }
 
 type sessionListener interface {
-	SessionDeleted(userID, sessionID string)
+	SessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 type hasher interface {
@@ -125,7 +125,8 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, sessions se
 // before the login is worthless after it, and reports the session it
 // deleted to the listener, which ends the session's event streams (ADR
 // 0065): after the deletion, and without an error to return, so the report
-// can't fail the login. It then stores a new session,
+// can't fail the login, with a context the client's leaving doesn't
+// cancel, so it can't cut the report short. It then stores a new session,
 // last used now, with the hash of a new token, sets the session cookie
 // carrying the token, and responds 201 with the session in the body and the
 // current session's URL in the Location header. Store, verification,
@@ -193,7 +194,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if ok {
-			h.sessions.SessionDeleted(deleted.UserID, deleted.ID)
+			h.sessions.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.ID)
 		}
 	}
 

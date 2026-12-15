@@ -86,9 +86,21 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 }
 
 // listenerFunc is a session listener that calls itself.
-type listenerFunc func(userID, sessionID string)
+type listenerFunc func(ctx context.Context, userID, sessionID string)
 
-func (f listenerFunc) SessionDeleted(userID, sessionID string) { f(userID, sessionID) }
+func (f listenerFunc) SessionDeleted(ctx context.Context, userID, sessionID string) {
+	f(ctx, userID, sessionID)
+}
+
+// assertUncancelable fails the test if the request's end, or anything
+// else, can cancel ctx: the report comes after the change is committed,
+// and a client that leaves mustn't cut it short.
+func assertUncancelable(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if ctx.Done() != nil {
+		t.Error("reported with a context the request's end cancels")
+	}
+}
 
 type mockHasher struct {
 	hashFn        func(ctx context.Context, password string) (string, error)
@@ -219,7 +231,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   defaultPolicy(t),
 		limits:   Limits{PerIP: m.ipLimit, PerAccount: m.accountLimit},
-		sessions: listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
+		sessions: listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -734,7 +746,8 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	var steps []string
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
-		h.sessions = listenerFunc(func(userID, sessionID string) {
+		h.sessions = listenerFunc(func(ctx context.Context, userID, sessionID string) {
+			assertUncancelable(t, ctx)
 			steps = append(steps, "report "+userID+"/"+sessionID)
 		})
 		m.hasher.needsRehashFn = func(string) bool { return true }
@@ -996,7 +1009,7 @@ func TestHandler_Wiring(t *testing.T) {
 		}},
 		defaultPolicy(t),
 		Limits{PerIP: ipLimit, PerAccount: accountLimit},
-		listenerFunc(func(string, string) { t.Fatal("unexpected report of a deleted session") }),
+		listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
 	)
 
 	body, _ := json.Marshal(request{
