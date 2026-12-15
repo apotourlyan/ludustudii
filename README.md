@@ -377,6 +377,7 @@ reports), and counts as open.
   | `too_many_requests` | 429 | A login, registration or client error report over a rate limit, with a `Retry-After` header in whole seconds |
   | `too_many_streams` | 429 | An event stream over the user's limit of open streams, without `Retry-After`: a place frees when a stream ends |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
+  | `server_busy` | 503 | An event stream over the server's limit of open streams, a capacity limit, without `Retry-After`: a place frees when a stream ends |
 
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
@@ -631,11 +632,21 @@ so a change made in one tab or device shows in the others.
   handler returns nil whichever way it ends. A session that expires, and
   one the cleanup job deletes, keeps its streams until they end otherwise
   (#187).
-- **Streams per user are limited** to `EVENTS_STREAM_LIMIT_PER_USER`, 8 by
-  default; a browser normally holds one. The broker counts and refuses
-  under one lock, and a stream past the limit, a `HEAD`'s included, answers
-  `429 too_many_streams` without `Retry-After`. A stream's place frees
-  whichever way it ends.
+- **Streams are limited for the whole server and per user.** The server's
+  limit, `EVENTS_STREAM_LIMIT`, 2000 by default, is a capacity limit: the
+  per-user one alone doesn't bound the streams a server holds, since it
+  multiplies by the number of accounts. A user's,
+  `EVENTS_STREAM_LIMIT_PER_USER`, is 8 by default; a browser normally holds
+  one. The broker counts and refuses under one lock, the server's limit
+  first: a stream past it, a `HEAD`'s included, answers `503 server_busy`,
+  and one past the user's `429 too_many_streams`, neither with
+  `Retry-After`. A stream's place frees in both whichever way it ends.
+- **Deploying**: each open stream holds a connection, and so a file
+  descriptor, for as long as it's open. Set the process's file-descriptor
+  limit (`ulimit -n`, or the container's `nofile`) to suit
+  `EVENTS_STREAM_LIMIT`, with room for the database pool and other
+  requests, and limit connections per client address at the proxy in
+  front of the server.
 - **One instance**: the broker is in memory, so a stream gets only the
   changes made through its own server instance.
 
@@ -761,6 +772,7 @@ required ones.
 | `TELEMETRY_CLIENT_ERRORS_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP limit on client error reports, positive |
 | `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_COUNT` | `300` | Requests of client error reports allowed for the whole server each `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD`, at least 1 |
 | `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD` | `1m` | Period of the server-wide limit on client error reports, positive |
+| `EVENTS_STREAM_LIMIT` | `2000` | Event streams the server may have open at once, a capacity limit, at least 1; the file-descriptor limit must allow them (see [Event stream](#event-stream)) |
 | `EVENTS_STREAM_LIMIT_PER_USER` | `8` | Event streams a user may have open at once, at least 1 |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
