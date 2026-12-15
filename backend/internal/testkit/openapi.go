@@ -23,7 +23,11 @@ type openAPISpec struct {
 	router routers.Router
 }
 
+// loadOpenAPI loads the spec once, and registers the decoder of the event
+// stream's body with openapi3filter, which has none for text/event-stream,
+// so its responses are validated like any other's.
 var loadOpenAPI = sync.OnceValues(func() (*openAPISpec, error) {
+	openapi3filter.RegisterBodyDecoder("text/event-stream", eventStreamDecoder)
 	doc, err := apispec.Load()
 	if err != nil {
 		return nil, err

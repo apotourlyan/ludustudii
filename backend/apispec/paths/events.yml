@@ -1,0 +1,76 @@
+parameters:
+  - $ref: '../components/parameters.yml#/RequestId'
+get:
+  tags: [Events]
+  operationId: streamEvents
+  summary: Stream the current user's changes
+  description: |
+    Streams the changes to the current user's resources as server-sent
+    events (text/event-stream), as they happen, for as long as the
+    connection stays open: changes made from any of the user's sessions,
+    tabs or devices, through this server instance. Another user's changes
+    are never sent. A change made while no stream was open isn't sent
+    later, and Last-Event-ID is ignored, so a client reloads what it shows
+    each time the stream opens.
+
+    Requires a session, but doesn't extend it: an open stream isn't use of
+    the app, so a session left idle expires while its stream is open. The
+    stream isn't ended when its session expires.
+
+    The stream starts with the reconnection delay, retry: 3000 (in
+    milliseconds), and sends a comment after 25 seconds without an event,
+    so proxies don't drop it as idle. It ends when the client leaves and
+    when the server shuts down; an EventSource then reconnects.
+
+    Each event has an id: line, an ID that's opaque to the client, an
+    event: line with its name, and one data: line with its data as JSON,
+    whose schema is the component named after the event. No event is sent
+    yet.
+  responses:
+    '200':
+      description: |
+        The stream, open until the client leaves or the server shuts down.
+        The body is a text/event-stream, its events described above.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
+        X-Accel-Buffering:
+          description: |
+            Asks proxies, such as nginx, to pass each event on at once
+            rather than buffer the stream.
+          required: true
+          schema:
+            type: string
+            enum: ['no']
+      content:
+        text/event-stream:
+          schema:
+            type: string
+          example: |
+            retry: 3000
+
+            : heartbeat
+
+    '401':
+      $ref: '../components/responses/errors.yml#/Unauthenticated'
+    '413':
+      $ref: '../components/responses/errors.yml#/PayloadTooLarge'
+    '500':
+      $ref: '../components/responses/errors.yml#/UnexpectedError'
+head:
+  tags: [Events]
+  operationId: headEvents
+  summary: Get event stream response headers
+  description: |
+    Answers as the stream does, without a response body, and ends at once.
+  responses:
+    '200':
+      $ref: '../components/responses/head.yml#/HeadSuccess'
+    '401':
+      $ref: '../components/responses/head.yml#/HeadUnauthenticated'
+    '413':
+      $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
+    '500':
+      $ref: '../components/responses/head.yml#/HeadUnexpectedError'

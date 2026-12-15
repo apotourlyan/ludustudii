@@ -12,6 +12,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -35,7 +36,7 @@ type Surface struct {
 // registers it as public (HandlePublicFunc): a request without one gets 401
 // unauthenticated before the handler runs, and one with a session extends
 // it. A public route resolves the session without extending it (ADR 0060).
-func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, onError httpkit.ErrorHandler) *Surface {
+func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
 	// log (see httpkit.NewAPI). It resolves the session and never rejects.
@@ -52,6 +53,7 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, on
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
 	tel.RegisterRoutes(api)
+	evs.RegisterRoutes(api)
 	return &Surface{
 		// Both run before the API's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(

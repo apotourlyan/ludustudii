@@ -6,8 +6,8 @@ info:
     name: MIT
     url: https://opensource.org/licenses/MIT
   description: |
-    Backend API for accounts, sessions, learning cards and client app error
-    reports.
+    Backend API for accounts, sessions, learning cards, client app error
+    reports and the stream of the user's changes.
 
     Sessions are carried in the __Host-session cookie (HttpOnly, Secure,
     SameSite=Lax, Path=/), which registration (POST /api/users) and login
@@ -25,6 +25,10 @@ info:
     and the probes (/livez and /readyz). Every learning card operation
     requires a session. Unknown paths and methods answer 404 and 405
     whether or not the request carries a session.
+
+    Every operation that requires a session extends its idle expiry, except
+    the event stream (GET /api/events): an open stream isn't use of the
+    app, so it doesn't keep an idle session alive.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
@@ -67,6 +71,10 @@ tags:
       Create, read, replace, and delete the current user's learning cards.
   - name: Telemetry
     description: Report the client app's failures to the server's log.
+  - name: Events
+    description: |
+      Stream the changes to the current user's resources as server-sent
+      events.
   - name: Operations
     description: Process liveness and instance readiness outside the JSON API.
 paths:
@@ -88,6 +96,8 @@ paths:
     $ref: './paths/lcard_by_id.yml'
   /api/client-errors:
     $ref: './paths/client_errors.yml'
+  /api/events:
+    $ref: './paths/events.yml'
 components:
   securitySchemes:
     sessionCookie:

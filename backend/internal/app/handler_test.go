@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
@@ -30,8 +29,10 @@ import (
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
 	p.identity = identitytest.New(t, nil)
+	broker := apitest.Broker(t)
 	p.lcards = lcards.New(nil)
 	p.telemetry = apitest.Telemetry(t, log)
+	p.events = apitest.Events(t, broker)
 	return newHandler(log, p)
 }
 
@@ -90,7 +91,7 @@ func TestHandler_UnmatchedWithoutClientApp(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
 	docs := &apidocs.Docs{Page: staticfile.File{ContentType: "text/html", Bytes: []byte("reference")}}
-	apiOnly := router.New(log, onError, api.New(identitytest.New(t, nil), lcards.New(nil), apitest.Telemetry(t, log), onError))
+	apiOnly := router.New(log, onError, apitest.New(t, nil, onError))
 	docsOnly := router.New(log, onError, apidocs.NewHandler(docs))
 	for _, tc := range []struct {
 		name         string

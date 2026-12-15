@@ -1,0 +1,74 @@
+// Package sse writes server-sent events, the text/event-stream format a
+// browser's EventSource reads: an event, a comment and the reconnection
+// delay. It writes to any io.Writer and knows nothing of HTTP, so an event
+// can be encoded once and sent to many streams.
+package sse
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrLineBreak is returned for a field value that contains a line break,
+// which would end the field there and start another.
+var ErrLineBreak = errors.New("sse: line break in a field")
+
+// Event is one server-sent event. Name and ID are optional: a stream
+// without them dispatches a "message" and keeps the last ID it read. Data
+// is sent on one data: line.
+type Event struct {
+	ID   string
+	Name string
+	Data []byte
+}
+
+// WriteEvent writes e to w: its id: and event: lines when set, its data:
+// line and the blank line that ends it. It refuses, writing nothing, an ID,
+// name or data that contains a line break.
+func WriteEvent(w io.Writer, e Event) error {
+	for _, f := range []struct{ name, val string }{{"id", e.ID}, {"event", e.Name}, {"data", string(e.Data)}} {
+		if hasLineBreak(f.val) {
+			return fmt.Errorf("event %s: %w", f.name, ErrLineBreak)
+		}
+	}
+	var b strings.Builder
+	if e.ID != "" {
+		b.WriteString("id: " + e.ID + "\n")
+	}
+	if e.Name != "" {
+		b.WriteString("event: " + e.Name + "\n")
+	}
+	b.WriteString("data: ")
+	b.Write(e.Data)
+	b.WriteString("\n\n")
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// WriteComment writes text to w as a comment, which EventSource ignores,
+// such as a heartbeat that keeps an idle stream from being dropped. It
+// refuses, writing nothing, text that contains a line break.
+func WriteComment(w io.Writer, text string) error {
+	if hasLineBreak(text) {
+		return fmt.Errorf("comment: %w", ErrLineBreak)
+	}
+	_, err := io.WriteString(w, ": "+text+"\n\n")
+	return err
+}
+
+// WriteRetry writes the retry: field to w: how long EventSource waits
+// before it reconnects, in whole milliseconds.
+func WriteRetry(w io.Writer, delay time.Duration) error {
+	_, err := io.WriteString(w, "retry: "+strconv.FormatInt(delay.Milliseconds(), 10)+"\n\n")
+	return err
+}
+
+// hasLineBreak reports whether s contains a CR or an LF, either of which
+// ends a line of the stream.
+func hasLineBreak(s string) bool {
+	return strings.ContainsAny(s, "\r\n")
+}

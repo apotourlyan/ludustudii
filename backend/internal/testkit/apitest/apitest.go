@@ -11,8 +11,12 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
+	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
+	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -20,16 +24,20 @@ import (
 )
 
 // Services are services a test builds itself, from a configuration of its
-// own, such as one with a low limit. NewWith builds those left nil as New
+// own, such as one with a low limit, and the broker of the event streams,
+// for a test that closes it itself. NewWith builds those left nil as New
 // does.
 type Services struct {
 	Identity  *identity.Service
 	Telemetry *telemetry.Service
+	Events    *events.Service
+	Broker    *pubsub.Broker
 }
 
 // New returns the API surface with every service built on db, the identity
-// service as identitytest.New builds it and the telemetry service from
-// TelemetryConfig, discarding its reports, reporting handler errors to
+// service as identitytest.New builds it, the telemetry service from
+// TelemetryConfig, discarding its reports, and the events service from
+// EventsConfig on a broker that Broker builds, reporting handler errors to
 // onError. It fails the test if a service can't be built.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
@@ -46,7 +54,45 @@ func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services)
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
-	return api.New(s.Identity, lcards.New(db), s.Telemetry, onError)
+	if s.Broker == nil {
+		s.Broker = Broker(t)
+	}
+	if s.Events == nil {
+		s.Events = Events(t, s.Broker)
+	}
+	return api.New(s.Identity, lcards.New(db), s.Telemetry, s.Events, onError)
+}
+
+// Broker returns a broker of events, which is closed when the test ends, so
+// no stream outlives it.
+func Broker(t *testing.T) *pubsub.Broker {
+	t.Helper()
+	b := pubsub.NewBroker()
+	t.Cleanup(b.Close)
+	return b
+}
+
+// Events returns the events service on b, built from EventsConfig. It
+// fails the test if the service can't be built.
+func Events(t *testing.T, b *pubsub.Broker) *events.Service {
+	t.Helper()
+	s, err := events.New(b, EventsConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// EventsConfig returns the configuration of the events service New and
+// Events build: app.Run's heartbeat interval and retry delay, and the
+// default write timeout. Tests of the heartbeat set a short interval on
+// the returned value.
+func EventsConfig() events.Config {
+	return events.Config{
+		WriteTimeout:      env.DefaultAppWriteTimeout,
+		HeartbeatInterval: eventsdomain.HeartbeatInterval,
+		RetryDelay:        eventsdomain.RetryDelay,
+	}
 }
 
 // Telemetry returns the telemetry service built from TelemetryConfig,

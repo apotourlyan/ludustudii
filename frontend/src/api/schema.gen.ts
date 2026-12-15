@@ -53,6 +53,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream the current user's changes
+         * @description Streams the changes to the current user's resources as server-sent
+         *     events (text/event-stream), as they happen, for as long as the
+         *     connection stays open: changes made from any of the user's sessions,
+         *     tabs or devices, through this server instance. Another user's changes
+         *     are never sent. A change made while no stream was open isn't sent
+         *     later, and Last-Event-ID is ignored, so a client reloads what it shows
+         *     each time the stream opens.
+         *
+         *     Requires a session, but doesn't extend it: an open stream isn't use of
+         *     the app, so a session left idle expires while its stream is open. The
+         *     stream isn't ended when its session expires.
+         *
+         *     The stream starts with the reconnection delay, retry: 3000 (in
+         *     milliseconds), and sends a comment after 25 seconds without an event,
+         *     so proxies don't drop it as idle. It ends when the client leaves and
+         *     when the server shuts down; an EventSource then reconnects.
+         *
+         *     Each event has an id: line, an ID that's opaque to the client, an
+         *     event: line with its name, and one data: line with its data as JSON,
+         *     whose schema is the component named after the event. No event is sent
+         *     yet.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Get event stream response headers
+         * @description Answers as the stream does, without a response body, and ends at once.
+         */
+        head: operations["headEvents"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/cards": {
         parameters: {
             query?: never;
@@ -1267,6 +1320,77 @@ export interface operations {
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["UnexpectedError"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The stream, open until the client leaves or the server shuts down.
+             *     The body is a text/event-stream, its events described above.
+             */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    /**
+                     * @description Asks proxies, such as nginx, to pass each event on at once
+                     *     rather than buffer the stream.
+                     */
+                    "X-Accel-Buffering": "no";
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example retry: 3000
+                     *
+                     *     : heartbeat
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["UnexpectedError"];
+        };
+    };
+    headEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HeadSuccess"];
+            401: components["responses"]["HeadUnauthenticated"];
+            413: components["responses"]["HeadPayloadTooLarge"];
+            500: components["responses"]["HeadUnexpectedError"];
         };
     };
     listLearningCards: {
