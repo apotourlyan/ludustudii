@@ -5,8 +5,8 @@
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (card
   mutations stop invalidating while the stream is connected) and
-  [0060](0060-middleware-before-routing-and-per-route.md) (a route that
-  requires a session without extending it)
+  [0060](0060-middleware-before-routing-and-per-route.md) (background
+  routes, which require a session without extending it)
 - Work: #173, #187
 
 ## Context
@@ -55,10 +55,13 @@ own database, and they don't import each other
   events. It's at the top level, like identity's paths, since it carries
   every service's events.
 - **It requires a session and doesn't extend it.** The route is registered
-  with `HandlePublicFunc` and `authn.Require` as its own middleware, so it
-  skips `Protected`, `ExtendSession` included, and still answers 401
-  without a session; the spec marks it `sessionCookie`. An open tab doesn't
-  count as use, so the session's idle expiry stays meaningful.
+  as a background route (`HandleBackgroundFunc`), which runs the API's
+  `Protected` middleware but not its `Active` middleware, so it requires a
+  session without extending it. `ExtendSession` moves from `Protected` to
+  `Active`, which runs only on the routes registered with `HandleFunc`,
+  whose requests are the user's activity. The stream answers 401 without a
+  session; the spec marks it `sessionCookie`. An open tab doesn't count as
+  use, so the session's idle expiry stays meaningful.
 - **Each event has an ID, a name and JSON data.** The ID is supplied by the
   service that publishes it and opaque to the client; the server ignores
   `Last-Event-ID` until #174 replays from it. The name starts with its
