@@ -138,7 +138,7 @@ func newRecordingBroker() *recordingBroker {
 	return &recordingBroker{Broker: pubsub.NewBroker(4)}
 }
 
-func (b *recordingBroker) Subscribe(key, group string, limit int) (*pubsub.Subscription, error) {
+func (b *recordingBroker) Subscribe(key, group string, l pubsub.Limits) (*pubsub.Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.keys = append(b.keys, key)
@@ -146,7 +146,7 @@ func (b *recordingBroker) Subscribe(key, group string, limit int) (*pubsub.Subsc
 	if b.err != nil {
 		return nil, b.err
 	}
-	s, err := b.Broker.Subscribe(key, group, limit)
+	s, err := b.Broker.Subscribe(key, group, l)
 	if err == nil {
 		b.subs = append(b.subs, s)
 	}
@@ -175,9 +175,8 @@ func (b *recordingBroker) assertClosed(t *testing.T) {
 	}
 }
 
-// testLimit is a limit on a user's streams that only the test of the limit
-// reaches.
-const testLimit = 4
+// testLimit is limits on streams that only the test of the limits reaches.
+var testLimit = pubsub.Limits{Total: 4, PerKey: 4}
 
 var testTiming = Timing{WriteTimeout: time.Minute, HeartbeatInterval: time.Hour, RetryDelay: 3 * time.Second}
 
@@ -281,27 +280,42 @@ func TestHandler_Handle_FailsBeforeCommitting(t *testing.T) {
 	})
 }
 
-// A stream over the user's limit gets 429 too_many_streams, before
-// anything is written, and holds no place; one within it opens.
-func TestHandler_Handle_Limit(t *testing.T) {
+// A stream over the server's limit gets 503 server_busy, and one over the
+// user's 429 too_many_streams, before anything is written, holding no
+// place; one within both opens. The server's limit is checked first.
+func TestHandler_Handle_Limits(t *testing.T) {
 	t.Parallel()
-	b := newRecordingBroker()
-	h := NewHandler(b, 1, testTiming)
-	_, cancel := open(t, h, newStreamWriter())
-	defer cancel()
 
-	w := newStreamWriter()
-	done, _ := serve(t, h, w, http.MethodGet, false)
-	if err := returned(t, done); !errors.Is(err, httpkit.ErrTooManyStreams) {
-		t.Fatalf("got %v, want ErrTooManyStreams", err)
-	}
-	if w.statusCode() != 0 {
-		t.Error("the response was committed")
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.keys) != 2 || len(b.subs) != 1 {
-		t.Errorf("subscriptions: got %d of %d tries, want 1 of 2", len(b.subs), len(b.keys))
+	for _, tt := range []struct {
+		name   string
+		limits pubsub.Limits
+		want   error
+	}{
+		{"the user's", pubsub.Limits{Total: 4, PerKey: 1}, httpkit.ErrTooManyStreams},
+		{"the server's", pubsub.Limits{Total: 1, PerKey: 4}, httpkit.ErrServerBusy},
+		{"both, the server's first", pubsub.Limits{Total: 1, PerKey: 1}, httpkit.ErrServerBusy},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := newRecordingBroker()
+			h := NewHandler(b, tt.limits, testTiming)
+			_, cancel := open(t, h, newStreamWriter())
+			defer cancel()
+
+			w := newStreamWriter()
+			done, _ := serve(t, h, w, http.MethodGet, false)
+			if err := returned(t, done); !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+			if w.statusCode() != 0 {
+				t.Error("the response was committed")
+			}
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if len(b.keys) != 2 || len(b.subs) != 1 {
+				t.Errorf("subscriptions: got %d of %d tries, want 1 of 2", len(b.subs), len(b.keys))
+			}
+		})
 	}
 }
 

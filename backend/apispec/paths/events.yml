@@ -21,9 +21,12 @@ get:
     isn't ended when its session expires; an EventSource that reconnects
     then gets 401.
 
-    A user may have 8 streams open at once by default, across all of their
-    sessions; a browser normally holds one. One more answers 429 with code
-    too_many_streams, until one of the user's streams ends.
+    The server may have 2000 streams open at once by default, a capacity
+    limit, checked first: one more answers 503 with code server_busy, until
+    one of the server's streams ends. A user may have 8 streams open at
+    once by default, across all of their sessions; a browser normally holds
+    one. One more answers 429 with code too_many_streams, until one of the
+    user's streams ends. Neither sends Retry-After.
 
     The stream starts with the reconnection delay, retry: 3000 (in
     milliseconds), and sends a comment after 25 seconds without an event,
@@ -83,14 +86,16 @@ get:
       $ref: '../components/responses/errors.yml#/TooManyStreams'
     '500':
       $ref: '../components/responses/errors.yml#/UnexpectedError'
+    '503':
+      $ref: '../components/responses/errors.yml#/ServerBusy'
 head:
   tags: [Events]
   operationId: headEvents
   summary: Get event stream response headers
   description: |
     Answers as the stream does, without a response body, and ends at once.
-    It holds one of the user's places while it runs, so it answers 429
-    when the stream would.
+    It holds a place, the server's and the user's, while it runs, so it
+    answers 503 or 429 when the stream would.
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
@@ -102,3 +107,5 @@ head:
       $ref: '../components/responses/head.yml#/HeadTooManyStreams'
     '500':
       $ref: '../components/responses/head.yml#/HeadUnexpectedError'
+    '503':
+      $ref: '../components/responses/head.yml#/HeadServerBusy'

@@ -103,6 +103,7 @@ func Run() (err error) {
 		WriteTimeout:       ev.AppWriteTimeout,
 		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
 		RetryDelay:         eventsdomain.RetryDelay,
+		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})
 	if err != nil {

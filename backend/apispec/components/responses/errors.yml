@@ -274,6 +274,22 @@ TooManyRequests:
         $ref: '../schemas/errors.yml#/ErrorResponse'
       example:
         code: too_many_requests
+ServerBusy:
+  description: |
+    The server already has as many event streams open as it allows, 2000
+    by default, a capacity limit. No Retry-After: a place frees when one of
+    the server's streams ends, not after a time.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/errors.yml#/ErrorResponse'
+      example:
+        code: server_busy
 TooManyStreams:
   description: |
     The current user already has as many event streams open as the server

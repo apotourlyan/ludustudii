@@ -38,12 +38,13 @@ func newServerWith(t *testing.T, s apitest.Services) (*httptest.Server, *sql.DB)
 	return srv, db
 }
 
-// newLimitedServer serves the API surface alone with a limit of limit
-// streams per user.
-func newLimitedServer(t *testing.T, limit int) *httptest.Server {
+// newLimitedServer serves the API surface alone with limits of server
+// streams for the whole server and perUser per user.
+func newLimitedServer(t *testing.T, server, perUser int) *httptest.Server {
 	t.Helper()
 	cfg := apitest.EventsConfig()
-	cfg.StreamLimitPerUser = limit
+	cfg.StreamLimit = server
+	cfg.StreamLimitPerUser = perUser
 	b := apitest.Broker(t)
 	evs, err := events.New(b, cfg)
 	if err != nil {
@@ -231,7 +232,7 @@ func TestStream_NoChangeNoEvent(t *testing.T) {
 // theirs. A stream that ends frees its place.
 func TestStream_Limit(t *testing.T) {
 	t.Parallel()
-	srv := newLimitedServer(t, 2)
+	srv := newLimitedServer(t, 100, 2)
 	u, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
 	first := open(t, srv, u)
 	open(t, srv, u)
@@ -249,13 +250,7 @@ func TestStream_Limit(t *testing.T) {
 
 	// The server sees the client leave on its own time.
 	first.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for head(t, srv, u) != http.StatusOK {
-		if time.Now().After(deadline) {
-			t.Fatal("the closed stream's place wasn't freed")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForPlace(t, srv, u, http.StatusOK)
 	open(t, srv, u)
 }
 
@@ -315,6 +310,51 @@ func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
 			assertOpen(t, srv, other, kept)
 		})
 	}
+}
+
+// waitForPlace waits until u's HEAD of the stream answers want, as it does
+// once the server has seen a closed stream end.
+func waitForPlace(t *testing.T, srv *httptest.Server, u apitest.User, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for head(t, srv, u) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("HEAD didn't answer %d: the closed stream's place wasn't freed", want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A stream over the server's limit gets 503 server_busy, without
+// Retry-After, a HEAD's included, whoever asks. The server's limit is
+// checked before the user's, and a stream that ends frees its place in
+// both.
+func TestStream_ServerLimit(t *testing.T) {
+	t.Parallel()
+	srv := newLimitedServer(t, 2, 1)
+	u, other, third := apitest.NewUser(t, srv), apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	open(t, srv, u)
+	others := open(t, srv, other)
+
+	for _, asker := range []apitest.User{third, u} { // u is at its own limit too.
+		resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{asker.Cookie}})
+		testkit.AssertStatus(t, resp, http.StatusServiceUnavailable)
+		testkit.AssertJSON(t, resp.Body, `{"code":"server_busy"}`)
+		if got := resp.Header.Get("Retry-After"); got != "" {
+			t.Errorf("Retry-After: got %q, want none", got)
+		}
+		if got := head(t, srv, asker); got != http.StatusServiceUnavailable {
+			t.Errorf("HEAD: got %d, want 503", got)
+		}
+	}
+
+	// With a place free on the server, u meets its own limit.
+	others.Close()
+	waitForPlace(t, srv, third, http.StatusOK)
+	if got := head(t, srv, u); got != http.StatusTooManyRequests {
+		t.Errorf("u at its own limit: got %d, want 429", got)
+	}
+	open(t, srv, third)
 }
 
 // The stream requires a session but doesn't extend it: an open stream

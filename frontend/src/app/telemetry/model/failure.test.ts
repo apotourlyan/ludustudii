@@ -23,6 +23,7 @@ const http = (status: number, code: ApiErrorCode | undefined): ApiFailure => ({
 
 test.each([
   [500, "unexpected_error"],
+  [503, "server_busy"],
   [503, undefined],
   [502, "bind_error"],
 ] as const)("a %i (%s) is a server error", (status, code) => {

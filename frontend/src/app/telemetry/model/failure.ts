@@ -36,8 +36,9 @@ export function failureKind(failure: ApiFailure): "server" | "contract" | undefi
     case "not_found":
     case "too_many_requests":
     case "too_many_streams":
-    // A server error's code, which a 5xx carries, handled above.
+    // The codes of server errors, which a 5xx carries, handled above.
     case "unexpected_error":
+    case "server_busy":
       return undefined;
     default:
       return failure.code satisfies never;

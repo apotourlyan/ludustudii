@@ -87,9 +87,12 @@ export interface paths {
          *     isn't ended when its session expires; an EventSource that reconnects
          *     then gets 401.
          *
-         *     A user may have 8 streams open at once by default, across all of their
-         *     sessions; a browser normally holds one. One more answers 429 with code
-         *     too_many_streams, until one of the user's streams ends.
+         *     The server may have 2000 streams open at once by default, a capacity
+         *     limit, checked first: one more answers 503 with code server_busy, until
+         *     one of the server's streams ends. A user may have 8 streams open at
+         *     once by default, across all of their sessions; a browser normally holds
+         *     one. One more answers 429 with code too_many_streams, until one of the
+         *     user's streams ends. Neither sends Retry-After.
          *
          *     The stream starts with the reconnection delay, retry: 3000 (in
          *     milliseconds), and sends a comment after 25 seconds without an event,
@@ -118,8 +121,8 @@ export interface paths {
         /**
          * Get event stream response headers
          * @description Answers as the stream does, without a response body, and ends at once.
-         *     It holds one of the user's places while it runs, so it answers 429
-         *     when the stream would.
+         *     It holds a place, the server's and the user's, while it runs, so it
+         *     answers 503 or 429 when the stream would.
          */
         head: operations["headEvents"];
         patch?: never;
@@ -584,7 +587,7 @@ export interface components {
         Email: string;
         ErrorResponse: {
             /** @enum {string} */
-            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "unexpected_error";
+            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
             /**
              * @description Per-field failures, included only for validation_error responses:
              *     at most 50, the first in the order of the request's fields.
@@ -803,6 +806,18 @@ export interface components {
         };
         /** @description The instance should not receive traffic. No response body. */
         HeadProbeUnavailable: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /**
+         * @description The server already has as many event streams open as it allows, a
+         *     capacity limit. No response body and no Retry-After.
+         */
+        HeadServerBusy: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Request-Id": components["headers"]["RequestId"];
@@ -1048,6 +1063,26 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["ProbeStatus"];
+            };
+        };
+        /**
+         * @description The server already has as many event streams open as it allows, 2000
+         *     by default, a capacity limit. No Retry-After: a place frees when one of
+         *     the server's streams ends, not after a time.
+         */
+        ServerBusy: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "server_busy"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
             };
         };
         /**
@@ -1440,6 +1475,7 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyStreams"];
             500: components["responses"]["UnexpectedError"];
+            503: components["responses"]["ServerBusy"];
         };
     };
     headEvents: {
@@ -1465,6 +1501,7 @@ export interface operations {
             413: components["responses"]["HeadPayloadTooLarge"];
             429: components["responses"]["HeadTooManyStreams"];
             500: components["responses"]["HeadUnexpectedError"];
+            503: components["responses"]["HeadServerBusy"];
         };
     };
     listLearningCards: {

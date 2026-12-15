@@ -17,6 +17,7 @@ func validConfig() events.Config {
 		WriteTimeout:       10 * time.Second,
 		HeartbeatInterval:  domain.HeartbeatInterval,
 		RetryDelay:         domain.RetryDelay,
+		StreamLimit:        2000,
 		StreamLimitPerUser: 8,
 	}
 }
@@ -35,12 +36,12 @@ func TestNew(t *testing.T) {
 
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
-	cfg := events.Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second, StreamLimitPerUser: 0}
+	cfg := events.Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second, StreamLimit: 0, StreamLimitPerUser: 0}
 	_, err := events.New(pubsub.NewBroker(1), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}
-	for _, want := range []string{"write timeout", "heartbeat interval", "retry delay", "stream limit"} {
+	for _, want := range []string{"write timeout", "heartbeat interval", "retry delay", "stream limit must", "stream limit per user"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't name the %s", err, want)
 		}
@@ -56,11 +57,12 @@ func TestService_SessionDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := b.Subscribe("user", "deleted", 8)
+	limits := pubsub.Limits{Total: 8, PerKey: 8}
+	deleted, err := b.Subscribe("user", "deleted", limits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := b.Subscribe("user", "other", 8)
+	other, err := b.Subscribe("user", "other", limits)
 	if err != nil {
 		t.Fatal(err)
 	}

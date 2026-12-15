@@ -36,8 +36,10 @@ info:
     rate limited, and answer 429 with code too_many_requests and Retry-After
     when over a limit. A user may have a limited number of event streams
     open at once, and one more answers 429 with code too_many_streams,
-    without Retry-After. No /api response may be cached: every one carries
-    Cache-Control: no-store.
+    without Retry-After; the server, too, has a limit on the streams it
+    holds open, a capacity limit, and one more answers 503 with code
+    server_busy, without Retry-After. No /api response may be cached: every
+    one carries Cache-Control: no-store.
 
     Requests with JSON bodies must use Content-Type: application/json
     (type and subtype are case-insensitive; media-type parameters are accepted).
@@ -218,6 +220,8 @@ components:
       $ref: './components/responses/errors.yml#/TooManyRequests'
     TooManyStreams:
       $ref: './components/responses/errors.yml#/TooManyStreams'
+    ServerBusy:
+      $ref: './components/responses/errors.yml#/ServerBusy'
     NotFound:
       $ref: './components/responses/errors.yml#/NotFound'
     PayloadTooLarge:
@@ -238,5 +242,7 @@ components:
       $ref: './components/responses/head.yml#/HeadPayloadTooLarge'
     HeadTooManyStreams:
       $ref: './components/responses/head.yml#/HeadTooManyStreams'
+    HeadServerBusy:
+      $ref: './components/responses/head.yml#/HeadServerBusy'
     HeadUnexpectedError:
       $ref: './components/responses/head.yml#/HeadUnexpectedError'

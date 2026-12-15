@@ -18,7 +18,7 @@ import (
 )
 
 type subscriber interface {
-	Subscribe(key, group string, limit int) (*pubsub.Subscription, error)
+	Subscribe(key, group string, l pubsub.Limits) (*pubsub.Subscription, error)
 }
 
 // Timing is how a stream paces its writes.
@@ -35,14 +35,15 @@ type Timing struct {
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
 	broker subscriber
-	limit  int
+	limits pubsub.Limits
 	timing Timing
 }
 
 // NewHandler returns a Handler that streams the events b delivers, up to
-// limit streams per user at once, paced by t.
-func NewHandler(b subscriber, limit int, t Timing) *Handler {
-	return &Handler{broker: b, limit: limit, timing: t}
+// l.Total streams at once for the whole server and l.PerKey per user,
+// paced by t.
+func NewHandler(b subscriber, l pubsub.Limits, t Timing) *Handler {
+	return &Handler{broker: b, limits: l, timing: t}
 }
 
 // Handle streams the events published for the user of the session that
@@ -52,17 +53,18 @@ func NewHandler(b subscriber, limit int, t Timing) *Handler {
 // down) or a write fails. It subscribes in the session's group, so the
 // session's deletion ends its streams alone.
 //
-// It subscribes first, so a failure to subscribe is returned for the
-// router's error handler to report: 429 too_many_streams when the user
-// already has as many streams open as the limit allows (a HEAD holds a
-// place while it runs), and the error otherwise. It then clears the
-// server's write deadline, which counts from the start of the request and
-// would end the stream, and answers 200 as text/event-stream, with
-// X-Accel-Buffering: no so that proxies pass each event on at once. It
-// writes the reconnection delay and flushes, so the headers go out at once,
-// and a HEAD ends there. After that, it writes each event as it arrives, or
-// a comment when the stream has been silent for the heartbeat interval.
-// Every write gets the write timeout from when it starts, and is flushed.
+// It subscribes first, so a failure to subscribe is returned for the router's
+// error handler to report: 503 server_busy when the server already has as many
+// streams open as its limit allows, checked first, then 429 too_many_streams
+// when the user has as many as theirs allows (a HEAD holds a place while it
+// runs), and the error otherwise. It then clears the server's write deadline,
+// which counts from the start of the request and would end the stream, and
+// answers 200 as text/event-stream, with X-Accel-Buffering: no so that proxies
+// pass each event on at once. It writes the reconnection delay and flushes, so
+// the headers go out at once, and a HEAD ends there. After that, it writes each
+// event as it arrives, or a comment when the stream has been silent for the
+// heartbeat interval. Every write gets the write timeout from when it starts,
+// and is flushed.
 //
 // Once the response is committed, Handle returns nil however the stream
 // ends: there's no response left to change, and a client that leaves isn't
@@ -78,7 +80,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.ErrUnauthenticated
 	}
 
-	sub, err := h.broker.Subscribe(session.UserID, session.ID, h.limit)
+	sub, err := h.broker.Subscribe(session.UserID, session.ID, h.limits)
+	if errors.Is(err, pubsub.ErrTotalLimit) {
+		return httpkit.ErrServerBusy
+	}
 	if errors.Is(err, pubsub.ErrLimit) {
 		return httpkit.ErrTooManyStreams
 	}

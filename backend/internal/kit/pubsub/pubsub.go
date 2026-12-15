@@ -1,9 +1,9 @@
-// Package pubsub fans out encoded events, in memory, to the subscriptions
-// of a key, such as a user's ID. Each subscription also belongs to a group
-// within its key, such as one of the user's sessions, so a group's
-// subscriptions can be closed alone. It knows nothing of what the events are or
-// who sends them, and runs no goroutines of its own: Publish delivers in the
-// caller's goroutine, and never waits for a subscriber.
+// Package pubsub fans out encoded events, in memory, to the subscriptions of a
+// key, such as a user's ID. Each subscription also belongs to a group within
+// its key, such as one of the user's sessions, so a group's subscriptions can
+// be closed alone. It knows nothing of what the events are or who sends them,
+// and runs no goroutines of its own: Publish delivers in the caller's
+// goroutine, and never waits for a subscriber.
 package pubsub
 
 import (
@@ -15,10 +15,22 @@ import (
 var (
 	// ErrClosed is returned once the broker is closed.
 	ErrClosed = errors.New("pubsub: broker closed")
+	// ErrTotalLimit is returned when the broker has as many open
+	// subscriptions, over every key, as its total limit allows.
+	ErrTotalLimit = errors.New("pubsub: total subscription limit reached")
 	// ErrLimit is returned for a key that has as many open subscriptions
 	// as its limit allows.
 	ErrLimit = errors.New("pubsub: subscription limit reached")
 )
+
+// Limits bound the open subscriptions Subscribe allows. A limit less than
+// 1 refuses every subscription.
+type Limits struct {
+	// Total is how many subscriptions may be open over every key.
+	Total int
+	// PerKey is how many subscriptions of one key may be open.
+	PerKey int
+}
 
 // Broker delivers each event published for a key to every open
 // subscription of that key. It is safe for concurrent use.
@@ -27,6 +39,7 @@ type Broker struct {
 
 	mu     sync.Mutex
 	subs   map[string]map[*Subscription]struct{}
+	open   int // the subscriptions in subs, over every key
 	closed bool
 }
 
@@ -50,17 +63,21 @@ type Subscription struct {
 }
 
 // Subscribe returns a new subscription to the events of key, in group,
-// while key has fewer than limit open subscriptions, whatever their groups,
-// and ErrLimit once it has that many: a closed subscription frees its
-// place, however it was closed. A limit less than 1 refuses every
-// subscription. Subscribe returns ErrClosed once the broker is closed.
-func (b *Broker) Subscribe(key, group string, limit int) (*Subscription, error) {
+// within l. The total limit is checked first: Subscribe returns
+// ErrTotalLimit while the broker has l.Total open subscriptions, and then
+// ErrLimit while key has l.PerKey, whatever their groups. A closed
+// subscription frees its place in both, however it was closed. Subscribe
+// returns ErrClosed once the broker is closed.
+func (b *Broker) Subscribe(key, group string, l Limits) (*Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return nil, ErrClosed
 	}
-	if len(b.subs[key]) >= limit {
+	if b.open >= l.Total {
+		return nil, ErrTotalLimit
+	}
+	if len(b.subs[key]) >= l.PerKey {
 		return nil, ErrLimit
 	}
 	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.buffer)}
@@ -68,6 +85,7 @@ func (b *Broker) Subscribe(key, group string, limit int) (*Subscription, error) 
 		b.subs[key] = map[*Subscription]struct{}{}
 	}
 	b.subs[key][s] = struct{}{}
+	b.open++
 	return s, nil
 }
 
@@ -144,5 +162,6 @@ func (b *Broker) remove(s *Subscription) {
 	if len(subs) == 0 {
 		delete(b.subs, s.key)
 	}
+	b.open--
 	close(s.events)
 }

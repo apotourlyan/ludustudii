@@ -37,6 +37,15 @@ HeadPayloadTooLarge:
       $ref: '../headers.yml#/RequestId'
     Cache-Control:
       $ref: '../headers.yml#/CacheControlNoStoreOptional'
+HeadServerBusy:
+  description: |
+    The server already has as many event streams open as it allows, a
+    capacity limit. No response body and no Retry-After.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
 HeadTooManyStreams:
   description: |
     The current user already has as many event streams open as the server

@@ -15,6 +15,7 @@ const (
 	CodePayloadTooLarge      = "payload_too_large"
 	CodeTooManyRequests      = "too_many_requests"
 	CodeTooManyStreams       = "too_many_streams"
+	CodeServerBusy           = "server_busy"
 	CodeUnauthenticated      = "unauthenticated"
 	CodeUnexpected           = "unexpected_error"
 	CodeValidation           = "validation_error"
@@ -78,6 +79,14 @@ func NotFound() ErrorResponse {
 func PayloadTooLarge() ErrorResponse {
 	return ErrorResponse{
 		Code: CodePayloadTooLarge,
+	}
+}
+
+// ServerBusy returns the response for a request the server has no capacity
+// for, such as an event stream over the server's limit of open streams.
+func ServerBusy() ErrorResponse {
+	return ErrorResponse{
+		Code: CodeServerBusy,
 	}
 }
 

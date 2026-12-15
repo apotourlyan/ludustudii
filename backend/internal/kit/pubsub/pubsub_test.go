@@ -25,8 +25,8 @@ func received(s *Subscription) (events []string, open bool) {
 	}
 }
 
-// noLimit is a limit on subscriptions that no test reaches.
-const noLimit = 100
+// noLimit is limits on subscriptions that no test reaches.
+var noLimit = Limits{Total: 100, PerKey: 100}
 
 func subscribe(t *testing.T, b *Broker, key string) *Subscription {
 	t.Helper()
@@ -121,7 +121,7 @@ func TestSubscription_Close(t *testing.T) {
 func TestBroker_Subscribe_Limit(t *testing.T) {
 	t.Parallel()
 	b := NewBroker(1)
-	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, "", 2) }
+	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, "", Limits{Total: 100, PerKey: 2}) }
 	first, err := limited("a")
 	if err != nil {
 		t.Fatal(err)
@@ -154,8 +154,72 @@ func TestBroker_Subscribe_Limit(t *testing.T) {
 		t.Fatalf("after a full buffer: %v", err)
 	}
 
-	if _, err := b.Subscribe("c", "", 0); !errors.Is(err, ErrLimit) {
+	if _, err := b.Subscribe("c", "", Limits{Total: 100}); !errors.Is(err, ErrLimit) {
 		t.Errorf("limit 0: got %v, want ErrLimit", err)
+	}
+}
+
+// The broker takes subscriptions up to its total limit, over every key.
+// Closing one frees its place, whichever way it's closed.
+func TestBroker_Subscribe_TotalLimit(t *testing.T) {
+	t.Parallel()
+	b := NewBroker(1)
+	limits := Limits{Total: 2, PerKey: 100}
+	subscribeTo := func(key string) (*Subscription, error) { return b.Subscribe(key, "", limits) }
+	first, err := subscribeTo("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := subscribeTo("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTotal := func(when string) {
+		t.Helper()
+		for _, key := range []string{"a", "c"} {
+			if _, err := subscribeTo(key); !errors.Is(err, ErrTotalLimit) {
+				t.Fatalf("%s, key %s: got %v, want ErrTotalLimit", when, key, err)
+			}
+		}
+	}
+	assertTotal("at the limit")
+
+	first.Close()
+	if _, err := subscribeTo("c"); err != nil {
+		t.Fatalf("after Close: %v", err)
+	}
+	assertTotal("at the limit again")
+
+	b.Publish("b", []byte("1"))
+	b.Publish("b", []byte("2")) // full's buffer is full: it closes.
+	assertReceived(t, full, []string{"1"}, false)
+	if _, err := subscribeTo("d"); err != nil {
+		t.Fatalf("after a full buffer: %v", err)
+	}
+
+	assertTotal("at the limit after a full buffer")
+	b.CloseGroup("c", "")
+	if _, err := subscribeTo("e"); err != nil {
+		t.Fatalf("after CloseGroup: %v", err)
+	}
+	if _, err := NewBroker(1).Subscribe("a", "", Limits{PerKey: 100}); !errors.Is(err, ErrTotalLimit) {
+		t.Errorf("total limit 0: got %v, want ErrTotalLimit", err)
+	}
+}
+
+// The total limit is checked first: a key at its own limit, on a broker
+// at its total limit, gets ErrTotalLimit.
+func TestBroker_Subscribe_TotalLimitFirst(t *testing.T) {
+	t.Parallel()
+	b := NewBroker(1)
+	limits := Limits{Total: 2, PerKey: 1}
+	for _, key := range []string{"a", "b"} {
+		if _, err := b.Subscribe(key, "", limits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.Subscribe("a", "", limits); !errors.Is(err, ErrTotalLimit) {
+		t.Errorf("got %v, want ErrTotalLimit", err)
 	}
 }
 
@@ -167,7 +231,7 @@ func TestBroker_CloseGroup(t *testing.T) {
 	b := NewBroker(4)
 	subscribeTo := func(key, group string) *Subscription {
 		t.Helper()
-		s, err := b.Subscribe(key, group, 2)
+		s, err := b.Subscribe(key, group, Limits{Total: 100, PerKey: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,9 +283,9 @@ func TestBroker_Concurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			s, err := b.Subscribe("a", "", 4)
+			s, err := b.Subscribe("a", "", Limits{Total: 6, PerKey: 4})
 			if err != nil {
-				return // The broker closed first, or "a" is full.
+				return // The broker closed first, or is full.
 			}
 			for range 8 {
 				b.Publish("a", []byte("x"))

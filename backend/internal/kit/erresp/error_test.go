@@ -25,6 +25,7 @@ func TestConstructors(t *testing.T) {
 		{name: "MethodNotAllowed", new: MethodNotAllowed, code: "method_not_allowed"},
 		{name: "NotFound", new: NotFound, code: "not_found"},
 		{name: "PayloadTooLarge", new: PayloadTooLarge, code: "payload_too_large"},
+		{name: "ServerBusy", new: ServerBusy, code: "server_busy"},
 		{name: "TooManyRequests", new: TooManyRequests, code: "too_many_requests"},
 		{name: "TooManyStreams", new: TooManyStreams, code: "too_many_streams"},
 		{name: "Unauthenticated", new: Unauthenticated, code: "unauthenticated"},
