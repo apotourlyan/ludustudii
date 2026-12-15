@@ -29,6 +29,12 @@ get:
 
     - card.created: CardCreatedEvent, the card as
       GET /api/library/cards/{id} returns it, once it's created.
+    - card.updated: CardUpdatedEvent, the card as
+      GET /api/library/cards/{id} returns it, once it's updated.
+    - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+
+    A request that changes no card, such as one that answers 404, sends no
+    event.
   responses:
     '200':
       description: |

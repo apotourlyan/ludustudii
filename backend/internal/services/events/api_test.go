@@ -55,6 +55,18 @@ func createCard(t *testing.T, srv *httptest.Server, u apitest.User, title string
 	return created.ID
 }
 
+// changeCard sends method, PUT or DELETE, to u's card id, and returns the
+// response's status.
+func changeCard(t *testing.T, srv *httptest.Server, u apitest.User, method, id string) int {
+	t.Helper()
+	o := testkit.DoOpts{Method: method, Path: "/api/library/cards/" + id, Cookies: []*http.Cookie{u.Cookie}}
+	if method == http.MethodPut {
+		o.ContentType = "application/json"
+		o.Body = `{"title":"Updated","description":"Updated description"}`
+	}
+	return testkit.Do(t, srv, o).StatusCode
+}
+
 // getCard returns u's card id as its GET returns it.
 func getCard(t *testing.T, srv *httptest.Server, u apitest.User, id string) []byte {
 	t.Helper()
@@ -125,6 +137,59 @@ func TestStream_CardCreated(t *testing.T) {
 
 	// The owner's card was published before the other user's was created,
 	// so if it had reached the other user's stream, it would come first.
+	otherID := createCard(t, srv, other, "Other's")
+	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+}
+
+// An update reaches its owner's streams with the card as the update left
+// it, and a deletion with the card's ID; neither reaches another user's.
+func TestStream_CardUpdatedAndDeleted(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	owner, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	id := createCard(t, srv, owner, "Owner's")
+	s, others := open(t, srv, owner), open(t, srv, other)
+
+	if got := changeCard(t, srv, owner, http.MethodPut, id); got != http.StatusNoContent {
+		t.Fatalf("update: got %d, want 204", got)
+	}
+	assertEvent(t, s.Next(t), "card.updated", getCard(t, srv, owner, id))
+
+	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusNoContent {
+		t.Fatalf("delete: got %d, want 204", got)
+	}
+	assertEvent(t, s.Next(t), "card.deleted", []byte(`{"id":"`+id+`"}`))
+
+	// Had either reached the other user's stream, it would come first.
+	otherID := createCard(t, srv, other, "Other's")
+	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+}
+
+// A request that changes no card publishes nothing: an update or a
+// deletion of a card that doesn't exist, or of another user's, which is
+// not found either (ADR 0055).
+func TestStream_NoChangeNoEvent(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	owner, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	ownersCard := createCard(t, srv, owner, "Owner's")
+	s, others := open(t, srv, owner), open(t, srv, other)
+
+	const missing = "019a0000-0000-7000-8000-000000000099"
+	for _, change := range []struct {
+		u  apitest.User
+		id string
+	}{{other, ownersCard}, {other, missing}, {owner, missing}} {
+		for _, method := range []string{http.MethodPut, http.MethodDelete} {
+			if got := changeCard(t, srv, change.u, method, change.id); got != http.StatusNotFound {
+				t.Fatalf("%s %s: got %d, want 404", method, change.id, got)
+			}
+		}
+	}
+
+	// Had any published an event, it would come before these.
+	id := createCard(t, srv, owner, "Owner's second")
+	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, owner, id))
 	otherID := createCard(t, srv, other, "Other's")
 	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
 }

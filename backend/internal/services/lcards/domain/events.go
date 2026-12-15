@@ -15,6 +15,8 @@ import (
 // event streams (ADR 0065).
 const (
 	EventCardCreated = "card.created"
+	EventCardUpdated = "card.updated"
+	EventCardDeleted = "card.deleted"
 )
 
 // Card is a card as its events carry it: as GET /api/library/cards/{id}
@@ -27,12 +29,34 @@ type Card struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// deletedCard is the data of a card.deleted event: the deleted card's ID.
+type deletedCard struct {
+	ID string `json:"id"`
+}
+
 // CardCreated returns the card.created event of c, encoded for an event
 // stream, with c's timestamps in UTC, as the GET returns them.
 func CardCreated(c Card) ([]byte, error) {
+	return encodeEvent(EventCardCreated, c.utc())
+}
+
+// CardUpdated returns the card.updated event of c, the card as the update
+// left it, encoded like CardCreated's.
+func CardUpdated(c Card) ([]byte, error) {
+	return encodeEvent(EventCardUpdated, c.utc())
+}
+
+// CardDeleted returns the card.deleted event of the card whose ID is id,
+// encoded for an event stream.
+func CardDeleted(id string) ([]byte, error) {
+	return encodeEvent(EventCardDeleted, deletedCard{ID: id})
+}
+
+// utc returns c with its timestamps in UTC.
+func (c Card) utc() Card {
 	c.CreatedAt = c.CreatedAt.UTC()
 	c.UpdatedAt = c.UpdatedAt.UTC()
-	return encodeEvent(EventCardCreated, c)
+	return c
 }
 
 // encodeEvent returns the event name with data as JSON, encoded for an

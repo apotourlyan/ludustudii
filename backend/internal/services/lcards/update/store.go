@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 )
@@ -19,6 +21,14 @@ type updateParams struct {
 	Description string
 }
 
+type row struct {
+	ID          string
+	Title       string
+	Description string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 // Store updates learning cards in the database.
 type Store struct {
 	db *sql.DB
@@ -30,19 +40,19 @@ func NewStore(db *sql.DB) *Store {
 }
 
 // Update replaces the title and description of card p.ID if p.OwnerID owns
-// it, or returns kit.ErrNotFound: someone else's card is not found, like an
-// unknown ID (ADR 0055).
-func (s *Store) Update(ctx context.Context, p updateParams) error {
-	res, err := s.db.ExecContext(ctx, updateSQL, p.Title, p.Description, p.ID, p.OwnerID)
+// it, and returns the card as the update left it, or returns
+// kit.ErrNotFound: someone else's card is not found, like an unknown ID
+// (ADR 0055).
+func (s *Store) Update(ctx context.Context, p updateParams) (row, error) {
+	var data row
+	err := s.db.
+		QueryRowContext(ctx, updateSQL, p.Title, p.Description, p.ID, p.OwnerID).
+		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row{}, kit.ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("update: %w", err)
+		return row{}, fmt.Errorf("update: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("update: rows affected: %w", err)
-	}
-	if n == 0 {
-		return kit.ErrNotFound
-	}
-	return nil
+	return data, nil
 }

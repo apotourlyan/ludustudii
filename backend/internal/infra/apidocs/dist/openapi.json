@@ -737,12 +737,33 @@
         ],
         "description": "The data of a card.created event: the card that was created, as\nGET /api/library/cards/{id} returns it.\n"
       },
+      "CardDeletedEvent": {
+        "additionalProperties": false,
+        "description": "The data of a card.deleted event: the ID of the card that was deleted.\n",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CardId"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "CardId": {
         "description": "Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.",
         "example": "019a0000-0000-7000-8000-000000000001",
         "format": "uuid",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
         "type": "string"
+      },
+      "CardUpdatedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LearningCard"
+          }
+        ],
+        "description": "The data of a card.updated event: the card that was updated, as\nGET /api/library/cards/{id} returns it after the update.\n"
       },
       "ClientErrorReport": {
         "additionalProperties": false,
@@ -1373,7 +1394,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n",
+        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
         "operationId": "streamEvents",
         "responses": {
           "200": {

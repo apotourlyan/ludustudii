@@ -3,6 +3,7 @@ package update
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -19,32 +20,45 @@ type request struct {
 }
 
 type updater interface {
-	Update(ctx context.Context, p updateParams) error
+	Update(ctx context.Context, p updateParams) (row, error)
+}
+
+type publisher interface {
+	Publish(userID string, event []byte)
 }
 
 // Handler serves the PUT /api/library/cards/{id} endpoint.
 type Handler struct {
 	store           updater
+	events          publisher
 	bind            func(r *http.Request, i any) error
 	validate        func(req request) error
 	validateParamID func(id string) error
+	encode          func(c domain.Card) ([]byte, error)
 }
 
-// NewHandler returns a Handler that uses s for storage.
-func NewHandler(s updater) *Handler {
+// NewHandler returns a Handler that uses s for storage and publishes each
+// card it updates to p.
+func NewHandler(s updater, p publisher) *Handler {
 	return &Handler{
 		store:           s,
+		events:          p,
 		bind:            bind,
 		validate:        validate,
 		validateParamID: validateParamID,
+		encode:          domain.CardUpdated,
 	}
 }
 
 // Handle sanitizes and validates the JSON title and description, replaces them
-// on the card whose ID is the {id} path parameter and responds 204. Invalid
-// input or an ID that is not a UUIDv7 (case-insensitive) gets 400 and an ID the
-// user that authn.UserID reports has no card with gets 404. Someone else's card
-// is not found, exactly like one that doesn't exist (ADR 0055). An oversized
+// on the card whose ID is the {id} path parameter, publishes the card as the
+// update left it, in its card.updated event, to the owner's event streams
+// (ADR 0065), and responds 204. The event is published once the store has
+// returned, and only for a card it updated; a failure to encode it is logged
+// without failing the request. Invalid input or an ID that is not a UUIDv7
+// (case-insensitive) gets 400 and an ID the user that authn.UserID reports
+// has no card with gets 404. Someone else's card is not found, exactly like
+// one that doesn't exist (ADR 0055). An oversized
 // body (413) or an unsupported Content-Type (415) is returned for the router's
 // error handler to report. The API rejects anonymous requests before Handle
 // runs; the handler still checks UserID's ok as a safeguard, so the store never
@@ -73,8 +87,15 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	if err := h.store.Update(ctx, toParams(req, id, ownerID)); err != nil {
+	data, err := h.store.Update(ctx, toParams(req, id, ownerID))
+	if err != nil {
 		return err
+	}
+
+	if event, err := h.encode(domain.Card(data)); err != nil {
+		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardUpdated, "error", err)
+	} else {
+		h.events.Publish(ownerID, event)
 	}
 
 	return httpkit.NoContent(w, http.StatusNoContent)

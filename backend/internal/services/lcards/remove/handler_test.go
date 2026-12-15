@@ -7,12 +7,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
 // ownerID is the user every request carries unless a test makes it
@@ -28,6 +30,21 @@ type mockStore struct {
 
 func (m *mockStore) Delete(ctx context.Context, p deleteParams) error {
 	return m.deleteFn(ctx, p)
+}
+
+// published is an event the handler published, and the user it was for.
+type published struct {
+	userID string
+	event  string
+}
+
+// recordingPublisher keeps what the handler publishes.
+type recordingPublisher struct {
+	events []published
+}
+
+func (p *recordingPublisher) Publish(userID string, event []byte) {
+	p.events = append(p.events, published{userID, string(event)})
 }
 
 func testContext(t *testing.T, id string) (*http.Request, *httptest.ResponseRecorder) {
@@ -53,7 +70,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 
 	h := &Handler{
 		store:           m,
+		events:          &recordingPublisher{},
 		validateParamID: func(id string) error { return nil },
+		encode:          domain.CardDeleted,
 	}
 	if setup != nil {
 		setup(h)
@@ -191,7 +210,7 @@ func TestHandler_Wiring(t *testing.T) {
 			return nil
 		},
 	}
-	h := NewHandler(m)
+	h := NewHandler(m, &recordingPublisher{})
 
 	if err := h.Handle(rec, c); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -211,4 +230,72 @@ func TestHandler_Wiring(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("body: got %q, want empty", rec.Body.String())
 	}
+}
+
+// A deleted card's ID, as the path gives it in lower case, is published to
+// its owner, encoded as its card.deleted event. Nothing is published when
+// the store deleted no card of the owner's, or failed, and a card whose
+// event can't be encoded is still deleted.
+func TestHandler_Handle_Publishes(t *testing.T) {
+	t.Parallel()
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	storeReturns := func(err error) func(*mockStore) {
+		return func(m *mockStore) {
+			m.deleteFn = func(context.Context, deleteParams) error { return err }
+		}
+	}
+
+	t.Run("deleted", func(t *testing.T) {
+		t.Parallel()
+		var encoded string
+		h := testHandler(t, storeReturns(nil), func(h *Handler) {
+			h.encode = func(id string) ([]byte, error) {
+				encoded = id
+				return []byte("the event"), nil
+			}
+		})
+		req, rec := testContext(t, "01A1730E-199D-7F9F-B59D-3BCD6F84066C")
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if encoded != id {
+			t.Errorf("encoded: got %q, want %q", encoded, id)
+		}
+		got := h.events.(*recordingPublisher).events
+		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
+			t.Errorf("published: got %+v, want %+v", got, want)
+		}
+	})
+
+	for name, err := range map[string]error{"not found": kit.ErrNotFound, "store error": errors.New("")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := testHandler(t, storeReturns(err), nil)
+			req, rec := testContext(t, id)
+			if err := h.Handle(rec, req); err == nil {
+				t.Fatal("got no error")
+			}
+			if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+				t.Errorf("published %+v, want nothing", got)
+			}
+		})
+	}
+
+	t.Run("encoding error", func(t *testing.T) {
+		t.Parallel()
+		h := testHandler(t, storeReturns(nil), func(h *Handler) {
+			h.encode = func(string) ([]byte, error) { return nil, errors.New("encode") }
+		})
+		req, rec := testContext(t, id)
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("status: got %d, want 204", rec.Code)
+		}
+		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+			t.Errorf("published %+v, want nothing", got)
+		}
+	})
 }

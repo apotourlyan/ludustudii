@@ -9,13 +9,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
 // ownerID is the user every request carries unless a test makes it
@@ -26,11 +29,26 @@ const (
 )
 
 type mockStore struct {
-	updateFn func(ctx context.Context, p updateParams) error
+	updateFn func(ctx context.Context, p updateParams) (row, error)
 }
 
-func (m *mockStore) Update(ctx context.Context, p updateParams) error {
+func (m *mockStore) Update(ctx context.Context, p updateParams) (row, error) {
 	return m.updateFn(ctx, p)
+}
+
+// published is an event the handler published, and the user it was for.
+type published struct {
+	userID string
+	event  string
+}
+
+// recordingPublisher keeps what the handler publishes.
+type recordingPublisher struct {
+	events []published
+}
+
+func (p *recordingPublisher) Publish(userID string, event []byte) {
+	p.events = append(p.events, published{userID, string(event)})
 }
 
 func testContext(t *testing.T, id string, body []byte) (*http.Request, *httptest.ResponseRecorder) {
@@ -46,9 +64,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		updateFn: func(ctx context.Context, p updateParams) error {
+		updateFn: func(ctx context.Context, p updateParams) (row, error) {
 			t.Fatal("unexpected call to updateFn")
-			return errors.New("")
+			return row{}, errors.New("")
 		},
 	}
 	if store != nil {
@@ -57,9 +75,11 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 
 	h := &Handler{
 		store:           m,
+		events:          &recordingPublisher{},
 		bind:            func(*http.Request, any) error { return nil },
 		validate:        func(request) error { return nil },
 		validateParamID: func(id string) error { return nil },
+		encode:          domain.CardUpdated,
 	}
 	if setup != nil {
 		setup(h)
@@ -111,8 +131,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "not found error",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, _ updateParams) error {
-					return kit.ErrNotFound
+				m.updateFn = func(_ context.Context, _ updateParams) (row, error) {
+					return row{}, kit.ErrNotFound
 				}
 			},
 			wantCode:    http.StatusNotFound,
@@ -121,8 +141,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "update error",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, _ updateParams) error {
-					return errors.New("")
+				m.updateFn = func(_ context.Context, _ updateParams) (row, error) {
+					return row{}, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -131,8 +151,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, _ updateParams) error {
-					return nil
+				m.updateFn = func(_ context.Context, p updateParams) (row, error) {
+					return row{ID: p.ID}, nil
 				}
 			},
 			wantCode: http.StatusNoContent,
@@ -254,12 +274,12 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var gotParams updateParams
 	m := &mockStore{
-		updateFn: func(_ context.Context, p updateParams) error {
+		updateFn: func(_ context.Context, p updateParams) (row, error) {
 			gotParams = p
-			return nil
+			return row{ID: p.ID}, nil
 		},
 	}
-	h := NewHandler(m)
+	h := NewHandler(m, &recordingPublisher{})
 
 	if err := h.Handle(rec, c); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -342,4 +362,80 @@ func TestToParams(t *testing.T) {
 	if got != want {
 		t.Errorf("params: got %+v, want %+v", got, want)
 	}
+}
+
+// The card the store returns, as the update left it, is published to its
+// owner, encoded as its card.updated event. Nothing is published when the
+// store finds no card of the owner's, or fails, and a card whose event
+// can't be encoded is still updated.
+func TestHandler_Handle_Publishes(t *testing.T) {
+	t.Parallel()
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	stored := row{
+		ID:          id,
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 9, 45, 0, 0, time.UTC),
+	}
+	body := []byte(`{"title":"Title","description":"Description"}`)
+	storeReturns := func(data row, err error) func(*mockStore) {
+		return func(m *mockStore) {
+			m.updateFn = func(context.Context, updateParams) (row, error) { return data, err }
+		}
+	}
+
+	t.Run("updated", func(t *testing.T) {
+		t.Parallel()
+		var encoded domain.Card
+		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
+			h.encode = func(c domain.Card) ([]byte, error) {
+				encoded = c
+				return []byte("the event"), nil
+			}
+		})
+		req, rec := testContext(t, id, body)
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if encoded != domain.Card(stored) {
+			t.Errorf("encoded: got %+v, want %+v", encoded, stored)
+		}
+		got := h.events.(*recordingPublisher).events
+		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
+			t.Errorf("published: got %+v, want %+v", got, want)
+		}
+	})
+
+	for name, err := range map[string]error{"not found": kit.ErrNotFound, "store error": errors.New("")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := testHandler(t, storeReturns(row{}, err), nil)
+			req, rec := testContext(t, id, body)
+			if err := h.Handle(rec, req); err == nil {
+				t.Fatal("got no error")
+			}
+			if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+				t.Errorf("published %+v, want nothing", got)
+			}
+		})
+	}
+
+	t.Run("encoding error", func(t *testing.T) {
+		t.Parallel()
+		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
+			h.encode = func(domain.Card) ([]byte, error) { return nil, errors.New("encode") }
+		})
+		req, rec := testContext(t, id, body)
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("status: got %d, want 204", rec.Code)
+		}
+		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+			t.Errorf("published %+v, want nothing", got)
+		}
+	})
 }

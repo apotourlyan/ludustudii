@@ -177,6 +177,10 @@ components:
       $ref: './components/schemas/client_error.yml#/ClientRequestId'
     CardCreatedEvent:
       $ref: './components/schemas/events.yml#/CardCreatedEvent'
+    CardUpdatedEvent:
+      $ref: './components/schemas/events.yml#/CardUpdatedEvent'
+    CardDeletedEvent:
+      $ref: './components/schemas/events.yml#/CardDeletedEvent'
     ErrorResponse:
       $ref: './components/schemas/errors.yml#/ErrorResponse'
     FieldError:

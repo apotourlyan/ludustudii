@@ -95,6 +95,12 @@ export interface paths {
          *
          *     - card.created: CardCreatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's created.
+         *     - card.updated: CardUpdatedEvent, the card as
+         *       GET /api/library/cards/{id} returns it, once it's updated.
+         *     - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+         *
+         *     A request that changes no card, such as one that answers 404, sends no
+         *     event.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -418,12 +424,21 @@ export interface components {
          *     GET /api/library/cards/{id} returns it.
          */
         CardCreatedEvent: components["schemas"]["LearningCard"];
+        /** @description The data of a card.deleted event: the ID of the card that was deleted. */
+        CardDeletedEvent: {
+            id: components["schemas"]["CardId"];
+        };
         /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
          * @example 019a0000-0000-7000-8000-000000000001
          */
         CardId: string;
+        /**
+         * @description The data of a card.updated event: the card that was updated, as
+         *     GET /api/library/cards/{id} returns it after the update.
+         */
+        CardUpdatedEvent: components["schemas"]["LearningCard"];
         /**
          * @description One failure in the client app (ADR 0057), with what happened before it.
          *     It never carries what the user entered, the user or the session.
