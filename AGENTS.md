@@ -195,18 +195,30 @@ the reference slice.
    encoding goes in `<svc>/domain/`, its data schema, named after the event,
    in the spec, and its API test opens a stream (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
-   `<svc>/routes.go`: build the handler from the service's dependencies and call
-   `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
-   `api.HandlePublicFunc` (open, matching `security: []` in the spec) on the
-   `*httpkit.API` it receives, one call per method and path. Always include the
-   method; GET also serves HEAD. The API turns the mux's 404 and 405 (with its
-   `Allow`) into the JSON error shape. Middleware of the route's own, such
-   as a body limit below the server-wide one, goes after the handler
-   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in
-   the handler. Middleware that can fail is `httpkit.RouteMiddleware` and
-   returns its error; it never takes the error handler (ADR 0060). A new
-   endpoint dependency goes in the service's `Service` and `New` (see
-   "Service structure"), not in `RegisterRoutes`' signature.
+   `<svc>/routes.go`: build the handler from the service's dependencies and
+   call one of three registrations on the `*httpkit.API` it receives, one
+   call per method and path:
+   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Route`,
+     `Protected` and `Active` middleware: it requires a session and
+     extends it. Use it for a request that's the user's activity, which is
+     most routes.
+   - `api.HandleBackgroundFunc` runs `Route` and `Protected`, not
+     `Active`: it requires a session without extending it. Use it for a
+     request the app makes on its own, such as the event stream.
+   - `api.HandlePublicFunc` runs only `Route`: it's open to anonymous
+     requests, matching `security: []` in the spec, or
+     `[{}, {sessionCookie: []}]` when it uses a session that's present.
+
+   A background route's spec operation still marks `sessionCookie`, like any
+   route that requires a session. Always include the method; GET also serves
+   HEAD. The API turns the mux's 404 and 405 (with its `Allow`) into the JSON
+   error shape. Middleware of the route's own, such as a body limit below the
+   server-wide one, goes after the handler
+   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in the
+   handler. Middleware that can fail is `httpkit.RouteMiddleware` and returns
+   its error; it never takes the error handler (ADR 0060). A new endpoint
+   dependency goes in the service's `Service` and `New` (see "Service
+   structure"), not in `RegisterRoutes`' signature.
 6. Test each layer using the existing patterns:
    - `handler_test.go` (`//go:build unit`): isolate binding, validation and
      store behavior using the existing function fields and interfaces.
