@@ -72,7 +72,7 @@ backend/
     │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
     │   │   └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
-    │   └── events/        # the event stream: New builds the service on the broker; ends a deleted session's streams
+    │   └── events/        # the event stream: New builds the service and its broker; ends a deleted session's streams
     │       ├── domain/    # the stream's path, heartbeat interval, reconnection delay and buffer
     │       └── stream/    # handler.go: streams the user's changes; no store
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
@@ -144,19 +144,20 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds every service with its `New`. It builds
-one `pubsub.Broker`, which the services publish their events to, and the events
-service on it, from the `EVENTS_` variables and `APP_WRITE_TIMEOUT` mapped to an
-`events.Config` (see [Event stream](#event-stream)). It maps the `AUTH_`
+reference and the database, and builds every service with its `New`. It maps
+the `EVENTS_` variables and `APP_WRITE_TIMEOUT` to an `events.Config` and
+passes it to `events.New`, which builds the `pubsub.Broker` the services
+publish their events to, with the stream's buffer and limits (see
+[Event stream](#event-stream)). It maps the `AUTH_`
 variables to an `identity.Config` and passes it to `identity.New` with the
 events service, which ends the streams of each session identity deletes;
 `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
-`lcards.New` needs only the database and the broker. It maps the `TELEMETRY_`
-variables, with the logger, to a `telemetry.Config` and passes it to
-`telemetry.New`, which builds the limiters of client error reports. The server
-it builds closes the broker when it shuts down
-(`http.Server.RegisterOnShutdown`), which ends every open stream. The API
+`lcards.New` needs only the database and the events service's `Publisher()`.
+It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
+and passes it to `telemetry.New`, which builds the limiters of client error
+reports. The server it builds calls the events service's `Close` when it shuts
+down (`http.Server.RegisterOnShutdown`), which ends every open stream. The API
 surface takes the built services and only calls their `RegisterRoutes`, so
 neither it nor the composition root reaches into a service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
@@ -601,17 +602,18 @@ server-sent events (`GET /api/events`,
 so a change made in one tab or device shows in the others.
 
 - **Publishing**: a service that changes a user's resources publishes an
-  event to the `pubsub.Broker` (`kit/pubsub`) once the change is stored,
-  keyed by the owner's ID, through a `Publisher` interface of its own. The
-  learning cards service publishes `card.created` and `card.updated` with
-  the card as its GET returns it, and `card.deleted` with the card's ID. A
-  request that changes no card, such as one that answers `404`, publishes
-  nothing. The publisher encodes each event once, with a UUIDv7 `id:`, its
-  name and its JSON data on one `data:` line (`kit/sse`), and every stream
-  writes those bytes as they are: the events service knows no other
-  service's events. An event whose encoding fails is logged at `ERROR`;
-  the request still succeeds. The spec names each event's data schema after
-  the event (`card.created` is `CardCreatedEvent`).
+  event to the events service's `pubsub.Broker` (`kit/pubsub`) once the
+  change is stored, keyed by the owner's ID, through a `Publisher`
+  interface of its own. The learning cards service publishes
+  `card.created` and `card.updated` with the card as its GET returns it,
+  and `card.deleted` with the card's ID. A request that changes no card,
+  such as one that answers `404`, publishes nothing. The publisher encodes
+  each event once, with a UUIDv7 `id:`, its name and its JSON data on one
+  `data:` line (`kit/sse`), and every stream writes those bytes as they
+  are: the events service knows no other service's events. An event whose
+  encoding fails is logged at `ERROR`; the request still succeeds. The spec
+  names each event's data schema after the event (`card.created` is
+  `CardCreatedEvent`).
 - **The stream** (`stream.Handler`) subscribes to its user's events, in
   its session's group, then clears the server's write deadline, which
   would end it, and answers `200` as `text/event-stream` with

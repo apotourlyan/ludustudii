@@ -310,8 +310,8 @@ Every service package has two files besides its subpackages; `identity` and
   `New(db *sql.DB, events Publisher) *Service`, `identity`
   `New(db *sql.DB, cfg Config, sessions SessionListener) (*Service, error)`,
   `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
-  and `events`, which reads the broker the others publish to,
-  `New(broker *pubsub.Broker, cfg Config) (*Service, error)`.
+  and `events`, which builds the broker the others publish to,
+  `New(cfg Config) (*Service, error)`.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
