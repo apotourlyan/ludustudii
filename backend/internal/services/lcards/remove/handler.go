@@ -26,7 +26,7 @@ type Handler struct {
 	store           deleter
 	events          publisher
 	validateParamID func(id string) error
-	encode          func(id string) ([]byte, error)
+	encode          func(e domain.Event) ([]byte, error)
 }
 
 // NewHandler returns a Handler that uses s for storage and publishes each
@@ -36,7 +36,7 @@ func NewHandler(s deleter, p publisher) *Handler {
 		store:           s,
 		events:          p,
 		validateParamID: validateParamID,
-		encode:          domain.CardDeleted,
+		encode:          domain.EncodeEvent,
 	}
 }
 
@@ -67,7 +67,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(id); err != nil {
+	if event, err := h.encode(domain.CardDeletedEventData{ID: id}); err != nil {
 		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardDeleted, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)

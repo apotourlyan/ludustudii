@@ -19,9 +19,20 @@ const (
 	EventCardDeleted = "card.deleted"
 )
 
-// Card is a card as its events carry it: as GET /api/library/cards/{id}
-// returns it.
-type Card struct {
+// Event is the data of an event a learning card endpoint publishes,
+// which EncodeEvent encodes under its name. Only this package's event data
+// types implement it.
+type Event interface {
+	// eventName returns the event's name, one of the Event constants.
+	eventName() string
+	// eventData returns the value to encode as the event's data.
+	eventData() any
+}
+
+// CardCreatedEventData is the data of a card.created event: the created
+// card, as GET /api/library/cards/{id} returns it. It matches the spec's
+// CardCreatedEvent schema.
+type CardCreatedEventData struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
@@ -29,45 +40,55 @@ type Card struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// deletedCard is the data of a card.deleted event: the deleted card's ID.
-type deletedCard struct {
+func (CardCreatedEventData) eventName() string { return EventCardCreated }
+
+// eventData returns d with its timestamps in UTC, as the GET returns them.
+func (d CardCreatedEventData) eventData() any {
+	d.CreatedAt = d.CreatedAt.UTC()
+	d.UpdatedAt = d.UpdatedAt.UTC()
+	return d
+}
+
+// CardUpdatedEventData is the data of a card.updated event: the card as the
+// update left it, as GET /api/library/cards/{id} returns it. It matches the
+// spec's CardUpdatedEvent schema.
+type CardUpdatedEventData struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (CardUpdatedEventData) eventName() string { return EventCardUpdated }
+
+// eventData returns d with its timestamps in UTC, as the GET returns them.
+func (d CardUpdatedEventData) eventData() any {
+	d.CreatedAt = d.CreatedAt.UTC()
+	d.UpdatedAt = d.UpdatedAt.UTC()
+	return d
+}
+
+// CardDeletedEventData is the data of a card.deleted event: the deleted
+// card's ID. It matches the spec's CardDeletedEvent schema.
+type CardDeletedEventData struct {
 	ID string `json:"id"`
 }
 
-// CardCreated returns the card.created event of c, encoded for an event
-// stream, with c's timestamps in UTC, as the GET returns them.
-func CardCreated(c Card) ([]byte, error) {
-	return encodeEvent(EventCardCreated, c.utc())
-}
+func (CardDeletedEventData) eventName() string { return EventCardDeleted }
 
-// CardUpdated returns the card.updated event of c, the card as the update
-// left it, encoded like CardCreated's.
-func CardUpdated(c Card) ([]byte, error) {
-	return encodeEvent(EventCardUpdated, c.utc())
-}
+func (d CardDeletedEventData) eventData() any { return d }
 
-// CardDeleted returns the card.deleted event of the card whose ID is id,
-// encoded for an event stream.
-func CardDeleted(id string) ([]byte, error) {
-	return encodeEvent(EventCardDeleted, deletedCard{ID: id})
-}
-
-// utc returns c with its timestamps in UTC.
-func (c Card) utc() Card {
-	c.CreatedAt = c.CreatedAt.UTC()
-	c.UpdatedAt = c.UpdatedAt.UTC()
-	return c
-}
-
-// encodeEvent returns the event name with data as JSON, encoded for an
+// EncodeEvent returns e's data as JSON under e's name, encoded for an
 // event stream, with a new UUIDv7 as its ID. Invalid UTF-8 in a string is
 // encoded as U+FFFD, as httpkit.JSON encodes responses.
-func encodeEvent(name string, data any) ([]byte, error) {
+func EncodeEvent(e Event) ([]byte, error) {
+	name := e.eventName()
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, fmt.Errorf("encode %s: event ID: %w", name, err)
 	}
-	payload, err := json.Marshal(data, jsontext.AllowInvalidUTF8(true))
+	payload, err := json.Marshal(e.eventData(), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return nil, fmt.Errorf("encode %s: data: %w", name, err)
 	}

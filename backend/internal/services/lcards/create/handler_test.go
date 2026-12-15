@@ -76,7 +76,7 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 		events:   &recordingPublisher{},
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
-		encode:   domain.CardCreated,
+		encode:   domain.EncodeEvent,
 	}
 	if setup != nil {
 		setup(h)
@@ -397,10 +397,10 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("stored", func(t *testing.T) {
 		t.Parallel()
-		var encoded domain.Card
+		var encoded domain.Event
 		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
-			h.encode = func(c domain.Card) ([]byte, error) {
-				encoded = c
+			h.encode = func(e domain.Event) ([]byte, error) {
+				encoded = e
 				return []byte("the event"), nil
 			}
 		})
@@ -408,8 +408,8 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
-		if encoded != domain.Card(stored) {
-			t.Errorf("encoded: got %+v, want %+v", encoded, stored)
+		if want := domain.CardCreatedEventData(stored); encoded != domain.Event(want) {
+			t.Errorf("encoded: got %T %+v, want %T %+v", encoded, encoded, want, want)
 		}
 		got := h.events.(*recordingPublisher).events
 		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
@@ -432,7 +432,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Run("encoding error", func(t *testing.T) {
 		t.Parallel()
 		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
-			h.encode = func(domain.Card) ([]byte, error) { return nil, errors.New("encode") }
+			h.encode = func(domain.Event) ([]byte, error) { return nil, errors.New("encode") }
 		})
 		req, rec := testContext(t, body)
 		if err := h.Handle(rec, req); err != nil {

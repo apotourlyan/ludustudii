@@ -36,7 +36,7 @@ type Handler struct {
 	events   publisher
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
-	encode   func(c domain.Card) ([]byte, error)
+	encode   func(e domain.Event) ([]byte, error)
 }
 
 // NewHandler returns a Handler that uses s for storage and publishes each
@@ -47,7 +47,7 @@ func NewHandler(s creator, p publisher) *Handler {
 		events:   p,
 		bind:     bind,
 		validate: validate,
-		encode:   domain.CardCreated,
+		encode:   domain.EncodeEvent,
 	}
 }
 
@@ -88,7 +88,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(toCard(data)); err != nil {
+	if event, err := h.encode(toEvent(data)); err != nil {
 		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardCreated, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)
@@ -126,6 +126,6 @@ func toResp(data row) response {
 	return response{ID: data.ID}
 }
 
-func toCard(data row) domain.Card {
-	return domain.Card(data)
+func toEvent(data row) domain.CardCreatedEventData {
+	return domain.CardCreatedEventData(data)
 }

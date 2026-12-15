@@ -42,64 +42,56 @@ func assertEventID(t *testing.T, id string) {
 	}
 }
 
-// The events that carry a card carry it as the GET returns it.
-func TestCardEvents(t *testing.T) {
+// Each event's data encodes under its event's name, with its schema's
+// fields: the card events as the GET returns the card, the description's
+// line break escaped in the JSON and the timestamps in UTC, and
+// card.deleted with the card's ID. Two events never share an ID.
+func TestEncodeEvent(t *testing.T) {
 	t.Parallel()
 	berlin := time.FixedZone("CET", 60*60)
-	card := Card{
-		ID:          "019a0000-0000-7000-8000-000000000001",
-		Title:       "OpenAPI",
-		Description: "A line\nand another",
-		CreatedAt:   time.Date(2026, 11, 18, 10, 15, 30, 123456000, berlin),
-		UpdatedAt:   time.Date(2026, 11, 18, 10, 20, 0, 0, berlin),
-	}
-	// The description's line break is escaped in the JSON, and the
-	// timestamps are in UTC.
-	want := `{"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"A line\nand another",` +
+	const id = "019a0000-0000-7000-8000-000000000001"
+	created := time.Date(2026, 11, 18, 10, 15, 30, 123456000, berlin)
+	updated := time.Date(2026, 11, 18, 10, 20, 0, 0, berlin)
+	card := `{"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"A line\nand another",` +
 		`"created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}`
 
-	for wantName, encode := range map[string]func(Card) ([]byte, error){
-		EventCardCreated: CardCreated,
-		EventCardUpdated: CardUpdated,
+	for _, tc := range []struct {
+		event Event
+		name  string
+		data  string
+	}{
+		{
+			CardCreatedEventData{ID: id, Title: "OpenAPI", Description: "A line\nand another", CreatedAt: created, UpdatedAt: updated},
+			EventCardCreated, card,
+		},
+		{
+			CardUpdatedEventData{ID: id, Title: "OpenAPI", Description: "A line\nand another", CreatedAt: created, UpdatedAt: updated},
+			EventCardUpdated, card,
+		},
+		{CardDeletedEventData{ID: id}, EventCardDeleted, `{"id":"019a0000-0000-7000-8000-000000000001"}`},
 	} {
-		t.Run(wantName, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			first, err := encode(card)
+			first, err := EncodeEvent(tc.event)
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, name, data := parseEvent(t, first)
-			assertEventID(t, id)
-			if name != wantName {
-				t.Errorf("name: got %q, want %q", name, wantName)
+			eventID, name, data := parseEvent(t, first)
+			assertEventID(t, eventID)
+			if name != tc.name {
+				t.Errorf("name: got %q, want %q", name, tc.name)
 			}
-			if data != want {
-				t.Errorf("data:\n got %s\nwant %s", data, want)
+			if data != tc.data {
+				t.Errorf("data:\n got %s\nwant %s", data, tc.data)
 			}
 
-			second, err := encode(card)
+			second, err := EncodeEvent(tc.event)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if secondID, _, _ := parseEvent(t, second); secondID == id {
-				t.Errorf("two events share the ID %s", id)
+			if secondID, _, _ := parseEvent(t, second); secondID == eventID {
+				t.Errorf("two events share the ID %s", eventID)
 			}
 		})
-	}
-}
-
-func TestCardDeleted(t *testing.T) {
-	t.Parallel()
-	encoded, err := CardDeleted("019a0000-0000-7000-8000-000000000001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, name, data := parseEvent(t, encoded)
-	assertEventID(t, id)
-	if name != EventCardDeleted {
-		t.Errorf("name: got %q, want %q", name, EventCardDeleted)
-	}
-	if want := `{"id":"019a0000-0000-7000-8000-000000000001"}`; data != want {
-		t.Errorf("data: got %s, want %s", data, want)
 	}
 }

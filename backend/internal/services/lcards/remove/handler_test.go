@@ -72,7 +72,7 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 		store:           m,
 		events:          &recordingPublisher{},
 		validateParamID: func(id string) error { return nil },
-		encode:          domain.CardDeleted,
+		encode:          domain.EncodeEvent,
 	}
 	if setup != nil {
 		setup(h)
@@ -248,10 +248,10 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("deleted", func(t *testing.T) {
 		t.Parallel()
-		var encoded string
+		var encoded domain.Event
 		h := testHandler(t, storeReturns(nil), func(h *Handler) {
-			h.encode = func(id string) ([]byte, error) {
-				encoded = id
+			h.encode = func(e domain.Event) ([]byte, error) {
+				encoded = e
 				return []byte("the event"), nil
 			}
 		})
@@ -259,8 +259,8 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
-		if encoded != id {
-			t.Errorf("encoded: got %q, want %q", encoded, id)
+		if want := (domain.CardDeletedEventData{ID: id}); encoded != domain.Event(want) {
+			t.Errorf("encoded: got %T %+v, want %T %+v", encoded, encoded, want, want)
 		}
 		got := h.events.(*recordingPublisher).events
 		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
@@ -285,7 +285,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Run("encoding error", func(t *testing.T) {
 		t.Parallel()
 		h := testHandler(t, storeReturns(nil), func(h *Handler) {
-			h.encode = func(string) ([]byte, error) { return nil, errors.New("encode") }
+			h.encode = func(domain.Event) ([]byte, error) { return nil, errors.New("encode") }
 		})
 		req, rec := testContext(t, id)
 		if err := h.Handle(rec, req); err != nil {
