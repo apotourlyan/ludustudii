@@ -17,3 +17,8 @@ const (
 	// stream that ended.
 	RetryDelay = 3 * time.Second
 )
+
+// StreamBuffer is how many events a stream holds while it writes others. A
+// stream that falls further behind is closed (see pubsub.Broker.Publish),
+// and its client reconnects. app.Run builds the broker with it.
+const StreamBuffer = 64

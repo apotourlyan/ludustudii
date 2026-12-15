@@ -729,6 +729,14 @@
       }
     },
     "schemas": {
+      "CardCreatedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LearningCard"
+          }
+        ],
+        "description": "The data of a card.created event: the card that was created, as\nGET /api/library/cards/{id} returns it.\n"
+      },
       "CardId": {
         "description": "Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.",
         "example": "019a0000-0000-7000-8000-000000000001",
@@ -1365,19 +1373,19 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves and\nwhen the server shuts down; an EventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event. No event is sent\nyet.\n",
+        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n",
         "operationId": "streamEvents",
         "responses": {
           "200": {
             "content": {
               "text/event-stream": {
-                "example": "retry: 3000\n\n: heartbeat\n",
+                "example": "retry: 3000\n\nid: 019a0000-0000-7000-8000-0000000000aa\nevent: card.created\ndata: {\"id\":\"019a0000-0000-7000-8000-000000000001\",\"title\":\"OpenAPI\",\"description\":\"Specification.\",\"created_at\":\"2026-11-18T09:30:00.123456Z\",\"updated_at\":\"2026-11-18T09:30:00.123456Z\"}\n\n: heartbeat\n",
                 "schema": {
                   "type": "string"
                 }
               }
             },
-            "description": "The stream, open until the client leaves or the server shuts down.\nThe body is a text/event-stream, its events described above.\n",
+            "description": "The stream, open until the client leaves, falls behind or the\nserver shuts down. The body is a text/event-stream, its events\ndescribed above.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"

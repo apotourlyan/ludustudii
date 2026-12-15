@@ -23,11 +23,11 @@ func validConfig() events.Config {
 func TestNew(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
-	if _, err := events.New(pubsub.NewBroker(), cfg); err != nil {
+	if _, err := events.New(pubsub.NewBroker(1), cfg); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	cfg.RetryDelay = 0 // EventSource reconnects at once.
-	if _, err := events.New(pubsub.NewBroker(), cfg); err != nil {
+	if _, err := events.New(pubsub.NewBroker(1), cfg); err != nil {
 		t.Fatalf("no retry delay: unexpected error: %v", err)
 	}
 }
@@ -35,7 +35,7 @@ func TestNew(t *testing.T) {
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
 	cfg := events.Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second}
-	_, err := events.New(pubsub.NewBroker(), cfg)
+	_, err := events.New(pubsub.NewBroker(1), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}

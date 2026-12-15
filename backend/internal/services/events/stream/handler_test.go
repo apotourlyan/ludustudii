@@ -134,7 +134,7 @@ type recordingBroker struct {
 }
 
 func newRecordingBroker() *recordingBroker {
-	return &recordingBroker{Broker: pubsub.NewBroker()}
+	return &recordingBroker{Broker: pubsub.NewBroker(4)}
 }
 
 func (b *recordingBroker) Subscribe(key string) (*pubsub.Subscription, error) {
@@ -311,6 +311,38 @@ func TestHandler_Handle_Head(t *testing.T) {
 	b.assertClosed(t)
 }
 
+// Each event is written as it was published, flushed on its own with a
+// deadline of its own.
+func TestHandler_Handle_WritesEvents(t *testing.T) {
+	t.Parallel()
+	b := newRecordingBroker()
+	w := newStreamWriter()
+	done, cancel := open(t, NewHandler(b, testTiming), w)
+
+	for _, event := range []string{"id: 1\nevent: card.created\ndata: {}\n\n", "id: 2\nevent: card.created\ndata: {}\n\n"} {
+		before := time.Now()
+		b.Publish(userID, []byte(event))
+		c := w.next(t)
+		if c.data != event {
+			t.Errorf("chunk: got %q, want %q", c.data, event)
+		}
+		if !c.deadline.After(before.Add(testTiming.WriteTimeout - time.Second)) {
+			t.Errorf("deadline: got %v, want the write timeout from %v", c.deadline, before)
+		}
+	}
+	b.Publish("019a0000-0000-7000-8000-000000000003", []byte("another user's"))
+
+	cancel()
+	if err := returned(t, done); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-w.chunks:
+		t.Errorf("unexpected chunk %q", c.data)
+	default:
+	}
+}
+
 // A stream silent for the heartbeat interval writes a comment, and keeps
 // doing so.
 func TestHandler_Handle_Heartbeat(t *testing.T) {
@@ -333,7 +365,8 @@ func TestHandler_Handle_Heartbeat(t *testing.T) {
 }
 
 // However a committed stream ends, Handle returns nil and closes its
-// subscription.
+// subscription. A subscription closes when its buffer is full, as the
+// broker's tests show, or when the broker closes, which stands in for both.
 func TestHandler_Handle_Endings(t *testing.T) {
 	t.Parallel()
 
@@ -341,7 +374,7 @@ func TestHandler_Handle_Endings(t *testing.T) {
 		"the client left": func(_ *recordingBroker, _ *streamWriter, cancel context.CancelFunc) {
 			cancel()
 		},
-		// As when the server shuts down.
+		// As when the stream fell behind, or the server shuts down.
 		"the subscription closed": func(b *recordingBroker, _ *streamWriter, _ context.CancelFunc) {
 			b.Close()
 		},

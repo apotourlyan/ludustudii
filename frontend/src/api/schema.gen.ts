@@ -85,13 +85,16 @@ export interface paths {
          *
          *     The stream starts with the reconnection delay, retry: 3000 (in
          *     milliseconds), and sends a comment after 25 seconds without an event,
-         *     so proxies don't drop it as idle. It ends when the client leaves and
-         *     when the server shuts down; an EventSource then reconnects.
+         *     so proxies don't drop it as idle. It ends when the client leaves, when
+         *     the client falls 64 events behind, and when the server shuts down; an
+         *     EventSource then reconnects.
          *
          *     Each event has an id: line, an ID that's opaque to the client, an
          *     event: line with its name, and one data: line with its data as JSON,
-         *     whose schema is the component named after the event. No event is sent
-         *     yet.
+         *     whose schema is the component named after the event:
+         *
+         *     - card.created: CardCreatedEvent, the card as
+         *       GET /api/library/cards/{id} returns it, once it's created.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -410,6 +413,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The data of a card.created event: the card that was created, as
+         *     GET /api/library/cards/{id} returns it.
+         */
+        CardCreatedEvent: components["schemas"]["LearningCard"];
         /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
@@ -1341,8 +1349,9 @@ export interface operations {
         requestBody?: never;
         responses: {
             /**
-             * @description The stream, open until the client leaves or the server shuts down.
-             *     The body is a text/event-stream, its events described above.
+             * @description The stream, open until the client leaves, falls behind or the
+             *     server shuts down. The body is a text/event-stream, its events
+             *     described above.
              */
             200: {
                 headers: {
@@ -1358,6 +1367,10 @@ export interface operations {
                 content: {
                     /**
                      * @example retry: 3000
+                     *
+                     *     id: 019a0000-0000-7000-8000-0000000000aa
+                     *     event: card.created
+                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
                      *
                      *     : heartbeat
                      */

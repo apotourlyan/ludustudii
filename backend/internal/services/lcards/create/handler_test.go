@@ -9,12 +9,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
 // ownerID is the user every request carries unless a test makes it
@@ -30,6 +33,21 @@ type mockStore struct {
 
 func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
 	return m.createFn(ctx, p)
+}
+
+// published is an event the handler published, and the user it was for.
+type published struct {
+	userID string
+	event  string
+}
+
+// recordingPublisher keeps what the handler publishes.
+type recordingPublisher struct {
+	events []published
+}
+
+func (p *recordingPublisher) Publish(userID string, event []byte) {
+	p.events = append(p.events, published{userID, string(event)})
 }
 
 func testContext(t *testing.T, body []byte) (*http.Request, *httptest.ResponseRecorder) {
@@ -55,8 +73,10 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 
 	h := &Handler{
 		store:    m,
+		events:   &recordingPublisher{},
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
+		encode:   domain.CardCreated,
 	}
 	if setup != nil {
 		setup(h)
@@ -250,7 +270,7 @@ func TestHandler_Wiring(t *testing.T) {
 			return row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
 		},
 	}
-	h := NewHandler(m)
+	h := NewHandler(m, &recordingPublisher{})
 
 	if err := h.Handle(rec, c); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -353,4 +373,76 @@ func TestToResp(t *testing.T) {
 	if got != want {
 		t.Errorf("resp: got %+v, want %+v", got, want)
 	}
+}
+
+// The card the store returns is published to its owner once it's stored,
+// encoded as its card.created event. Nothing is published when the store
+// fails, and a card whose event can't be encoded is still created.
+func TestHandler_Handle_Publishes(t *testing.T) {
+	t.Parallel()
+
+	stored := row{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+	}
+	body := []byte(`{"title":"Title","description":"Description"}`)
+	storeReturns := func(data row, err error) func(*mockStore) {
+		return func(m *mockStore) {
+			m.createFn = func(context.Context, createParams) (row, error) { return data, err }
+		}
+	}
+
+	t.Run("stored", func(t *testing.T) {
+		t.Parallel()
+		var encoded domain.Card
+		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
+			h.encode = func(c domain.Card) ([]byte, error) {
+				encoded = c
+				return []byte("the event"), nil
+			}
+		})
+		req, rec := testContext(t, body)
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if encoded != domain.Card(stored) {
+			t.Errorf("encoded: got %+v, want %+v", encoded, stored)
+		}
+		got := h.events.(*recordingPublisher).events
+		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
+			t.Errorf("published: got %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("store error", func(t *testing.T) {
+		t.Parallel()
+		h := testHandler(t, storeReturns(row{}, errors.New("")), nil)
+		req, rec := testContext(t, body)
+		if err := h.Handle(rec, req); err == nil {
+			t.Fatal("got no error")
+		}
+		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+			t.Errorf("published %+v, want nothing", got)
+		}
+	})
+
+	t.Run("encoding error", func(t *testing.T) {
+		t.Parallel()
+		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
+			h.encode = func(domain.Card) ([]byte, error) { return nil, errors.New("encode") }
+		})
+		req, rec := testContext(t, body)
+		if err := h.Handle(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusCreated {
+			t.Errorf("status: got %d, want 201", rec.Code)
+		}
+		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
+			t.Errorf("published %+v, want nothing", got)
+		}
+	})
 }

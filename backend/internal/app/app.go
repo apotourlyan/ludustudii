@@ -36,10 +36,10 @@ import (
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity, telemetry and events services from the environment,
-// and the broker that holds the event streams' subscriptions, and serves
-// HTTP until the server fails or the process receives SIGINT or SIGTERM
-// (see server.Run), running the services' periodic jobs meanwhile. The
-// database is closed before Run returns.
+// and the broker that carries the services' events to the event streams, and
+// serves HTTP until the server fails or the process receives SIGINT or
+// SIGTERM (see server.Run), running the services' periodic jobs meanwhile.
+// The database is closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -141,8 +141,9 @@ func Run() (err error) {
 		return fmt.Errorf("create telemetry service: %w", err)
 	}
 
-	// The broker holds the event streams' subscriptions (ADR 0065).
-	streams := pubsub.NewBroker()
+	// The services publish their events to streams, which the events
+	// service holds, through one broker (ADR 0065).
+	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
 	evs, err := events.New(streams, events.Config{
 		WriteTimeout:      ev.AppWriteTimeout,
 		HeartbeatInterval: eventsdomain.HeartbeatInterval,
@@ -160,7 +161,7 @@ func Run() (err error) {
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
 		identity:  id,
-		lcards:    lcards.New(db),
+		lcards:    lcards.New(db, streams),
 		telemetry: tel,
 		events:    evs,
 		readiness: readiness,

@@ -4,6 +4,7 @@ package events_test
 
 import (
 	"database/sql"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +36,43 @@ func open(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
 	return testkit.OpenStream(t, srv, testkit.DoOpts{
 		Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie},
 	})
+}
+
+// createCard creates a card titled title as u, and returns its ID.
+func createCard(t *testing.T, srv *httptest.Server, u apitest.User, title string) string {
+	t.Helper()
+	resp := testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/library/cards", ContentType: "application/json",
+		Body: `{"title":"` + title + `","description":"Description"}`, Cookies: []*http.Cookie{u.Cookie},
+	})
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(resp.Body, &created); err != nil {
+		t.Fatal(err)
+	}
+	return created.ID
+}
+
+// getCard returns u's card id as its GET returns it.
+func getCard(t *testing.T, srv *httptest.Server, u apitest.User, id string) []byte {
+	t.Helper()
+	resp := testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodGet, Path: "/api/library/cards/" + id, Cookies: []*http.Cookie{u.Cookie},
+	})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	return resp.Body
+}
+
+// assertEvent fails the test unless e is named name and its data is want,
+// as JSON.
+func assertEvent(t *testing.T, e testkit.Event, name string, want []byte) {
+	t.Helper()
+	if e.Name != name {
+		t.Fatalf("event: got %s %s, want %s", e.Name, e.Data, name)
+	}
+	testkit.AssertJSON(t, e.Data, string(want))
 }
 
 // The stream answers as the spec says, with headers that keep it open
@@ -70,6 +108,25 @@ func TestStream_Unauthenticated(t *testing.T) {
 			testkit.AssertJSON(t, resp.Body, `{"code":"unauthenticated"}`)
 		}
 	}
+}
+
+// A card reaches its owner's open streams, carrying the card as its GET
+// returns it, and no other user's (ADR 0055).
+func TestStream_CardCreated(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	owner, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	first, second, others := open(t, srv, owner), open(t, srv, owner), open(t, srv, other)
+
+	id := createCard(t, srv, owner, "Owner's")
+	want := getCard(t, srv, owner, id)
+	assertEvent(t, first.Next(t), "card.created", want)
+	assertEvent(t, second.Next(t), "card.created", want)
+
+	// The owner's card was published before the other user's was created,
+	// so if it had reached the other user's stream, it would come first.
+	otherID := createCard(t, srv, other, "Other's")
+	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
 }
 
 // The stream requires a session but doesn't extend it: an open stream

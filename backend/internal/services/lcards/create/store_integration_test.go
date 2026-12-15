@@ -58,6 +58,12 @@ func TestStore_Create(t *testing.T) {
 	if createdAt.IsZero() || !createdAt.Equal(updatedAt) {
 		t.Errorf("timestamps: created_at %v, updated_at %v; want set and equal", createdAt, updatedAt)
 	}
+
+	// The card returned is the one stored, which its event carries.
+	if data.Title != want.Title || data.Description != want.Description ||
+		!data.CreatedAt.Equal(createdAt) || !data.UpdatedAt.Equal(updatedAt) {
+		t.Errorf("returned card: got %+v, want the stored row (%v, %v)", data, createdAt, updatedAt)
+	}
 }
 
 func TestStore_Create_MaxLengths(t *testing.T) {

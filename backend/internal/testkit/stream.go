@@ -3,6 +3,7 @@ package testkit
 import (
 	"bufio"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ type Event struct {
 }
 
 // Stream is an event stream that OpenStream opened. Its events are read as
-// they come.
+// they come, and a test reads them with Next until it has what it needs.
 type Stream struct {
 	// Header holds the stream's response headers.
 	Header http.Header
@@ -52,9 +53,10 @@ type streamItem struct {
 // OpenStream sends the request o describes to s, without a timeout, and
 // returns its response as an event stream. It fails the test unless the
 // response is a 200 text/event-stream whose status and headers conform to
-// the OpenAPI specification. Close cancels the request; OpenStream
-// registers it with tb.Cleanup, so a stream ends with its test. A test of a
-// response other than the stream, such as a 401, uses Do.
+// the OpenAPI specification. Each event's data is checked against the spec
+// when Next returns it. Close cancels the request; OpenStream registers it
+// with tb.Cleanup, so a stream ends with its test. A test of a response
+// other than the stream, such as a 401, uses Do.
 func OpenStream(tb testing.TB, s *httptest.Server, o DoOpts) *Stream {
 	tb.Helper()
 	ctx, cancel := context.WithCancel(tb.Context())
@@ -100,6 +102,29 @@ func (st *Stream) read(ctx context.Context, body io.Reader) {
 		case <-ctx.Done():
 		}
 	}
+}
+
+// Next returns the stream's next event, once its data conforms to the
+// component schema named after the event (see eventSchemaName). It fails
+// the test if no event comes within 10 seconds, or the stream ends first.
+func (st *Stream) Next(tb testing.TB) Event {
+	tb.Helper()
+	select {
+	case it, ok := <-st.items:
+		switch {
+		case !ok:
+			tb.Fatal("stream: ended before the next event")
+		case it.err != nil:
+			tb.Fatalf("stream: %v", it.err)
+		}
+		if err := validateEvent(it.event); err != nil {
+			tb.Errorf("stream: %v", err)
+		}
+		return it.event
+	case <-time.After(streamWait):
+		tb.Fatalf("stream: no event within %v", streamWait)
+	}
+	return Event{}
 }
 
 // AssertEnds fails the test unless the stream ends within 10 seconds,
@@ -190,4 +215,43 @@ func eventStreamDecoder(body io.Reader, _ http.Header, _ *openapi3.SchemaRef, _ 
 		return nil, &openapi3filter.ParseError{Kind: openapi3filter.KindInvalidFormat, Cause: err}
 	}
 	return b.String(), nil
+}
+
+// eventSchemaName returns the name of the component schema of the data of
+// the event named name: its dot-separated parts, each with an upper-case
+// first letter, then "Event", so card.created is CardCreatedEvent.
+func eventSchemaName(name string) string {
+	var b strings.Builder
+	for part := range strings.SplitSeq(name, ".") {
+		if part != "" {
+			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+		}
+	}
+	return b.String() + "Event"
+}
+
+// validateEvent returns an error unless e has an ID and a name, and its
+// data is one JSON value that conforms to the component schema named after
+// it in the OpenAPI specification.
+func validateEvent(e Event) error {
+	if e.ID == "" || e.Name == "" {
+		return fmt.Errorf("event %q (ID %q): want an ID and a name", e.Name, e.ID)
+	}
+	spec, err := loadOpenAPI()
+	if err != nil {
+		return fmt.Errorf("load spec: %w", err)
+	}
+	name := eventSchemaName(e.Name)
+	schema := spec.doc.Components.Schemas[name]
+	if schema == nil || schema.Value == nil {
+		return fmt.Errorf("event %s: the spec has no component schema %s", e.Name, name)
+	}
+	var data any
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return fmt.Errorf("event %s: data isn't one JSON value: %w\n%s", e.Name, err, e.Data)
+	}
+	if err := schema.Value.VisitJSON(data, openapi3.VisitAsResponse(), openapi3.MultiErrors()); err != nil {
+		return fmt.Errorf("event %s: data doesn't conform to %s: %w\n%s", e.Name, name, err, e.Data)
+	}
+	return nil
 }

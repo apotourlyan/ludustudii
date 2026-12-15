@@ -3,6 +3,7 @@ package create
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
@@ -25,25 +26,39 @@ type creator interface {
 	Create(ctx context.Context, p createParams) (row, error)
 }
 
+type publisher interface {
+	Publish(userID string, event []byte)
+}
+
 // Handler serves the POST /api/library/cards endpoint.
 type Handler struct {
 	store    creator
+	events   publisher
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
+	encode   func(c domain.Card) ([]byte, error)
 }
 
-// NewHandler returns a Handler that uses s for storage.
-func NewHandler(s creator) *Handler {
+// NewHandler returns a Handler that uses s for storage and publishes each
+// card it creates to p.
+func NewHandler(s creator, p publisher) *Handler {
 	return &Handler{
 		store:    s,
+		events:   p,
 		bind:     bind,
 		validate: validate,
+		encode:   domain.CardCreated,
 	}
 }
 
 // Handle sanitizes and validates the JSON title and description, inserts the
-// card, owned by the user that authn.UserID reports (ADR 0055), and responds
-// 201 with its ID in the body and its URL in the Location header. Invalid input
+// card, owned by the user that authn.UserID reports (ADR 0055), publishes its
+// card.created event to the owner's event streams (ADR 0065), and responds
+// 201 with its ID in the body and its URL in the Location header. The event
+// is published once the store has returned, so only a stored card is, and a
+// failure to encode it is logged without failing the request: the card is
+// stored, and a stream that misses the event recovers when it reconnects.
+// Invalid input
 // gets 400. An oversized body (413) or an unsupported Content-Type (415) is
 // returned for the router's error handler to report. The API rejects anonymous
 // requests before Handle runs; the handler still checks UserID's ok as a
@@ -71,6 +86,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	data, err := h.store.Create(ctx, toParams(req, ownerID))
 	if err != nil {
 		return err
+	}
+
+	if event, err := h.encode(toCard(data)); err != nil {
+		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardCreated, "error", err)
+	} else {
+		h.events.Publish(ownerID, event)
 	}
 
 	w.Header().Set("Location", domain.CardsPath+"/"+data.ID)
@@ -102,5 +123,9 @@ func toParams(req request, ownerID string) createParams {
 }
 
 func toResp(data row) response {
-	return response(data)
+	return response{ID: data.ID}
+}
+
+func toCard(data row) domain.Card {
+	return domain.Card(data)
 }

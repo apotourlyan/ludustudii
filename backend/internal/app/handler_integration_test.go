@@ -39,7 +39,7 @@ func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler
 	t.Helper()
 	p.identity = identitytest.New(t, nil)
 	broker := apitest.Broker(t)
-	p.lcards = lcards.New(nil)
+	p.lcards = lcards.New(nil, broker)
 	p.telemetry = apitest.Telemetry(t, log)
 	p.events = apitest.Events(t, broker)
 	return newHandler(log, p)

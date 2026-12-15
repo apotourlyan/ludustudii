@@ -24,9 +24,9 @@ import (
 )
 
 // Services are services a test builds itself, from a configuration of its
-// own, such as one with a low limit, and the broker of the event streams,
-// for a test that closes it itself. NewWith builds those left nil as New
-// does.
+// own, such as one with a low limit, and the broker the services publish
+// their events to, for a test that closes it itself. NewWith builds those
+// left nil as New does.
 type Services struct {
 	Identity  *identity.Service
 	Telemetry *telemetry.Service
@@ -37,8 +37,9 @@ type Services struct {
 // New returns the API surface with every service built on db, the identity
 // service as identitytest.New builds it, the telemetry service from
 // TelemetryConfig, discarding its reports, and the events service from
-// EventsConfig on a broker that Broker builds, reporting handler errors to
-// onError. It fails the test if a service can't be built.
+// EventsConfig on a broker that Broker builds, which the learning cards
+// service publishes to, reporting handler errors to onError. It fails the
+// test if a service can't be built.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
 	return NewWith(t, db, onError, Services{})
@@ -60,14 +61,14 @@ func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services)
 	if s.Events == nil {
 		s.Events = Events(t, s.Broker)
 	}
-	return api.New(s.Identity, lcards.New(db), s.Telemetry, s.Events, onError)
+	return api.New(s.Identity, lcards.New(db, s.Broker), s.Telemetry, s.Events, onError)
 }
 
-// Broker returns a broker of events, which is closed when the test ends, so
-// no stream outlives it.
+// Broker returns a broker of events, with the buffer app.Run gives each
+// stream, which is closed when the test ends, so no stream outlives it.
 func Broker(t *testing.T) *pubsub.Broker {
 	t.Helper()
-	b := pubsub.NewBroker()
+	b := pubsub.NewBroker(eventsdomain.StreamBuffer)
 	t.Cleanup(b.Close)
 	return b
 }

@@ -45,8 +45,8 @@ func NewHandler(b subscriber, t Timing) *Handler {
 
 // Handle streams the events published for the user that authn.UserID
 // reports, each as its publisher encoded it, until the request's context
-// ends (the client left), the subscription closes (the server is shutting
-// down) or a write fails.
+// ends (the client left), the subscription closes (the stream fell behind,
+// or the server is shutting down) or a write fails.
 //
 // It subscribes first, so a failure to subscribe is returned for the
 // router's error handler to report. It then clears the server's write

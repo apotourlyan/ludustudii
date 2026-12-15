@@ -1,6 +1,7 @@
-// Package pubsub holds subscriptions to encoded events, in memory, by key,
-// such as a user's ID. It knows nothing of what the events are or who sends
-// them, and runs no goroutines of its own.
+// Package pubsub fans out encoded events, in memory, to the subscriptions
+// of a key, such as a user's ID. It knows nothing of what the events are or
+// who sends them, and runs no goroutines of its own: Publish delivers in the
+// caller's goroutine, and never waits for a subscriber.
 package pubsub
 
 import (
@@ -11,21 +12,28 @@ import (
 // ErrClosed is returned by Subscribe once the broker is closed.
 var ErrClosed = errors.New("pubsub: broker closed")
 
-// Broker holds the open subscriptions of each key. It is safe for
-// concurrent use.
+// Broker delivers each event published for a key to every open
+// subscription of that key. It is safe for concurrent use.
 type Broker struct {
+	buffer int
+
 	mu     sync.Mutex
 	subs   map[string]map[*Subscription]struct{}
 	closed bool
 }
 
-// NewBroker returns a broker without subscriptions.
-func NewBroker() *Broker {
-	return &Broker{subs: map[string]map[*Subscription]struct{}{}}
+// NewBroker returns a broker whose subscriptions each buffer up to buffer
+// events. It panics when buffer is less than 1: a subscription that can't
+// hold an event would be closed by the first one.
+func NewBroker(buffer int) *Broker {
+	if buffer < 1 {
+		panic("pubsub.NewBroker: buffer is less than 1")
+	}
+	return &Broker{buffer: buffer, subs: map[string]map[*Subscription]struct{}{}}
 }
 
-// Subscription is a subscription to the events of its key, until it's
-// closed.
+// Subscription receives the events published for its key from the moment
+// it's made, in the order they were published, until it's closed.
 type Subscription struct {
 	broker *Broker
 	key    string
@@ -40,12 +48,30 @@ func (b *Broker) Subscribe(key string) (*Subscription, error) {
 	if b.closed {
 		return nil, ErrClosed
 	}
-	s := &Subscription{broker: b, key: key, events: make(chan []byte)}
+	s := &Subscription{broker: b, key: key, events: make(chan []byte, b.buffer)}
 	if b.subs[key] == nil {
 		b.subs[key] = map[*Subscription]struct{}{}
 	}
 	b.subs[key][s] = struct{}{}
 	return s, nil
+}
+
+// Publish delivers event to every open subscription of key, without
+// waiting for any of them: a subscription whose buffer is full is closed
+// instead, so a subscriber that has stopped reading can't hold up the
+// publisher. Every subscription gets the same slice, so neither the
+// publisher nor a subscriber may change it. Publishing to a key without
+// subscriptions, or after Close, does nothing.
+func (b *Broker) Publish(key string, event []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for s := range b.subs[key] {
+		select {
+		case s.events <- event:
+		default:
+			b.remove(s)
+		}
+	}
 }
 
 // Close closes every subscription, and makes Subscribe fail from then on.
@@ -61,7 +87,9 @@ func (b *Broker) Close() {
 }
 
 // Events returns the channel the subscription's events arrive on. It's
-// closed when the subscription is: by Close or by the broker's Close.
+// closed when the subscription is: by Close, by a Publish that found its
+// buffer full, or by the broker's Close. Events published before then are
+// still received first.
 func (s *Subscription) Events() <-chan []byte {
 	return s.events
 }

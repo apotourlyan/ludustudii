@@ -58,3 +58,39 @@ func TestParseStream_Malformed(t *testing.T) {
 		})
 	}
 }
+
+func TestEventSchemaName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"card.created":  "CardCreatedEvent",
+		"session.ended": "SessionEndedEvent",
+		"card":          "CardEvent",
+	} {
+		if got := eventSchemaName(name); got != want {
+			t.Errorf("%s: got %s, want %s", name, got, want)
+		}
+	}
+}
+
+func TestValidateEvent(t *testing.T) {
+	t.Parallel()
+
+	const card = `{"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Contract test",` +
+		`"created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}`
+	if err := validateEvent(Event{ID: "1", Name: "card.created", Data: []byte(card)}); err != nil {
+		t.Errorf("valid card.created: %v", err)
+	}
+
+	for name, e := range map[string]Event{
+		"no ID":         {Name: "card.created", Data: []byte(card)},
+		"no name":       {ID: "1", Data: []byte(card)},
+		"no schema":     {ID: "1", Name: "card.archived", Data: []byte(card)},
+		"not JSON":      {ID: "1", Name: "card.created", Data: []byte(`{"id":`)},
+		"missing field": {ID: "1", Name: "card.created", Data: []byte(`{"id":"019a0000-0000-7000-8000-000000000001"}`)},
+		"unknown field": {ID: "1", Name: "card.created", Data: []byte(strings.Replace(card, `{"id"`, `{"owner_id":"x","id"`, 1))},
+	} {
+		if err := validateEvent(e); err == nil {
+			t.Errorf("%s: got no error", name)
+		}
+	}
+}
