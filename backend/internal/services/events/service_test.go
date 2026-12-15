@@ -9,14 +9,11 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
-	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 )
 
 func validConfig() Config {
 	return Config{
 		WriteTimeout:       10 * time.Second,
-		HeartbeatInterval:  domain.HeartbeatInterval,
-		RetryDelay:         domain.RetryDelay,
 		StreamLimit:        2000,
 		StreamLimitPerUser: 8,
 	}
@@ -68,16 +65,12 @@ func TestNew(t *testing.T) {
 	if _, err := New(cfg); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	cfg.RetryDelay = 0 // EventSource reconnects at once.
-	if _, err := New(cfg); err != nil {
-		t.Fatalf("no retry delay: unexpected error: %v", err)
-	}
 }
 
 // New reports each wrong value, its stream limits as the broker does.
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
-	cfg := Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second, StreamLimit: 0, StreamLimitPerUser: 0}
+	cfg := Config{WriteTimeout: 0, StreamLimit: 0, StreamLimitPerUser: 0}
 	s, err := New(cfg)
 	if err == nil {
 		t.Fatal("got no error")
@@ -85,7 +78,7 @@ func TestNew_Errors(t *testing.T) {
 	if s != nil {
 		t.Error("got a service with the error")
 	}
-	for _, want := range []string{"write timeout", "heartbeat interval", "retry delay", "total limit", "limit per key"} {
+	for _, want := range []string{"write timeout", "total limit", "limit per key"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't name the %s", err, want)
 		}

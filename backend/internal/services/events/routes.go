@@ -21,8 +21,8 @@ import (
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	h := stream.NewHandler(s.broker, stream.Timing{
 		WriteTimeout:      s.cfg.WriteTimeout,
-		HeartbeatInterval: s.cfg.HeartbeatInterval,
-		RetryDelay:        s.cfg.RetryDelay,
+		HeartbeatInterval: domain.HeartbeatInterval,
+		RetryDelay:        domain.RetryDelay,
 	})
 
 	api.HandlePublicFunc("GET "+domain.EventsPath, h.Handle, httpkit.Before(authn.Require))

@@ -28,12 +28,6 @@ type Config struct {
 	// WriteTimeout is how long each write to a stream may take, the
 	// server's write timeout, which a stream clears for its own.
 	WriteTimeout time.Duration
-	// HeartbeatInterval is how long a stream stays silent before it sends
-	// a comment: domain.HeartbeatInterval, outside tests.
-	HeartbeatInterval time.Duration
-	// RetryDelay is the reconnection delay a stream sends:
-	// domain.RetryDelay, outside tests.
-	RetryDelay time.Duration
 	// StreamLimit is how many streams the server may have open at once, a
 	// capacity limit.
 	StreamLimit int
@@ -55,19 +49,12 @@ type Service struct {
 
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits. It reports a write timeout, heartbeat interval or stream limit,
-// the server's or a user's, that isn't positive, or a negative retry
-// delay, joined when several are wrong.
+// limits. It reports a write timeout or stream limit, the server's or a
+// user's, that isn't positive, joined when several are wrong.
 func New(cfg Config) (*Service, error) {
 	var errs []error
 	if cfg.WriteTimeout <= 0 {
 		errs = append(errs, errors.New("events: write timeout must be positive"))
-	}
-	if cfg.HeartbeatInterval <= 0 {
-		errs = append(errs, errors.New("events: heartbeat interval must be positive"))
-	}
-	if cfg.RetryDelay < 0 {
-		errs = append(errs, errors.New("events: retry delay must not be negative"))
 	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,

@@ -15,7 +15,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
-	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -75,15 +74,12 @@ func Events(t *testing.T, cfg events.Config) *events.Service {
 }
 
 // EventsConfig returns the configuration New builds the events service
-// from, through Events: app.Run's heartbeat interval and retry delay, the
-// default write timeout, and limits on the server's streams and a user's
-// so generous that no test reaches them. Tests of the heartbeat set a short
-// interval on the returned value, and tests of a limit a low one.
+// from, through Events: the default write timeout, and limits on the
+// server's streams and a user's so generous that no test reaches them.
+// Tests of a limit set a low one on the returned value.
 func EventsConfig() events.Config {
 	return events.Config{
 		WriteTimeout:       env.DefaultAppWriteTimeout,
-		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
-		RetryDelay:         eventsdomain.RetryDelay,
 		StreamLimit:        1_000_000,
 		StreamLimitPerUser: 1_000_000,
 	}

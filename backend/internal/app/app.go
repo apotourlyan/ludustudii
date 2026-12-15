@@ -26,7 +26,6 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
-	eventsdomain "github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -99,8 +98,6 @@ func Run() (err error) {
 	// deletes to the events service, which ends their streams (ADR 0065).
 	evs, err := events.New(events.Config{
 		WriteTimeout:       ev.AppWriteTimeout,
-		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
-		RetryDelay:         eventsdomain.RetryDelay,
 		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})

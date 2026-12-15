@@ -6,8 +6,8 @@ import "time"
 // EventsPath is the URL path of the event stream.
 const EventsPath = "/api/events"
 
-// How a stream is paced. app.Run sets them in the service's Config, which
-// tests shorten.
+// How a stream is paced. They aren't configuration: the service's routes
+// give them to the stream handler, whose unit tests set their own.
 const (
 	// HeartbeatInterval is how long a stream stays silent before it sends
 	// a comment, so proxies, which commonly drop a connection idle for 30
