@@ -281,6 +281,17 @@
           }
         }
       },
+      "HeadTooManyStreams": {
+        "description": "The current user already has as many event streams open as the server\nallows. No response body and no Retry-After.\n",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
       "HeadUnauthenticated": {
         "description": "The request carries no valid session. No response body and no\nWWW-Authenticate header.\n",
         "headers": {
@@ -664,6 +675,27 @@
           }
         }
       },
+      "TooManyStreams": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "too_many_streams"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "description": "The current user already has as many event streams open as the server\nallows, 8 by default. No Retry-After: a place frees when one of the\nuser's streams ends, not after a time.\n",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
       "Unauthenticated": {
         "content": {
           "application/json": {
@@ -1003,6 +1035,7 @@
               "payload_too_large",
               "unsupported_media_type",
               "too_many_requests",
+              "too_many_streams",
               "unexpected_error"
             ],
             "type": "string"
@@ -1276,7 +1309,7 @@
     }
   },
   "info": {
-    "description": "Backend API for accounts, sessions, learning cards, client app error\nreports and the stream of the user's changes.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which registration (POST /api/users) and login\n(POST /api/sessions) set and logout (DELETE /api/sessions/current)\nexpires. The token never appears in a response body. Every operation\nrequires a valid session, and answers 401 with code unauthenticated\nwithout one, unless it is open: it declares security: [], or\nsecurity: [{}, {sessionCookie: []}] when it uses a session if one is\npresent but doesn't need it. A failed login answers 401 with code\ninvalid_credentials. Neither sends WWW-Authenticate, since cookie\nsessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout\n(DELETE /api/sessions/current) and client error reports\n(POST /api/client-errors), which use the session when one is present,\nand the probes (/livez and /readyz). Every learning card operation\nrequires a session. Unknown paths and methods answer 404 and 405\nwhether or not the request carries a session.\n\nEvery operation that requires a session extends its idle expiry, except\nthe event stream (GET /api/events): an open stream isn't use of the\napp, so it doesn't keep an idle session alive.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login, registration and client error reports are\nrate limited, and answer 429 with code too_many_requests and Retry-After\nwhen over a limit. No /api response may be cached: every one carries\nCache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB), and client error\nreports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code\npayload_too_large, whether the size is declared in Content-Length or\nonly discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
+    "description": "Backend API for accounts, sessions, learning cards, client app error\nreports and the stream of the user's changes.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which registration (POST /api/users) and login\n(POST /api/sessions) set and logout (DELETE /api/sessions/current)\nexpires. The token never appears in a response body. Every operation\nrequires a valid session, and answers 401 with code unauthenticated\nwithout one, unless it is open: it declares security: [], or\nsecurity: [{}, {sessionCookie: []}] when it uses a session if one is\npresent but doesn't need it. A failed login answers 401 with code\ninvalid_credentials. Neither sends WWW-Authenticate, since cookie\nsessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout\n(DELETE /api/sessions/current) and client error reports\n(POST /api/client-errors), which use the session when one is present,\nand the probes (/livez and /readyz). Every learning card operation\nrequires a session. Unknown paths and methods answer 404 and 405\nwhether or not the request carries a session.\n\nEvery operation that requires a session extends its idle expiry, except\nthe event stream (GET /api/events): an open stream isn't use of the\napp, so it doesn't keep an idle session alive.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login, registration and client error reports are\nrate limited, and answer 429 with code too_many_requests and Retry-After\nwhen over a limit. A user may have a limited number of event streams\nopen at once, and one more answers 429 with code too_many_streams,\nwithout Retry-After. No /api response may be cached: every one carries\nCache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB), and client error\nreports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code\npayload_too_large, whether the size is declared in Content-Length or\nonly discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
     "license": {
       "name": "MIT",
       "url": "https://opensource.org/licenses/MIT"
@@ -1394,7 +1427,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
+        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream isn't ended when its session expires.\n\nA user may have 8 streams open at once by default, across all of their\nsessions; a browser normally holds one. One more answers 429 with code\ntoo_many_streams, until one of the user's streams ends.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), and sends a comment after 25 seconds without an event,\nso proxies don't drop it as idle. It ends when the client leaves, when\nthe client falls 64 events behind, and when the server shuts down; an\nEventSource then reconnects.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event:\n\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
         "operationId": "streamEvents",
         "responses": {
           "200": {
@@ -1432,6 +1465,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyStreams"
+          },
           "500": {
             "$ref": "#/components/responses/UnexpectedError"
           }
@@ -1442,7 +1478,7 @@
         ]
       },
       "head": {
-        "description": "Answers as the stream does, without a response body, and ends at once.\n",
+        "description": "Answers as the stream does, without a response body, and ends at once.\nIt holds one of the user's places while it runs, so it answers 429\nwhen the stream would.\n",
         "operationId": "headEvents",
         "responses": {
           "200": {
@@ -1453,6 +1489,9 @@
           },
           "413": {
             "$ref": "#/components/responses/HeadPayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/HeadTooManyStreams"
           },
           "500": {
             "$ref": "#/components/responses/HeadUnexpectedError"

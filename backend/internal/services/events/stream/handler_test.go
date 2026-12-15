@@ -137,14 +137,14 @@ func newRecordingBroker() *recordingBroker {
 	return &recordingBroker{Broker: pubsub.NewBroker(4)}
 }
 
-func (b *recordingBroker) Subscribe(key string) (*pubsub.Subscription, error) {
+func (b *recordingBroker) Subscribe(key string, limit int) (*pubsub.Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.keys = append(b.keys, key)
 	if b.err != nil {
 		return nil, b.err
 	}
-	s, err := b.Broker.Subscribe(key)
+	s, err := b.Broker.Subscribe(key, limit)
 	if err == nil {
 		b.subs = append(b.subs, s)
 	}
@@ -172,6 +172,10 @@ func (b *recordingBroker) assertClosed(t *testing.T) {
 		}
 	}
 }
+
+// testLimit is a limit on a user's streams that only the test of the limit
+// reaches.
+const testLimit = 4
 
 var testTiming = Timing{WriteTimeout: time.Minute, HeartbeatInterval: time.Hour, RetryDelay: 3 * time.Second}
 
@@ -231,7 +235,7 @@ func TestHandler_Handle_Anonymous(t *testing.T) {
 	t.Parallel()
 	b := newRecordingBroker()
 	w := newStreamWriter()
-	done, _ := serve(t, NewHandler(b, testTiming), w, http.MethodGet, true)
+	done, _ := serve(t, NewHandler(b, testLimit, testTiming), w, http.MethodGet, true)
 	if err := returned(t, done); !errors.Is(err, httpkit.ErrUnauthenticated) {
 		t.Fatalf("got %v, want ErrUnauthenticated", err)
 	}
@@ -250,7 +254,7 @@ func TestHandler_Handle_FailsBeforeCommitting(t *testing.T) {
 		b := newRecordingBroker()
 		b.err = pubsub.ErrClosed
 		w := newStreamWriter()
-		done, _ := serve(t, NewHandler(b, testTiming), w, http.MethodGet, false)
+		done, _ := serve(t, NewHandler(b, testLimit, testTiming), w, http.MethodGet, false)
 		if err := returned(t, done); !errors.Is(err, pubsub.ErrClosed) {
 			t.Fatalf("got %v, want ErrClosed", err)
 		}
@@ -264,7 +268,7 @@ func TestHandler_Handle_FailsBeforeCommitting(t *testing.T) {
 		b := newRecordingBroker()
 		w := newStreamWriter()
 		w.deadlineErr = http.ErrNotSupported
-		done, _ := serve(t, NewHandler(b, testTiming), w, http.MethodGet, false)
+		done, _ := serve(t, NewHandler(b, testLimit, testTiming), w, http.MethodGet, false)
 		if err := returned(t, done); !errors.Is(err, http.ErrNotSupported) {
 			t.Fatalf("got %v, want ErrNotSupported", err)
 		}
@@ -275,6 +279,30 @@ func TestHandler_Handle_FailsBeforeCommitting(t *testing.T) {
 	})
 }
 
+// A stream over the user's limit gets 429 too_many_streams, before
+// anything is written, and holds no place; one within it opens.
+func TestHandler_Handle_Limit(t *testing.T) {
+	t.Parallel()
+	b := newRecordingBroker()
+	h := NewHandler(b, 1, testTiming)
+	_, cancel := open(t, h, newStreamWriter())
+	defer cancel()
+
+	w := newStreamWriter()
+	done, _ := serve(t, h, w, http.MethodGet, false)
+	if err := returned(t, done); !errors.Is(err, httpkit.ErrTooManyStreams) {
+		t.Fatalf("got %v, want ErrTooManyStreams", err)
+	}
+	if w.statusCode() != 0 {
+		t.Error("the response was committed")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.keys) != 2 || len(b.subs) != 1 {
+		t.Errorf("subscriptions: got %d of %d tries, want 1 of 2", len(b.subs), len(b.keys))
+	}
+}
+
 // The server's write deadline is cleared before anything is written, and
 // each write then gets its own.
 func TestHandler_Handle_ClearsTheServersDeadline(t *testing.T) {
@@ -282,7 +310,7 @@ func TestHandler_Handle_ClearsTheServersDeadline(t *testing.T) {
 	b := newRecordingBroker()
 	w := newStreamWriter()
 	w.deadline = time.Now() // The server's, which the stream mustn't keep.
-	done, cancel := open(t, NewHandler(b, testTiming), w)
+	done, cancel := open(t, NewHandler(b, testLimit, testTiming), w)
 	cancel()
 	if err := returned(t, done); err != nil {
 		t.Fatal(err)
@@ -300,7 +328,7 @@ func TestHandler_Handle_Head(t *testing.T) {
 	t.Parallel()
 	b := newRecordingBroker()
 	w := newStreamWriter()
-	done, _ := serve(t, NewHandler(b, testTiming), w, http.MethodHead, false)
+	done, _ := serve(t, NewHandler(b, testLimit, testTiming), w, http.MethodHead, false)
 	if err := returned(t, done); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +345,7 @@ func TestHandler_Handle_WritesEvents(t *testing.T) {
 	t.Parallel()
 	b := newRecordingBroker()
 	w := newStreamWriter()
-	done, cancel := open(t, NewHandler(b, testTiming), w)
+	done, cancel := open(t, NewHandler(b, testLimit, testTiming), w)
 
 	for _, event := range []string{"id: 1\nevent: card.created\ndata: {}\n\n", "id: 2\nevent: card.created\ndata: {}\n\n"} {
 		before := time.Now()
@@ -351,7 +379,7 @@ func TestHandler_Handle_Heartbeat(t *testing.T) {
 	w := newStreamWriter()
 	timing := testTiming
 	timing.HeartbeatInterval = 10 * time.Millisecond
-	done, cancel := open(t, NewHandler(b, timing), w)
+	done, cancel := open(t, NewHandler(b, testLimit, timing), w)
 
 	for range 2 {
 		if c := w.next(t); c.data != ": heartbeat\n\n" {
@@ -388,7 +416,7 @@ func TestHandler_Handle_Endings(t *testing.T) {
 			w := newStreamWriter()
 			timing := testTiming
 			timing.HeartbeatInterval = 10 * time.Millisecond
-			done, cancel := open(t, NewHandler(b, timing), w)
+			done, cancel := open(t, NewHandler(b, testLimit, timing), w)
 			end(b, w, cancel)
 			if err := returned(t, done); err != nil {
 				t.Fatalf("got %v, want nil", err)

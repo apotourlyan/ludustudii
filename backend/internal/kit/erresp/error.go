@@ -14,6 +14,7 @@ const (
 	CodeNotFound             = "not_found"
 	CodePayloadTooLarge      = "payload_too_large"
 	CodeTooManyRequests      = "too_many_requests"
+	CodeTooManyStreams       = "too_many_streams"
 	CodeUnauthenticated      = "unauthenticated"
 	CodeUnexpected           = "unexpected_error"
 	CodeValidation           = "validation_error"
@@ -84,6 +85,14 @@ func PayloadTooLarge() ErrorResponse {
 func TooManyRequests() ErrorResponse {
 	return ErrorResponse{
 		Code: CodeTooManyRequests,
+	}
+}
+
+// TooManyStreams returns the response for an event stream that would go
+// over the user's limit of open streams.
+func TooManyStreams() ErrorResponse {
+	return ErrorResponse{
+		Code: CodeTooManyStreams,
 	}
 }
 

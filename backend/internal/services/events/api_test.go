@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -22,12 +23,43 @@ const path = "/api/events"
 // and the database.
 func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return newServerWith(t, apitest.Services{})
+}
+
+// newServerWith serves the API surface alone, with the services of s, on a
+// new database, and returns it and the database.
+func newServerWith(t *testing.T, s apitest.Services) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, s)))
 	t.Cleanup(srv.Close)
 	return srv, db
+}
+
+// newLimitedServer serves the API surface alone with a limit of limit
+// streams per user.
+func newLimitedServer(t *testing.T, limit int) *httptest.Server {
+	t.Helper()
+	cfg := apitest.EventsConfig()
+	cfg.StreamLimitPerUser = limit
+	b := apitest.Broker(t)
+	evs, err := events.New(b, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := newServerWith(t, apitest.Services{Events: evs, Broker: b})
+	return srv
+}
+
+// head sends u's HEAD of the stream, which holds a place while it runs and
+// ends at once, and returns its status.
+func head(t *testing.T, srv *httptest.Server, u apitest.User) int {
+	t.Helper()
+	return testkit.Do(t, srv, testkit.DoOpts{
+		Method: http.MethodHead, Path: path, Cookies: []*http.Cookie{u.Cookie},
+	}).StatusCode
 }
 
 // open opens u's event stream on srv.
@@ -192,6 +224,39 @@ func TestStream_NoChangeNoEvent(t *testing.T) {
 	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, owner, id))
 	otherID := createCard(t, srv, other, "Other's")
 	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+}
+
+// A user over the limit of open streams gets 429 too_many_streams, without
+// Retry-After, a HEAD's included, while another user can still open
+// theirs. A stream that ends frees its place.
+func TestStream_Limit(t *testing.T) {
+	t.Parallel()
+	srv := newLimitedServer(t, 2)
+	u, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	first := open(t, srv, u)
+	open(t, srv, u)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie}})
+	testkit.AssertStatus(t, resp, http.StatusTooManyRequests)
+	testkit.AssertJSON(t, resp.Body, `{"code":"too_many_streams"}`)
+	if got := resp.Header.Get("Retry-After"); got != "" {
+		t.Errorf("Retry-After: got %q, want none", got)
+	}
+	if got := head(t, srv, u); got != http.StatusTooManyRequests {
+		t.Errorf("HEAD: got %d, want 429", got)
+	}
+	open(t, srv, other)
+
+	// The server sees the client leave on its own time.
+	first.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for head(t, srv, u) != http.StatusOK {
+		if time.Now().After(deadline) {
+			t.Fatal("the closed stream's place wasn't freed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	open(t, srv, u)
 }
 
 // The stream requires a session but doesn't extend it: an open stream

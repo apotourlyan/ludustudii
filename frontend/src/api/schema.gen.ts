@@ -83,6 +83,10 @@ export interface paths {
          *     the app, so a session left idle expires while its stream is open. The
          *     stream isn't ended when its session expires.
          *
+         *     A user may have 8 streams open at once by default, across all of their
+         *     sessions; a browser normally holds one. One more answers 429 with code
+         *     too_many_streams, until one of the user's streams ends.
+         *
          *     The stream starts with the reconnection delay, retry: 3000 (in
          *     milliseconds), and sends a comment after 25 seconds without an event,
          *     so proxies don't drop it as idle. It ends when the client leaves, when
@@ -110,6 +114,8 @@ export interface paths {
         /**
          * Get event stream response headers
          * @description Answers as the stream does, without a response body, and ends at once.
+         *     It holds one of the user's places while it runs, so it answers 429
+         *     when the stream would.
          */
         head: operations["headEvents"];
         patch?: never;
@@ -572,7 +578,7 @@ export interface components {
         Email: string;
         ErrorResponse: {
             /** @enum {string} */
-            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "unexpected_error";
+            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "unexpected_error";
             /**
              * @description Per-field failures, included only for validation_error responses:
              *     at most 50, the first in the order of the request's fields.
@@ -800,6 +806,18 @@ export interface components {
         };
         /** @description The corresponding GET succeeded. No response body. */
         HeadSuccess: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /**
+         * @description The current user already has as many event streams open as the server
+         *     allows. No response body and no Retry-After.
+         */
+        HeadTooManyStreams: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Request-Id": components["headers"]["RequestId"];
@@ -1042,6 +1060,26 @@ export interface components {
                 /**
                  * @example {
                  *       "code": "too_many_requests"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /**
+         * @description The current user already has as many event streams open as the server
+         *     allows, 8 by default. No Retry-After: a place frees when one of the
+         *     user's streams ends, not after a time.
+         */
+        TooManyStreams: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "too_many_streams"
                  *     }
                  */
                 "application/json": components["schemas"]["ErrorResponse"];
@@ -1394,6 +1432,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyStreams"];
             500: components["responses"]["UnexpectedError"];
         };
     };
@@ -1418,6 +1457,7 @@ export interface operations {
             200: components["responses"]["HeadSuccess"];
             401: components["responses"]["HeadUnauthenticated"];
             413: components["responses"]["HeadPayloadTooLarge"];
+            429: components["responses"]["HeadTooManyStreams"];
             500: components["responses"]["HeadUnexpectedError"];
         };
     };

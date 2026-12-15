@@ -25,9 +25,12 @@ func received(s *Subscription) (events []string, open bool) {
 	}
 }
 
+// noLimit is a limit on subscriptions that no test reaches.
+const noLimit = 100
+
 func subscribe(t *testing.T, b *Broker, key string) *Subscription {
 	t.Helper()
-	s, err := b.Subscribe(key)
+	s, err := b.Subscribe(key, noLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +116,49 @@ func TestSubscription_Close(t *testing.T) {
 	assertReceived(t, other, []string{"1"}, true)
 }
 
+// A key takes subscriptions up to its limit, and another key's don't count
+// toward it. Closing one frees its place, whichever way it's closed.
+func TestBroker_Subscribe_Limit(t *testing.T) {
+	t.Parallel()
+	b := NewBroker(1)
+	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, 2) }
+	first, err := limited("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := limited("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLimit := func(when string) {
+		t.Helper()
+		if _, err := limited("a"); !errors.Is(err, ErrLimit) {
+			t.Fatalf("%s: got %v, want ErrLimit", when, err)
+		}
+	}
+	assertLimit("at the limit")
+	if _, err := limited("b"); err != nil {
+		t.Fatalf("another key: %v", err)
+	}
+
+	first.Close()
+	if _, err := limited("a"); err != nil {
+		t.Fatalf("after Close: %v", err)
+	}
+	assertLimit("at the limit again")
+
+	b.Publish("a", []byte("1"))
+	b.Publish("a", []byte("2")) // Every buffer of "a" is full: both close.
+	assertReceived(t, full, []string{"1"}, false)
+	if _, err := limited("a"); err != nil {
+		t.Fatalf("after a full buffer: %v", err)
+	}
+
+	if _, err := b.Subscribe("c", 0); !errors.Is(err, ErrLimit) {
+		t.Errorf("limit 0: got %v, want ErrLimit", err)
+	}
+}
+
 // Close ends every subscription, after the events each holds, and refuses
 // new ones. Publishing or closing a subscription after it does nothing.
 func TestBroker_Close(t *testing.T) {
@@ -125,7 +171,7 @@ func TestBroker_Close(t *testing.T) {
 
 	assertReceived(t, a, []string{"1"}, false)
 	assertReceived(t, other, nil, false)
-	if _, err := b.Subscribe("a"); !errors.Is(err, ErrClosed) {
+	if _, err := b.Subscribe("a", noLimit); !errors.Is(err, ErrClosed) {
 		t.Errorf("Subscribe after Close: got %v, want ErrClosed", err)
 	}
 	b.Publish("a", []byte("2"))
@@ -141,9 +187,9 @@ func TestBroker_Concurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			s, err := b.Subscribe("a")
+			s, err := b.Subscribe("a", 4)
 			if err != nil {
-				return // The broker closed first.
+				return // The broker closed first, or "a" is full.
 			}
 			for range 8 {
 				b.Publish("a", []byte("x"))

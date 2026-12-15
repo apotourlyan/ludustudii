@@ -34,7 +34,9 @@ info:
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
     cross_origin_request. Login, registration and client error reports are
     rate limited, and answer 429 with code too_many_requests and Retry-After
-    when over a limit. No /api response may be cached: every one carries
+    when over a limit. A user may have a limited number of event streams
+    open at once, and one more answers 429 with code too_many_streams,
+    without Retry-After. No /api response may be cached: every one carries
     Cache-Control: no-store.
 
     Requests with JSON bodies must use Content-Type: application/json
@@ -214,6 +216,8 @@ components:
       $ref: './components/responses/errors.yml#/CrossOriginRequest'
     TooManyRequests:
       $ref: './components/responses/errors.yml#/TooManyRequests'
+    TooManyStreams:
+      $ref: './components/responses/errors.yml#/TooManyStreams'
     NotFound:
       $ref: './components/responses/errors.yml#/NotFound'
     PayloadTooLarge:
@@ -232,5 +236,7 @@ components:
       $ref: './components/responses/head.yml#/HeadUnauthenticated'
     HeadPayloadTooLarge:
       $ref: './components/responses/head.yml#/HeadPayloadTooLarge'
+    HeadTooManyStreams:
+      $ref: './components/responses/head.yml#/HeadTooManyStreams'
     HeadUnexpectedError:
       $ref: './components/responses/head.yml#/HeadUnexpectedError'

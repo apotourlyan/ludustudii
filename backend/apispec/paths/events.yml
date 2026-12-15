@@ -17,6 +17,10 @@ get:
     the app, so a session left idle expires while its stream is open. The
     stream isn't ended when its session expires.
 
+    A user may have 8 streams open at once by default, across all of their
+    sessions; a browser normally holds one. One more answers 429 with code
+    too_many_streams, until one of the user's streams ends.
+
     The stream starts with the reconnection delay, retry: 3000 (in
     milliseconds), and sends a comment after 25 seconds without an event,
     so proxies don't drop it as idle. It ends when the client leaves, when
@@ -71,6 +75,8 @@ get:
       $ref: '../components/responses/errors.yml#/Unauthenticated'
     '413':
       $ref: '../components/responses/errors.yml#/PayloadTooLarge'
+    '429':
+      $ref: '../components/responses/errors.yml#/TooManyStreams'
     '500':
       $ref: '../components/responses/errors.yml#/UnexpectedError'
 head:
@@ -79,6 +85,8 @@ head:
   summary: Get event stream response headers
   description: |
     Answers as the stream does, without a response body, and ends at once.
+    It holds one of the user's places while it runs, so it answers 429
+    when the stream would.
   responses:
     '200':
       $ref: '../components/responses/head.yml#/HeadSuccess'
@@ -86,5 +94,7 @@ head:
       $ref: '../components/responses/head.yml#/HeadUnauthenticated'
     '413':
       $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
+    '429':
+      $ref: '../components/responses/head.yml#/HeadTooManyStreams'
     '500':
       $ref: '../components/responses/head.yml#/HeadUnexpectedError'

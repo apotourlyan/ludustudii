@@ -9,8 +9,14 @@ import (
 	"sync"
 )
 
-// ErrClosed is returned by Subscribe once the broker is closed.
-var ErrClosed = errors.New("pubsub: broker closed")
+// Errors Subscribe returns.
+var (
+	// ErrClosed is returned once the broker is closed.
+	ErrClosed = errors.New("pubsub: broker closed")
+	// ErrLimit is returned for a key that has as many open subscriptions
+	// as its limit allows.
+	ErrLimit = errors.New("pubsub: subscription limit reached")
+)
 
 // Broker delivers each event published for a key to every open
 // subscription of that key. It is safe for concurrent use.
@@ -40,13 +46,19 @@ type Subscription struct {
 	events chan []byte
 }
 
-// Subscribe returns a new subscription to the events of key, or ErrClosed
-// once the broker is closed.
-func (b *Broker) Subscribe(key string) (*Subscription, error) {
+// Subscribe returns a new subscription to the events of key, while key has
+// fewer than limit open subscriptions, and ErrLimit once it has that many:
+// a closed subscription frees its place, however it was closed. A limit
+// less than 1 refuses every subscription. Subscribe returns ErrClosed once
+// the broker is closed.
+func (b *Broker) Subscribe(key string, limit int) (*Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return nil, ErrClosed
+	}
+	if len(b.subs[key]) >= limit {
+		return nil, ErrLimit
 	}
 	s := &Subscription{broker: b, key: key, events: make(chan []byte, b.buffer)}
 	if b.subs[key] == nil {

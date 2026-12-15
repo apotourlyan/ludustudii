@@ -26,6 +26,7 @@ func TestConstructors(t *testing.T) {
 		{name: "NotFound", new: NotFound, code: "not_found"},
 		{name: "PayloadTooLarge", new: PayloadTooLarge, code: "payload_too_large"},
 		{name: "TooManyRequests", new: TooManyRequests, code: "too_many_requests"},
+		{name: "TooManyStreams", new: TooManyStreams, code: "too_many_streams"},
 		{name: "Unauthenticated", new: Unauthenticated, code: "unauthenticated"},
 		{name: "UnsupportedMediaType", new: UnsupportedMediaType, code: "unsupported_media_type"},
 		{name: "Unexpected", new: Unexpected, code: "unexpected_error"},

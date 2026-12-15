@@ -24,6 +24,8 @@ type Config struct {
 	// RetryDelay is the reconnection delay a stream sends:
 	// domain.RetryDelay, outside tests.
 	RetryDelay time.Duration
+	// StreamLimitPerUser is how many streams a user may have open at once.
+	StreamLimitPerUser int
 }
 
 // Service holds the dependencies of the event stream.
@@ -33,8 +35,9 @@ type Service struct {
 }
 
 // New builds the service on broker, whose subscriptions the streams read,
-// from cfg. It reports a write timeout or heartbeat interval that isn't
-// positive, or a negative retry delay, joined when several are wrong.
+// from cfg. It reports a write timeout, heartbeat interval or stream limit
+// that isn't positive, or a negative retry delay, joined when several are
+// wrong.
 func New(broker *pubsub.Broker, cfg Config) (*Service, error) {
 	var errs []error
 	if cfg.WriteTimeout <= 0 {
@@ -45,6 +48,9 @@ func New(broker *pubsub.Broker, cfg Config) (*Service, error) {
 	}
 	if cfg.RetryDelay < 0 {
 		errs = append(errs, errors.New("events: retry delay must not be negative"))
+	}
+	if cfg.StreamLimitPerUser < 1 {
+		errs = append(errs, errors.New("events: stream limit per user must be positive"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

@@ -66,6 +66,10 @@ var (
 	// ErrUnauthenticated is sent without WWW-Authenticate, because cookie
 	// sessions have no registered scheme (ADR 0047).
 	ErrUnauthenticated = &StatusError{Code: http.StatusUnauthorized, Response: erresp.Unauthenticated()}
+
+	// ErrTooManyStreams is sent without Retry-After: a place frees when one
+	// of the user's streams ends, not after a time (ADR 0065).
+	ErrTooManyStreams = &StatusError{Code: http.StatusTooManyRequests, Response: erresp.TooManyStreams()}
 )
 
 // StatusCode returns the status carried by err, or zero for an untyped error.

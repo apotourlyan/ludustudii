@@ -2,8 +2,8 @@
 //
 // Each variable area has its own file holding the variable names, defaults,
 // parsing and log attrs of that area: db.go (DB_), app.go (APP_), log.go
-// (LOG_), auth.go (AUTH_) and telemetry.go (TELEMETRY_). parse.go holds the
-// parsers several areas share.
+// (LOG_), auth.go (AUTH_), telemetry.go (TELEMETRY_) and events.go
+// (EVENTS_). parse.go holds the parsers several areas share.
 package env
 
 import (
@@ -20,6 +20,7 @@ type Vars struct {
 	LogVars
 	AuthVars
 	TelemetryVars
+	EventsVars
 }
 
 // Load reads every variable area from the environment. Each area's Vars type
@@ -32,10 +33,14 @@ func Load() (*Vars, error) {
 	log, errLog := loadLog()
 	auth, errAuth := loadAuth()
 	telemetry, errTelemetry := loadTelemetry()
-	if err := errors.Join(errDB, errApp, errLog, errAuth, errTelemetry); err != nil {
+	events, errEvents := loadEvents()
+	if err := errors.Join(errDB, errApp, errLog, errAuth, errTelemetry, errEvents); err != nil {
 		return nil, err
 	}
-	return &Vars{DBVars: db, AppVars: app, LogVars: log, AuthVars: auth, TelemetryVars: telemetry}, nil
+	return &Vars{
+		DBVars: db, AppVars: app, LogVars: log, AuthVars: auth,
+		TelemetryVars: telemetry, EventsVars: events,
+	}, nil
 }
 
 // LogAttrs returns the loaded values as log attrs keyed by environment
@@ -44,5 +49,6 @@ func (v *Vars) LogAttrs() []slog.Attr {
 	return slices.Concat(
 		v.DBVars.logAttrs(), v.AppVars.logAttrs(), v.LogVars.logAttrs(),
 		v.AuthVars.logAttrs(), v.TelemetryVars.logAttrs(),
+		v.EventsVars.logAttrs(),
 	)
 }

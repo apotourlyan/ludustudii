@@ -50,6 +50,7 @@ test.each([
   [401, "invalid_credentials"],
   [404, "not_found"],
   [429, "too_many_requests"],
+  [429, "too_many_streams"],
   [400, "unexpected_error"],
 ] as const)("a %i %s isn't reported", (status, code) => {
   expect(failureKind(http(status, code))).toBeUndefined();

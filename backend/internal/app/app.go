@@ -145,9 +145,10 @@ func Run() (err error) {
 	// service holds, through one broker (ADR 0065).
 	streams := pubsub.NewBroker(eventsdomain.StreamBuffer)
 	evs, err := events.New(streams, events.Config{
-		WriteTimeout:      ev.AppWriteTimeout,
-		HeartbeatInterval: eventsdomain.HeartbeatInterval,
-		RetryDelay:        eventsdomain.RetryDelay,
+		WriteTimeout:       ev.AppWriteTimeout,
+		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
+		RetryDelay:         eventsdomain.RetryDelay,
+		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})
 	if err != nil {
 		return fmt.Errorf("create events service: %w", err)

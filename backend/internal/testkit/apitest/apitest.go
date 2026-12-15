@@ -85,14 +85,16 @@ func Events(t *testing.T, b *pubsub.Broker) *events.Service {
 }
 
 // EventsConfig returns the configuration of the events service New and
-// Events build: app.Run's heartbeat interval and retry delay, and the
-// default write timeout. Tests of the heartbeat set a short interval on
-// the returned value.
+// Events build: app.Run's heartbeat interval and retry delay, the default
+// write timeout, and a limit on a user's streams so generous that no test
+// reaches it. Tests of the heartbeat set a short interval on the returned
+// value, and tests of the limit a low one.
 func EventsConfig() events.Config {
 	return events.Config{
-		WriteTimeout:      env.DefaultAppWriteTimeout,
-		HeartbeatInterval: eventsdomain.HeartbeatInterval,
-		RetryDelay:        eventsdomain.RetryDelay,
+		WriteTimeout:       env.DefaultAppWriteTimeout,
+		HeartbeatInterval:  eventsdomain.HeartbeatInterval,
+		RetryDelay:         eventsdomain.RetryDelay,
+		StreamLimitPerUser: 1_000_000,
 	}
 }
 

@@ -14,9 +14,10 @@ import (
 
 func validConfig() events.Config {
 	return events.Config{
-		WriteTimeout:      10 * time.Second,
-		HeartbeatInterval: domain.HeartbeatInterval,
-		RetryDelay:        domain.RetryDelay,
+		WriteTimeout:       10 * time.Second,
+		HeartbeatInterval:  domain.HeartbeatInterval,
+		RetryDelay:         domain.RetryDelay,
+		StreamLimitPerUser: 8,
 	}
 }
 
@@ -34,12 +35,12 @@ func TestNew(t *testing.T) {
 
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
-	cfg := events.Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second}
+	cfg := events.Config{WriteTimeout: 0, HeartbeatInterval: -time.Second, RetryDelay: -time.Second, StreamLimitPerUser: 0}
 	_, err := events.New(pubsub.NewBroker(1), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}
-	for _, want := range []string{"write timeout", "heartbeat interval", "retry delay"} {
+	for _, want := range []string{"write timeout", "heartbeat interval", "retry delay", "stream limit"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't name the %s", err, want)
 		}
