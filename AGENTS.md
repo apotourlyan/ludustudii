@@ -297,8 +297,9 @@ and stack as thrown, and can't tell input from the code's own text
 
 ## Service structure
 
-Every service package has two files besides its subpackages; `identity` and
-`lcards` both follow it:
+Every service package has two files besides its subpackages, and `jobs.go`
+when it has jobs and `listeners.go` when it receives what other services
+report (see below); `identity` and `lcards` both follow it:
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
@@ -322,6 +323,19 @@ in a slice like an endpoint's, with its own `handler.go` and `store.go`, and
 `internal/app` passes the jobs to `jobs.NewRunner` (`internal/jobs`), which
 runs them. Services never import `internal/jobs`
 ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
+
+A service that tells other services what happened declares, in `service.go`, a
+`<Subject>Listener` interface whose methods are named for the facts, in the past
+tense (`SessionListener` with `SessionDeleted`), and takes one in `New` after
+its `Config`, refusing nil. It calls it after the change is committed, with a
+context the client's leaving doesn't cancel (`context.WithoutCancel`). A service
+that receives them declares the methods in a third file, `listeners.go`: only
+methods on `*Service`, one per fact, each with a line of delegation at most,
+listed in the package doc with whose fact each is. A listener method takes `ctx`
+first and only built-in and `kit` types, since the two services can't import
+each other, and returns no error: it can't fail the caller's request, logs its
+own failures, and is idempotent (say why in its doc comment). Only
+`internal/app` wires a listener to its publisher.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 passes the built services to `api.New` in `internal/app/api/api.go`, which

@@ -72,7 +72,7 @@ backend/
     │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
     │   │   └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
-    │   └── events/        # the event stream: New builds the service and its broker; ends a deleted session's streams
+    │   └── events/        # the event stream: New builds the service and its broker; listeners.go ends a deleted session's streams
     │       ├── domain/    # the stream's path, heartbeat interval, reconnection delay and buffer
     │       └── stream/    # handler.go: streams the user's changes; no store
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
