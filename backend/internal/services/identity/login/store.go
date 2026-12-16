@@ -46,6 +46,13 @@ type createSessionResult struct {
 	CreatedAt time.Time
 }
 
+// deleteSessionResult is the result of delete_session.sql: the session it
+// deleted, and its user.
+type deleteSessionResult struct {
+	SessionID string
+	UserID    string
+}
+
 // Store reads users, updates their password hashes, and deletes and creates
 // sessions in the database.
 type Store struct {
@@ -99,13 +106,6 @@ func (s *Store) UpdatePasswordHash(ctx context.Context, userID, hash string) err
 		return kit.ErrNotFound
 	}
 	return nil
-}
-
-// deleteSessionResult is the result of delete_session.sql: the session it
-// deleted, and its user.
-type deleteSessionResult struct {
-	SessionID string
-	UserID    string
 }
 
 // DeleteSession deletes the session with tokenHash and returns it, or nil
