@@ -35,15 +35,16 @@ func validConfig() Config {
 	}
 }
 
+// A nil listener is a wiring error, so New panics rather than report it.
 func TestNew_NilListener(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, validConfig(), nil)
-	if err == nil || !strings.Contains(err.Error(), "sessionListener is nil") {
-		t.Fatalf("got %v, want an error naming the listener", err)
-	}
-	if s != nil {
-		t.Errorf("service: got %v, want nil", s)
-	}
+	defer func() {
+		if got, want := recover(), "identity.New: sessionListener is nil"; got != want {
+			t.Errorf("panic: got %v, want %q", got, want)
+		}
+	}()
+	_, _ = New(nil, validConfig(), nil)
+	t.Error("New returned with a nil listener")
 }
 
 func TestNew_Errors(t *testing.T) {

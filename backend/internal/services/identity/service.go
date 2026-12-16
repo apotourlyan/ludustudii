@@ -66,13 +66,14 @@ type Service struct {
 // which applies cfg.LoginIPLimit, of failed logins per account, which
 // applies cfg.LoginAccountLimit, and of registrations per client IP, which
 // applies cfg.RegisterIPLimit. The endpoints report each session they
-// delete to sessionListener. It reports each part that can't be built, and
-// a nil listener, joined when several fail.
+// delete to sessionListener. It reports each part that can't be built,
+// joined when several fail. It panics when sessionListener is nil: that's a
+// wiring error, not configuration.
 func New(db *sql.DB, cfg Config, sessionListener SessionListener) (*Service, error) {
-	var errs []error
 	if sessionListener == nil {
-		errs = append(errs, errors.New("identity: sessionListener is nil"))
+		panic("identity.New: sessionListener is nil")
 	}
+	var errs []error
 	hasher, err := password.NewHasher(cfg.Argon2, cfg.HashConcurrency)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create password hasher: %w", err))
