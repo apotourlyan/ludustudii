@@ -143,8 +143,13 @@ own database, and they don't import each other
   logged in, closes on logout, and reopens on a change of user, whichever
   tab it happens in. The leader treats `session.ended` like its own 401:
   it goes to the login page and announces the logout on the session
-  channel, which the other tabs follow. When the stream gives up for good,
-  the tabs work as if disconnected until the next change of user.
+  channel, which the other tabs follow. When `EventSource` gives up, which it
+  does alike on a 401, a 429 or a 503, the tabs work as if disconnected, and
+  the leader opens a new one after a backoff: 30 s, doubling after each
+  failure up to a few minutes, and back to 30 s once a stream opens. A
+  stream refused at capacity or during an outage comes back on its own, and
+  a 401 needs no handling of its own: the tabs' next request gets one too,
+  and the session-end watcher logs out, which closes the stream.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
