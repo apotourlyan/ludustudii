@@ -3,8 +3,10 @@
 package stream
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -98,10 +100,24 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	err = sse.WriteRetry(sw, h.timing.RetryDelay)
+	if err == nil && r.Method != http.MethodHead {
+		err = h.relay(ctx, sw, sub)
+	}
+	if err != nil {
+		slog.DebugContext(ctx, "Event stream write failed", "error", err)
+	}
+	return nil
+}
+
+// relay writes each of sub's events to w as it arrives, or a comment when
+// the stream has been silent for the heartbeat interval. It returns nil when
+// ctx ends or sub closes, and a write's error when one fails.
+func (h *Handler) relay(ctx context.Context, w io.Writer, sub *pubsub.Subscription) error {
 	idle := time.NewTimer(h.timing.HeartbeatInterval)
 	defer idle.Stop()
-	err = sse.WriteRetry(sw, h.timing.RetryDelay)
-	for err == nil && r.Method != http.MethodHead {
+	for {
+		var err error
 		select {
 		case <-ctx.Done():
 			return nil
@@ -109,14 +125,13 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			if !ok {
 				return nil
 			}
-			_, err = sw.Write(event)
+			_, err = w.Write(event)
 		case <-idle.C:
-			err = sse.WriteComment(sw, "heartbeat")
+			err = sse.WriteComment(w, "heartbeat")
+		}
+		if err != nil {
+			return err
 		}
 		idle.Reset(h.timing.HeartbeatInterval)
 	}
-	if err != nil {
-		slog.DebugContext(ctx, "Event stream write failed", "error", err)
-	}
-	return nil
 }
