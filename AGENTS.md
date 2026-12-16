@@ -316,15 +316,17 @@ report (see below); `identity` and `lcards` both follow it:
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
   `New` building them: `New(db *sql.DB, …)` when the service has a store,
-  with a `Config` after `db` when it has configuration, and then what other
-  parts of the app give it, each as an interface the service declares.
+  then what other parts of the app give it, each as an interface the
+  service declares, and last a `Config` when it has configuration.
   `New` returns `(*Service, error)` when it takes a `Config` or
   construction can fail, and `*Service` otherwise: `lcards` has
   `New(db *sql.DB, events Publisher) *Service`, `identity`
-  `New(db *sql.DB, cfg Config, sessions SessionListener) (*Service, error)`,
+  `New(db *sql.DB, sessions SessionListener, cfg Config) (*Service, error)`,
   `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
   and `events`, which builds the broker the others publish to,
-  `New(cfg Config) (*Service, error)`.
+  `New(cfg Config) (*Service, error)`. A nil dependency is a wiring
+  mistake and panics, even in a `New` that returns an error; values mapped
+  from the environment are reported as errors.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
@@ -338,15 +340,15 @@ runs them. Services never import `internal/jobs`
 
 A service that tells other services what happened declares, in `service.go`, a
 `<Subject>Listener` interface whose methods are named for the facts, in the past
-tense (`SessionListener` with `SessionDeleted`), and takes one in `New` after
-its `Config`, refusing nil. It calls it after the change is committed, with a
-context the client's leaving doesn't cancel (`context.WithoutCancel`). A service
-that receives them declares the methods in a third file, `listeners.go`: only
-methods on `*Service`, one per fact, each with a line of delegation at most,
-listed in the package doc with whose fact each is. A listener method takes `ctx`
-first and only built-in and `kit` types, since the two services can't import
-each other, and returns no error: it can't fail the caller's request, logs its
-own failures, and is idempotent (say why in its doc comment). Only
+tense (`SessionListener` with `SessionDeleted`), and takes one in `New` before
+its `Config`, panicking on nil. It calls it after the change is committed, with
+a context the client's leaving doesn't cancel (`context.WithoutCancel`). A
+service that receives them declares the methods in a third file, `listeners.go`:
+only methods on `*Service`, one per fact, each with a line of delegation at
+most, listed in the package doc with whose fact each is. A listener method takes
+`ctx` first and only built-in and `kit` types, since the two services can't
+import each other, and returns no error: it can't fail the caller's request,
+logs its own failures, and is idempotent (say why in its doc comment). Only
 `internal/app` wires a listener to its publisher.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
