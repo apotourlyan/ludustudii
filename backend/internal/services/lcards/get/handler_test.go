@@ -25,10 +25,10 @@ const (
 )
 
 type mockStore struct {
-	getFn func(ctx context.Context, p getParams) (row, error)
+	getFn func(ctx context.Context, p getParams) (getResult, error)
 }
 
-func (m *mockStore) Get(ctx context.Context, p getParams) (row, error) {
+func (m *mockStore) Get(ctx context.Context, p getParams) (getResult, error) {
 	return m.getFn(ctx, p)
 }
 
@@ -44,9 +44,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		getFn: func(ctx context.Context, p getParams) (row, error) {
+		getFn: func(ctx context.Context, p getParams) (getResult, error) {
 			t.Fatal("unexpected call to getFn")
-			return row{}, errors.New("")
+			return getResult{}, errors.New("")
 		},
 	}
 	if store != nil {
@@ -88,8 +88,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "not found error",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ getParams) (row, error) {
-					return row{}, kit.ErrNotFound
+				m.getFn = func(_ context.Context, _ getParams) (getResult, error) {
+					return getResult{}, kit.ErrNotFound
 				}
 			},
 			wantCode:    http.StatusNotFound,
@@ -98,8 +98,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "get error",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ getParams) (row, error) {
-					return row{}, errors.New("")
+				m.getFn = func(_ context.Context, _ getParams) (getResult, error) {
+					return getResult{}, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -108,8 +108,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.getFn = func(_ context.Context, _ getParams) (row, error) {
-					return row{
+				m.getFn = func(_ context.Context, _ getParams) (getResult, error) {
+					return getResult{
 						ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 						Title:       "Title",
 						Description: "Description",
@@ -192,7 +192,7 @@ func TestToResp(t *testing.T) {
 	// The store may return the timestamps in any location; the response
 	// gives the same instants in UTC.
 	plusOne := time.FixedZone("UTC+1", 60*60)
-	got := toResp(row{
+	got := toResp(getResult{
 		ID:          id,
 		Title:       "Title",
 		Description: "Description",
@@ -214,7 +214,7 @@ func TestToResp(t *testing.T) {
 func TestToResp_JSON(t *testing.T) {
 	t.Parallel()
 
-	got, err := json.Marshal(toResp(row{
+	got, err := json.Marshal(toResp(getResult{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		Title:       "Title",
 		Description: "Description",
@@ -255,9 +255,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var gotParams getParams
 	m := &mockStore{
-		getFn: func(_ context.Context, p getParams) (row, error) {
+		getFn: func(_ context.Context, p getParams) (getResult, error) {
 			gotParams = p
-			return row{
+			return getResult{
 				ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 				Title:       "Title",
 				Description: "Description",

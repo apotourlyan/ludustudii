@@ -23,7 +23,7 @@ type response struct {
 }
 
 type creator interface {
-	Create(ctx context.Context, p createParams) (row, error)
+	Create(ctx context.Context, p createParams) (createResult, error)
 }
 
 type publisher interface {
@@ -122,10 +122,10 @@ func toParams(req request, ownerID string) createParams {
 	}
 }
 
-func toResp(data row) response {
+func toResp(data createResult) response {
 	return response{ID: data.ID}
 }
 
-func toEvent(data row) domain.CardCreatedEventData {
+func toEvent(data createResult) domain.CardCreatedEventData {
 	return domain.CardCreatedEventData(data)
 }

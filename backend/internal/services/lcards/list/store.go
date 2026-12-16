@@ -30,7 +30,7 @@ type listParams struct {
 	Cursor  string
 }
 
-type row struct {
+type listCard struct {
 	ID          string
 	Title       string
 	Description string
@@ -38,8 +38,8 @@ type row struct {
 	UpdatedAt   time.Time
 }
 
-type page struct {
-	Rows       []row
+type listResult struct {
+	Cards      []listCard
 	NextCursor string
 }
 
@@ -47,9 +47,9 @@ type page struct {
 // which for UUIDv7 is newest first, starting after p.Cursor if it is set.
 // NextCursor is the last returned ID when more cards follow, and empty
 // otherwise. p.Limit must be at least 1.
-func (s *Store) List(ctx context.Context, p listParams) (page, error) {
+func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	if p.Limit < 1 {
-		return page{}, fmt.Errorf("invalid limit %d < 1", p.Limit)
+		return listResult{}, fmt.Errorf("invalid limit %d < 1", p.Limit)
 	}
 
 	// Fetch one extra row to learn whether another page exists.
@@ -62,20 +62,20 @@ func (s *Store) List(ctx context.Context, p listParams) (page, error) {
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return page{}, fmt.Errorf("query: %w", err)
+		return listResult{}, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 
-	var data []row
+	var data []listCard
 	for rows.Next() {
-		var card row
+		var card listCard
 		if err := rows.Scan(&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt); err != nil {
-			return page{}, fmt.Errorf("scan: %w", err)
+			return listResult{}, fmt.Errorf("scan: %w", err)
 		}
 		data = append(data, card)
 	}
 	if err := rows.Err(); err != nil {
-		return page{}, fmt.Errorf("iterate: %w", err)
+		return listResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
 	var next string
@@ -84,5 +84,5 @@ func (s *Store) List(ctx context.Context, p listParams) (page, error) {
 		next = data[len(data)-1].ID
 	}
 
-	return page{Rows: data, NextCursor: next}, nil
+	return listResult{Cards: data, NextCursor: next}, nil
 }

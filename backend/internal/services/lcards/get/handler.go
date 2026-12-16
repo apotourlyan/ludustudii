@@ -21,7 +21,7 @@ type response struct {
 }
 
 type getter interface {
-	Get(ctx context.Context, p getParams) (row, error)
+	Get(ctx context.Context, p getParams) (getResult, error)
 }
 
 // Handler serves the GET /api/library/cards/{id} endpoint.
@@ -69,7 +69,7 @@ func validateParamID(id string) error {
 
 // toResp returns the card with its timestamps in UTC, which JSON encodes as
 // RFC 3339.
-func toResp(data row) response {
+func toResp(data getResult) response {
 	return response{
 		ID:          data.ID,
 		Title:       data.Title,

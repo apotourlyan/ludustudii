@@ -20,7 +20,7 @@ type request struct {
 }
 
 type updater interface {
-	Update(ctx context.Context, p updateParams) (row, error)
+	Update(ctx context.Context, p updateParams) (updateResult, error)
 }
 
 type publisher interface {

@@ -297,7 +297,7 @@ func TestStore_Update_Timestamps(t *testing.T) {
 	}
 
 	// The card returned is the one stored, which its event carries.
-	want := row{ID: id, Title: p.Title, Description: p.Description, CreatedAt: createdAfter, UpdatedAt: updatedAfter}
+	want := updateResult{ID: id, Title: p.Title, Description: p.Description, CreatedAt: createdAfter, UpdatedAt: updatedAfter}
 	if data.ID != want.ID || data.Title != want.Title || data.Description != want.Description ||
 		!data.CreatedAt.Equal(want.CreatedAt) || !data.UpdatedAt.Equal(want.UpdatedAt) {
 		t.Errorf("returned card: got %+v, want %+v", data, want)

@@ -29,10 +29,10 @@ const (
 )
 
 type mockStore struct {
-	updateFn func(ctx context.Context, p updateParams) (row, error)
+	updateFn func(ctx context.Context, p updateParams) (updateResult, error)
 }
 
-func (m *mockStore) Update(ctx context.Context, p updateParams) (row, error) {
+func (m *mockStore) Update(ctx context.Context, p updateParams) (updateResult, error) {
 	return m.updateFn(ctx, p)
 }
 
@@ -64,9 +64,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		updateFn: func(ctx context.Context, p updateParams) (row, error) {
+		updateFn: func(ctx context.Context, p updateParams) (updateResult, error) {
 			t.Fatal("unexpected call to updateFn")
-			return row{}, errors.New("")
+			return updateResult{}, errors.New("")
 		},
 	}
 	if store != nil {
@@ -131,8 +131,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "not found error",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, _ updateParams) (row, error) {
-					return row{}, kit.ErrNotFound
+				m.updateFn = func(_ context.Context, _ updateParams) (updateResult, error) {
+					return updateResult{}, kit.ErrNotFound
 				}
 			},
 			wantCode:    http.StatusNotFound,
@@ -141,8 +141,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "update error",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, _ updateParams) (row, error) {
-					return row{}, errors.New("")
+				m.updateFn = func(_ context.Context, _ updateParams) (updateResult, error) {
+					return updateResult{}, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -151,8 +151,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.updateFn = func(_ context.Context, p updateParams) (row, error) {
-					return row{ID: p.ID}, nil
+				m.updateFn = func(_ context.Context, p updateParams) (updateResult, error) {
+					return updateResult{ID: p.ID}, nil
 				}
 			},
 			wantCode: http.StatusNoContent,
@@ -274,9 +274,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var gotParams updateParams
 	m := &mockStore{
-		updateFn: func(_ context.Context, p updateParams) (row, error) {
+		updateFn: func(_ context.Context, p updateParams) (updateResult, error) {
 			gotParams = p
-			return row{ID: p.ID}, nil
+			return updateResult{ID: p.ID}, nil
 		},
 	}
 	h := NewHandler(m, &recordingPublisher{})
@@ -372,7 +372,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	stored := row{
+	stored := updateResult{
 		ID:          id,
 		Title:       "Title",
 		Description: "Description",
@@ -380,9 +380,9 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		UpdatedAt:   time.Date(2026, 11, 18, 9, 45, 0, 0, time.UTC),
 	}
 	body := []byte(`{"title":"Title","description":"Description"}`)
-	storeReturns := func(data row, err error) func(*mockStore) {
+	storeReturns := func(data updateResult, err error) func(*mockStore) {
 		return func(m *mockStore) {
-			m.updateFn = func(context.Context, updateParams) (row, error) { return data, err }
+			m.updateFn = func(context.Context, updateParams) (updateResult, error) { return data, err }
 		}
 	}
 
@@ -411,7 +411,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 	for name, err := range map[string]error{"not found": kit.ErrNotFound, "store error": errors.New("")} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h := testHandler(t, storeReturns(row{}, err), nil)
+			h := testHandler(t, storeReturns(updateResult{}, err), nil)
 			req, rec := testContext(t, id, body)
 			if err := h.Handle(rec, req); err == nil {
 				t.Fatal("got no error")

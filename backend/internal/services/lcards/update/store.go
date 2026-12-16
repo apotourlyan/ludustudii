@@ -21,7 +21,7 @@ type updateParams struct {
 	Description string
 }
 
-type row struct {
+type updateResult struct {
 	ID          string
 	Title       string
 	Description string
@@ -43,16 +43,16 @@ func NewStore(db *sql.DB) *Store {
 // it, and returns the card as the update left it, or returns
 // kit.ErrNotFound: someone else's card is not found, like an unknown ID
 // (ADR 0055).
-func (s *Store) Update(ctx context.Context, p updateParams) (row, error) {
-	var data row
+func (s *Store) Update(ctx context.Context, p updateParams) (updateResult, error) {
+	var data updateResult
 	err := s.db.
 		QueryRowContext(ctx, updateSQL, p.Title, p.Description, p.ID, p.OwnerID).
 		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return row{}, kit.ErrNotFound
+		return updateResult{}, kit.ErrNotFound
 	}
 	if err != nil {
-		return row{}, fmt.Errorf("update: %w", err)
+		return updateResult{}, fmt.Errorf("update: %w", err)
 	}
 	return data, nil
 }

@@ -28,10 +28,10 @@ const (
 )
 
 type mockStore struct {
-	createFn func(ctx context.Context, p createParams) (row, error)
+	createFn func(ctx context.Context, p createParams) (createResult, error)
 }
 
-func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
+func (m *mockStore) Create(ctx context.Context, p createParams) (createResult, error) {
 	return m.createFn(ctx, p)
 }
 
@@ -62,9 +62,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		createFn: func(ctx context.Context, p createParams) (row, error) {
+		createFn: func(ctx context.Context, p createParams) (createResult, error) {
 			t.Fatal("unexpected call to createFn")
-			return row{}, errors.New("")
+			return createResult{}, errors.New("")
 		},
 	}
 	if store != nil {
@@ -120,8 +120,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "create error",
 			store: func(m *mockStore) {
-				m.createFn = func(_ context.Context, _ createParams) (row, error) {
-					return row{}, errors.New("")
+				m.createFn = func(_ context.Context, _ createParams) (createResult, error) {
+					return createResult{}, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -130,8 +130,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.createFn = func(_ context.Context, p createParams) (row, error) {
-					return row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
+				m.createFn = func(_ context.Context, p createParams) (createResult, error) {
+					return createResult{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
 				}
 			},
 			wantCode:     http.StatusCreated,
@@ -265,9 +265,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var gotParams createParams
 	m := &mockStore{
-		createFn: func(_ context.Context, p createParams) (row, error) {
+		createFn: func(_ context.Context, p createParams) (createResult, error) {
 			gotParams = p
-			return row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
+			return createResult{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
 		},
 	}
 	h := NewHandler(m, &recordingPublisher{})
@@ -368,7 +368,7 @@ func TestToResp(t *testing.T) {
 	t.Parallel()
 
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	got := toResp(row{ID: id})
+	got := toResp(createResult{ID: id})
 	want := response{ID: id}
 	if got != want {
 		t.Errorf("resp: got %+v, want %+v", got, want)
@@ -381,7 +381,7 @@ func TestToResp(t *testing.T) {
 func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
-	stored := row{
+	stored := createResult{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		Title:       "Title",
 		Description: "Description",
@@ -389,9 +389,9 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
 	}
 	body := []byte(`{"title":"Title","description":"Description"}`)
-	storeReturns := func(data row, err error) func(*mockStore) {
+	storeReturns := func(data createResult, err error) func(*mockStore) {
 		return func(m *mockStore) {
-			m.createFn = func(context.Context, createParams) (row, error) { return data, err }
+			m.createFn = func(context.Context, createParams) (createResult, error) { return data, err }
 		}
 	}
 
@@ -419,7 +419,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("store error", func(t *testing.T) {
 		t.Parallel()
-		h := testHandler(t, storeReturns(row{}, errors.New("")), nil)
+		h := testHandler(t, storeReturns(createResult{}, errors.New("")), nil)
 		req, rec := testContext(t, body)
 		if err := h.Handle(rec, req); err == nil {
 			t.Fatal("got no error")

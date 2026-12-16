@@ -17,7 +17,7 @@ type createParams struct {
 	Description string
 }
 
-type row struct {
+type createResult struct {
 	ID          string
 	Title       string
 	Description string
@@ -37,13 +37,13 @@ func NewStore(db *sql.DB) *Store {
 
 // Create inserts a card owned by p.OwnerID and returns it as stored, with
 // its database-generated ID and timestamps.
-func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
-	var data row
+func (s *Store) Create(ctx context.Context, p createParams) (createResult, error) {
+	var data createResult
 	err := s.db.
 		QueryRowContext(ctx, createSQL, p.OwnerID, p.Title, p.Description).
 		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
 	if err != nil {
-		return row{}, fmt.Errorf("create: %w", err)
+		return createResult{}, fmt.Errorf("create: %w", err)
 	}
 	return data, nil
 }
