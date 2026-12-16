@@ -88,7 +88,7 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 // listenerFunc is a session listener that calls itself.
 type listenerFunc func(ctx context.Context, userID, sessionID string)
 
-func (f listenerFunc) SessionDeleted(ctx context.Context, userID, sessionID string) {
+func (f listenerFunc) OnSessionDeleted(ctx context.Context, userID, sessionID string) {
 	f(ctx, userID, sessionID)
 }
 

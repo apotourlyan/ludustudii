@@ -35,7 +35,7 @@ import (
 // fail the request. The expired sessions the cleanup job deletes aren't
 // reported.
 type SessionListener interface {
-	SessionDeleted(ctx context.Context, userID, sessionID string)
+	OnSessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 // Config is what the service is configured with.

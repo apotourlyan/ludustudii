@@ -648,7 +648,7 @@ so a change made in one tab or device shows in the others.
   subscription's 64-event buffer fills: `Publish` never waits for a
   subscriber, and closes the full subscription instead), when its session
   is deleted by a logout or replaced by a login or registration (identity
-  reports each to the events service's `SessionDeleted` through a
+  reports each to the events service's `OnSessionDeleted` through a
   `SessionListener` interface it declares, which closes that session's
   subscriptions and no other's), when a write fails, and when the server
   shuts down (the broker closes). Once the response is committed, the

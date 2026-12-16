@@ -35,7 +35,7 @@ type recordingListener struct {
 	cancellable bool
 }
 
-func (l *recordingListener) SessionDeleted(ctx context.Context, userID, sessionID string) {
+func (l *recordingListener) OnSessionDeleted(ctx context.Context, userID, sessionID string) {
 	l.deleted = append(l.deleted, userID+"/"+sessionID)
 	l.cancellable = l.cancellable || ctx.Done() != nil
 }

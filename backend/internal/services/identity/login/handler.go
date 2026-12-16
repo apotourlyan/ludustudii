@@ -41,7 +41,7 @@ type store interface {
 }
 
 type sessionListener interface {
-	SessionDeleted(ctx context.Context, userID, sessionID string)
+	OnSessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 type hasher interface {
@@ -194,7 +194,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if deleted != nil {
-			h.listener.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.SessionID)
+			h.listener.OnSessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.SessionID)
 		}
 	}
 

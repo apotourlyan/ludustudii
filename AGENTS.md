@@ -339,17 +339,18 @@ runs them. Services never import `internal/jobs`
 ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
 
 A service that tells other services what happened declares, in `service.go`, a
-`<Subject>Listener` interface whose methods are named for the facts, in the past
-tense (`SessionListener` with `SessionDeleted`), and takes one in `New` before
-its `Config`, panicking on nil. It calls it after the change is committed, with
-a context the client's leaving doesn't cancel (`context.WithoutCancel`). A
-service that receives them declares the methods in a third file, `listeners.go`:
-only methods on `*Service`, one per fact, each with a line of delegation at
-most, listed in the package doc with whose fact each is. A listener method takes
-`ctx` first and only built-in and `kit` types, since the two services can't
-import each other, and returns no error: it can't fail the caller's request,
-logs its own failures, and is idempotent (say why in its doc comment). Only
-`internal/app` wires a listener to its publisher.
+`<Subject>Listener` interface whose methods are named On plus the fact in the
+past tense (`SessionListener` with `OnSessionDeleted`), as `OnDrain` and
+`OnError` are, and takes one in `New` before its `Config`, panicking on nil. It
+calls it after the change is committed, with a context the client's leaving
+doesn't cancel (`context.WithoutCancel`). A service that receives them declares
+the methods in a third file, `listeners.go`: only methods on `*Service`, one per
+fact, each with a line of delegation at most, listed in the package doc with
+whose fact each is. A listener method takes `ctx` first and only built-in and
+`kit` types, since the two services can't import each other, and returns no
+error: it can't fail the caller's request, logs its own failures, and is
+idempotent (say why in its doc comment). Only `internal/app` wires a listener to
+its publisher.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 passes the built services to `api.New` in `internal/app/api/api.go`, which

@@ -11,7 +11,7 @@
 // The service receives these facts from other services, each through a
 // method in listeners.go, and names whose each is:
 //
-//	SessionDeleted  identity: a session was deleted; ends its streams
+//	OnSessionDeleted  identity: a session was deleted; ends its streams
 package events
 
 import (
