@@ -40,7 +40,7 @@ func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB
 	t.Helper()
 	db := testkit.NewDB(t)
 	evs := apitest.Events(t, apitest.EventsConfig())
-	id, err := identity.New(db, cfg, evs)
+	id, err := identity.New(db, evs, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

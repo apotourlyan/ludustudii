@@ -69,7 +69,7 @@ type Service struct {
 // delete to sessionListener. It reports each part that can't be built,
 // joined when several fail. It panics when sessionListener is nil: that's a
 // wiring error, not configuration.
-func New(db *sql.DB, cfg Config, sessionListener SessionListener) (*Service, error) {
+func New(db *sql.DB, sessionListener SessionListener, cfg Config) (*Service, error) {
 	if sessionListener == nil {
 		panic("identity.New: sessionListener is nil")
 	}

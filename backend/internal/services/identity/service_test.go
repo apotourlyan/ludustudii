@@ -43,7 +43,7 @@ func TestNew_NilListener(t *testing.T) {
 			t.Errorf("panic: got %v, want %q", got, want)
 		}
 	}()
-	_, _ = New(nil, validConfig(), nil)
+	_, _ = New(nil, nil, validConfig())
 	t.Error("New returned with a nil listener")
 }
 
@@ -140,7 +140,7 @@ func TestNew_Errors(t *testing.T) {
 			t.Parallel()
 			cfg := validConfig()
 			tt.modify(&cfg)
-			s, err := New(nil, cfg, noSessions{})
+			s, err := New(nil, noSessions{}, cfg)
 			if err == nil {
 				t.Fatal("got nil error")
 			}
@@ -165,7 +165,7 @@ func TestNew_Errors(t *testing.T) {
 // each path is method-not-allowed with Allow: POST, without reaching a handler.
 func TestNew_RegistersRoutes(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, validConfig(), noSessions{})
+	s, err := New(nil, noSessions{}, validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestNew_RegistersRoutes(t *testing.T) {
 // the jobs runner accepts.
 func TestService_PeriodicJobs(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, validConfig(), noSessions{})
+	s, err := New(nil, noSessions{}, validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

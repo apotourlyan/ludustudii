@@ -104,7 +104,7 @@ func Run() (err error) {
 		return fmt.Errorf("create events service: %w", err)
 	}
 
-	id, err := identity.New(db, identity.Config{
+	id, err := identity.New(db, evs, identity.Config{
 		Argon2: password.Params{
 			Memory:      ev.AuthArgon2Memory,
 			Iterations:  ev.AuthArgon2Iterations,
@@ -127,7 +127,7 @@ func Run() (err error) {
 			Count: ev.AuthRegisterIPLimitCount,
 			Per:   ev.AuthRegisterIPLimitPeriod,
 		},
-	}, evs)
+	})
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
 	}

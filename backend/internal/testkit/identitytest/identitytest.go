@@ -42,7 +42,7 @@ func Config() identity.Config {
 // service can't be built.
 func New(t *testing.T, db *sql.DB, sessionListener identity.SessionListener) *identity.Service {
 	t.Helper()
-	s, err := identity.New(db, Config(), sessionListener)
+	s, err := identity.New(db, sessionListener, Config())
 	if err != nil {
 		t.Fatal(err)
 	}
