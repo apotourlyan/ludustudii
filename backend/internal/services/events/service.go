@@ -2,8 +2,8 @@
 // server-sent events (ADR 0065). app.Run builds the service with New from
 // its Config, and New builds the broker the streams read from, since its
 // buffer and limits are the stream's configuration. The other services
-// publish to it through Publisher, and app.Run registers Close to end
-// every stream at shutdown. routes.go registers the service's endpoint,
+// publish to the broker that Publisher returns, and app.Run registers Close
+// to end every stream at shutdown. routes.go registers the service's endpoint,
 // which lives in stream. The stream knows no other service's events: it
 // writes each one as the service that published it encoded it. The
 // stream's constants are in domain.
@@ -30,12 +30,6 @@ type Config struct {
 	StreamLimitPerUser int
 }
 
-// Publisher sends an event, encoded for an event stream, to the streams of
-// a user.
-type Publisher interface {
-	Publish(userID string, event []byte)
-}
-
 // Service holds the dependencies of the event stream.
 type Service struct {
 	broker *pubsub.Broker
@@ -57,9 +51,10 @@ func New(cfg Config) (*Service, error) {
 	return &Service{broker: broker}, nil
 }
 
-// Publisher returns what the services that change a user's data publish
-// their events to, which delivers each to the user's open streams.
-func (s *Service) Publisher() Publisher {
+// Publisher returns the broker the services that change a user's data
+// publish their events to, which delivers each to the user's open streams.
+// Each service takes it through an interface of its own, with only Publish.
+func (s *Service) Publisher() *pubsub.Broker {
 	return s.broker
 }
 
