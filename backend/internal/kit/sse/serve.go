@@ -59,6 +59,25 @@ func Serve(w http.ResponseWriter, r *http.Request, events <-chan []byte, opts Op
 	return nil
 }
 
+// ended is the events of a stream that ends at once: closed from the start.
+var ended = func() chan []byte {
+	c := make(chan []byte)
+	close(c)
+	return c
+}()
+
+// Reconnect answers a stream that ends at once, as Serve writes one whose
+// events are already closed: 200, the reconnection delay (opts.Retry), then
+// the end. EventSource gives up for good on any status but 200, while it
+// reconnects after the delay from a stream that ends. Reconnect is for a
+// refusal the next attempt won't meet, such as a stream opened while the
+// server shuts down. A lasting refusal, such as a limit, answers an error
+// status instead, or every refused client would ask again after each delay.
+// It returns what Serve returns.
+func Reconnect(w http.ResponseWriter, r *http.Request, opts Options) error {
+	return Serve(w, r, ended, opts)
+}
+
 // relay writes each of events to w as it arrives, or a comment when the
 // stream has been silent for heartbeat. It returns nil when ctx ends or
 // events closes, and a write's error when one fails.

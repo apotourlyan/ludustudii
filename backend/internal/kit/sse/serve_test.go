@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -223,5 +224,41 @@ func TestServe_WritePastDeadline(t *testing.T) {
 		}
 	case <-time.After(wait):
 		t.Fatal("the stream outlived its failed write")
+	}
+}
+
+// Reconnect answers 200 as text/event-stream with the reconnection delay,
+// then ends the body, and returns nil.
+func TestReconnect(t *testing.T) {
+	t.Parallel()
+	done := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		done <- Reconnect(w, r, testOptions)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Errorf("got %d %s, want 200 text/event-stream", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read the body to its end: %v", err)
+	}
+	if got, want := string(body), "retry: 3000\n\n"; got != want {
+		t.Errorf("body: got %q, want %q", got, want)
+	}
+	if err := (&stream{done: done}).returned(t); err != nil {
+		t.Fatalf("got %v, want nil", err)
 	}
 }

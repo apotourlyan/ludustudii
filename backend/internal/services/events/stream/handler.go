@@ -37,15 +37,15 @@ func NewHandler(b subscriber, opts sse.Options) *Handler {
 // the session's group, so the session's deletion ends its streams alone.
 //
 // It subscribes first. Once the broker is closed, as the server shuts down,
-// it answers an empty stream instead: 200, the reconnection delay, then the
-// end, as sse.Serve writes a stream whose events are already closed. An
-// EventSource gives up for good on any status but 200, so an error would
-// leave the client without a stream, while an ended one reconnects, to the
-// next instance. Any other failure to subscribe is returned for the router's
-// error handler to report: 503 server_busy when the server already has as many
-// streams open as its limit allows, checked first, then 429 too_many_streams
-// when the user has as many as theirs allows (a HEAD holds a place while it
-// runs), and the error otherwise. It returns what sse.Serve returns: the error
+// it answers with sse.Reconnect instead: 200, the reconnection delay, then
+// the end. An EventSource gives up for good on any status but 200, so an
+// error would leave the client without a stream, while an ended one
+// reconnects, to the next instance. Any other failure to subscribe is
+// returned for the router's error handler to report: 503 server_busy when
+// the server already has as many streams open as its limit allows, checked
+// first, then 429 too_many_streams when the user has as many as theirs
+// allows (a HEAD holds a place while it runs), and the error otherwise. It
+// returns what sse.Serve returns: the error
 // when it can't clear the server's write deadline, before anything is written,
 // and nil once the response is committed, however the stream ends (ADR 0050).
 // It always closes its subscription, so nothing outlives the request. The API
@@ -60,9 +60,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	sub, err := h.broker.Subscribe(session.UserID, session.ID)
 	if errors.Is(err, pubsub.ErrClosed) {
-		ended := make(chan []byte)
-		close(ended)
-		return sse.Serve(w, r, ended, h.opts)
+		// An error would make EventSource give up; this reconnects it.
+		return sse.Reconnect(w, r, h.opts)
 	}
 	if errors.Is(err, pubsub.ErrTotalLimit) {
 		return httpkit.ErrServerBusy
