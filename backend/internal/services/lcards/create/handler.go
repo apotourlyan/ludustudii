@@ -89,7 +89,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	if event, err := h.encode(toEvent(data)); err != nil {
-		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardCreated, "error", err)
+		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardCreated, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)
 	}

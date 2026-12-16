@@ -68,7 +68,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	if event, err := h.encode(domain.CardDeletedEventData{ID: id}); err != nil {
-		slog.ErrorContext(ctx, "Failed to publish a card event", "event", domain.EventCardDeleted, "error", err)
+		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardDeleted, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)
 	}
