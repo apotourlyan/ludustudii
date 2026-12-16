@@ -42,10 +42,14 @@ func WriteEvent(w io.Writer, e Event) error {
 	}
 	var b strings.Builder
 	if e.ID != "" {
-		b.WriteString("id: " + e.ID + "\n")
+		b.WriteString("id: ")
+		b.WriteString(e.ID)
+		b.WriteString("\n")
 	}
 	if e.Name != "" {
-		b.WriteString("event: " + e.Name + "\n")
+		b.WriteString("event: ")
+		b.WriteString(e.Name)
+		b.WriteString("\n")
 	}
 	b.WriteString("data: ")
 	b.Write(e.Data)
