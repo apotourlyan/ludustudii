@@ -38,11 +38,11 @@ func Config() identity.Config {
 }
 
 // New returns the identity service on db, built from Config, which reports
-// the sessions it deletes to sessions. It fails the test if the service
-// can't be built.
-func New(t *testing.T, db *sql.DB, sessions identity.SessionListener) *identity.Service {
+// the sessions it deletes to sessionListener. It fails the test if the
+// service can't be built.
+func New(t *testing.T, db *sql.DB, sessionListener identity.SessionListener) *identity.Service {
 	t.Helper()
-	s, err := identity.New(db, Config(), sessions)
+	s, err := identity.New(db, Config(), sessionListener)
 	if err != nil {
 		t.Fatal(err)
 	}
