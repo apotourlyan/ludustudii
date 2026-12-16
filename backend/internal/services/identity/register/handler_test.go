@@ -130,7 +130,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   testPolicy(t),
 		ipLimit:  m.ipLimit,
-		sessions: listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
+		listener: listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -389,7 +389,7 @@ func TestHandler_CarriedSession(t *testing.T) {
 			data.Replaced = true
 			return data, err
 		}
-		h.sessions = listenerFunc(func(ctx context.Context, userID, sessionID string) {
+		h.listener = listenerFunc(func(ctx context.Context, userID, sessionID string) {
 			assertUncancelable(t, ctx)
 			reported = append(reported, userID+"/"+sessionID)
 		})

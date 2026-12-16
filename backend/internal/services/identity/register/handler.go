@@ -46,7 +46,7 @@ type Handler struct {
 	hasher   hasher
 	policy   domain.SessionPolicy
 	ipLimit  limiter
-	sessions sessionListener
+	listener sessionListener
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
@@ -55,14 +55,14 @@ type Handler struct {
 // NewHandler returns a Handler that stores users and their first sessions
 // in s, hashes passwords with h, expires sessions by p, limits
 // registrations per client IP by ipLimit and reports each session it
-// deletes to sessions, on the system clock.
-func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, sessions sessionListener) *Handler {
+// deletes to listener, on the system clock.
+func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, listener sessionListener) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
 		ipLimit:  ipLimit,
-		sessions: sessions,
+		listener: listener,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
@@ -135,7 +135,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if data.Replaced {
-		h.sessions.SessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.ID)
+		h.listener.SessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.ID)
 	}
 
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))

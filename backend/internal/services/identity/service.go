@@ -57,7 +57,7 @@ type Service struct {
 	loginIPLimit      *ratelimit.Keyed
 	loginAccountLimit *ratelimit.Keyed
 	registerIPLimit   *ratelimit.Keyed
-	sessions          SessionListener
+	sessionListener   SessionListener
 }
 
 // New builds the service on db from cfg: the password hasher, which hashes
@@ -66,12 +66,12 @@ type Service struct {
 // which applies cfg.LoginIPLimit, of failed logins per account, which
 // applies cfg.LoginAccountLimit, and of registrations per client IP, which
 // applies cfg.RegisterIPLimit. The endpoints report each session they
-// delete to sessions. It reports each part that can't be built, and a nil
-// listener, joined when several fail.
-func New(db *sql.DB, cfg Config, sessions SessionListener) (*Service, error) {
+// delete to sessionListener. It reports each part that can't be built, and
+// a nil listener, joined when several fail.
+func New(db *sql.DB, cfg Config, sessionListener SessionListener) (*Service, error) {
 	var errs []error
-	if sessions == nil {
-		errs = append(errs, errors.New("identity: session listener is nil"))
+	if sessionListener == nil {
+		errs = append(errs, errors.New("identity: sessionListener is nil"))
 	}
 	hasher, err := password.NewHasher(cfg.Argon2, cfg.HashConcurrency)
 	if err != nil {
@@ -103,6 +103,6 @@ func New(db *sql.DB, cfg Config, sessions SessionListener) (*Service, error) {
 		loginIPLimit:      loginIPLimit,
 		loginAccountLimit: loginAccountLimit,
 		registerIPLimit:   registerIPLimit,
-		sessions:          sessions,
+		sessionListener:   sessionListener,
 	}, nil
 }

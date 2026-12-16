@@ -72,7 +72,7 @@ type Handler struct {
 	hasher   hasher
 	policy   domain.SessionPolicy
 	limits   Limits
-	sessions sessionListener
+	listener sessionListener
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
@@ -81,14 +81,14 @@ type Handler struct {
 // NewHandler returns a Handler that finds users, stores their rehashed
 // passwords, and deletes and stores their sessions in s, verifies and
 // rehashes their passwords with h, expires sessions by p, limits logins by
-// l and reports each session it deletes to sessions, on the system clock.
-func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, sessions sessionListener) *Handler {
+// l and reports each session it deletes to listener, on the system clock.
+func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, listener sessionListener) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
 		limits:   l,
-		sessions: sessions,
+		listener: listener,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
@@ -194,7 +194,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if ok {
-			h.sessions.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.ID)
+			h.listener.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.ID)
 		}
 	}
 

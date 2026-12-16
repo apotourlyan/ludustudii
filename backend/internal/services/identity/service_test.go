@@ -38,7 +38,7 @@ func validConfig() Config {
 func TestNew_NilListener(t *testing.T) {
 	t.Parallel()
 	s, err := New(nil, validConfig(), nil)
-	if err == nil || !strings.Contains(err.Error(), "session listener is nil") {
+	if err == nil || !strings.Contains(err.Error(), "sessionListener is nil") {
 		t.Fatalf("got %v, want an error naming the listener", err)
 	}
 	if s != nil {

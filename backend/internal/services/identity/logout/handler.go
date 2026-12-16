@@ -21,13 +21,13 @@ type sessionListener interface {
 // Handler serves the DELETE /api/sessions/current endpoint.
 type Handler struct {
 	store    store
-	sessions sessionListener
+	listener sessionListener
 }
 
 // NewHandler returns a Handler that deletes sessions from s, and reports
-// each one it deletes to l.
-func NewHandler(s store, l sessionListener) *Handler {
-	return &Handler{store: s, sessions: l}
+// each one it deletes to listener.
+func NewHandler(s store, listener sessionListener) *Handler {
+	return &Handler{store: s, listener: listener}
 }
 
 // Handle logs out. If the request's session cookie holds a token, it
@@ -54,7 +54,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if ok {
-			h.sessions.SessionDeleted(context.WithoutCancel(r.Context()), deleted.UserID, deleted.ID)
+			h.listener.SessionDeleted(context.WithoutCancel(r.Context()), deleted.UserID, deleted.ID)
 		}
 	}
 
