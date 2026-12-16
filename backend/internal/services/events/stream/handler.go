@@ -3,10 +3,8 @@
 package stream
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -55,14 +53,15 @@ func NewHandler(b subscriber, t Timing) *Handler {
 // error handler to report: 503 server_busy when the server already has as many
 // streams open as its limit allows, checked first, then 429 too_many_streams
 // when the user has as many as theirs allows (a HEAD holds a place while it
-// runs), and the error otherwise. It then clears the server's write deadline,
-// which counts from the start of the request and would end the stream, and
-// answers 200 as text/event-stream, with X-Accel-Buffering: no so that proxies
-// pass each event on at once. It writes the reconnection delay and flushes, so
+// runs), and the error otherwise. It then makes the httpkit.StreamWriter it
+// writes through, which clears the server's write deadline (it counts from the
+// start of the request and would end the stream), and answers 200 as
+// text/event-stream, with X-Accel-Buffering: no so that proxies pass each event
+// on at once. It writes the reconnection delay, flushed as every write is, so
 // the headers go out at once, and a HEAD ends there. After that, it writes each
 // event as it arrives, or a comment when the stream has been silent for the
-// heartbeat interval. Every write gets the write timeout from when it starts,
-// and is flushed.
+// heartbeat interval. Every write gets the write timeout from when it starts.
+// A write that fails ends the stream, and is logged at debug, with the reason.
 //
 // Once the response is committed, Handle returns nil however the stream
 // ends: there's no response left to change, and a client that leaves isn't
@@ -90,25 +89,19 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
-		return fmt.Errorf("clear write deadline: %w", err)
+	sw, err := httpkit.NewStreamWriter(w, h.timing.WriteTimeout)
+	if err != nil {
+		return fmt.Errorf("stream writer: %w", err)
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	if err := h.send(ctx, w, rc, func(w io.Writer) error {
-		return sse.WriteRetry(w, h.timing.RetryDelay)
-	}); err != nil || r.Method == http.MethodHead {
-		return nil
-	}
-
 	idle := time.NewTimer(h.timing.HeartbeatInterval)
 	defer idle.Stop()
-	for {
-		var write func(io.Writer) error
+	err = sse.WriteRetry(sw, h.timing.RetryDelay)
+	for err == nil && r.Method != http.MethodHead {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -116,35 +109,14 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			if !ok {
 				return nil
 			}
-			write = func(w io.Writer) error {
-				_, err := w.Write(event)
-				return err
-			}
+			_, err = sw.Write(event)
 		case <-idle.C:
-			write = func(w io.Writer) error {
-				return sse.WriteComment(w, "heartbeat")
-			}
-		}
-		if err := h.send(ctx, w, rc, write); err != nil {
-			return nil
+			err = sse.WriteComment(sw, "heartbeat")
 		}
 		idle.Reset(h.timing.HeartbeatInterval)
-	}
-}
-
-// send runs write on w within the write timeout from now, and flushes it.
-// A failure ends the stream, so it's logged at debug, with the reason, and
-// returned.
-func (h *Handler) send(ctx context.Context, w io.Writer, rc *http.ResponseController, write func(io.Writer) error) error {
-	err := rc.SetWriteDeadline(time.Now().Add(h.timing.WriteTimeout))
-	if err == nil {
-		err = write(w)
-	}
-	if err == nil {
-		err = rc.Flush()
 	}
 	if err != nil {
 		slog.DebugContext(ctx, "Event stream write failed", "error", err)
 	}
-	return err
+	return nil
 }
