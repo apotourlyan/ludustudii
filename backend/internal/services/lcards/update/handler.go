@@ -92,7 +92,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(domain.CardUpdatedEventData(data)); err != nil {
+	if event, err := h.encode(toEvent(data)); err != nil {
 		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardUpdated, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)
@@ -128,4 +128,8 @@ func toParams(req request, id, ownerID string) updateParams {
 		Title:       req.Title,
 		Description: req.Description,
 	}
+}
+
+func toEvent(data updateResult) domain.CardUpdatedEventData {
+	return domain.CardUpdatedEventData(data)
 }

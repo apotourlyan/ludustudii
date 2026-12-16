@@ -67,7 +67,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(domain.CardDeletedEventData{ID: id}); err != nil {
+	if event, err := h.encode(toEvent(id)); err != nil {
 		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardDeleted, "error", err)
 	} else {
 		h.events.Publish(ownerID, event)
@@ -78,4 +78,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 func validateParamID(id string) error {
 	return validator.UUID7("id", id)
+}
+
+func toEvent(id string) domain.CardDeletedEventData {
+	return domain.CardDeletedEventData{ID: id}
 }
