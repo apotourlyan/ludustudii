@@ -2,6 +2,7 @@ package events
 
 import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/events/stream"
 )
@@ -18,10 +19,10 @@ import (
 // request without a session with 401 unauthenticated, and skips its Active
 // middleware, which would extend the session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	h := stream.NewHandler(s.broker, stream.Timing{
-		WriteTimeout:      domain.WriteTimeout,
-		HeartbeatInterval: domain.HeartbeatInterval,
-		RetryDelay:        domain.RetryDelay,
+	h := stream.NewHandler(s.broker, sse.Options{
+		Retry:        domain.RetryDelay,
+		Heartbeat:    domain.HeartbeatInterval,
+		WriteTimeout: domain.WriteTimeout,
 	})
 
 	api.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)

@@ -1,7 +1,8 @@
 // Package sse writes server-sent events, the text/event-stream format a
-// browser's EventSource reads: an event, a comment and the reconnection
-// delay. It writes to any io.Writer and knows nothing of HTTP, so an event
-// can be encoded once, with EncodeJSON, and sent to many streams.
+// browser's EventSource reads, and serves them over HTTP. Its writers write
+// an event, a comment and the reconnection delay to any io.Writer, so an
+// event can be encoded once, with EncodeJSON, and sent to many streams.
+// Serve streams such events as an HTTP response, paced by its Options.
 package sse
 
 import (
