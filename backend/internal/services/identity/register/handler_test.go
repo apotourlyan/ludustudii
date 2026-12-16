@@ -45,10 +45,10 @@ func testPolicy(t *testing.T) domain.SessionPolicy {
 }
 
 type mockStore struct {
-	createFn func(ctx context.Context, p createParams) (row, error)
+	createFn func(ctx context.Context, p createParams) (createResult, error)
 }
 
-func (m *mockStore) Create(ctx context.Context, p createParams) (row, error) {
+func (m *mockStore) Create(ctx context.Context, p createParams) (createResult, error) {
 	return m.createFn(ctx, p)
 }
 
@@ -115,9 +115,9 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	t.Helper()
 	m := &mocks{
-		store: &mockStore{createFn: func(context.Context, createParams) (row, error) {
+		store: &mockStore{createFn: func(context.Context, createParams) (createResult, error) {
 			t.Fatal("unexpected call to createFn")
-			return row{}, nil
+			return createResult{}, nil
 		}},
 		hasher: &mockHasher{hashFn: func(context.Context, string) (string, error) {
 			t.Fatal("unexpected call to hashFn")
@@ -143,8 +143,8 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 
 func succeed(m *mocks) {
 	m.hasher.hashFn = func(context.Context, string) (string, error) { return "$argon2id$hash", nil }
-	m.store.createFn = func(_ context.Context, p createParams) (row, error) {
-		return row{ID: userID, Email: p.Email}, nil
+	m.store.createFn = func(_ context.Context, p createParams) (createResult, error) {
+		return createResult{ID: userID, Email: p.Email}, nil
 	}
 }
 
@@ -178,8 +178,8 @@ func TestHandler_Handle(t *testing.T) {
 			name: "email taken",
 			setup: func(_ *Handler, m *mocks) {
 				succeed(m)
-				m.store.createFn = func(context.Context, createParams) (row, error) {
-					return row{}, fmt.Errorf("create user: %w", domain.ErrEmailTaken)
+				m.store.createFn = func(context.Context, createParams) (createResult, error) {
+					return createResult{}, fmt.Errorf("create user: %w", domain.ErrEmailTaken)
 				}
 			},
 			wantCode:    http.StatusBadRequest,
@@ -190,7 +190,7 @@ func TestHandler_Handle(t *testing.T) {
 			name: "create error",
 			setup: func(_ *Handler, m *mocks) {
 				succeed(m)
-				m.store.createFn = func(context.Context, createParams) (row, error) { return row{}, errors.New("") }
+				m.store.createFn = func(context.Context, createParams) (createResult, error) { return createResult{}, errors.New("") }
 			},
 			wantCode: http.StatusInternalServerError,
 		},
@@ -288,7 +288,7 @@ func TestHandler_Success(t *testing.T) {
 		limit = m.ipLimit
 		succeed(m)
 		create := m.store.createFn
-		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+		m.store.createFn = func(ctx context.Context, p createParams) (createResult, error) {
 			stored = append(stored, p)
 			return create(ctx, p)
 		}
@@ -382,11 +382,10 @@ func TestHandler_CarriedSession(t *testing.T) {
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		create := m.store.createFn
-		m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+		m.store.createFn = func(ctx context.Context, p createParams) (createResult, error) {
 			got = p.CarriedTokenHash
 			data, err := create(ctx, p)
-			data.Deleted = deletedSession{ID: carriedID, UserID: carriedUserID}
-			data.Replaced = true
+			data.Deleted = &deleteSessionResult{SessionID: carriedID, UserID: carriedUserID}
 			return data, err
 		}
 		h.listener = listenerFunc(func(ctx context.Context, userID, sessionID string) {
@@ -431,7 +430,7 @@ func TestHandler_NoCarriedSession(t *testing.T) {
 			h := testHandler(t, func(_ *Handler, m *mocks) {
 				succeed(m)
 				create := m.store.createFn
-				m.store.createFn = func(ctx context.Context, p createParams) (row, error) {
+				m.store.createFn = func(ctx context.Context, p createParams) (createResult, error) {
 					if p.CarriedTokenHash != nil {
 						t.Errorf("carried hash: got %x, want nil", p.CarriedTokenHash)
 					}
@@ -459,9 +458,9 @@ func TestHandler_Wiring(t *testing.T) {
 	var stored createParams
 	ipLimit := &fakeLimiter{allow: true}
 	h := NewHandler(
-		&mockStore{createFn: func(_ context.Context, p createParams) (row, error) {
+		&mockStore{createFn: func(_ context.Context, p createParams) (createResult, error) {
 			stored = p
-			return row{ID: userID, Email: p.Email}, nil
+			return createResult{ID: userID, Email: p.Email}, nil
 		}},
 		&mockHasher{hashFn: func(_ context.Context, pw string) (string, error) {
 			hashed = pw

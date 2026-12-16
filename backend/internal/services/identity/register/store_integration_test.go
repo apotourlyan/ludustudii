@@ -154,8 +154,8 @@ func TestStore_Create_DeletesCarriedSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (deletedSession{ID: carriedID, UserID: data.ID}); !created.Replaced || created.Deleted != want {
-		t.Errorf("deleted: got %+v, %v, want %+v, true", created.Deleted, created.Replaced, want)
+	if want := (deleteSessionResult{SessionID: carriedID, UserID: data.ID}); created.Deleted == nil || *created.Deleted != want {
+		t.Errorf("deleted: got %+v, want %+v", created.Deleted, want)
 	}
 	if hasSession(t, db, owner.TokenHash) {
 		t.Error("the carried session survived")
@@ -180,8 +180,8 @@ func TestStore_Create_CarriedSessionUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Replaced {
-		t.Errorf("deleted: got %+v, want none", created.Deleted)
+	if created.Deleted != nil {
+		t.Errorf("deleted: got %+v, want none", *created.Deleted)
 	}
 	if !hasSession(t, db, p.TokenHash) {
 		t.Error("the new user's session wasn't stored")

@@ -11,7 +11,7 @@ import (
 )
 
 type store interface {
-	DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
+	DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error)
 }
 
 type sessionListener interface {
@@ -49,12 +49,12 @@ func NewHandler(s store, listener sessionListener) *Handler {
 // logging out when the token has leaked.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if carried, ok := domain.SessionToken(r); ok {
-		deleted, ok, err := h.store.DeleteSession(r.Context(), carried.Hash)
+		deleted, err := h.store.DeleteSession(r.Context(), carried.Hash)
 		if err != nil {
 			return err
 		}
-		if ok {
-			h.listener.SessionDeleted(context.WithoutCancel(r.Context()), deleted.UserID, deleted.ID)
+		if deleted != nil {
+			h.listener.SessionDeleted(context.WithoutCancel(r.Context()), deleted.UserID, deleted.SessionID)
 		}
 	}
 

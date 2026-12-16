@@ -285,20 +285,20 @@ func TestStore_DeleteSession(t *testing.T) {
 		}
 	}
 
-	deleted, ok, err := store.DeleteSession(t.Context(), hashOf("one"))
+	deleted, err := store.DeleteSession(t.Context(), hashOf("one"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (deletedSession{ID: one.ID, UserID: uid}); !ok || deleted != want {
-		t.Errorf("deleted: got %+v, %v, want %+v, true", deleted, ok, want)
+	if want := (deleteSessionResult{SessionID: one.ID, UserID: uid}); deleted == nil || *deleted != want {
+		t.Errorf("deleted: got %+v, want %+v", deleted, want)
 	}
 	if got := sessionHashes(t, db); len(got) != 1 || !bytes.Equal(got[0], hashOf("two")) {
 		t.Errorf("sessions left: got %x, want only %x", got, hashOf("two"))
 	}
 
 	for _, tok := range []string{"one", "none"} {
-		if _, ok, err := store.DeleteSession(t.Context(), hashOf(tok)); err != nil || ok {
-			t.Errorf("deleting %q, which matches none: got %v, %v, want false, nil", tok, ok, err)
+		if deleted, err := store.DeleteSession(t.Context(), hashOf(tok)); err != nil || deleted != nil {
+			t.Errorf("deleting %q, which matches none: got %+v, %v, want nil, nil", tok, deleted, err)
 		}
 	}
 	if got := sessionHashes(t, db); len(got) != 1 {
@@ -311,7 +311,7 @@ func TestStore_DeleteSession_CanceledContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token")); !errors.Is(err, context.Canceled) {
+	if _, err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token")); !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}
 }

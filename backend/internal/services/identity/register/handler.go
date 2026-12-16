@@ -25,7 +25,7 @@ type response struct {
 }
 
 type creator interface {
-	Create(ctx context.Context, p createParams) (row, error)
+	Create(ctx context.Context, p createParams) (createResult, error)
 }
 
 type sessionListener interface {
@@ -134,8 +134,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if data.Replaced {
-		h.listener.SessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.ID)
+	if data.Deleted != nil {
+		h.listener.SessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.SessionID)
 	}
 
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
@@ -160,6 +160,6 @@ func sanitize(req *request) {
 	req.Password = sanitizer.Normalize(req.Password)
 }
 
-func toResp(data row) response {
+func toResp(data createResult) response {
 	return response{ID: data.ID, Email: data.Email}
 }

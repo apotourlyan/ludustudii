@@ -65,7 +65,7 @@ func defaultPolicy(t *testing.T) domain.SessionPolicy {
 type mockStore struct {
 	findFn       func(ctx context.Context, email string) (findUserResult, error)
 	updateHashFn func(ctx context.Context, userID, hash string) error
-	deleteFn     func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
+	deleteFn     func(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error)
 	createFn     func(ctx context.Context, n createSessionParams) (createSessionResult, error)
 }
 
@@ -77,7 +77,7 @@ func (m *mockStore) UpdatePasswordHash(ctx context.Context, userID, hash string)
 	return m.updateHashFn(ctx, userID, hash)
 }
 
-func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
+func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
 	return m.deleteFn(ctx, tokenHash)
 }
 
@@ -196,9 +196,9 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 				t.Fatal("unexpected call to updateHashFn")
 				return nil
 			},
-			deleteFn: func(context.Context, []byte) (deletedSession, bool, error) {
+			deleteFn: func(context.Context, []byte) (*deleteSessionResult, error) {
 				t.Fatal("unexpected call to deleteFn")
-				return deletedSession{}, false, nil
+				return nil, nil //nolint:nilnil // Unreachable: t.Fatal stops the test.
 			},
 			createFn: func(context.Context, createSessionParams) (createSessionResult, error) {
 				t.Fatal("unexpected call to createFn")
@@ -257,8 +257,8 @@ func succeed(m *mocks) {
 	}
 	m.hasher.verifyFn = func(context.Context, string, string) (bool, error) { return true, nil }
 	m.hasher.needsRehashFn = func(string) bool { return false }
-	m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
-		return deletedSession{}, false, nil
+	m.store.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
+		return nil, nil //nolint:nilnil // Nil means no session had the token.
 	}
 	m.store.createFn = func(_ context.Context, n createSessionParams) (createSessionResult, error) {
 		return createSessionResult{ID: sessionID, ExpiresAt: n.ExpiresAt, CreatedAt: createdAt}, nil
@@ -756,7 +756,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 			steps = append(steps, "update hash")
 			return nil
 		}
-		m.store.deleteFn = func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
+		m.store.deleteFn = func(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
 			if ctx != r.Context() {
 				t.Error("delete: got a context other than the request's")
 			}
@@ -764,7 +764,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 				t.Errorf("delete: got hash %x, want the carried token's %x", tokenHash, carried.Hash)
 			}
 			steps = append(steps, "delete session")
-			return deletedSession{ID: carriedID, UserID: carriedUserID}, true, nil
+			return &deleteSessionResult{SessionID: carriedID, UserID: carriedUserID}, nil
 		}
 		create := m.store.createFn
 		m.store.createFn = func(ctx context.Context, n createSessionParams) (createSessionResult, error) {
@@ -806,9 +806,9 @@ func TestHandler_NoCarriedSession(t *testing.T) {
 			}
 			h := testHandler(t, func(_ *Handler, m *mocks) {
 				succeed(m)
-				m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
+				m.store.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
 					t.Fatal("unexpected call to deleteFn")
-					return deletedSession{}, false, nil
+					return nil, nil //nolint:nilnil // Unreachable: t.Fatal stops the test.
 				}
 			})
 			if err := h.Handle(rec, r); err != nil {
@@ -831,8 +831,8 @@ func TestHandler_DeleteSessionError(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 	h := testHandler(t, func(_ *Handler, m *mocks) {
 		succeed(m)
-		m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
-			return deletedSession{}, false, storeErr
+		m.store.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
+			return nil, storeErr
 		}
 		m.store.createFn = func(context.Context, createSessionParams) (createSessionResult, error) {
 			t.Fatal("unexpected call to createFn")
@@ -868,9 +868,9 @@ func TestHandler_InvalidCredentials_KeepsCarriedSession(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 			h := testHandler(t, func(_ *Handler, m *mocks) {
 				tt.setup(m)
-				m.store.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
+				m.store.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
 					t.Fatal("unexpected call to deleteFn")
-					return deletedSession{}, false, nil
+					return nil, nil //nolint:nilnil // Unreachable: t.Fatal stops the test.
 				}
 			})
 			if err := h.Handle(rec, r); err != httpkit.ErrInvalidCredentials { //nolint:errorlint // The error must be the sentinel itself.

@@ -36,7 +36,7 @@ type response struct {
 type store interface {
 	FindUser(ctx context.Context, email string) (findUserResult, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
-	DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
+	DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error)
 	CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error)
 }
 
@@ -189,12 +189,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	if carried, ok := domain.SessionToken(r); ok {
-		deleted, ok, err := h.store.DeleteSession(ctx, carried.Hash)
+		deleted, err := h.store.DeleteSession(ctx, carried.Hash)
 		if err != nil {
 			return err
 		}
-		if ok {
-			h.listener.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.ID)
+		if deleted != nil {
+			h.listener.SessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.SessionID)
 		}
 	}
 

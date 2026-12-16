@@ -21,10 +21,10 @@ const (
 )
 
 type mockStore struct {
-	deleteFn func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error)
+	deleteFn func(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error)
 }
 
-func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
+func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
 	return m.deleteFn(ctx, tokenHash)
 }
 
@@ -55,9 +55,9 @@ func testContext(t *testing.T, cookies ...*http.Cookie) (*http.Request, *httptes
 // replaces it, and the listener it reports to.
 func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingListener) {
 	t.Helper()
-	m := &mockStore{deleteFn: func(context.Context, []byte) (deletedSession, bool, error) {
+	m := &mockStore{deleteFn: func(context.Context, []byte) (*deleteSessionResult, error) {
 		t.Fatal("unexpected call to deleteFn")
-		return deletedSession{}, false, nil
+		return nil, nil //nolint:nilnil // Unreachable: t.Fatal stops the test.
 	}}
 	if setup != nil {
 		setup(m)
@@ -103,12 +103,12 @@ func TestHandler_Handle(t *testing.T) {
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: tok.Value})
 	var deleted []byte
 	h, l := testHandler(t, func(m *mockStore) {
-		m.deleteFn = func(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
+		m.deleteFn = func(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
 			if ctx != r.Context() {
 				t.Error("DeleteSession: got another context than the request's")
 			}
 			deleted = tokenHash
-			return deletedSession{ID: sessionID, UserID: userID}, true, nil
+			return &deleteSessionResult{SessionID: sessionID, UserID: userID}, nil
 		}
 	})
 
@@ -129,8 +129,8 @@ func TestHandler_Handle_UnknownSession(t *testing.T) {
 
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 	h, l := testHandler(t, func(m *mockStore) {
-		m.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
-			return deletedSession{}, false, nil
+		m.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
+			return nil, nil //nolint:nilnil // Nil means no session had the token.
 		}
 	})
 
@@ -179,8 +179,8 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	storeErr := errors.New("connection refused")
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
 	h, l := testHandler(t, func(m *mockStore) {
-		m.deleteFn = func(context.Context, []byte) (deletedSession, bool, error) {
-			return deletedSession{}, false, storeErr
+		m.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
+			return nil, storeErr
 		}
 	})
 

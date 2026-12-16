@@ -21,22 +21,23 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// deletedSession is a session the store deleted: its ID, and its user's.
-type deletedSession struct {
-	ID     string
-	UserID string
+// deleteSessionResult is the result of delete_session.sql: the session it
+// deleted, and its user.
+type deleteSessionResult struct {
+	SessionID string
+	UserID    string
 }
 
-// DeleteSession deletes the session with tokenHash, and returns it and
-// true, or false when there was none, which isn't an error.
-func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) (deletedSession, bool, error) {
-	var d deletedSession
-	err := s.db.QueryRowContext(ctx, deleteSessionSQL, tokenHash).Scan(&d.ID, &d.UserID)
+// DeleteSession deletes the session with tokenHash and returns it, or nil
+// when there was none, which isn't an error.
+func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
+	var out deleteSessionResult
+	err := s.db.QueryRowContext(ctx, deleteSessionSQL, tokenHash).Scan(&out.SessionID, &out.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return deletedSession{}, false, nil
+		return nil, nil //nolint:nilnil // Nil means no session had the token.
 	}
 	if err != nil {
-		return deletedSession{}, false, fmt.Errorf("delete session: %w", err)
+		return nil, fmt.Errorf("delete session: %w", err)
 	}
-	return d, true, nil
+	return &out, nil
 }

@@ -39,19 +39,20 @@ type createParams struct {
 	CarriedTokenHash []byte // nil when the request carried no session
 }
 
-// row is the user Create stored and, when Replaced, the carried session it
-// deleted.
-type row struct {
-	ID       string
-	Email    string
-	Deleted  deletedSession
-	Replaced bool
+// createResult is the user Create stored and the carried session it
+// deleted. Deleted is nil when the request carried no session or none had
+// its token.
+type createResult struct {
+	ID      string
+	Email   string
+	Deleted *deleteSessionResult
 }
 
-// deletedSession is a session the store deleted: its ID, and its user's.
-type deletedSession struct {
-	ID     string
-	UserID string
+// deleteSessionResult is the result of delete_session.sql: the session it
+// deleted, and its user.
+type deleteSessionResult struct {
+	SessionID string
+	UserID    string
 }
 
 // Store inserts users and their first sessions into the database, deleting
@@ -68,47 +69,49 @@ func NewStore(db *sql.DB) *Store {
 // Create inserts a user, deletes the session with p.CarriedTokenHash unless
 // it is nil, and inserts the user's first session, all in one transaction.
 // Deleting a session that doesn't exist isn't an error. It returns the user
-// with its database-generated ID and the session it deleted, if any, or an
-// error wrapping domain.ErrEmailTaken when the email has an account.
-// Nothing is stored or deleted unless every step succeeds.
-func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
+// with its database-generated ID and the session it deleted, nil when
+// p.CarriedTokenHash is nil or no session had it, or an error wrapping
+// domain.ErrEmailTaken when the email has an account. Nothing is stored or
+// deleted unless every step succeeds.
+func (s *Store) Create(ctx context.Context, p createParams) (createResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return row{}, fmt.Errorf("begin transaction: %w", err)
+		return createResult{}, fmt.Errorf("begin transaction: %w", err)
 	}
 	// Rolls back on every return before the commit; after it, it does nothing.
 	defer func() { _ = tx.Rollback() }()
 
-	var data row
+	var data createResult
 	err = tx.
 		QueryRowContext(ctx, createUserSQL, p.Email, p.PasswordHash).
 		Scan(&data.ID, &data.Email)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok &&
 		pgErr.Code == uniqueViolation && pgErr.ConstraintName == emailConstraint {
-		return row{}, fmt.Errorf("create user: %w", domain.ErrEmailTaken)
+		return createResult{}, fmt.Errorf("create user: %w", domain.ErrEmailTaken)
 	}
 	if err != nil {
-		return row{}, fmt.Errorf("create user: %w", err)
+		return createResult{}, fmt.Errorf("create user: %w", err)
 	}
 
 	if p.CarriedTokenHash != nil {
+		var deleted deleteSessionResult
 		err := tx.
 			QueryRowContext(ctx, deleteSessionSQL, p.CarriedTokenHash).
-			Scan(&data.Deleted.ID, &data.Deleted.UserID)
+			Scan(&deleted.SessionID, &deleted.UserID)
 		switch {
 		case err == nil:
-			data.Replaced = true
+			data.Deleted = &deleted
 		case !errors.Is(err, sql.ErrNoRows):
-			return row{}, fmt.Errorf("delete session: %w", err)
+			return createResult{}, fmt.Errorf("delete session: %w", err)
 		}
 	}
 
 	if _, err := tx.ExecContext(ctx, createSessionSQL, data.ID, p.TokenHash, p.LastSeenAt, p.ExpiresAt); err != nil {
-		return row{}, fmt.Errorf("create session: %w", err)
+		return createResult{}, fmt.Errorf("create session: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return row{}, fmt.Errorf("commit transaction: %w", err)
+		return createResult{}, fmt.Errorf("commit transaction: %w", err)
 	}
 	return data, nil
 }
