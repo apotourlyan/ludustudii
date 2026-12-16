@@ -5,6 +5,7 @@ package stream
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -172,14 +173,44 @@ func TestHandler_Handle_Limits(t *testing.T) {
 	t.Run("another failure", func(t *testing.T) {
 		t.Parallel()
 		b := newBroker(t, 4, 4)
-		b.err = pubsub.ErrClosed
+		b.err = errBroken
 		srv, errs := server(t, NewHandler(b, testOptions), false)
 		res, _ := get(t, srv)
 		defer func() { _ = res.Body.Close() }()
-		if err := returned(t, errs); !errors.Is(err, pubsub.ErrClosed) {
-			t.Fatalf("got %v, want ErrClosed", err)
+		if err := returned(t, errs); !errors.Is(err, errBroken) {
+			t.Fatalf("got %v, want errBroken", err)
 		}
 	})
+}
+
+// errBroken is a failure to subscribe that's none of the broker's own.
+var errBroken = errors.New("broken")
+
+// A stream opened once the broker is closed, as the server shuts down, is
+// answered as an empty one: 200, the reconnection delay, then the end, so
+// an EventSource reconnects, to the next instance, rather than give up on
+// an error. Handle returns nil.
+func TestHandler_Handle_BrokerClosed(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 4)
+	b.Close()
+	srv, errs := server(t, NewHandler(b, testOptions), false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("got %d %s, want 200 text/event-stream", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read the body to its end: %v", err)
+	}
+	if got, want := string(body), "retry: 3000\n\n"; got != want {
+		t.Errorf("body: got %q, want %q", got, want)
+	}
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
 }
 
 // A stream subscribes for its session's user in the session's group, so

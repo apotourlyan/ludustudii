@@ -400,3 +400,17 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 		t.Errorf("after a card request, last_seen_at: got %v, want it after %v", got, lastSeenAt)
 	}
 }
+
+// A stream opened once the service is closed, as the server shuts down,
+// answers 200 and ends at once, so an EventSource reconnects, to the next
+// instance, rather than give up on an error.
+func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
+	t.Parallel()
+	ev := apitest.Events(t, apitest.EventsConfig())
+	srv, _ := newServerWith(t, apitest.Services{Events: ev})
+	u := apitest.NewUser(t, srv)
+
+	ev.Close()
+
+	open(t, srv, u).AssertEnds(t)
+}

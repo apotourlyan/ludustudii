@@ -36,7 +36,12 @@ func NewHandler(b subscriber, opts sse.Options) *Handler {
 // deleted, or the server is shutting down) or a write fails. It subscribes in
 // the session's group, so the session's deletion ends its streams alone.
 //
-// It subscribes first, so a failure to subscribe is returned for the router's
+// It subscribes first. Once the broker is closed, as the server shuts down,
+// it answers an empty stream instead: 200, the reconnection delay, then the
+// end, as sse.Serve writes a stream whose events are already closed. An
+// EventSource gives up for good on any status but 200, so an error would
+// leave the client without a stream, while an ended one reconnects, to the
+// next instance. Any other failure to subscribe is returned for the router's
 // error handler to report: 503 server_busy when the server already has as many
 // streams open as its limit allows, checked first, then 429 too_many_streams
 // when the user has as many as theirs allows (a HEAD holds a place while it
@@ -54,6 +59,11 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	sub, err := h.broker.Subscribe(session.UserID, session.ID)
+	if errors.Is(err, pubsub.ErrClosed) {
+		ended := make(chan []byte)
+		close(ended)
+		return sse.Serve(w, r, ended, h.opts)
+	}
 	if errors.Is(err, pubsub.ErrTotalLimit) {
 		return httpkit.ErrServerBusy
 	}

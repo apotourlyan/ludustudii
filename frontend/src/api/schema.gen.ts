@@ -98,7 +98,10 @@ export interface paths {
          *     milliseconds), and sends a comment after 25 seconds without an event,
          *     so proxies don't drop it as idle. It ends when the client leaves, when
          *     the client falls 64 events behind, when its session is deleted, and
-         *     when the server shuts down; an EventSource then reconnects.
+         *     when the server shuts down; an EventSource then reconnects. A stream
+         *     opened while the server shuts down answers 200 too, with the
+         *     reconnection delay, and ends at once: an EventSource gives up for good
+         *     on any other status, and this way reconnects, to another instance.
          *
          *     Each event has an id: line, an ID that's opaque to the client, an
          *     event: line with its name, and one data: line with its data as JSON,
