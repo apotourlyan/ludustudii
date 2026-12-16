@@ -38,8 +38,8 @@ func NewHandler(s store, listener sessionListener) *Handler {
 // deletion, so no stream ends for a session that's still there, and
 // without an error to return, so the report can't fail the logout, and
 // with a context the client's leaving doesn't cancel, so it can't cut the
-// report short. It then
-// expires the session cookie and responds 204, with or without a session.
+// report short. It then expires the session cookie and responds 204, with
+// or without a session.
 //
 // The deletion comes first: a store error is returned as is, for the
 // router's error handler to report, before any header is set. A failed
