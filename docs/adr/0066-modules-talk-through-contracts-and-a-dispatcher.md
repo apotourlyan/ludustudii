@@ -34,9 +34,9 @@ it.
 
 - **Each service publishes a contract package,**
   `internal/services/<svc>/contract`: the events it publishes, and the
-  questions it answers with their replies. They're plain types, named for
+  questions it answers with their answers. They're plain types, named for
   the event in the past tense (`SessionDeleted`) or the question
-  (`IsSessionActive`, replied to by `IsSessionActiveReply`), importing
+  (`IsSessionActive`, answered by `IsSessionActiveAnswer`), importing
   nothing from any service.
 - **A service imports another service only through its contract**, and a
   contract imports no service; a check in `make check` enforces both.
@@ -50,7 +50,7 @@ it.
   were registered. A publisher publishes after its change is committed. A
   subscriber's error or panic is logged and stops nothing else; the
   publisher can't be failed by a subscriber.
-- **Questions:** `Ask[Q, R](ctx, asker, q)` returns the reply of the one
+- **Questions:** `Ask[Q, A](ctx, asker, q)` returns the answer of the one
   answerer of `Q`, or its error, which the asker handles. A panicking
   answerer is logged and its panic returned as an error.
 - **Handlers get the caller's context without its cancellation**, so a
