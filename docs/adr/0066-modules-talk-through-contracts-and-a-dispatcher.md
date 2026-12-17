@@ -22,7 +22,7 @@ order services are built in. Nothing showed in one place what a service
 offers the others or takes from them, and one service could end up holding
 a reference to another that holds one back.
 
-Interactions come in two kinds. A fact says something happened, such as a
+Interactions come in two kinds. An event says something happened, such as a
 session being deleted: its publisher doesn't care who reacts, or whether
 anyone does. A question needs an answer, such as whether a session is still
 active: exactly one service can give it, and the asker can't go on without
@@ -33,9 +33,9 @@ it.
 ### Contracts
 
 - **Each service publishes a contract package,**
-  `internal/services/<svc>/contract`: the facts it publishes, and the
+  `internal/services/<svc>/contract`: the events it publishes, and the
   questions it answers with their replies. They're plain types, named for
-  the fact in the past tense (`SessionDeleted`) or the question
+  the event in the past tense (`SessionDeleted`) or the question
   (`IsSessionActive`, replied to by `IsSessionActiveReply`), importing
   nothing from any service.
 - **A service imports another service only through its contract**, and a
@@ -45,7 +45,7 @@ it.
 
 - **`kit/dispatch` carries every interaction between services.** A service
   holds no reference to another.
-- **Facts:** `Publish(ctx, fact)` delivers the fact to every subscriber of
+- **Events:** `Publish(ctx, event)` delivers the event to every subscriber of
   its type, none included, in the publisher's goroutine, in the order they
   were registered. A publisher publishes after its change is committed. A
   subscriber's error or panic is logged and stops nothing else; the
@@ -69,17 +69,17 @@ it.
   answerer. A failed check stops the start. Publishing or asking anything
   no service declared panics, as does doing either before the check, so
   no interaction escapes it, in tests included. The check logs the graph,
-  each fact and question with whose it is and who takes it.
+  each event and question with whose it is and who takes it.
 
 ### Later
 
-- **Delivery stays synchronous, and nothing is stored, until a fact must
-  not be lost**, such as an account's deletion reaching library. That fact
-  brings an outbox: the publisher writes it in its change's transaction,
-  `Publish` takes that transaction, and delivery becomes asynchronous and
-  retried.
+- **Delivery stays synchronous, and nothing is stored, until an event
+  must not be lost**, such as an account's deletion reaching library. That
+  event brings an outbox: the publisher writes it in its change's
+  transaction, `Publish` takes that transaction, and delivery becomes
+  asynchronous and retried.
 - **After the split**, a question becomes a call to the answering service
-  and a fact a message on a bus. The contracts become their schemas, and the
+  and an event a message on a bus. The contracts become their schemas, and the
   dispatcher is where the remote transport plugs in; the services don't
   change.
 
@@ -90,10 +90,10 @@ it.
   adds plumbing and build-order rules, and the graph is spread across
   `New` signatures.
 - **Contracts as constructor parameters for questions, the dispatcher for
-  facts only.** More idiomatic Go, and the compiler sees each dependency,
+  events only.** More idiomatic Go, and the compiler sees each dependency,
   but it keeps one service holding another, and two mechanisms to learn.
 - **A dispatcher keyed by name, with untyped payloads.** One mechanism, but
-  the compiler checks nothing; typed facts and questions keep it checked.
+  the compiler checks nothing; typed events and questions keep it checked.
 - **Building the remote transports now** (RPC stubs and a message bus run
   in-process). Infrastructure nobody uses as intended until there's a
   second process.
@@ -105,7 +105,7 @@ it.
 - A dependency between services no longer shows in `New`'s signature; the
   declarations, the check and the logged graph show it instead, and a
   missing answerer fails the start rather than the compile.
-- A fact or question costs a type, a declaration on each side, and a
+- An event or question costs a type, a declaration on each side, and a
   handler; adding one never changes another service's code.
 - Enforced by the dispatcher's check, the boundary check in `make check`
   and this record.

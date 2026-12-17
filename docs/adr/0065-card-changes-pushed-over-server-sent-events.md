@@ -81,10 +81,10 @@ own database, and they don't import each other
   service, which gives `internal/app` a way to close it at shutdown. Its
   buffer and limits are the stream's configuration, so the service that
   owns the stream builds it.
-- **Services publish their facts through the dispatcher**
+- **Services publish their events through the dispatcher**
   ([0066](0066-modules-talk-through-contracts-and-a-dispatcher.md)), after
   their store call returns, so only a committed change is published. The
-  events service subscribes to them: it maps each fact to the stream's own
+  events service subscribes to them: it maps each one to the stream's own
   wire type, encodes it and feeds its broker, so it owns the stream's
   format, and a service that publishes knows nothing of the stream. A
   publish never fails the request: a lost event is recovered when the
@@ -207,10 +207,11 @@ own database, and they don't import each other
   its event overwrites the event with older data, until the next change or
   opening of the stream.
 - A tab leaves a session the server ended without waiting for a request.
-- A new service that publishes adds its facts to its contract and its
-  events to the spec, the events service subscribes to the facts and maps
-  them to the events, and the client writes them in the service's client
-  folder; the stream, the broker and the relay don't change.
+- A new service that publishes adds its events to its contract and its
+  stream events to the spec, the events service subscribes to its events
+  and maps them to the stream events, and the client writes them in the
+  service's client folder; the stream, the broker and the relay don't
+  change.
 - More than one instance needs the bus first.
 - The API tests need a stream helper next to `testkit.Do`, which checks the
   status and headers against the spec, validates each event's data against
