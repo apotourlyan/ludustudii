@@ -1,6 +1,8 @@
 # 0001. Single binary now, services as packages
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) (services
+  interact only through contracts and the dispatcher)
 - Date: 2026-11-04
 - Tags: back-end, architecture
 
