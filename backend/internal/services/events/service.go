@@ -8,10 +8,9 @@
 // writes each one as the service that published it encoded it. The
 // stream's constants are in domain.
 //
-// The service receives these facts from other services, each through a
-// method in listeners.go, and names whose each is:
-//
-//	OnSessionDeleted  identity: a session was deleted; ends its streams
+// The service takes other services' facts from their contracts, through
+// kit/dispatch (ADR 0066): subscribes.go declares the facts it subscribes
+// to, each handled in a subpackage of its own, such as sessiondeleted.
 package events
 
 import (

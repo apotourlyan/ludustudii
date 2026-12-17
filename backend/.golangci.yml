@@ -146,29 +146,50 @@ linters:
               desc: surfaces take their parts from the composition root and must not load configuration
             - pkg: github.com/apotourlyan/ludustudii/internal/infra/rdb
               desc: surfaces take their parts from the composition root and must not connect to the database
-        # Services don't import each other (ADR 0001); they meet only in
-        # internal/app. They read the authenticated user through kit/authn,
-        # never through identity. Tests follow the same rule.
+        # Services import each other only through their contracts, and a
+        # contract imports no service (ADRs 0001 and 0066). Tests follow the
+        # same rules. Each service has a rule that every other service's files
+        # follow, so a new service adds its own: in lax mode, the allowed
+        # contract, the longer match, wins over the denied service. Services
+        # read the authenticated user through kit/authn, never through
+        # identity.
         identity:
+          list-mode: lax
           files: ["**/internal/services/**/*.go", "!**/internal/services/identity/**"]
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/identity
-              desc: read the authenticated user through kit/authn; services don't import each other
+              desc: import another service only through its contract (ADR 0066); read the authenticated user through kit/authn
+          allow:
+            - github.com/apotourlyan/ludustudii/internal/services/identity/contract$
         lcards:
+          list-mode: lax
           files: ["**/internal/services/**/*.go", "!**/internal/services/lcards/**"]
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/lcards
-              desc: services don't import each other
+              desc: import another service only through its contract (ADR 0066)
+          allow:
+            - github.com/apotourlyan/ludustudii/internal/services/lcards/contract$
         telemetry:
+          list-mode: lax
           files: ["**/internal/services/**/*.go", "!**/internal/services/telemetry/**"]
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/telemetry
-              desc: services don't import each other
+              desc: import another service only through its contract (ADR 0066)
+          allow:
+            - github.com/apotourlyan/ludustudii/internal/services/telemetry/contract$
         events:
+          list-mode: lax
           files: ["**/internal/services/**/*.go", "!**/internal/services/events/**"]
           deny:
             - pkg: github.com/apotourlyan/ludustudii/internal/services/events
-              desc: services don't import each other
+              desc: import another service only through its contract (ADR 0066)
+          allow:
+            - github.com/apotourlyan/ludustudii/internal/services/events/contract$
+        contracts:
+          files: ["**/internal/services/*/contract/**"]
+          deny:
+            - pkg: github.com/apotourlyan/ludustudii/internal/services
+              desc: a contract imports no service, its own included (ADR 0066)
         # Services declare jobs through the kit/jobs contract, and only the
         # composition root wires in the subsystem, which knows no service
         # (ADR 0051). Service tests may build a runner to check their

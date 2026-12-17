@@ -19,6 +19,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
@@ -52,21 +53,17 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (createResult, e
 	return m.createFn(ctx, p)
 }
 
-// listenerFunc is a session listener that calls itself.
-type listenerFunc func(ctx context.Context, userID, sessionID string)
+// publisherFunc is a publisher that calls itself.
+type publisherFunc func(ctx context.Context, fact any)
 
-func (f listenerFunc) OnSessionDeleted(ctx context.Context, userID, sessionID string) {
-	f(ctx, userID, sessionID)
+func (f publisherFunc) Publish(ctx context.Context, fact any) {
+	f(ctx, fact)
 }
 
-// assertUncancelable fails the test if the request's end, or anything
-// else, can cancel ctx: the report comes after the change is committed,
-// and a client that leaves mustn't cut it short.
-func assertUncancelable(t *testing.T, ctx context.Context) {
+// noPublisher returns a publisher that fails the test on any fact.
+func noPublisher(t *testing.T) publisherFunc {
 	t.Helper()
-	if ctx.Done() != nil {
-		t.Error("reported with a context the request's end cancels")
-	}
+	return func(_ context.Context, fact any) { t.Fatalf("unexpected fact published: %v", fact) }
 }
 
 type mockHasher struct {
@@ -130,7 +127,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 		hasher:   m.hasher,
 		policy:   testPolicy(t),
 		ipLimit:  m.ipLimit,
-		listener: listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
+		events:   noPublisher(t),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -370,7 +367,8 @@ func TestHandler_HashError(t *testing.T) {
 
 // A carried session cookie whose value is a token has the store delete that
 // token's session: Create gets its hash, the session it deleted is
-// reported, and the new cookie carries a new token.
+// published, with the request's context and the session's and its user's
+// IDs, and the new cookie carries a new token.
 func TestHandler_CarriedSession(t *testing.T) {
 	t.Parallel()
 
@@ -378,7 +376,7 @@ func TestHandler_CarriedSession(t *testing.T) {
 	r, rec := testContext(t, `{}`)
 	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: carried.Value})
 	var got []byte
-	var reported []string
+	var published []any
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
 		create := m.store.createFn
@@ -388,9 +386,11 @@ func TestHandler_CarriedSession(t *testing.T) {
 			data.Deleted = &deleteSessionResult{SessionID: carriedID, UserID: carriedUserID}
 			return data, err
 		}
-		h.listener = listenerFunc(func(ctx context.Context, userID, sessionID string) {
-			assertUncancelable(t, ctx)
-			reported = append(reported, userID+"/"+sessionID)
+		h.events = publisherFunc(func(ctx context.Context, fact any) {
+			if ctx != r.Context() {
+				t.Error("publish: got a context other than the request's")
+			}
+			published = append(published, fact)
 		})
 	})
 	if err := h.Handle(rec, r); err != nil {
@@ -399,8 +399,8 @@ func TestHandler_CarriedSession(t *testing.T) {
 	if !bytes.Equal(got, carried.Hash) {
 		t.Errorf("carried hash: got %x, want the carried token's %x", got, carried.Hash)
 	}
-	if want := []string{carriedUserID + "/" + carriedID}; !slices.Equal(reported, want) {
-		t.Errorf("reported: got %q, want %q", reported, want)
+	if want := []any{contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID}}; !slices.Equal(published, want) {
+		t.Errorf("published: got %v, want %v", published, want)
 	}
 	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Value == carried.Value {
 		t.Errorf("cookies: got %v, want one with a new token", c)
@@ -468,7 +468,7 @@ func TestHandler_Wiring(t *testing.T) {
 		}},
 		testPolicy(t),
 		ipLimit,
-		listenerFunc(func(context.Context, string, string) { t.Fatal("unexpected report of a deleted session") }),
+		noPublisher(t),
 	)
 
 	body, _ := json.Marshal(request{

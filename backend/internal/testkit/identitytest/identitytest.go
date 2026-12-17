@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
@@ -37,12 +38,12 @@ func Config() identity.Config {
 	}
 }
 
-// New returns the identity service on db, built from Config, which reports
-// the sessions it deletes to sessionListener. It fails the test if the
-// service can't be built.
-func New(t *testing.T, db *sql.DB, sessionListener identity.SessionListener) *identity.Service {
+// New returns the identity service on db, built from Config, which
+// publishes its facts to events. It fails the test if the service can't be
+// built.
+func New(t *testing.T, db *sql.DB, events dispatch.Publisher) *identity.Service {
 	t.Helper()
-	s, err := identity.New(db, sessionListener, Config())
+	s, err := identity.New(db, events, Config())
 	if err != nil {
 		t.Fatal(err)
 	}

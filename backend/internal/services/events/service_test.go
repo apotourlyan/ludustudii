@@ -4,10 +4,13 @@ package events
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 func validConfig() Config {
@@ -134,4 +137,31 @@ func TestService_Close(t *testing.T) {
 	if _, err := s.broker.Subscribe("user", "session"); !errors.Is(err, pubsub.ErrClosed) {
 		t.Errorf("Subscribe after Close: got %v, want ErrClosed", err)
 	}
+}
+
+// identityFacts stands in for identity: it publishes SessionDeleted.
+type identityFacts struct{}
+
+func (identityFacts) Publishes() []dispatch.Event {
+	return []dispatch.Event{dispatch.EventOf[contract.SessionDeleted]()}
+}
+
+// The service's subscriptions pass the dispatcher's check against what
+// identity publishes, and a deleted session ends that session's
+// subscriptions, and not another session's of the same user.
+func TestService_Subscribes(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	d := dispatch.New(slog.New(slog.DiscardHandler))
+	d.RegisterEvents(identityFacts{})
+	d.RegisterSubscriptions(s)
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	deleted, other := subscribe(t, s, "user", "deleted"), subscribe(t, s, "user", "other")
+
+	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
+
+	assertClosed(t, deleted, "the deleted session's subscription")
+	assertOpen(t, other, "another session's subscription")
 }

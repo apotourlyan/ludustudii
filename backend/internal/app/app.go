@@ -23,6 +23,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
@@ -35,10 +36,11 @@ import (
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity, telemetry and events services from the environment,
 // and the learning cards service, which publishes its events through the
-// events service, and serves HTTP until the server fails or the process
-// receives SIGINT or SIGTERM (see server.Run), running the services'
-// periodic jobs meanwhile.
-// The database is closed before Run returns.
+// events service, registers the services' facts and subscriptions on one
+// dispatcher and checks them, which stops the start when it fails (ADR
+// 0066), and serves HTTP until the server fails or the process receives
+// SIGINT or SIGTERM (see server.Run), running the services' periodic jobs
+// meanwhile. The database is closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -93,18 +95,11 @@ func Run() (err error) {
 		}
 	}()
 
-	// The services publish their events to the streams the events service
-	// holds, through its Publisher, and identity reports the sessions it
-	// deletes to the events service, which ends their streams (ADR 0065).
-	evs, err := events.New(events.Config{
-		StreamLimit:        ev.EventsStreamLimit,
-		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
-	})
-	if err != nil {
-		return fmt.Errorf("create events service: %w", err)
-	}
+	// Services talk only through the dispatcher (ADR 0066), which only this
+	// package holds: each takes the role it sends with.
+	d := dispatch.New(log)
 
-	id, err := identity.New(db, evs, identity.Config{
+	id, err := identity.New(db, d, identity.Config{
 		Argon2: password.Params{
 			Memory:      ev.AuthArgon2Memory,
 			Iterations:  ev.AuthArgon2Iterations,
@@ -130,6 +125,23 @@ func Run() (err error) {
 	})
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
+	}
+
+	// The learning cards service publishes its events to the streams the
+	// events service holds, through its Publisher (ADR 0065).
+	evs, err := events.New(events.Config{
+		StreamLimit:        ev.EventsStreamLimit,
+		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
+	})
+	if err != nil {
+		return fmt.Errorf("create events service: %w", err)
+	}
+	cards := lcards.New(db, evs.Publisher())
+
+	d.RegisterEvents(id)
+	d.RegisterSubscriptions(evs)
+	if err := d.Check(); err != nil {
+		return fmt.Errorf("check service interactions: %w", err)
 	}
 
 	tel, err := telemetry.New(log, telemetry.Config{
@@ -158,7 +170,7 @@ func Run() (err error) {
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
 		identity:  id,
-		lcards:    lcards.New(db, evs.Publisher()),
+		lcards:    cards,
 		telemetry: tel,
 		events:    evs,
 		readiness: readiness,

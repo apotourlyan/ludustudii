@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
@@ -28,16 +29,16 @@ func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (*delet
 	return m.deleteFn(ctx, tokenHash)
 }
 
-// recordingListener records the sessions reported to it, as "user/session",
-// and whether a report came with a context that can be cancelled.
-type recordingListener struct {
-	deleted     []string
-	cancellable bool
+// recordingPublisher records the facts published to it, and the contexts
+// they were published with.
+type recordingPublisher struct {
+	facts    []any
+	contexts []context.Context
 }
 
-func (l *recordingListener) OnSessionDeleted(ctx context.Context, userID, sessionID string) {
-	l.deleted = append(l.deleted, userID+"/"+sessionID)
-	l.cancellable = l.cancellable || ctx.Done() != nil
+func (p *recordingPublisher) Publish(ctx context.Context, fact any) {
+	p.facts = append(p.facts, fact)
+	p.contexts = append(p.contexts, ctx)
 }
 
 // testContext returns a DELETE /api/sessions/current request carrying
@@ -52,8 +53,8 @@ func testContext(t *testing.T, cookies ...*http.Cookie) (*http.Request, *httptes
 }
 
 // testHandler returns a Handler whose store fails the test unless setup
-// replaces it, and the listener it reports to.
-func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingListener) {
+// replaces it, and the publisher it publishes to.
+func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingPublisher) {
 	t.Helper()
 	m := &mockStore{deleteFn: func(context.Context, []byte) (*deleteSessionResult, error) {
 		t.Fatal("unexpected call to deleteFn")
@@ -62,19 +63,21 @@ func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingList
 	if setup != nil {
 		setup(m)
 	}
-	l := &recordingListener{}
-	return NewHandler(m, l), l
+	p := &recordingPublisher{}
+	return NewHandler(m, p), p
 }
 
-// assertReported checks that l was told of want, "user/session", and no
-// other, each with a context the request's end doesn't cancel.
-func assertReported(t *testing.T, l *recordingListener, want ...string) {
+// assertPublished checks that p got want and no other fact, each with the
+// request r's context.
+func assertPublished(t *testing.T, p *recordingPublisher, r *http.Request, want ...any) {
 	t.Helper()
-	if !slices.Equal(l.deleted, want) {
-		t.Errorf("reported: got %q, want %q", l.deleted, want)
+	if !slices.Equal(p.facts, want) {
+		t.Errorf("published: got %v, want %v", p.facts, want)
 	}
-	if l.cancellable {
-		t.Error("reported with a context the request's end cancels")
+	for _, ctx := range p.contexts {
+		if ctx != r.Context() {
+			t.Error("published with another context than the request's")
+		}
 	}
 }
 
@@ -95,14 +98,14 @@ func assertLoggedOut(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 // A carried token's session is deleted by its hash, with the request's
-// context, and reported.
+// context, and published as deleted, with its user's and its own ID.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 
 	tok := token.New()
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: tok.Value})
 	var deleted []byte
-	h, l := testHandler(t, func(m *mockStore) {
+	h, p := testHandler(t, func(m *mockStore) {
 		m.deleteFn = func(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error) {
 			if ctx != r.Context() {
 				t.Error("DeleteSession: got another context than the request's")
@@ -118,17 +121,17 @@ func TestHandler_Handle(t *testing.T) {
 	if !bytes.Equal(deleted, tok.Hash) {
 		t.Errorf("deleted hash: got %x, want %x", deleted, tok.Hash)
 	}
-	assertReported(t, l, userID+"/"+sessionID)
+	assertPublished(t, p, r, contract.SessionDeleted{UserID: userID, SessionID: sessionID})
 	assertLoggedOut(t, rec)
 }
 
 // A token whose session doesn't exist deletes nothing, so nothing is
-// reported, and the cookie still expires.
+// published, and the cookie still expires.
 func TestHandler_Handle_UnknownSession(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
-	h, l := testHandler(t, func(m *mockStore) {
+	h, p := testHandler(t, func(m *mockStore) {
 		m.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
 			return nil, nil //nolint:nilnil // Nil means no session had the token.
 		}
@@ -137,7 +140,7 @@ func TestHandler_Handle_UnknownSession(t *testing.T) {
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatalf("handle: %v", err)
 	}
-	assertReported(t, l)
+	assertPublished(t, p, r)
 	assertLoggedOut(t, rec)
 }
 
@@ -161,24 +164,24 @@ func TestHandler_Handle_NoToken(t *testing.T) {
 				cookies = append(cookies, tt.cookie)
 			}
 			r, rec := testContext(t, cookies...)
-			h, l := testHandler(t, nil)
+			h, p := testHandler(t, nil)
 			if err := h.Handle(rec, r); err != nil {
 				t.Fatalf("handle: %v", err)
 			}
-			assertReported(t, l)
+			assertPublished(t, p, r)
 			assertLoggedOut(t, rec)
 		})
 	}
 }
 
-// A failed deletion is returned as is, reports nothing, and leaves the
+// A failed deletion is returned as is, publishes nothing, and leaves the
 // cookie alone, so the client keeps the token to retry with.
 func TestHandler_Handle_StoreError(t *testing.T) {
 	t.Parallel()
 
 	storeErr := errors.New("connection refused")
 	r, rec := testContext(t, &http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
-	h, l := testHandler(t, func(m *mockStore) {
+	h, p := testHandler(t, func(m *mockStore) {
 		m.deleteFn = func(context.Context, []byte) (*deleteSessionResult, error) {
 			return nil, storeErr
 		}
@@ -187,7 +190,7 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	if err := h.Handle(rec, r); !errors.Is(err, storeErr) {
 		t.Fatalf("handle: got %v, want %v", err, storeErr)
 	}
-	assertReported(t, l)
+	assertPublished(t, p, r)
 	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
 		t.Errorf("Set-Cookie: got %q, want none", got)
 	}
