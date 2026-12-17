@@ -70,7 +70,8 @@ reader can follow in order, one feature at a time.
 - **Separate commits for what reads on its own**: ADRs first, a migration
   just before the commit that uses it, README and AGENTS.md last, and
   mechanical changes (formatting, a dependency update not tied to a
-  feature).
+  feature). A review fix that changes a record goes on as a new commit of
+  its own (see `docs/adr/README.md`, Rules).
 - **Subjects use the pull request title format**: `type: summary`, with a
   type from "Git workflow" and the same rules, such as a lowercase start and
   no trailing period. The body, when there is one, says why.

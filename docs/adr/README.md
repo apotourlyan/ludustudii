@@ -30,8 +30,10 @@ records explain *why*.
   built over several pull requests is moved to In progress, with a `Work:`
   line naming the issues that build it.
 - An In progress record is in force: code follows it as if it were Accepted.
-  A pull request for one of its listed issues may edit it in place, in its
-  record commit, whose body says what changed and why. An edit that changes
+  A pull request for one of its listed issues may edit it in place, in a
+  commit of its own whose body says what changed and why: the first of the
+  pull request's commits before review, or a new commit when a review fix
+  needs the record to say something else. An edit that changes
   a rule already built changes that code in the same pull request, so the
   record never describes code that doesn't exist. Any other change waits
   until the maintainer adds its issue to the `Work:` line.
