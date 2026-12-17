@@ -87,7 +87,7 @@ func EventsConfig() events.Config {
 // writing reports to log. It fails the test if the service can't be built.
 func Telemetry(t *testing.T, log *slog.Logger) *telemetry.Service {
 	t.Helper()
-	s, err := telemetry.New(TelemetryConfig(log))
+	s, err := telemetry.New(log, TelemetryConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,12 +95,11 @@ func Telemetry(t *testing.T, log *slog.Logger) *telemetry.Service {
 }
 
 // TelemetryConfig returns the configuration of the telemetry service New
-// and Telemetry build, writing reports to log, with limits so generous that
-// no test reaches them. Tests of a limit set a low one on the returned value.
-func TelemetryConfig(log *slog.Logger) telemetry.Config {
+// and Telemetry build, with limits so generous that no test reaches them.
+// Tests of a limit set a low one on the returned value.
+func TelemetryConfig() telemetry.Config {
 	generous := ratelimit.Limit{Count: 1_000_000, Per: time.Second}
 	return telemetry.Config{
-		Log:                     log,
 		ClientErrorsUserLimit:   generous,
 		ClientErrorsIPLimit:     generous,
 		ClientErrorsServerLimit: generous,

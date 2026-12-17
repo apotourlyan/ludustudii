@@ -316,19 +316,19 @@ report (see below); `identity` and `lcards` both follow it:
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
-  `New` building them: `New(db *sql.DB, …)` when the service has a store,
-  then what other parts of the app give it, each as an interface the
-  service declares, and last a `Config` when it has configuration.
-  `New` returns `(*Service, error)` when it takes a `Config` or
-  construction can fail, and `*Service` otherwise: `lcards` has
-  `New(db *sql.DB, events Publisher) *Service`, `identity`
-  `New(db *sql.DB, sessionListener SessionListener, cfg Config)
-  (*Service, error)`,
-  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
-  and `events`, which builds the broker the others publish to,
-  `New(cfg Config) (*Service, error)`. A nil dependency is a wiring
-  mistake and panics, even in a `New` that returns an error; values mapped
-  from the environment are reported as errors.
+  `New` building them. `New` takes `db *sql.DB` first when the service has
+  a store, then what other parts of the app give it (the logger, or another
+  service's part as an interface the service declares), and last a
+  `Config` when it has configuration, holding only values mapped from the
+  environment. It returns `(*Service, error)` when it takes a `Config` or
+  construction can fail, and `*Service` otherwise:
+  `lcards`' `New(db *sql.DB, events Publisher) *Service`,
+  `identity`'s `New(db *sql.DB, sessionListener SessionListener,
+  cfg Config) (*Service, error)`,
+  `telemetry`'s `New(log *slog.Logger, cfg Config) (*Service, error)` and
+  `events`' `New(cfg Config) (*Service, error)`. A nil dependency is a
+  wiring mistake and panics, even in a `New` that returns an error; a
+  `Config` value that can't be used is reported as an error.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 

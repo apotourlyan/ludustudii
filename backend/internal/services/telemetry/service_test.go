@@ -14,16 +14,20 @@ import (
 
 func validConfig() telemetry.Config {
 	return telemetry.Config{
-		Log:                     slog.New(slog.DiscardHandler),
 		ClientErrorsUserLimit:   ratelimit.Limit{Count: 10, Per: time.Minute},
 		ClientErrorsIPLimit:     ratelimit.Limit{Count: 10, Per: time.Minute},
 		ClientErrorsServerLimit: ratelimit.Limit{Count: 300, Per: time.Minute},
 	}
 }
 
+// discard is a logger that drops what it's given.
+func discard() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
-	if _, err := telemetry.New(validConfig()); err != nil {
+	if _, err := telemetry.New(discard(), validConfig()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -31,14 +35,12 @@ func TestNew(t *testing.T) {
 // A nil logger is a wiring error, so New panics rather than report it.
 func TestNew_NilLogger(t *testing.T) {
 	t.Parallel()
-	cfg := validConfig()
-	cfg.Log = nil
 	defer func() {
-		if got, want := recover(), "telemetry.New: Config.Log is nil"; got != want {
+		if got, want := recover(), "telemetry.New: log is nil"; got != want {
 			t.Errorf("panic: got %v, want %q", got, want)
 		}
 	}()
-	_, _ = telemetry.New(cfg)
+	_, _ = telemetry.New(nil, validConfig())
 	t.Error("New returned with a nil logger")
 }
 
@@ -63,10 +65,8 @@ func TestNew_Errors(t *testing.T) {
 			absent: []string{"user limiter", "server limiter"},
 		},
 		{
-			name: "every limit invalid",
-			modify: func(c *telemetry.Config) {
-				*c = telemetry.Config{Log: c.Log}
-			},
+			name:   "every limit invalid",
+			modify: func(c *telemetry.Config) { *c = telemetry.Config{} },
 			want: []string{
 				"create client errors user limiter",
 				"create client errors IP limiter",
@@ -78,7 +78,7 @@ func TestNew_Errors(t *testing.T) {
 			t.Parallel()
 			cfg := validConfig()
 			tc.modify(&cfg)
-			s, err := telemetry.New(cfg)
+			s, err := telemetry.New(discard(), cfg)
 			if err == nil {
 				t.Fatalf("expected error, got service %v", s)
 			}

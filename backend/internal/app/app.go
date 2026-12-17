@@ -132,8 +132,7 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
-	tel, err := telemetry.New(telemetry.Config{
-		Log: log,
+	tel, err := telemetry.New(log, telemetry.Config{
 		ClientErrorsUserLimit: ratelimit.Limit{
 			Count: ev.TelemetryClientErrorsUserLimitCount,
 			Per:   ev.TelemetryClientErrorsUserLimitPeriod,
