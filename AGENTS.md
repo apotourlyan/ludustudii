@@ -323,7 +323,8 @@ report (see below); `identity` and `lcards` both follow it:
   `New(db *sql.DB, events Publisher) *Service`, `identity`
   `New(db *sql.DB, sessionListener SessionListener, cfg Config)
   (*Service, error)`,
-  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
+  `telemetry`, which stores nothing and writes to the logger it's given,
+  `New(log *slog.Logger, cfg Config) (*Service, error)`,
   and `events`, which builds the broker the others publish to,
   `New(cfg Config) (*Service, error)`. A nil dependency is a wiring
   mistake and panics, even in a `New` that returns an error; values mapped
