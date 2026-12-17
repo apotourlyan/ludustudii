@@ -23,7 +23,7 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 		Retry:        domain.RetryDelay,
 		Heartbeat:    domain.HeartbeatInterval,
 		WriteTimeout: domain.WriteTimeout,
-	}, s.beforeAsk)
+	})
 
 	api.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
 }

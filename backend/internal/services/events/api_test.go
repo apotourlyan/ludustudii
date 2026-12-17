@@ -409,39 +409,6 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 	}
 }
 
-// A session deleted between authentication and subscribing ends the
-// stream with 401 unauthenticated. The stream's seam deletes the session's
-// row once the stream has subscribed, before it asks whether the session
-// is active.
-func TestStream_SessionDeletedBeforeSubscribing(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher()
-	ev := apitest.Events(t, d, apitest.EventsConfig())
-	var db *sql.DB
-	var u apitest.User
-	deleted := make(chan error, 1)
-	ev.SetBeforeAsk(func() {
-		_, err := db.ExecContext(t.Context(), `DELETE FROM sessions WHERE user_id = $1`, u.ID)
-		deleted <- err
-	})
-	srv, db := newServerWith(t, apitest.Services{Dispatcher: d, Events: ev})
-	u = apitest.NewUser(t, srv)
-
-	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie}})
-
-	// The seam has run by the time the response arrives.
-	select {
-	case err := <-deleted:
-		if err != nil {
-			t.Fatalf("delete the session: %v", err)
-		}
-	default:
-		t.Fatal("the stream didn't run its seam")
-	}
-	testkit.AssertStatus(t, resp, http.StatusUnauthorized)
-	testkit.AssertJSON(t, resp.Body, `{"code":"unauthenticated"}`)
-}
-
 // A stream opened once the service is closed, as the server shuts down,
 // answers 200 and ends at once, so an EventSource reconnects, to the next
 // instance, rather than give up on an error.

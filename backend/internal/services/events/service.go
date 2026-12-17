@@ -35,9 +35,6 @@ type Config struct {
 type Service struct {
 	broker *pubsub.Broker
 	asker  dispatch.Asker
-	// beforeAsk is the stream handler's test seam: nil, but in the
-	// service's own API tests.
-	beforeAsk func()
 }
 
 // New builds the service from cfg, with a broker whose subscriptions, the

@@ -3,6 +3,7 @@
 package stream
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,20 +22,22 @@ type subscriber interface {
 
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
-	broker    subscriber
-	asker     dispatch.Asker
-	opts      sse.Options
-	beforeAsk func()
+	broker          subscriber
+	opts            sse.Options
+	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
 // asking identity through a whether a stream's session is active.
-// beforeAsk, when it isn't nil, runs once a stream has subscribed, just
-// before it asks: it's a seam for tests, which change the session between
-// the two, and the service passes nil outside them.
-func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options, beforeAsk func()) *Handler {
-	return &Handler{broker: b, asker: a, opts: opts, beforeAsk: beforeAsk}
+func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options) *Handler {
+	return &Handler{
+		broker: b,
+		opts:   opts,
+		isSessionActive: func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+			return dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](ctx, a, q)
+		},
+	}
 }
 
 // Handle streams the events published for the user of the session that
@@ -85,11 +88,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	if h.beforeAsk != nil {
-		h.beforeAsk()
-	}
-	answer, err := dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](
-		r.Context(), h.asker, contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
+	answer, err := h.isSessionActive(r.Context(),
+		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
 	}
