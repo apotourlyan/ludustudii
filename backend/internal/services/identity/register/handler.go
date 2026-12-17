@@ -134,7 +134,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if data.Deleted != nil {
-		h.events.Publish(ctx, contract.SessionDeleted{UserID: data.Deleted.UserID, SessionID: data.Deleted.SessionID})
+		h.events.Publish(ctx, toEvent(*data.Deleted))
 	}
 
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
@@ -161,4 +161,8 @@ func sanitize(req *request) {
 
 func toResp(data createResult) response {
 	return response{ID: data.ID, Email: data.Email}
+}
+
+func toEvent(data deleteSessionResult) contract.SessionDeleted {
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
 }

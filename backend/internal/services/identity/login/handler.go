@@ -194,7 +194,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if deleted != nil {
-			h.events.Publish(ctx, contract.SessionDeleted{UserID: deleted.UserID, SessionID: deleted.SessionID})
+			h.events.Publish(ctx, toEvent(*deleted))
 		}
 	}
 
@@ -244,4 +244,8 @@ func toResp(u findUserResult, s createSessionResult, endsAt time.Time) response 
 		EndsAt:    endsAt.UTC(),
 		User:      userResponse{ID: u.ID, Email: u.Email},
 	}
+}
+
+func toEvent(data deleteSessionResult) contract.SessionDeleted {
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
 }

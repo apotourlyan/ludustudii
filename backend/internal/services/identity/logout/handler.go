@@ -53,10 +53,14 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if deleted != nil {
-			h.events.Publish(r.Context(), contract.SessionDeleted{UserID: deleted.UserID, SessionID: deleted.SessionID})
+			h.events.Publish(r.Context(), toEvent(*deleted))
 		}
 	}
 
 	http.SetCookie(w, domain.ExpiredSessionCookie())
 	return httpkit.NoContent(w, http.StatusNoContent)
+}
+
+func toEvent(data deleteSessionResult) contract.SessionDeleted {
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
 }
