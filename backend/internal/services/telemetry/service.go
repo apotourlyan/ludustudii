@@ -1,6 +1,6 @@
 // Package telemetry takes what the client app reports about itself, such as
 // its failures (ADR 0057), and writes it to the server's log. app.Run builds
-// the service with New from its Config, and routes.go registers its
+// the service with New from its logger and Config, and routes.go registers its
 // endpoints. Each endpoint lives in its own subpackage with a Handler; none
 // has a Store, since nothing is stored. The limits they share are in domain.
 package telemetry
@@ -17,8 +17,6 @@ import (
 
 // Config is what the service is configured with.
 type Config struct {
-	// Log receives the reports.
-	Log                     *slog.Logger
 	ClientErrorsUserLimit   ratelimit.Limit
 	ClientErrorsIPLimit     ratelimit.Limit
 	ClientErrorsServerLimit ratelimit.Limit
@@ -31,17 +29,17 @@ type Service struct {
 	clientErrorsServer *ratelimit.Global
 }
 
-// New builds the service from cfg: its logger, cfg.Log, and the limiters of
-// client error reports (ADR 0057): each client's own, by user, which applies
-// cfg.ClientErrorsUserLimit, or by client IP, which applies
+// New builds the service, which writes the reports to log, from cfg: the
+// limiters of client error reports (ADR 0057): each client's own, by user,
+// which applies cfg.ClientErrorsUserLimit, or by client IP, which applies
 // cfg.ClientErrorsIPLimit (clienterrors.ByClient), and the server-wide one,
 // which applies cfg.ClientErrorsServerLimit and logs its episodes of
-// refusals (clienterrors.ServerEpisodes). It reports each limiter that
-// can't be built, joined when several fail. It panics when cfg.Log is nil:
+// refusals to log (clienterrors.ServerEpisodes). It reports each limiter
+// that can't be built, joined when several fail. It panics when log is nil:
 // that's a wiring error, not configuration.
-func New(cfg Config) (*Service, error) {
-	if cfg.Log == nil {
-		panic("telemetry.New: Config.Log is nil")
+func New(log *slog.Logger, cfg Config) (*Service, error) {
+	if log == nil {
+		panic("telemetry.New: log is nil")
 	}
 	var errs []error
 	user, err := ratelimit.NewKeyed(cfg.ClientErrorsUserLimit)
@@ -52,7 +50,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create client errors IP limiter: %w", err))
 	}
-	server, err := ratelimit.NewGlobal(cfg.ClientErrorsServerLimit, clienterrors.ServerEpisodes(cfg.Log))
+	server, err := ratelimit.NewGlobal(cfg.ClientErrorsServerLimit, clienterrors.ServerEpisodes(log))
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create client errors server limiter: %w", err))
 	}
@@ -60,7 +58,7 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		log:                cfg.Log,
+		log:                log,
 		clientErrorsClient: clienterrors.ByClient(user, ip),
 		clientErrorsServer: server,
 	}, nil

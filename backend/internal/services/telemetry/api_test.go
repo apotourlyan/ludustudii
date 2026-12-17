@@ -82,11 +82,11 @@ func newServerOn(t *testing.T, db *sql.DB, cfg func(*telemetry.Config)) (*httpte
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := apitest.TelemetryConfig(log)
+	c := apitest.TelemetryConfig()
 	if cfg != nil {
 		cfg(&c)
 	}
-	tel, err := telemetry.New(c)
+	tel, err := telemetry.New(log, c)
 	if err != nil {
 		t.Fatal(err)
 	}
