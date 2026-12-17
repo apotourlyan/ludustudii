@@ -1,10 +1,11 @@
 //go:build unit
 
-// Package contract checks that the identity sanitizers and validators agree:
-// whatever the sanitizers produce fails validation only for the reasons the
-// client can fix, never for not being canonical, and a login fails only for
-// a missing or overlong field.
-package contract
+package domain_test
+
+// These fuzz contracts check that the identity sanitizers and validators
+// agree: whatever the sanitizers produce fails validation only for the
+// reasons the client can fix, never for not being canonical, and a login
+// fails only for a missing or overlong field.
 
 import (
 	"errors"
