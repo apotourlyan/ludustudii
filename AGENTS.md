@@ -353,7 +353,7 @@ and hold no reference to each other:
 - **A service's contract**, `<svc>/contract/`, holds what it offers the
   others, as plain types: the events it publishes, named in the past tense
   (`SessionDeleted`), and the questions it answers (`IsSessionActive`),
-  each replied to by a `<Question>Reply` (`IsSessionActiveReply`). A
+  each answered by a `<Question>Answer` (`IsSessionActiveAnswer`). A
   contract imports nothing from `internal/services`, its own service
   included.
 - **A service imports another only through its contract**, from its tests
@@ -370,7 +370,7 @@ and hold no reference to each other:
   - `answers.go`: `Answers() []dispatch.Answer`, each question it answers
     bound to a handler (`dispatch.Answering(h.Handle)`);
   - `asks.go`: `Asks() []dispatch.Question`, the questions it asks
-    (`dispatch.QuestionOf[Q, R]()`).
+    (`dispatch.QuestionOf[Q, A]()`).
 
   A handler lives in a slice like an endpoint's, with its `handler.go`, and
   its `store.go` when it reads the database (`events/sessiondeleted`,
@@ -380,7 +380,7 @@ and hold no reference to each other:
   the `*dispatch.Dispatcher`, which only `internal/app` and the test wiring
   hold. A service that only receives takes neither. A slice declares its
   own small interface to publish through (`Publish(ctx, event any)`), as it
-  does for its store, and asks with `dispatch.Ask[Q, R](ctx, asker, q)`.
+  does for its store, and asks with `dispatch.Ask[Q, A](ctx, asker, q)`.
 - **An event is published once the change is committed**, with the
   request's context: the dispatcher drops its cancellation, calls each
   subscriber in the publisher's goroutine, and logs a subscriber's error or

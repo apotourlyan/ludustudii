@@ -149,15 +149,15 @@ and hold no reference to each other.
 - **A contract**, `<svc>/contract`, holds what a service offers the others,
   as plain types: the events it publishes, named in the past tense (identity's
   `SessionDeleted`, lcards' `CardCreated`, `CardUpdated` and `CardDeleted`),
-  and the questions it answers, each with its reply (identity's
-  `IsSessionActive`, replied to with `IsSessionActiveReply`).
+  and the questions it answers, each with its answer (identity's
+  `IsSessionActive`, answered by `IsSessionActiveAnswer`).
 - **An event** is published once its change is committed, with
   `Publish(ctx, event)`, and delivered by its type to every subscriber, none
   included, in the order they were registered, in the publisher's goroutine.
   A subscriber's error or panic is logged at `ERROR` with the event's type, and
   the others still run, so a subscriber can't fail the publisher's request.
-- **A question** is asked with `dispatch.Ask[Q, R](ctx, asker, q)`, which
-  returns the reply of its one answerer, or its error, for the asker to
+- **A question** is asked with `dispatch.Ask[Q, A](ctx, asker, q)`, which
+  returns the answer of its one answerer, or its error, for the asker to
   handle. An answerer's panic is logged and returned as an error.
 - Subscribers and answerers get the caller's context without its
   cancellation, so a client that leaves doesn't cut short what its request
@@ -172,7 +172,7 @@ and hold no reference to each other.
 declarations (`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers`,
 `RegisterQuestions`) and calls `Check` before it serves. The check fails, and
 stops the start, when an event subscribed to has no publisher, a question asked
-has no answerer or one that replies with another type, or a question has more
+has no answerer or one that answers with another type, or a question has more
 than one answerer. It then seals the dispatcher: registering panics, and so
 does publishing or asking anything no service declared, or doing either before
 the check, in tests too. `apitest.Build` wires the test services the same way,
