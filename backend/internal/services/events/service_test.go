@@ -84,7 +84,7 @@ func TestNew_NilAsker(t *testing.T) {
 // identity answers.
 func TestService_Asks(t *testing.T) {
 	t.Parallel()
-	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
 	if got := newService(t).Asks(); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

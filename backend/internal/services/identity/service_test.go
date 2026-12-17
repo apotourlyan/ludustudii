@@ -241,7 +241,7 @@ func TestService_Answers(t *testing.T) {
 type sessionQuestions struct{}
 
 func (sessionQuestions) Asks() []dispatch.Question {
-	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
 }
 
 // The service declares the events it publishes: SessionDeleted.

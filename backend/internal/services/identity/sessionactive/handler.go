@@ -26,13 +26,13 @@ func NewHandler(s store) *Handler {
 	return &Handler{store: s, now: time.Now}
 }
 
-// Handle replies whether q.UserID has a session q.SessionID that hasn't
+// Handle answers whether q.UserID has a session q.SessionID that hasn't
 // expired now, as authentication decides whether a session has expired. A
 // store error is returned, for the asker to handle.
-func (h *Handler) Handle(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+func (h *Handler) Handle(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 	active, err := h.store.IsActive(ctx, isActiveParams{UserID: q.UserID, ID: q.SessionID, Now: h.now()})
 	if err != nil {
-		return contract.IsSessionActiveReply{}, err
+		return contract.IsSessionActiveAnswer{}, err
 	}
-	return contract.IsSessionActiveReply{Active: active}, nil
+	return contract.IsSessionActiveAnswer{Active: active}, nil
 }

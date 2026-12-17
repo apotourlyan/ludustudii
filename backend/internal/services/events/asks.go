@@ -11,6 +11,6 @@ import (
 //	identity  IsSessionActive  whether a stream's session is active (stream)
 func (s *Service) Asks() []dispatch.Question {
 	return []dispatch.Question{
-		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply](),
+		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer](),
 	}
 }

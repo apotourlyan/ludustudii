@@ -1,5 +1,5 @@
 // Package contract is what identity offers other services (ADR 0066): the
-// events it publishes and the questions it answers, with their replies,
+// events it publishes and the questions it answers, with their answers,
 // through kit/dispatch. They're plain types, which any service may import,
 // and the package imports no service, identity included.
 package contract
@@ -16,14 +16,14 @@ type SessionDeleted struct {
 
 // IsSessionActive asks whether a user's session is active: whether the user
 // UserID has a session SessionID that hasn't expired. Identity answers it
-// with an IsSessionActiveReply.
+// with an IsSessionActiveAnswer.
 type IsSessionActive struct {
 	UserID    string
 	SessionID string
 }
 
-// IsSessionActiveReply is identity's reply to IsSessionActive.
-type IsSessionActiveReply struct {
+// IsSessionActiveAnswer is identity's answer to IsSessionActive.
+type IsSessionActiveAnswer struct {
 	// Active is whether the session is active.
 	Active bool
 }

@@ -279,10 +279,10 @@ func TestCheck_LogsGraph(t *testing.T) {
 		On(func(context.Context, created) error { return nil }),
 		On(func(context.Context, created) error { return nil }),
 	})
-	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (reply, error) {
-		return reply{}, nil
+	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (findAnswer, error) {
+		return findAnswer{}, nil
 	})})
-	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
+	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
@@ -385,11 +385,11 @@ func TestServiceName(t *testing.T) {
 	}
 }
 
-// Questions of two types, and a reply.
+// Questions of two types, and find's answer.
 type (
-	find  struct{ ID string }
-	other struct{}
-	reply struct{ Found string }
+	find       struct{ ID string }
+	other      struct{}
+	findAnswer struct{ Found string }
 )
 
 // answers is a service that answers with its answers.
@@ -402,14 +402,14 @@ type asks []Question
 
 func (a asks) Asks() []Question { return a }
 
-// answering returns an answer to find that replies with found and the
+// answering returns an Answer to find that answers with found and the
 // question's ID, or fails with err.
 func answering(found string, err error) Answer {
-	return Answering(func(_ context.Context, q find) (reply, error) {
+	return Answering(func(_ context.Context, q find) (findAnswer, error) {
 		if err != nil {
-			return reply{}, err
+			return findAnswer{}, err
 		}
-		return reply{Found: found + " " + q.ID}, nil
+		return findAnswer{Found: found + " " + q.ID}, nil
 	})
 }
 
@@ -419,28 +419,28 @@ func answered(t *testing.T, a Answer) (*Dispatcher, *logBuffer) {
 	t.Helper()
 	d, logs := newDispatcher()
 	d.RegisterAnswers(answers{a})
-	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
+	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
 	return d, logs
 }
 
-// Ask returns the one answerer's reply to the question.
-func TestAsk_Reply(t *testing.T) {
+// Ask returns the one answerer's answer to the question.
+func TestAsk_Answer(t *testing.T) {
 	t.Parallel()
 	d, _ := answered(t, answering("found", nil))
 
-	got, err := Ask[find, reply](t.Context(), d, find{ID: "1"})
+	got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (reply{Found: "found 1"}); got != want {
+	if want := (findAnswer{Found: "found 1"}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
-// Ask returns the answerer's error as it is, with a zero reply, and logs
+// Ask returns the answerer's error as it is, with a zero answer, and logs
 // nothing: the asker handles it.
 func TestAsk_Error(t *testing.T) {
 	t.Parallel()
@@ -448,12 +448,12 @@ func TestAsk_Error(t *testing.T) {
 	d, logs := answered(t, answering("found", errBroken))
 	before := len(logs.records(t))
 
-	got, err := Ask[find, reply](t.Context(), d, find{ID: "1"})
+	got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"})
 	if !errors.Is(err, errBroken) {
 		t.Errorf("error: got %v, want %v", err, errBroken)
 	}
-	if got != (reply{}) {
-		t.Errorf("reply: got %+v, want none", got)
+	if got != (findAnswer{}) {
+		t.Errorf("answer: got %+v, want none", got)
 	}
 	if n := len(logs.records(t)) - before; n != 0 {
 		t.Errorf("logged %d records", n)
@@ -464,9 +464,9 @@ func TestAsk_Error(t *testing.T) {
 // returned to the asker as an error.
 func TestAsk_Panic(t *testing.T) {
 	t.Parallel()
-	d, logs := answered(t, Answering(func(context.Context, find) (reply, error) { panic("boom") }))
+	d, logs := answered(t, Answering(func(context.Context, find) (findAnswer, error) { panic("boom") }))
 
-	_, err := Ask[find, reply](t.Context(), d, find{})
+	_, err := Ask[find, findAnswer](t.Context(), d, find{})
 	if err == nil || err.Error() != "dispatch: answerer dispatch of kit/dispatch.find panicked: boom" {
 		t.Errorf("error: got %v", err)
 	}
@@ -488,14 +488,14 @@ func TestAsk_Panic(t *testing.T) {
 func TestAsk_DropsCancellation(t *testing.T) {
 	t.Parallel()
 	var got context.Context
-	d, _ := answered(t, Answering(func(ctx context.Context, _ find) (reply, error) {
+	d, _ := answered(t, Answering(func(ctx context.Context, _ find) (findAnswer, error) {
 		got = ctx
-		return reply{}, nil
+		return findAnswer{}, nil
 	}))
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "value"))
 	cancel()
 
-	if _, err := Ask[find, reply](ctx, d, find{}); err != nil {
+	if _, err := Ask[find, findAnswer](ctx, d, find{}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Done() != nil || got.Err() != nil {
@@ -507,7 +507,7 @@ func TestAsk_DropsCancellation(t *testing.T) {
 }
 
 // Check fails for a question asked that no service answers, one answered
-// with another reply than its askers expect, and one with more than one
+// with another answer than its askers expect, and one with more than one
 // answerer, asked or not, naming each.
 func TestCheck_Questions(t *testing.T) {
 	t.Parallel()
@@ -519,14 +519,14 @@ func TestCheck_Questions(t *testing.T) {
 	}{
 		{
 			"no answerer", nil,
-			asks{QuestionOf[find, reply]()},
+			asks{QuestionOf[find, findAnswer]()},
 			"dispatch: question kit/dispatch.find is asked by dispatch, and no service answers it",
 		},
 		{
-			"another reply",
+			"another answer",
 			answers{answering("found", nil)},
 			asks{QuestionOf[find, string]()},
-			"dispatch: question kit/dispatch.find is asked by dispatch for a reply of string, and answered with kit/dispatch.reply",
+			"dispatch: question kit/dispatch.find is asked by dispatch for an answer of string, and answered with kit/dispatch.findAnswer",
 		},
 		{
 			"two answerers",
@@ -537,7 +537,7 @@ func TestCheck_Questions(t *testing.T) {
 		{
 			"two answerers, asked",
 			answers{answering("first", nil), answering("second", nil)},
-			asks{QuestionOf[find, reply]()},
+			asks{QuestionOf[find, findAnswer]()},
 			"dispatch: question kit/dispatch.find is answered by dispatch, dispatch, and needs exactly one answerer",
 		},
 	} {
@@ -559,22 +559,22 @@ func TestCheck_Questions(t *testing.T) {
 }
 
 // Asking before Check, or a question no service declared it asks, or with
-// another reply than declared, is a wiring mistake, and panics.
+// another answer than declared, is a wiring mistake, and panics.
 func TestAsk_Panics(t *testing.T) {
 	t.Parallel()
 	d, _ := newDispatcher()
-	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (reply, error) {
-		return reply{}, nil
+	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (findAnswer, error) {
+		return findAnswer{}, nil
 	})})
-	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
-	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = Ask[find, reply](t.Context(), d, find{}) })
+	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
+	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = Ask[find, findAnswer](t.Context(), d, find{}) })
 
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
-	assertPanics(t, "dispatch: Ask of kit/dispatch.other for a reply of kit/dispatch.reply, which no service declared it asks",
-		func() { _, _ = Ask[other, reply](t.Context(), d, other{}) })
-	assertPanics(t, "dispatch: Ask of kit/dispatch.find for a reply of string, which no service declared it asks",
+	assertPanics(t, "dispatch: Ask of kit/dispatch.other for an answer of kit/dispatch.findAnswer, which no service declared it asks",
+		func() { _, _ = Ask[other, findAnswer](t.Context(), d, other{}) })
+	assertPanics(t, "dispatch: Ask of kit/dispatch.find for an answer of string, which no service declared it asks",
 		func() { _, _ = Ask[find, string](t.Context(), d, find{}) })
 }
 
@@ -589,7 +589,7 @@ func TestAsk_Concurrent(t *testing.T) {
 	for range goroutines {
 		wg.Go(func() {
 			for range each {
-				if got, err := Ask[find, reply](t.Context(), d, find{ID: "1"}); err != nil || got.Found != "found 1" {
+				if got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"}); err != nil || got.Found != "found 1" {
 					t.Errorf("got %+v, %v", got, err)
 				}
 			}

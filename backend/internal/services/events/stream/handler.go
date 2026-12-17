@@ -88,12 +88,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if h.beforeAsk != nil {
 		h.beforeAsk()
 	}
-	reply, err := dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveReply](
+	answer, err := dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](
 		r.Context(), h.asker, contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
 	}
-	if !reply.Active {
+	if !answer.Active {
 		return httpkit.ErrUnauthenticated
 	}
 

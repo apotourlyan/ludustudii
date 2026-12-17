@@ -73,12 +73,12 @@ func (b *recordingBroker) tries() int {
 
 // identity stands in for identity: it answers IsSessionActive with answer.
 type identity struct {
-	answer func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error)
+	answer func(q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 func (i identity) Answers() []dispatch.Answer {
 	return []dispatch.Answer{dispatch.Answering(
-		func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 			return i.answer(q)
 		},
 	)}
@@ -88,12 +88,12 @@ func (i identity) Answers() []dispatch.Answer {
 type events struct{}
 
 func (events) Asks() []dispatch.Question {
-	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
 }
 
 // asker returns a checked dispatcher on which identity answers with
 // answer.
-func asker(t *testing.T, answer func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error)) dispatch.Asker {
+func asker(t *testing.T, answer func(q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) dispatch.Asker {
 	t.Helper()
 	d := dispatch.New(slog.New(slog.DiscardHandler))
 	d.RegisterAnswers(identity{answer: answer})
@@ -104,21 +104,21 @@ func asker(t *testing.T, answer func(q contract.IsSessionActive) (contract.IsSes
 	return d
 }
 
-// active returns an asker whose identity replies that every session is
+// active returns an asker whose identity answers that every session is
 // active.
 func active(t *testing.T) dispatch.Asker {
 	t.Helper()
-	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
-		return contract.IsSessionActiveReply{Active: true}, nil
+	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		return contract.IsSessionActiveAnswer{Active: true}, nil
 	})
 }
 
 // notAsked returns an asker whose identity fails the test when asked.
 func notAsked(t *testing.T) dispatch.Asker {
 	t.Helper()
-	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		t.Error("asked whether the session is active")
-		return contract.IsSessionActiveReply{}, nil
+		return contract.IsSessionActiveAnswer{}, nil
 	})
 }
 
@@ -307,12 +307,12 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
 	asked := make(chan contract.IsSessionActive, 1)
-	h := NewHandler(b, asker(t, func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+	h := NewHandler(b, asker(t, func(q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
 		asked <- q
-		return contract.IsSessionActiveReply{Active: true}, nil
+		return contract.IsSessionActiveAnswer{Active: true}, nil
 	}), testOptions, nil)
 	srv, errs := server(t, h, false)
 	res, leave := get(t, srv)
@@ -335,11 +335,11 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 func TestHandler_Handle_InactiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
-		return contract.IsSessionActiveReply{Active: false}, nil
+		return contract.IsSessionActiveAnswer{Active: false}, nil
 	}), testOptions, nil)
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -356,8 +356,8 @@ func TestHandler_Handle_InactiveSession(t *testing.T) {
 func TestHandler_Handle_AskFails(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
-		return contract.IsSessionActiveReply{Active: true}, errBroken
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		return contract.IsSessionActiveAnswer{Active: true}, errBroken
 	}), testOptions, nil)
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -380,9 +380,9 @@ func TestHandler_Handle_BeforeAsk(t *testing.T) {
 		defer mu.Unlock()
 		steps = append(steps, s)
 	}
-	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		step("ask")
-		return contract.IsSessionActiveReply{Active: false}, nil
+		return contract.IsSessionActiveAnswer{Active: false}, nil
 	}), testOptions, func() {
 		if b.tries() == 1 {
 			step("subscribed")
