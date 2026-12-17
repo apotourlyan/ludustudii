@@ -67,12 +67,12 @@ func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options) *Handler {
 // requests before Handle runs; the handler still checks CurrentSession's ok
 // as a safeguard, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
-	current, ok := authn.CurrentSession(r.Context())
+	session, ok := authn.CurrentSession(r.Context())
 	if !ok {
 		return httpkit.ErrUnauthenticated
 	}
 
-	sub, err := h.broker.Subscribe(current.UserID, current.ID)
+	sub, err := h.broker.Subscribe(session.UserID, session.ID)
 	if errors.Is(err, pubsub.ErrClosed) {
 		// An error would make EventSource give up; this reconnects it.
 		return sse.Reconnect(w, r, h.opts)
@@ -88,12 +88,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	session, err := h.isSessionActive(r.Context(), h.asker,
-		contract.IsSessionActive{UserID: current.UserID, SessionID: current.ID})
+	answer, err := h.isSessionActive(r.Context(), h.asker,
+		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
 	}
-	if !session.IsActive {
+	if !answer.IsActive {
 		return httpkit.ErrUnauthenticated
 	}
 
