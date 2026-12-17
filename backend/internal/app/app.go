@@ -97,9 +97,9 @@ func Run() (err error) {
 
 	// Services talk only through the dispatcher (ADR 0066), which only this
 	// package holds: each takes the role it sends with.
-	d := dispatch.New(log)
+	dispatcher := dispatch.New(log)
 
-	id, err := identity.New(db, d, identity.Config{
+	identity, err := identity.New(db, dispatcher, identity.Config{
 		Argon2: password.Params{
 			Memory:      ev.AuthArgon2Memory,
 			Iterations:  ev.AuthArgon2Iterations,
@@ -127,9 +127,9 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
-	cards := lcards.New(db, d)
+	cards := lcards.New(db, dispatcher)
 
-	evs, err := events.New(d, events.Config{
+	events, err := events.New(dispatcher, events.Config{
 		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})
@@ -137,15 +137,15 @@ func Run() (err error) {
 		return fmt.Errorf("create events service: %w", err)
 	}
 
-	d.RegisterEvents(id, cards)
-	d.RegisterSubscriptions(evs)
-	d.RegisterAnswers(id)
-	d.RegisterQuestions(evs)
-	if err := d.Check(); err != nil {
+	dispatcher.RegisterEvents(identity, cards)
+	dispatcher.RegisterSubscriptions(events)
+	dispatcher.RegisterAnswers(identity)
+	dispatcher.RegisterQuestions(events)
+	if err := dispatcher.Check(); err != nil {
 		return fmt.Errorf("check service interactions: %w", err)
 	}
 
-	tel, err := telemetry.New(log, telemetry.Config{
+	telemetry, err := telemetry.New(log, telemetry.Config{
 		ClientErrorsUserLimit: ratelimit.Limit{
 			Count: ev.TelemetryClientErrorsUserLimitCount,
 			Per:   ev.TelemetryClientErrorsUserLimitPeriod,
@@ -163,17 +163,17 @@ func Run() (err error) {
 		return fmt.Errorf("create telemetry service: %w", err)
 	}
 
-	runner, err := jobs.NewRunner(log, id.PeriodicJobs())
+	runner, err := jobs.NewRunner(log, identity.PeriodicJobs())
 	if err != nil {
 		return fmt.Errorf("create jobs runner: %w", err)
 	}
 
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
-		identity:  id,
+		identity:  identity,
 		lcards:    cards,
-		telemetry: tel,
-		events:    evs,
+		telemetry: telemetry,
+		events:    events,
 		readiness: readiness,
 		clientApp: clientApp,
 		docs:      docs,
@@ -182,7 +182,7 @@ func Run() (err error) {
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
 	// server.Run returns only after its tasks have returned, so the jobs
 	// runner stops before the deferred db.Close runs (ADR 0051).
-	return server.Run(newServer(&ev.AppVars, handler, evs.Close), server.Options{
+	return server.Run(newServer(&ev.AppVars, handler, events.Close), server.Options{
 		OnDrain:         readiness.MarkStopping,
 		DrainDelay:      ev.AppShutdownDrainDelay,
 		ShutdownTimeout: ev.AppShutdownTimeout,
