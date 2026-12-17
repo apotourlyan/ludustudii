@@ -1,7 +1,7 @@
 // Package dispatch carries every interaction between services (ADR 0066):
-// the facts a service publishes, delivered to each service that subscribes
+// the events a service publishes, delivered to each service that subscribes
 // to them, and the questions a service asks, answered by the one service
-// that answers them. Facts, questions and replies are plain types from the
+// that answers them. Events, questions and replies are plain types from the
 // contract package of the service that publishes or answers them, and are
 // told apart by their types.
 //
@@ -29,37 +29,37 @@ import (
 	"sync/atomic"
 )
 
-// Publisher publishes facts. *Dispatcher is the only one; a service takes
+// Publisher publishes events. *Dispatcher is the only one; a service takes
 // it in New to publish.
 type Publisher interface {
-	// Publish delivers fact to every subscriber of its type.
-	Publish(ctx context.Context, fact any)
+	// Publish delivers event to every subscriber of its type.
+	Publish(ctx context.Context, event any)
 }
 
-// Event names a type of fact, as a service declares that it publishes it.
+// Event names an event's type, as a service declares that it publishes it.
 type Event struct {
 	typ reflect.Type
 }
 
-// EventOf names the fact type E.
+// EventOf names the event type E.
 func EventOf[E any]() Event {
 	return Event{typ: reflect.TypeFor[E]()}
 }
 
-// Subscription binds a handler to a type of fact, as a service declares it
+// Subscription binds a handler to a type of event, as a service declares it
 // subscribes to it.
 type Subscription struct {
 	typ    reflect.Type
-	handle func(ctx context.Context, fact any) error
+	handle func(ctx context.Context, event any) error
 }
 
-// On binds h to the facts of type E, which is inferred from h.
+// On binds h to the events of type E, which is inferred from h.
 func On[E any](h func(ctx context.Context, e E) error) Subscription {
 	return Subscription{
 		typ: reflect.TypeFor[E](),
-		handle: func(ctx context.Context, fact any) error {
-			// Publish delivers to the subscribers of a fact's own type.
-			return h(ctx, fact.(E))
+		handle: func(ctx context.Context, event any) error {
+			// Publish delivers to the subscribers of an event's own type.
+			return h(ctx, event.(E))
 		},
 	}
 }
@@ -117,12 +117,12 @@ func Ask[Q, R any](ctx context.Context, a Asker, q Q) (R, error) {
 	return reply.(R), nil
 }
 
-// PublishesEvents is a service that declares the facts it publishes.
+// PublishesEvents is a service that declares the events it publishes.
 type PublishesEvents interface {
 	Publishes() []Event
 }
 
-// SubscribesToEvents is a service that declares the facts it subscribes
+// SubscribesToEvents is a service that declares the events it subscribes
 // to.
 type SubscribesToEvents interface {
 	Subscribes() []Subscription
@@ -141,7 +141,7 @@ type AsksQuestions interface {
 // subscriber is a registered subscription and the service it's of.
 type subscriber struct {
 	service string
-	handle  func(ctx context.Context, fact any) error
+	handle  func(ctx context.Context, event any) error
 }
 
 // answerer is a registered answer and the service it's of.
@@ -151,7 +151,7 @@ type answerer struct {
 	handle  func(ctx context.Context, q any) (any, error)
 }
 
-// Dispatcher delivers facts and questions between services. Register the
+// Dispatcher delivers events and questions between services. Register the
 // services' declarations, then call Check before publishing or asking.
 // Only internal/app, and the tests that wire services as it does, hold
 // one.
@@ -179,7 +179,7 @@ func New(log *slog.Logger) *Dispatcher {
 	}
 }
 
-// RegisterEvents registers the facts each of services publishes. It panics
+// RegisterEvents registers the events each of services publishes. It panics
 // once the dispatcher is checked.
 func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 	d.mu.Lock()
@@ -196,7 +196,7 @@ func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 }
 
 // RegisterSubscriptions registers the subscriptions of each of services, in
-// order: a fact's subscribers are called in the order they're registered.
+// order: an event's subscribers are called in the order they're registered.
 // It panics once the dispatcher is checked.
 func (d *Dispatcher) RegisterSubscriptions(services ...SubscribesToEvents) {
 	d.mu.Lock()
@@ -248,11 +248,11 @@ func (d *Dispatcher) mustBeOpen(method string) {
 	}
 }
 
-// Check checks the registered graph: every fact subscribed to has a
+// Check checks the registered graph: every event subscribed to has a
 // publisher, every question asked has an answerer, which replies with the
 // type the askers expect, and no question has more than one answerer. It
-// reports each fact and question that breaks it, joined when several do.
-// When the graph holds, it logs it once at info, each fact with the
+// reports each event and question that breaks it, joined when several do.
+// When the graph holds, it logs it once at info, each event with the
 // services that publish and subscribe to it, and each question with the
 // services that answer and ask it, and seals the dispatcher: registering
 // afterwards panics, and publishing and asking are allowed.
@@ -262,7 +262,7 @@ func (d *Dispatcher) Check() error {
 	var errs []error
 	for _, typ := range sortedTypes(d.subscribers) {
 		if len(d.publishers[typ]) == 0 {
-			errs = append(errs, fmt.Errorf("dispatch: fact %s is subscribed to by %s, and no service publishes it",
+			errs = append(errs, fmt.Errorf("dispatch: event %s is subscribed to by %s, and no service publishes it",
 				typeName(typ), strings.Join(d.subscriberNames(typ), ", ")))
 		}
 	}
@@ -291,13 +291,13 @@ func (d *Dispatcher) Check() error {
 	return nil
 }
 
-// logGraph logs every fact a service publishes, with the services that
+// logGraph logs every event a service publishes, with the services that
 // publish and subscribe to it, and every question a service answers, with
 // the services that answer and ask it.
 func (d *Dispatcher) logGraph() {
-	facts := make([]slog.Attr, 0, len(d.publishers))
+	events := make([]slog.Attr, 0, len(d.publishers))
 	for _, typ := range sortedTypes(d.publishers) {
-		facts = append(facts, slog.Group(typeName(typ),
+		events = append(events, slog.Group(typeName(typ),
 			slog.Any("published_by", d.publishers[typ]),
 			slog.Any("subscribed_by", d.subscriberNames(typ)),
 		))
@@ -316,7 +316,7 @@ func (d *Dispatcher) logGraph() {
 		))
 	}
 	d.log.LogAttrs(context.Background(), slog.LevelInfo, "Service interactions checked",
-		slog.Attr{Key: "facts", Value: slog.GroupValue(facts...)},
+		slog.Attr{Key: "events", Value: slog.GroupValue(events...)},
 		slog.Attr{Key: "questions", Value: slog.GroupValue(questions...)})
 }
 
@@ -340,39 +340,39 @@ func (d *Dispatcher) subscriberNames(typ reflect.Type) []string {
 	return names
 }
 
-// Publish calls every subscriber of fact's type, in the order they were
+// Publish calls every subscriber of event's type, in the order they were
 // registered, in the caller's goroutine, with ctx without its
 // cancellation, so a client that leaves doesn't cut short what its
-// request caused. A fact without subscribers reaches none. A subscriber
-// that returns an error or panics is logged at error, with the fact's
+// request caused. An event without subscribers reaches none. A subscriber
+// that returns an error or panics is logged at error, with the event's
 // type, and the others still run: a subscriber can't fail the publisher.
-// Publish panics before Check, and for a fact no service declared it
+// Publish panics before Check, and for an event no service declared it
 // publishes: both are wiring mistakes.
-func (d *Dispatcher) Publish(ctx context.Context, fact any) {
+func (d *Dispatcher) Publish(ctx context.Context, event any) {
 	if !d.sealed.Load() {
 		panic("dispatch: Publish before Check")
 	}
-	typ := reflect.TypeOf(fact)
+	typ := reflect.TypeOf(event)
 	if _, ok := d.publishers[typ]; !ok {
 		panic("dispatch: Publish of " + typeName(typ) + ", which no service declared it publishes")
 	}
 	ctx = context.WithoutCancel(ctx)
 	for _, s := range d.subscribers[typ] {
-		d.deliver(ctx, typ, s, fact)
+		d.deliver(ctx, typ, s, event)
 	}
 }
 
-// deliver calls s with fact, and logs its error or its panic, which it
+// deliver calls s with event, and logs its error or its panic, which it
 // recovers.
-func (d *Dispatcher) deliver(ctx context.Context, typ reflect.Type, s subscriber, fact any) {
+func (d *Dispatcher) deliver(ctx context.Context, typ reflect.Type, s subscriber, event any) {
 	defer func() {
 		if v := recover(); v != nil {
 			d.log.ErrorContext(ctx, "Subscriber panicked",
-				"fact", typeName(typ), "subscriber", s.service, "panic", v, "stack", string(debug.Stack()))
+				"event", typeName(typ), "subscriber", s.service, "panic", v, "stack", string(debug.Stack()))
 		}
 	}()
-	if err := s.handle(ctx, fact); err != nil {
-		d.log.ErrorContext(ctx, "Subscriber failed", "fact", typeName(typ), "subscriber", s.service, "error", err)
+	if err := s.handle(ctx, event); err != nil {
+		d.log.ErrorContext(ctx, "Subscriber failed", "event", typeName(typ), "subscriber", s.service, "error", err)
 	}
 }
 
@@ -412,9 +412,9 @@ func serviceName(v any) string {
 	return path.Base(t.PkgPath())
 }
 
-// typeName names a fact's type by the last two elements of its package
+// typeName names an event's type by the last two elements of its package
 // path and its name, such as identity/contract.SessionDeleted, so two
-// services' facts of the same name stay apart.
+// services' events of the same name stay apart.
 func typeName(t reflect.Type) string {
 	if t == nil {
 		return "nil"

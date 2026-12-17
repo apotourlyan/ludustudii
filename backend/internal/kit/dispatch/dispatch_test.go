@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-// Facts of two types, so delivery by type can be told apart.
+// Events of two types, so delivery by type can be told apart.
 type (
 	created struct{ ID string }
 	deleted struct{ ID string }
@@ -78,7 +78,7 @@ func checked(t *testing.T, subs ...Subscription) (*Dispatcher, *logBuffer) {
 	return d, logs
 }
 
-// recording returns a subscription to E that appends name and the fact's
+// recording returns a subscription to E that appends name and the event's
 // ID to got, and returns err.
 func recording[E interface{ id() string }](got *[]string, name string, err error) Subscription {
 	return On(func(_ context.Context, e E) error {
@@ -102,7 +102,7 @@ func assertPanics(t *testing.T, want string, f func()) {
 	f()
 }
 
-// A fact reaches the subscribers of its own type, in the order they were
+// An event reaches the subscribers of its own type, in the order they were
 // registered, over services and calls, and no subscriber of another type.
 func TestPublish_DeliversByTypeInOrder(t *testing.T) {
 	t.Parallel()
@@ -126,7 +126,7 @@ func TestPublish_DeliversByTypeInOrder(t *testing.T) {
 	}
 }
 
-// A declared fact without subscribers reaches none, and logs nothing.
+// A declared event without subscribers reaches none, and logs nothing.
 func TestPublish_NoSubscribers(t *testing.T) {
 	t.Parallel()
 	d, logs := checked(t)
@@ -139,7 +139,7 @@ func TestPublish_NoSubscribers(t *testing.T) {
 	}
 }
 
-// A subscriber's error is logged at error with the fact's type and the
+// A subscriber's error is logged at error with the event's type and the
 // subscriber, and the subscribers after it still run.
 func TestPublish_ErrorIsolated(t *testing.T) {
 	t.Parallel()
@@ -156,7 +156,7 @@ func TestPublish_ErrorIsolated(t *testing.T) {
 	}
 	r := logs.records(t)[len(logs.records(t))-1]
 	for key, want := range map[string]string{
-		"level": "ERROR", "msg": "Subscriber failed", "fact": "kit/dispatch.created",
+		"level": "ERROR", "msg": "Subscriber failed", "event": "kit/dispatch.created",
 		"subscriber": "dispatch", "error": "broken",
 	} {
 		if r[key] != want {
@@ -182,7 +182,7 @@ func TestPublish_PanicIsolated(t *testing.T) {
 	}
 	r := logs.records(t)[len(logs.records(t))-1]
 	for key, want := range map[string]string{
-		"level": "ERROR", "msg": "Subscriber panicked", "fact": "kit/dispatch.created", "panic": "boom",
+		"level": "ERROR", "msg": "Subscriber panicked", "event": "kit/dispatch.created", "panic": "boom",
 	} {
 		if r[key] != want {
 			t.Errorf("%s: got %v, want %q", key, r[key], want)
@@ -217,8 +217,8 @@ func TestPublish_DropsCancellation(t *testing.T) {
 	}
 }
 
-// Check fails for each fact subscribed to that no service publishes,
-// naming the fact and its subscribers, and doesn't seal the dispatcher.
+// Check fails for each event subscribed to that no service publishes,
+// naming the event and its subscribers, and doesn't seal the dispatcher.
 func TestCheck_SubscriptionWithoutPublisher(t *testing.T) {
 	t.Parallel()
 	d, logs := newDispatcher()
@@ -232,8 +232,8 @@ func TestCheck_SubscriptionWithoutPublisher(t *testing.T) {
 		t.Fatal("got no error")
 	}
 	for _, want := range []string{
-		"fact kit/dispatch.created is subscribed to by dispatch, and no service publishes it",
-		"fact kit/dispatch.deleted is subscribed to by dispatch, and no service publishes it",
+		"event kit/dispatch.created is subscribed to by dispatch, and no service publishes it",
+		"event kit/dispatch.deleted is subscribed to by dispatch, and no service publishes it",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't contain %q", err, want)
@@ -268,7 +268,7 @@ func TestCheck_Seals(t *testing.T) {
 	})
 }
 
-// Check logs the graph once, at info: each fact published, by its
+// Check logs the graph once, at info: each event published, by its
 // publishers, with its subscribers in order, none included, and each
 // question answered, by its answerer, with its askers, none included.
 func TestCheck_LogsGraph(t *testing.T) {
@@ -295,14 +295,14 @@ func TestCheck_LogsGraph(t *testing.T) {
 	if r["level"] != "INFO" || r["msg"] != "Service interactions checked" {
 		t.Errorf("record: got %v %v", r["level"], r["msg"])
 	}
-	got, err := json.Marshal(r["facts"], json.Deterministic(true))
+	got, err := json.Marshal(r["events"], json.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `{"kit/dispatch.created":{"published_by":["dispatch"],"subscribed_by":["dispatch","dispatch"]},` +
 		`"kit/dispatch.deleted":{"published_by":["dispatch"],"subscribed_by":[]}}`
 	if string(got) != want {
-		t.Errorf("facts:\n got %s\nwant %s", got, want)
+		t.Errorf("events:\n got %s\nwant %s", got, want)
 	}
 	got, err = json.Marshal(r["questions"], json.Deterministic(true))
 	if err != nil {
@@ -315,7 +315,7 @@ func TestCheck_LogsGraph(t *testing.T) {
 	}
 }
 
-// Publishing before Check, or a fact no service declared, is a wiring
+// Publishing before Check, or an event no service declared, is a wiring
 // mistake, and panics.
 func TestPublish_Panics(t *testing.T) {
 	t.Parallel()

@@ -35,7 +35,7 @@ import (
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity, telemetry and events services from the environment,
-// and the learning cards service, registers the services' facts,
+// and the learning cards service, registers the services' events,
 // subscriptions, answers and questions on one dispatcher and checks them,
 // which stops the start when it fails (ADR 0066), and serves HTTP until the
 // server fails or the process receives SIGINT or SIGTERM (see server.Run),

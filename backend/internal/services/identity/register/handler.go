@@ -30,7 +30,7 @@ type creator interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, fact any)
+	Publish(ctx context.Context, event any)
 }
 
 type hasher interface {

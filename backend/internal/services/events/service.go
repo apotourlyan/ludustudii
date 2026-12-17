@@ -6,12 +6,12 @@
 // endpoint, which lives in stream. The stream's constants, and the data of
 // its events, are in domain.
 //
-// The service takes other services' facts and answers from their
+// The service takes other services' events and answers from their
 // contracts, through kit/dispatch (ADR 0066): subscribes.go declares the
-// facts it subscribes to, each handled in a subpackage, sessiondeleted or
+// events it subscribes to, each handled in a subpackage, sessiondeleted or
 // cardchanges, and asks.go the questions it asks, which stream asks. The
-// service owns the stream's format: cardchanges maps each card fact to the
-// stream's event, encodes it and feeds the broker.
+// service owns the stream's format: cardchanges maps each card event to a
+// stream event, encodes it and feeds the broker.
 package events
 
 import (

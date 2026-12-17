@@ -56,10 +56,11 @@ func parseEvent(t *testing.T, encoded []byte) (id, name, data string) {
 	return fields[0], fields[1], fields[2]
 }
 
-// Each card fact is published to its owner's streams alone, as an event
-// with an ID of its own, named for the change, whose data is its schema's:
-// the card as the GET returns it, the description's line break escaped in
-// the JSON and the timestamps in UTC, and card.deleted with the card's ID.
+// Each card event is published to its owner's streams alone, as a stream
+// event with an ID of its own, named for the change, whose data is its
+// schema's: the card as the GET returns it, the description's line break
+// escaped in the JSON and the timestamps in UTC, and card.deleted with the
+// card's ID.
 func TestHandler(t *testing.T) {
 	t.Parallel()
 	berlin := time.FixedZone("CET", 60*60)

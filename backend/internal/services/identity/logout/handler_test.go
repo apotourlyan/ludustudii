@@ -29,15 +29,15 @@ func (m *mockStore) DeleteSession(ctx context.Context, tokenHash []byte) (*delet
 	return m.deleteFn(ctx, tokenHash)
 }
 
-// recordingPublisher records the facts published to it, and the contexts
+// recordingPublisher records the events published to it, and the contexts
 // they were published with.
 type recordingPublisher struct {
-	facts    []any
+	events   []any
 	contexts []context.Context
 }
 
-func (p *recordingPublisher) Publish(ctx context.Context, fact any) {
-	p.facts = append(p.facts, fact)
+func (p *recordingPublisher) Publish(ctx context.Context, event any) {
+	p.events = append(p.events, event)
 	p.contexts = append(p.contexts, ctx)
 }
 
@@ -67,12 +67,12 @@ func testHandler(t *testing.T, setup func(*mockStore)) (*Handler, *recordingPubl
 	return NewHandler(m, p), p
 }
 
-// assertPublished checks that p got want and no other fact, each with the
+// assertPublished checks that p got want and no other event, each with the
 // request r's context.
 func assertPublished(t *testing.T, p *recordingPublisher, r *http.Request, want ...any) {
 	t.Helper()
-	if !slices.Equal(p.facts, want) {
-		t.Errorf("published: got %v, want %v", p.facts, want)
+	if !slices.Equal(p.events, want) {
+		t.Errorf("published: got %v, want %v", p.events, want)
 	}
 	for _, ctx := range p.contexts {
 		if ctx != r.Context() {

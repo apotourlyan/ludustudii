@@ -12,7 +12,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
-// noEvents is a publisher that drops every fact.
+// noEvents is a publisher that drops every event.
 type noEvents struct{}
 
 func (noEvents) Publish(context.Context, any) {}
@@ -29,7 +29,7 @@ func TestNew_NilPublisher(t *testing.T) {
 	t.Error("New returned with a nil publisher")
 }
 
-// The service declares the facts it publishes: a card's creation, update
+// The service declares the events it publishes: a card's creation, update
 // and deletion.
 func TestService_Publishes(t *testing.T) {
 	t.Parallel()

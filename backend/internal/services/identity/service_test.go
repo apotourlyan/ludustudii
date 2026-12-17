@@ -21,7 +21,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
-// noEvents is a publisher that drops every fact.
+// noEvents is a publisher that drops every event.
 type noEvents struct{}
 
 func (noEvents) Publish(context.Context, any) {}
@@ -244,7 +244,7 @@ func (sessionQuestions) Asks() []dispatch.Question {
 	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
 }
 
-// The service declares the facts it publishes: SessionDeleted.
+// The service declares the events it publishes: SessionDeleted.
 func TestService_Publishes(t *testing.T) {
 	t.Parallel()
 	s, err := New(nil, noEvents{}, validConfig())

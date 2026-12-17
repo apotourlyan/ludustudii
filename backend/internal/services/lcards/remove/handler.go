@@ -17,7 +17,7 @@ type deleter interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, fact any)
+	Publish(ctx context.Context, event any)
 }
 
 // Handler serves the DELETE /api/library/cards/{id} endpoint.
@@ -41,7 +41,7 @@ func NewHandler(s deleter, p publisher) *Handler {
 // as a contract.CardDeleted, which the event stream carries to the owner
 // (ADR 0065), and responds 204, 400 for an invalid ID, or 404 for an ID the
 // user that authn.UserID reports has no card with. Someone else's card is
-// not found, exactly like one that doesn't exist (ADR 0055). The fact is
+// not found, exactly like one that doesn't exist (ADR 0055). The event is
 // published once the store has returned, and only when it deleted a card,
 // so a 404 publishes nothing; a subscriber can't fail the request (ADR
 // 0066). The API rejects anonymous requests before Handle

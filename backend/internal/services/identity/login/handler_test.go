@@ -87,16 +87,16 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 }
 
 // publisherFunc is a publisher that calls itself.
-type publisherFunc func(ctx context.Context, fact any)
+type publisherFunc func(ctx context.Context, event any)
 
-func (f publisherFunc) Publish(ctx context.Context, fact any) {
-	f(ctx, fact)
+func (f publisherFunc) Publish(ctx context.Context, event any) {
+	f(ctx, event)
 }
 
-// noPublisher returns a publisher that fails the test on any fact.
+// noPublisher returns a publisher that fails the test on any event.
 func noPublisher(t *testing.T) publisherFunc {
 	t.Helper()
-	return func(_ context.Context, fact any) { t.Fatalf("unexpected fact published: %v", fact) }
+	return func(_ context.Context, event any) { t.Fatalf("unexpected event published: %v", event) }
 }
 
 type mockHasher struct {
@@ -744,11 +744,11 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	var steps []string
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
-		h.events = publisherFunc(func(ctx context.Context, fact any) {
+		h.events = publisherFunc(func(ctx context.Context, event any) {
 			if ctx != r.Context() {
 				t.Error("publish: got a context other than the request's")
 			}
-			steps = append(steps, fmt.Sprintf("publish %+v", fact))
+			steps = append(steps, fmt.Sprintf("publish %+v", event))
 		})
 		m.hasher.needsRehashFn = func(string) bool { return true }
 		m.hasher.hashFn = func(context.Context, string) (string, error) { return "$argon2id$new", nil }

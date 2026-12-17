@@ -36,25 +36,25 @@ func (m *mockStore) Update(ctx context.Context, p updateParams) (updateResult, e
 	return m.updateFn(ctx, p)
 }
 
-// recordingPublisher keeps the facts the handler publishes, and the
+// recordingPublisher keeps the events the handler publishes, and the
 // contexts it publishes them with.
 type recordingPublisher struct {
-	facts    []any
+	events   []any
 	contexts []context.Context
 }
 
-func (p *recordingPublisher) Publish(ctx context.Context, fact any) {
-	p.facts = append(p.facts, fact)
+func (p *recordingPublisher) Publish(ctx context.Context, event any) {
+	p.events = append(p.events, event)
 	p.contexts = append(p.contexts, ctx)
 }
 
 // assertPublished fails the test unless h published want and no other
-// fact, with the request r's context.
+// event, with the request r's context.
 func assertPublished(t *testing.T, h *Handler, r *http.Request, want ...any) {
 	t.Helper()
 	p := h.events.(*recordingPublisher)
-	if !slices.Equal(p.facts, want) {
-		t.Errorf("published: got %+v, want %+v", p.facts, want)
+	if !slices.Equal(p.events, want) {
+		t.Errorf("published: got %+v, want %+v", p.events, want)
 	}
 	for _, ctx := range p.contexts {
 		if ctx != r.Context() {

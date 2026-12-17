@@ -1,5 +1,5 @@
 // Package contract is what identity offers other services (ADR 0066): the
-// facts it publishes and the questions it answers, with their replies,
+// events it publishes and the questions it answers, with their replies,
 // through kit/dispatch. They're plain types, which any service may import,
 // and the package imports no service, identity included.
 package contract

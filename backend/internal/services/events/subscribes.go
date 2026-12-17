@@ -6,7 +6,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/events/sessiondeleted"
 )
 
-// Subscribes returns the facts the service subscribes to, which app.Run
+// Subscribes returns the events the service subscribes to, which app.Run
 // registers on the dispatcher (ADR 0066), each with whose it is:
 //
 //	identity  SessionDeleted  end the session's streams (sessiondeleted)

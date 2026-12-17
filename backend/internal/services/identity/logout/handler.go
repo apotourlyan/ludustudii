@@ -16,7 +16,7 @@ type store interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, fact any)
+	Publish(ctx context.Context, event any)
 }
 
 // Handler serves the DELETE /api/sessions/current endpoint.

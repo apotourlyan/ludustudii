@@ -5,7 +5,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
-// Publishes returns the facts the service publishes, all from its own
+// Publishes returns the events the service publishes, all from its own
 // contract, which app.Run registers on the dispatcher (ADR 0066):
 //
 //	CardCreated  a card was created (create)

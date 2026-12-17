@@ -39,8 +39,8 @@ func Config() identity.Config {
 }
 
 // New returns the identity service on db, built from Config, which
-// publishes its facts to events. It fails the test if the service can't be
-// built.
+// publishes its events to the publisher events. It fails the test if the
+// service can't be built.
 func New(t *testing.T, db *sql.DB, events dispatch.Publisher) *identity.Service {
 	t.Helper()
 	s, err := identity.New(db, events, Config())

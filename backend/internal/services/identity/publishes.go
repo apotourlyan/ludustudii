@@ -5,7 +5,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
-// Publishes returns the facts the service publishes, all from its own
+// Publishes returns the events the service publishes, all from its own
 // contract, which app.Run registers on the dispatcher (ADR 0066):
 //
 //	SessionDeleted  a logout, login or registration deleted a session

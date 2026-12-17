@@ -150,7 +150,7 @@ func TestService_Close(t *testing.T) {
 	}
 }
 
-// publishers stands in for identity and lcards: it publishes their facts.
+// publishers stands in for identity and lcards: it publishes their events.
 type publishers struct{}
 
 func (publishers) Publishes() []dispatch.Event {
@@ -189,20 +189,20 @@ func TestService_Subscribes_SessionDeleted(t *testing.T) {
 	assertOpen(t, other, "another session's subscription")
 }
 
-// Each card fact reaches its owner's streams as an event, and no other
-// user's.
+// Each card event reaches its owner's streams as a stream event, and no
+// other user's.
 func TestService_Subscribes_Cards(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 	d := checkedDispatcher(t, s)
 	owners, other := subscribe(t, s, "owner", "session"), subscribe(t, s, "other", "session")
 
-	for name, fact := range map[string]any{
+	for name, event := range map[string]any{
 		"card.created": lcards.CardCreated{ID: "card", OwnerID: "owner"},
 		"card.updated": lcards.CardUpdated{ID: "card", OwnerID: "owner"},
 		"card.deleted": lcards.CardDeleted{ID: "card", OwnerID: "owner"},
 	} {
-		d.Publish(t.Context(), fact)
+		d.Publish(t.Context(), event)
 		select {
 		case e := <-owners.Events():
 			if !strings.Contains(string(e), "\nevent: "+name+"\n") {

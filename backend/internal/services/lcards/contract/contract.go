@@ -1,5 +1,5 @@
 // Package contract is what lcards offers other services (ADR 0066): the
-// facts it publishes, through kit/dispatch. They're plain types, which any
+// events it publishes, through kit/dispatch. They're plain types, which any
 // service may import, and the package imports no service, lcards included.
 package contract
 

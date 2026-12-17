@@ -24,7 +24,7 @@ type updater interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, fact any)
+	Publish(ctx context.Context, event any)
 }
 
 // Handler serves the PUT /api/library/cards/{id} endpoint.
@@ -51,7 +51,7 @@ func NewHandler(s updater, p publisher) *Handler {
 // Handle sanitizes and validates the JSON title and description, replaces them
 // on the card whose ID is the {id} path parameter, publishes the card as the
 // update left it, as a contract.CardUpdated, which the event stream carries
-// to the owner (ADR 0065), and responds 204. The fact is published once the
+// to the owner (ADR 0065), and responds 204. The event is published once the
 // store has returned, and only for a card it updated; a subscriber can't
 // fail the request (ADR 0066). Invalid input or an ID that is not a UUIDv7
 // (case-insensitive) gets 400 and an ID the user that authn.UserID reports
@@ -90,7 +90,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.events.Publish(ctx, toFact(data, ownerID))
+	h.events.Publish(ctx, toEvent(data, ownerID))
 
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
@@ -124,7 +124,7 @@ func toParams(req request, id, ownerID string) updateParams {
 	}
 }
 
-func toFact(data updateResult, ownerID string) contract.CardUpdated {
+func toEvent(data updateResult, ownerID string) contract.CardUpdated {
 	return contract.CardUpdated{
 		ID:          data.ID,
 		OwnerID:     ownerID,

@@ -27,7 +27,7 @@ type creator interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, fact any)
+	Publish(ctx context.Context, event any)
 }
 
 // Handler serves the POST /api/library/cards endpoint.
@@ -53,7 +53,7 @@ func NewHandler(s creator, p publisher) *Handler {
 // card, owned by the user that authn.UserID reports (ADR 0055), publishes it
 // as stored, as a contract.CardCreated, which the event stream carries to the
 // owner (ADR 0065), and responds 201 with its ID in the body and its URL in
-// the Location header. The fact is published once the store has returned, so
+// the Location header. The event is published once the store has returned, so
 // only a stored card is; a subscriber can't fail the request (ADR 0066).
 // Invalid input gets 400. An oversized body (413) or an unsupported
 // Content-Type (415) is returned for the router's error handler to report.
@@ -84,7 +84,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.events.Publish(ctx, toFact(data, ownerID))
+	h.events.Publish(ctx, toEvent(data, ownerID))
 
 	w.Header().Set("Location", domain.CardsPath+"/"+data.ID)
 	return httpkit.JSON(w, http.StatusCreated, toResp(data))
@@ -118,7 +118,7 @@ func toResp(data createResult) response {
 	return response{ID: data.ID}
 }
 
-func toFact(data createResult, ownerID string) contract.CardCreated {
+func toEvent(data createResult, ownerID string) contract.CardCreated {
 	return contract.CardCreated{
 		ID:          data.ID,
 		OwnerID:     ownerID,

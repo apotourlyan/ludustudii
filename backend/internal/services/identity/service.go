@@ -13,7 +13,7 @@
 // Other services never import this package: they read the authenticated user
 // through kit/authn, which the authenticate handler fills in, and take what
 // else identity offers from its contract, through kit/dispatch (ADR 0066).
-// publishes.go declares the facts it publishes, and answers.go the
+// publishes.go declares the events it publishes, and answers.go the
 // questions it answers, each answered in a subpackage, such as
 // sessionactive.
 package identity

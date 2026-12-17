@@ -29,7 +29,7 @@ func isClosed(sub *pubsub.Subscription) bool {
 }
 
 // A deleted session's streams end, and no other session's, the same
-// user's included. Handling the fact again closes nothing more.
+// user's included. Handling the event again closes nothing more.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 	b, err := pubsub.NewBroker(pubsub.Options{Buffer: 1, Total: 8, PerKey: 8})
