@@ -321,7 +321,8 @@ report (see below); `identity` and `lcards` both follow it:
   `New` returns `(*Service, error)` when it takes a `Config` or
   construction can fail, and `*Service` otherwise: `lcards` has
   `New(db *sql.DB, events Publisher) *Service`, `identity`
-  `New(db *sql.DB, sessions SessionListener, cfg Config) (*Service, error)`,
+  `New(db *sql.DB, sessionListener SessionListener, cfg Config)
+  (*Service, error)`,
   `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
   and `events`, which builds the broker the others publish to,
   `New(cfg Config) (*Service, error)`. A nil dependency is a wiring
