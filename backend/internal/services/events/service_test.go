@@ -5,6 +5,7 @@ package events
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,9 +22,15 @@ func validConfig() Config {
 	}
 }
 
+// noAsker returns a dispatcher that's never checked, for the tests that
+// don't ask: asking on it panics.
+func noAsker() *dispatch.Dispatcher {
+	return dispatch.New(slog.New(slog.DiscardHandler))
+}
+
 func newService(t *testing.T) *Service {
 	t.Helper()
-	s, err := New(validConfig())
+	s, err := New(noAsker(), validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +68,32 @@ func assertClosed(t *testing.T, sub *pubsub.Subscription, name string) {
 	}
 }
 
+// A nil asker is a wiring error, so New panics rather than report it.
+func TestNew_NilAsker(t *testing.T) {
+	t.Parallel()
+	defer func() {
+		if got, want := recover(), "events.New: asker is nil"; got != want {
+			t.Errorf("panic: got %v, want %q", got, want)
+		}
+	}()
+	_, _ = New(nil, validConfig())
+	t.Error("New returned with a nil asker")
+}
+
+// The service declares the questions it asks: IsSessionActive, which
+// identity answers.
+func TestService_Asks(t *testing.T) {
+	t.Parallel()
+	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+	if got := newService(t).Asks(); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
-	if _, err := New(cfg); err != nil {
+	if _, err := New(noAsker(), cfg); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -73,7 +102,7 @@ func TestNew(t *testing.T) {
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
 	cfg := Config{StreamLimit: 0, StreamLimitPerUser: 0}
-	s, err := New(cfg)
+	s, err := New(noAsker(), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}
@@ -92,7 +121,7 @@ func TestNew_StreamLimits(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
 	cfg.StreamLimit, cfg.StreamLimitPerUser = 2, 1
-	s, err := New(cfg)
+	s, err := New(noAsker(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

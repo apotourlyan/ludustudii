@@ -260,16 +260,32 @@ func TestCheck_Seals(t *testing.T) {
 	assertPanics(t, "dispatch: RegisterSubscriptions after Check", func() {
 		d.RegisterSubscriptions(subscribes{})
 	})
+	assertPanics(t, "dispatch: RegisterAnswers after Check", func() {
+		d.RegisterAnswers(answers{})
+	})
+	assertPanics(t, "dispatch: RegisterQuestions after Check", func() {
+		d.RegisterQuestions(asks{})
+	})
 }
 
 // Check logs the graph once, at info: each fact published, by its
-// publishers, with its subscribers in order, none included.
+// publishers, with its subscribers in order, none included, and each
+// question answered, by its answerer, with its askers, none included.
 func TestCheck_LogsGraph(t *testing.T) {
 	t.Parallel()
-	_, logs := checked(t,
+	d, logs := newDispatcher()
+	d.RegisterEvents(publishes{EventOf[created](), EventOf[deleted]()})
+	d.RegisterSubscriptions(subscribes{
 		On(func(context.Context, created) error { return nil }),
 		On(func(context.Context, created) error { return nil }),
-	)
+	})
+	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (reply, error) {
+		return reply{}, nil
+	})})
+	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
 
 	records := logs.records(t)
 	if len(records) != 1 {
@@ -287,6 +303,15 @@ func TestCheck_LogsGraph(t *testing.T) {
 		`"kit/dispatch.deleted":{"published_by":["dispatch"],"subscribed_by":[]}}`
 	if string(got) != want {
 		t.Errorf("facts:\n got %s\nwant %s", got, want)
+	}
+	got, err = json.Marshal(r["questions"], json.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `{"kit/dispatch.find":{"answered_by":["dispatch"],"asked_by":["dispatch"]},` +
+		`"kit/dispatch.other":{"answered_by":["dispatch"],"asked_by":[]}}`
+	if string(got) != want {
+		t.Errorf("questions:\n got %s\nwant %s", got, want)
 	}
 }
 
@@ -358,4 +383,217 @@ func TestServiceName(t *testing.T) {
 			t.Errorf("%T: got %q, want %q", tt.v, got, tt.want)
 		}
 	}
+}
+
+// Questions of two types, and a reply.
+type (
+	find  struct{ ID string }
+	other struct{}
+	reply struct{ Found string }
+)
+
+// answers is a service that answers with its answers.
+type answers []Answer
+
+func (a answers) Answers() []Answer { return a }
+
+// asks is a service that asks its questions.
+type asks []Question
+
+func (a asks) Asks() []Question { return a }
+
+// answering returns an answer to find that replies with found and the
+// question's ID, or fails with err.
+func answering(found string, err error) Answer {
+	return Answering(func(_ context.Context, q find) (reply, error) {
+		if err != nil {
+			return reply{}, err
+		}
+		return reply{Found: found + " " + q.ID}, nil
+	})
+}
+
+// answered returns a dispatcher on which a answers find, which is asked,
+// checked, and its log.
+func answered(t *testing.T, a Answer) (*Dispatcher, *logBuffer) {
+	t.Helper()
+	d, logs := newDispatcher()
+	d.RegisterAnswers(answers{a})
+	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return d, logs
+}
+
+// Ask returns the one answerer's reply to the question.
+func TestAsk_Reply(t *testing.T) {
+	t.Parallel()
+	d, _ := answered(t, answering("found", nil))
+
+	got, err := Ask[find, reply](t.Context(), d, find{ID: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (reply{Found: "found 1"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// Ask returns the answerer's error as it is, with a zero reply, and logs
+// nothing: the asker handles it.
+func TestAsk_Error(t *testing.T) {
+	t.Parallel()
+	errBroken := errors.New("broken")
+	d, logs := answered(t, answering("found", errBroken))
+	before := len(logs.records(t))
+
+	got, err := Ask[find, reply](t.Context(), d, find{ID: "1"})
+	if !errors.Is(err, errBroken) {
+		t.Errorf("error: got %v, want %v", err, errBroken)
+	}
+	if got != (reply{}) {
+		t.Errorf("reply: got %+v, want none", got)
+	}
+	if n := len(logs.records(t)) - before; n != 0 {
+		t.Errorf("logged %d records", n)
+	}
+}
+
+// An answerer's panic is recovered, logged at error with its stack, and
+// returned to the asker as an error.
+func TestAsk_Panic(t *testing.T) {
+	t.Parallel()
+	d, logs := answered(t, Answering(func(context.Context, find) (reply, error) { panic("boom") }))
+
+	_, err := Ask[find, reply](t.Context(), d, find{})
+	if err == nil || err.Error() != "dispatch: answerer dispatch of kit/dispatch.find panicked: boom" {
+		t.Errorf("error: got %v", err)
+	}
+	r := logs.records(t)[len(logs.records(t))-1]
+	for key, want := range map[string]string{
+		"level": "ERROR", "msg": "Answerer panicked", "question": "kit/dispatch.find",
+		"answerer": "dispatch", "panic": "boom",
+	} {
+		if r[key] != want {
+			t.Errorf("%s: got %v, want %q", key, r[key], want)
+		}
+	}
+	if stack, _ := r["stack"].(string); !strings.Contains(stack, "dispatch.TestAsk_Panic") {
+		t.Errorf("stack: got %q, want the answerer's", stack)
+	}
+}
+
+// An answerer gets the asker's context without its cancellation.
+func TestAsk_DropsCancellation(t *testing.T) {
+	t.Parallel()
+	var got context.Context
+	d, _ := answered(t, Answering(func(ctx context.Context, _ find) (reply, error) {
+		got = ctx
+		return reply{}, nil
+	}))
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "value"))
+	cancel()
+
+	if _, err := Ask[find, reply](ctx, d, find{}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Done() != nil || got.Err() != nil {
+		t.Error("the answerer's context can be cancelled")
+	}
+	if got.Value(ctxKey{}) != "value" {
+		t.Error("the answerer's context lost the asker's values")
+	}
+}
+
+// Check fails for a question asked that no service answers, one answered
+// with another reply than its askers expect, and one with more than one
+// answerer, asked or not, naming each.
+func TestCheck_Questions(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		answers answers
+		asks    asks
+		want    string
+	}{
+		{
+			"no answerer", nil,
+			asks{QuestionOf[find, reply]()},
+			"dispatch: question kit/dispatch.find is asked by dispatch, and no service answers it",
+		},
+		{
+			"another reply",
+			answers{answering("found", nil)},
+			asks{QuestionOf[find, string]()},
+			"dispatch: question kit/dispatch.find is asked by dispatch for a reply of string, and answered with kit/dispatch.reply",
+		},
+		{
+			"two answerers",
+			answers{answering("first", nil), answering("second", nil)},
+			nil,
+			"dispatch: question kit/dispatch.find is answered by dispatch, dispatch, and needs exactly one answerer",
+		},
+		{
+			"two answerers, asked",
+			answers{answering("first", nil), answering("second", nil)},
+			asks{QuestionOf[find, reply]()},
+			"dispatch: question kit/dispatch.find is answered by dispatch, dispatch, and needs exactly one answerer",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, logs := newDispatcher()
+			d.RegisterAnswers(tt.answers)
+			d.RegisterQuestions(tt.asks)
+
+			err := d.Check()
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+			if got := logs.records(t); len(got) != 0 {
+				t.Errorf("a failed check logged %v", got)
+			}
+		})
+	}
+}
+
+// Asking before Check, or a question no service declared it asks, or with
+// another reply than declared, is a wiring mistake, and panics.
+func TestAsk_Panics(t *testing.T) {
+	t.Parallel()
+	d, _ := newDispatcher()
+	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (reply, error) {
+		return reply{}, nil
+	})})
+	d.RegisterQuestions(asks{QuestionOf[find, reply]()})
+	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = Ask[find, reply](t.Context(), d, find{}) })
+
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	assertPanics(t, "dispatch: Ask of kit/dispatch.other for a reply of kit/dispatch.reply, which no service declared it asks",
+		func() { _, _ = Ask[other, reply](t.Context(), d, other{}) })
+	assertPanics(t, "dispatch: Ask of kit/dispatch.find for a reply of string, which no service declared it asks",
+		func() { _, _ = Ask[find, string](t.Context(), d, find{}) })
+}
+
+// Once checked, the dispatcher answers from many goroutines at once: run
+// with -race, which make be-test-unit does.
+func TestAsk_Concurrent(t *testing.T) {
+	t.Parallel()
+	d, _ := answered(t, answering("found", nil))
+
+	const goroutines, each = 8, 100
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			for range each {
+				if got, err := Ask[find, reply](t.Context(), d, find{ID: "1"}); err != nil || got.Found != "found 1" {
+					t.Errorf("got %+v, %v", got, err)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

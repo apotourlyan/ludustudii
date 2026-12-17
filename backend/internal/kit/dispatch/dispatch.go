@@ -1,13 +1,15 @@
 // Package dispatch carries every interaction between services (ADR 0066):
 // the facts a service publishes, delivered to each service that subscribes
-// to them. A fact is a plain type from the publishing service's contract
-// package, and is delivered by its type.
+// to them, and the questions a service asks, answered by the one service
+// that answers them. Facts, questions and replies are plain types from the
+// contract package of the service that publishes or answers them, and are
+// told apart by their types.
 //
-// Each service declares what it publishes and what it subscribes to.
-// internal/app registers the declarations on one Dispatcher, then calls
-// Check, which checks the graph, logs it and seals the dispatcher. A
-// service holds only the role it sends with, Publisher, never the
-// Dispatcher.
+// Each service declares what it publishes, subscribes to, answers and
+// asks. internal/app registers the declarations on one Dispatcher, then
+// calls Check, which checks the graph, logs it and seals the dispatcher. A
+// service holds only the roles it sends with, Publisher and Asker, never
+// the Dispatcher.
 //
 // Delivery is synchronous, in the publisher's goroutine: the package runs
 // no goroutines of its own.
@@ -62,6 +64,59 @@ func On[E any](h func(ctx context.Context, e E) error) Subscription {
 	}
 }
 
+// Asker asks questions, through Ask. Its method is unexported, so only
+// *Dispatcher implements it; a service takes it in New to ask.
+type Asker interface {
+	ask(ctx context.Context, q Question, v any) (any, error)
+}
+
+// Question names a type of question and the type of its reply, as a
+// service declares it asks it.
+type Question struct {
+	question, reply reflect.Type
+}
+
+// QuestionOf names the question type Q, replied to with R.
+func QuestionOf[Q, R any]() Question {
+	return Question{question: reflect.TypeFor[Q](), reply: reflect.TypeFor[R]()}
+}
+
+// Answer binds an answerer to a type of question, as a service declares it
+// answers it.
+type Answer struct {
+	question, reply reflect.Type
+	handle          func(ctx context.Context, q any) (any, error)
+}
+
+// Answering binds h to the questions of type Q, replied to with R, which
+// are inferred from h.
+func Answering[Q, R any](h func(ctx context.Context, q Q) (R, error)) Answer {
+	return Answer{
+		question: reflect.TypeFor[Q](),
+		reply:    reflect.TypeFor[R](),
+		handle: func(ctx context.Context, q any) (any, error) {
+			// Ask asks the answerer of a question's own type.
+			return h(ctx, q.(Q))
+		},
+	}
+}
+
+// Ask asks q of its one answerer, through a, and returns the answerer's
+// reply or its error, which the asker handles. The answerer gets ctx
+// without its cancellation. A panicking answerer is logged at error with
+// its stack, and its panic returned as an error. Ask panics before the
+// dispatcher is checked, and for a question no service declared it asks
+// with a reply of type R: both are wiring mistakes.
+func Ask[Q, R any](ctx context.Context, a Asker, q Q) (R, error) {
+	reply, err := a.ask(ctx, QuestionOf[Q, R](), q)
+	if err != nil {
+		var zero R
+		return zero, err
+	}
+	// Check made sure the answerer replies with R.
+	return reply.(R), nil
+}
+
 // PublishesEvents is a service that declares the facts it publishes.
 type PublishesEvents interface {
 	Publishes() []Event
@@ -73,24 +128,44 @@ type SubscribesToEvents interface {
 	Subscribes() []Subscription
 }
 
+// AnswersQuestions is a service that declares the questions it answers.
+type AnswersQuestions interface {
+	Answers() []Answer
+}
+
+// AsksQuestions is a service that declares the questions it asks.
+type AsksQuestions interface {
+	Asks() []Question
+}
+
 // subscriber is a registered subscription and the service it's of.
 type subscriber struct {
 	service string
 	handle  func(ctx context.Context, fact any) error
 }
 
-// Dispatcher delivers facts between services. Register the services'
-// declarations, then call Check before publishing. Only internal/app, and
-// the tests that wire services as it does, hold one.
+// answerer is a registered answer and the service it's of.
+type answerer struct {
+	service string
+	reply   reflect.Type
+	handle  func(ctx context.Context, q any) (any, error)
+}
+
+// Dispatcher delivers facts and questions between services. Register the
+// services' declarations, then call Check before publishing or asking.
+// Only internal/app, and the tests that wire services as it does, hold
+// one.
 type Dispatcher struct {
 	log *slog.Logger
 
 	// mu serializes registration and Check. Once sealed is set, the maps
-	// are only read, so Publish needs no lock.
+	// are only read, so Publish and Ask need no lock.
 	mu          sync.Mutex
 	sealed      atomic.Bool
 	publishers  map[reflect.Type][]string
 	subscribers map[reflect.Type][]subscriber
+	answerers   map[reflect.Type][]answerer // by question type
+	askers      map[Question][]string
 }
 
 // New returns a Dispatcher that logs to log.
@@ -99,6 +174,8 @@ func New(log *slog.Logger) *Dispatcher {
 		log:         log,
 		publishers:  map[reflect.Type][]string{},
 		subscribers: map[reflect.Type][]subscriber{},
+		answerers:   map[reflect.Type][]answerer{},
+		askers:      map[Question][]string{},
 	}
 }
 
@@ -133,6 +210,37 @@ func (d *Dispatcher) RegisterSubscriptions(services ...SubscribesToEvents) {
 	}
 }
 
+// RegisterAnswers registers the answers of each of services. It panics once
+// the dispatcher is checked.
+func (d *Dispatcher) RegisterAnswers(services ...AnswersQuestions) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mustBeOpen("RegisterAnswers")
+	for _, s := range services {
+		name := serviceName(s)
+		for _, a := range s.Answers() {
+			d.answerers[a.question] = append(d.answerers[a.question],
+				answerer{service: name, reply: a.reply, handle: a.handle})
+		}
+	}
+}
+
+// RegisterQuestions registers the questions each of services asks. It
+// panics once the dispatcher is checked.
+func (d *Dispatcher) RegisterQuestions(services ...AsksQuestions) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mustBeOpen("RegisterQuestions")
+	for _, s := range services {
+		name := serviceName(s)
+		for _, q := range s.Asks() {
+			if !slices.Contains(d.askers[q], name) {
+				d.askers[q] = append(d.askers[q], name)
+			}
+		}
+	}
+}
+
 // mustBeOpen panics, naming the method, once the dispatcher is sealed.
 func (d *Dispatcher) mustBeOpen(method string) {
 	if d.sealed.Load() {
@@ -141,10 +249,13 @@ func (d *Dispatcher) mustBeOpen(method string) {
 }
 
 // Check checks the registered graph: every fact subscribed to has a
-// publisher. It reports each fact that breaks it, joined when several do.
+// publisher, every question asked has an answerer, which replies with the
+// type the askers expect, and no question has more than one answerer. It
+// reports each fact and question that breaks it, joined when several do.
 // When the graph holds, it logs it once at info, each fact with the
-// services that publish and subscribe to it, and seals the dispatcher:
-// registering afterwards panics, and publishing is allowed.
+// services that publish and subscribe to it, and each question with the
+// services that answer and ask it, and seals the dispatcher: registering
+// afterwards panics, and publishing and asking are allowed.
 func (d *Dispatcher) Check() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -153,6 +264,23 @@ func (d *Dispatcher) Check() error {
 		if len(d.publishers[typ]) == 0 {
 			errs = append(errs, fmt.Errorf("dispatch: fact %s is subscribed to by %s, and no service publishes it",
 				typeName(typ), strings.Join(d.subscriberNames(typ), ", ")))
+		}
+	}
+	for _, typ := range sortedTypes(d.answerers) {
+		if names := d.answererNames(typ); len(names) > 1 {
+			errs = append(errs, fmt.Errorf("dispatch: question %s is answered by %s, and needs exactly one answerer",
+				typeName(typ), strings.Join(names, ", ")))
+		}
+	}
+	for _, q := range sortedQuestions(d.askers) {
+		askers := strings.Join(d.askers[q], ", ")
+		switch answerers := d.answerers[q.question]; {
+		case len(answerers) == 0:
+			errs = append(errs, fmt.Errorf("dispatch: question %s is asked by %s, and no service answers it",
+				typeName(q.question), askers))
+		case len(answerers) == 1 && answerers[0].reply != q.reply:
+			errs = append(errs, fmt.Errorf("dispatch: question %s is asked by %s for a reply of %s, and answered with %s",
+				typeName(q.question), askers, typeName(q.reply), typeName(answerers[0].reply)))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -164,7 +292,8 @@ func (d *Dispatcher) Check() error {
 }
 
 // logGraph logs every fact a service publishes, with the services that
-// publish and subscribe to it.
+// publish and subscribe to it, and every question a service answers, with
+// the services that answer and ask it.
 func (d *Dispatcher) logGraph() {
 	facts := make([]slog.Attr, 0, len(d.publishers))
 	for _, typ := range sortedTypes(d.publishers) {
@@ -173,8 +302,32 @@ func (d *Dispatcher) logGraph() {
 			slog.Any("subscribed_by", d.subscriberNames(typ)),
 		))
 	}
+	questions := make([]slog.Attr, 0, len(d.answerers))
+	for _, typ := range sortedTypes(d.answerers) {
+		askers := []string{}
+		for _, q := range sortedQuestions(d.askers) {
+			if q.question == typ {
+				askers = append(askers, d.askers[q]...)
+			}
+		}
+		questions = append(questions, slog.Group(typeName(typ),
+			slog.Any("answered_by", d.answererNames(typ)),
+			slog.Any("asked_by", askers),
+		))
+	}
 	d.log.LogAttrs(context.Background(), slog.LevelInfo, "Service interactions checked",
-		slog.Attr{Key: "facts", Value: slog.GroupValue(facts...)})
+		slog.Attr{Key: "facts", Value: slog.GroupValue(facts...)},
+		slog.Attr{Key: "questions", Value: slog.GroupValue(questions...)})
+}
+
+// answererNames returns the services that answer the question typ, in the
+// order they were registered.
+func (d *Dispatcher) answererNames(typ reflect.Type) []string {
+	names := []string{}
+	for _, a := range d.answerers[typ] {
+		names = append(names, a.service)
+	}
+	return names
 }
 
 // subscriberNames returns the services subscribed to typ, in the order
@@ -223,6 +376,29 @@ func (d *Dispatcher) deliver(ctx context.Context, typ reflect.Type, s subscriber
 	}
 }
 
+// ask returns the reply of q's one answerer to v, or its error. Ask calls
+// it, so no other package can.
+func (d *Dispatcher) ask(ctx context.Context, q Question, v any) (reply any, err error) {
+	if !d.sealed.Load() {
+		panic("dispatch: Ask before Check")
+	}
+	if _, ok := d.askers[q]; !ok {
+		panic("dispatch: Ask of " + typeName(q.question) + " for a reply of " + typeName(q.reply) +
+			", which no service declared it asks")
+	}
+	// Check made sure an asked question has exactly one answerer.
+	a := d.answerers[q.question][0]
+	ctx = context.WithoutCancel(ctx)
+	defer func() {
+		if p := recover(); p != nil {
+			d.log.ErrorContext(ctx, "Answerer panicked",
+				"question", typeName(q.question), "answerer", a.service, "panic", p, "stack", string(debug.Stack()))
+			reply, err = nil, fmt.Errorf("dispatch: answerer %s of %s panicked: %v", a.service, typeName(q.question), p)
+		}
+	}()
+	return a.handle(ctx, v)
+}
+
 // serviceName names the service v is: the last element of its type's
 // package path, such as identity for *identity.Service.
 func serviceName(v any) string {
@@ -251,6 +427,20 @@ func typeName(t reflect.Type) string {
 		pkg = path.Base(dir) + "/" + path.Base(pkg)
 	}
 	return pkg + "." + t.Name()
+}
+
+// sortedQuestions returns m's keys sorted by the names of their question's
+// and reply's types, so the graph is checked and logged in the same order
+// every time.
+func sortedQuestions(m map[Question][]string) []Question {
+	qs := make([]Question, 0, len(m))
+	for q := range m {
+		qs = append(qs, q)
+	}
+	slices.SortFunc(qs, func(a, b Question) int {
+		return strings.Compare(typeName(a.question)+" "+typeName(a.reply), typeName(b.question)+" "+typeName(b.reply))
+	})
+	return qs
 }
 
 // sortedTypes returns m's keys sorted by typeName, so the graph is checked

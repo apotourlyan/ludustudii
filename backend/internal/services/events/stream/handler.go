@@ -8,9 +8,11 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 type subscriber interface {
@@ -19,14 +21,20 @@ type subscriber interface {
 
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
-	broker subscriber
-	opts   sse.Options
+	broker    subscriber
+	asker     dispatch.Asker
+	opts      sse.Options
+	beforeAsk func()
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
-// b's limits on streams for the whole server and per user, paced by opts.
-func NewHandler(b subscriber, opts sse.Options) *Handler {
-	return &Handler{broker: b, opts: opts}
+// b's limits on streams for the whole server and per user, paced by opts,
+// asking identity through a whether a stream's session is active.
+// beforeAsk, when it isn't nil, runs once a stream has subscribed, just
+// before it asks: it's a seam for tests, which change the session between
+// the two, and the service passes nil outside them.
+func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options, beforeAsk func()) *Handler {
+	return &Handler{broker: b, asker: a, opts: opts, beforeAsk: beforeAsk}
 }
 
 // Handle streams the events published for the user of the session that
@@ -44,14 +52,17 @@ func NewHandler(b subscriber, opts sse.Options) *Handler {
 // returned for the router's error handler to report: 503 server_busy when
 // the server already has as many streams open as its limit allows, checked
 // first, then 429 too_many_streams when the user has as many as theirs
-// allows (a HEAD holds a place while it runs), and the error otherwise. It
-// returns what sse.Serve returns: the error
-// when it can't clear the server's write deadline, before anything is written,
-// and nil once the response is committed, however the stream ends (ADR 0050).
-// It always closes its subscription, so nothing outlives the request. The API
-// rejects anonymous requests before Handle runs; the handler still checks
-// CurrentSession's ok as a safeguard, and returns 401 unauthenticated without
-// one.
+// allows (a HEAD holds a place while it runs), and the error otherwise.
+//
+// Once it has subscribed, it asks identity whether the session is active
+// (contract.IsSessionActive, ADR 0065). When it isn't, it returns 401
+// unauthenticated, and when asking fails, the error; otherwise it returns
+// what sse.Serve returns: the error when it can't clear the server's write
+// deadline, before anything is written, and nil once the response is
+// committed, however the stream ends (ADR 0050). It always closes its
+// subscription, so nothing outlives the request. The API rejects anonymous
+// requests before Handle runs; the handler still checks CurrentSession's ok
+// as a safeguard, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	session, ok := authn.CurrentSession(r.Context())
 	if !ok {
@@ -73,6 +84,18 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	defer sub.Close()
+
+	if h.beforeAsk != nil {
+		h.beforeAsk()
+	}
+	reply, err := dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveReply](
+		r.Context(), h.asker, contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
+	if err != nil {
+		return fmt.Errorf("ask whether the session is active: %w", err)
+	}
+	if !reply.Active {
+		return httpkit.ErrUnauthenticated
+	}
 
 	return sse.Serve(w, r, sub.Events(), h.opts)
 }

@@ -6,9 +6,10 @@
 // endpoint, which lives in stream. The stream's constants, and the data of
 // its events, are in domain.
 //
-// The service takes other services' facts from their contracts, through
-// kit/dispatch (ADR 0066): subscribes.go declares the facts it subscribes
-// to, each handled in a subpackage, sessiondeleted or cardchanges. The
+// The service takes other services' facts and answers from their
+// contracts, through kit/dispatch (ADR 0066): subscribes.go declares the
+// facts it subscribes to, each handled in a subpackage, sessiondeleted or
+// cardchanges, and asks.go the questions it asks, which stream asks. The
 // service owns the stream's format: cardchanges maps each card fact to the
 // stream's event, encodes it and feeds the broker.
 package events
@@ -16,6 +17,7 @@ package events
 import (
 	"fmt"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 )
@@ -32,13 +34,22 @@ type Config struct {
 // Service holds the dependencies of the event stream.
 type Service struct {
 	broker *pubsub.Broker
+	asker  dispatch.Asker
+	// beforeAsk is the stream handler's test seam: nil, but in the
+	// service's own API tests.
+	beforeAsk func()
 }
 
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits. It reports a stream limit, the server's or a user's, that isn't
-// positive, joined when both are.
-func New(cfg Config) (*Service, error) {
+// limits, asking identity through asker whether a stream's session is
+// active. It reports a stream limit, the server's or a user's, that isn't
+// positive, joined when both are. It panics when asker is nil: that's a
+// wiring error, not configuration.
+func New(asker dispatch.Asker, cfg Config) (*Service, error) {
+	if asker == nil {
+		panic("events.New: asker is nil")
+	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,
 		Total:  cfg.StreamLimit,
@@ -47,7 +58,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
-	return &Service{broker: broker}, nil
+	return &Service{broker: broker, asker: asker}, nil
 }
 
 // Close ends every stream and refuses new ones: app.Run registers it to run

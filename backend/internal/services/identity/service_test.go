@@ -221,6 +221,29 @@ func TestService_PeriodicJobs(t *testing.T) {
 	}
 }
 
+// The service declares the questions it answers: IsSessionActive, so a
+// dispatcher on which it's asked checks.
+func TestService_Answers(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, noEvents{}, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dispatch.New(slog.New(slog.DiscardHandler))
+	d.RegisterAnswers(s)
+	d.RegisterQuestions(sessionQuestions{})
+	if err := d.Check(); err != nil {
+		t.Error(err)
+	}
+}
+
+// sessionQuestions asks whether a session is active.
+type sessionQuestions struct{}
+
+func (sessionQuestions) Asks() []dispatch.Question {
+	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+}
+
 // The service declares the facts it publishes: SessionDeleted.
 func TestService_Publishes(t *testing.T) {
 	t.Parallel()

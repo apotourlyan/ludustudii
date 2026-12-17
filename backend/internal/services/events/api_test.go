@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -23,6 +24,12 @@ const path = "/api/events"
 func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	return newServerWith(t, apitest.Services{})
+}
+
+// newDispatcher returns a dispatcher for a test that builds the events
+// service itself, which apitest.Services then carries.
+func newDispatcher() *dispatch.Dispatcher {
+	return dispatch.New(slog.New(slog.DiscardHandler))
 }
 
 // newServerWith serves the API surface alone, with the services of s, on a
@@ -44,7 +51,8 @@ func newLimitedServer(t *testing.T, server, perUser int) *httptest.Server {
 	cfg := apitest.EventsConfig()
 	cfg.StreamLimit = server
 	cfg.StreamLimitPerUser = perUser
-	srv, _ := newServerWith(t, apitest.Services{Events: apitest.Events(t, cfg)})
+	d := newDispatcher()
+	srv, _ := newServerWith(t, apitest.Services{Dispatcher: d, Events: apitest.Events(t, d, cfg)})
 	return srv
 }
 
@@ -401,13 +409,47 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 	}
 }
 
+// A session deleted between authentication and subscribing ends the
+// stream with 401 unauthenticated. The stream's seam deletes the session's
+// row once the stream has subscribed, before it asks whether the session
+// is active.
+func TestStream_SessionDeletedBeforeSubscribing(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher()
+	ev := apitest.Events(t, d, apitest.EventsConfig())
+	var db *sql.DB
+	var u apitest.User
+	deleted := make(chan error, 1)
+	ev.SetBeforeAsk(func() {
+		_, err := db.ExecContext(t.Context(), `DELETE FROM sessions WHERE user_id = $1`, u.ID)
+		deleted <- err
+	})
+	srv, db := newServerWith(t, apitest.Services{Dispatcher: d, Events: ev})
+	u = apitest.NewUser(t, srv)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie}})
+
+	// The seam has run by the time the response arrives.
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatalf("delete the session: %v", err)
+		}
+	default:
+		t.Fatal("the stream didn't run its seam")
+	}
+	testkit.AssertStatus(t, resp, http.StatusUnauthorized)
+	testkit.AssertJSON(t, resp.Body, `{"code":"unauthenticated"}`)
+}
+
 // A stream opened once the service is closed, as the server shuts down,
 // answers 200 and ends at once, so an EventSource reconnects, to the next
 // instance, rather than give up on an error.
 func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 	t.Parallel()
-	ev := apitest.Events(t, apitest.EventsConfig())
-	srv, _ := newServerWith(t, apitest.Services{Events: ev})
+	d := newDispatcher()
+	ev := apitest.Events(t, d, apitest.EventsConfig())
+	srv, _ := newServerWith(t, apitest.Services{Dispatcher: d, Events: ev})
 	u := apitest.NewUser(t, srv)
 
 	ev.Close()

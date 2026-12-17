@@ -5,7 +5,9 @@ package stream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -13,9 +15,11 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 const (
@@ -65,6 +69,57 @@ func (b *recordingBroker) tries() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.keys)
+}
+
+// identity stands in for identity: it answers IsSessionActive with answer.
+type identity struct {
+	answer func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error)
+}
+
+func (i identity) Answers() []dispatch.Answer {
+	return []dispatch.Answer{dispatch.Answering(
+		func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+			return i.answer(q)
+		},
+	)}
+}
+
+// events stands in for the events service: it asks IsSessionActive.
+type events struct{}
+
+func (events) Asks() []dispatch.Question {
+	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveReply]()}
+}
+
+// asker returns a checked dispatcher on which identity answers with
+// answer.
+func asker(t *testing.T, answer func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error)) dispatch.Asker {
+	t.Helper()
+	d := dispatch.New(slog.New(slog.DiscardHandler))
+	d.RegisterAnswers(identity{answer: answer})
+	d.RegisterQuestions(events{})
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// active returns an asker whose identity replies that every session is
+// active.
+func active(t *testing.T) dispatch.Asker {
+	t.Helper()
+	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		return contract.IsSessionActiveReply{Active: true}, nil
+	})
+}
+
+// notAsked returns an asker whose identity fails the test when asked.
+func notAsked(t *testing.T) dispatch.Asker {
+	t.Helper()
+	return asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		t.Error("asked whether the session is active")
+		return contract.IsSessionActiveReply{}, nil
+	})
 }
 
 // server serves h on a real connection, each request with the session's
@@ -118,7 +173,7 @@ func returned(t *testing.T, errs <-chan error) error {
 func TestHandler_Handle_Anonymous(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
-	srv, errs := server(t, NewHandler(b, testOptions), true)
+	srv, errs := server(t, NewHandler(b, notAsked(t), testOptions, nil), true)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 	if err := returned(t, errs); !errors.Is(err, httpkit.ErrUnauthenticated) {
@@ -148,7 +203,7 @@ func TestHandler_Handle_Limits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := newBroker(t, tt.total, tt.perUser)
-			srv, errs := server(t, NewHandler(b, testOptions), false)
+			srv, errs := server(t, NewHandler(b, active(t), testOptions, nil), false)
 			first, leave := get(t, srv)
 			defer func() { _ = first.Body.Close() }()
 
@@ -174,7 +229,7 @@ func TestHandler_Handle_Limits(t *testing.T) {
 		t.Parallel()
 		b := newBroker(t, 4, 4)
 		b.err = errBroken
-		srv, errs := server(t, NewHandler(b, testOptions), false)
+		srv, errs := server(t, NewHandler(b, notAsked(t), testOptions, nil), false)
 		res, _ := get(t, srv)
 		defer func() { _ = res.Body.Close() }()
 		if err := returned(t, errs); !errors.Is(err, errBroken) {
@@ -194,7 +249,7 @@ func TestHandler_Handle_BrokerClosed(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
 	b.Close()
-	srv, errs := server(t, NewHandler(b, testOptions), false)
+	srv, errs := server(t, NewHandler(b, notAsked(t), testOptions, nil), false)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 
@@ -218,7 +273,7 @@ func TestHandler_Handle_BrokerClosed(t *testing.T) {
 func TestHandler_Handle_SessionGroup(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
-	srv, errs := server(t, NewHandler(b, testOptions), false)
+	srv, errs := server(t, NewHandler(b, active(t), testOptions, nil), false)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 
@@ -232,5 +287,118 @@ func TestHandler_Handle_SessionGroup(t *testing.T) {
 	b.CloseGroup(userID, sessionID)
 	if err := returned(t, errs); err != nil {
 		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// assertClosed fails the test unless the stream's subscription is closed:
+// the user, allowed one, can subscribe again.
+func assertClosed(t *testing.T, b *recordingBroker) {
+	t.Helper()
+	sub, err := b.Broker.Subscribe(userID, sessionID)
+	if err != nil {
+		t.Fatalf("subscribe again: %v, want the stream's place free", err)
+	}
+	sub.Close()
+}
+
+// Once it has subscribed, a stream asks whether its session is active, for
+// its session's user, and serves the stream when it is.
+func TestHandler_Handle_ActiveSession(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	asked := make(chan contract.IsSessionActive, 1)
+	h := NewHandler(b, asker(t, func(q contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		if b.tries() != 1 {
+			t.Error("asked before subscribing")
+		}
+		asked <- q
+		return contract.IsSessionActiveReply{Active: true}, nil
+	}), testOptions, nil)
+	srv, errs := server(t, h, false)
+	res, leave := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if got := res.Header.Get("Content-Type"); got != "text/event-stream" {
+		t.Errorf("Content-Type: got %q, want text/event-stream", got)
+	}
+	if got, want := <-asked, (contract.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
+		t.Errorf("asked: got %+v, want %+v", got, want)
+	}
+	leave()
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// A session that isn't active once the stream has subscribed ends the
+// stream with 401 unauthenticated, and closes its subscription.
+func TestHandler_Handle_InactiveSession(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		if b.tries() != 1 {
+			t.Error("asked before subscribing")
+		}
+		return contract.IsSessionActiveReply{Active: false}, nil
+	}), testOptions, nil)
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, httpkit.ErrUnauthenticated) {
+		t.Fatalf("got %v, want ErrUnauthenticated", err)
+	}
+	assertClosed(t, b)
+}
+
+// A failure to ask whether the session is active is returned, and closes
+// the subscription.
+func TestHandler_Handle_AskFails(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		return contract.IsSessionActiveReply{Active: true}, errBroken
+	}), testOptions, nil)
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, errBroken) {
+		t.Fatalf("got %v, want errBroken", err)
+	}
+	assertClosed(t, b)
+}
+
+// beforeAsk runs once the stream has subscribed, and before it asks.
+func TestHandler_Handle_BeforeAsk(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 4)
+	var steps []string
+	var mu sync.Mutex
+	step := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		steps = append(steps, s)
+	}
+	h := NewHandler(b, asker(t, func(contract.IsSessionActive) (contract.IsSessionActiveReply, error) {
+		step("ask")
+		return contract.IsSessionActiveReply{Active: false}, nil
+	}), testOptions, func() {
+		if b.tries() == 1 {
+			step("subscribed")
+		}
+		step("before ask")
+	})
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, httpkit.ErrUnauthenticated) {
+		t.Fatalf("got %v, want ErrUnauthenticated", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got, want := fmt.Sprint(steps), "[subscribed before ask ask]"; got != want {
+		t.Errorf("steps: got %s, want %s", got, want)
 	}
 }

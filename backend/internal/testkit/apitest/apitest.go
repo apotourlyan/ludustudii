@@ -70,7 +70,7 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 		s.Dispatcher = dispatch.New(slog.New(slog.DiscardHandler))
 	}
 	if s.Events == nil {
-		s.Events = Events(t, EventsConfig())
+		s.Events = Events(t, s.Dispatcher, EventsConfig())
 	}
 	if s.Identity == nil {
 		s.Identity = identitytest.New(t, db, s.Dispatcher)
@@ -83,18 +83,20 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 	}
 	s.Dispatcher.RegisterEvents(s.Identity, s.Lcards)
 	s.Dispatcher.RegisterSubscriptions(s.Events)
+	s.Dispatcher.RegisterAnswers(s.Identity)
+	s.Dispatcher.RegisterQuestions(s.Events)
 	if err := s.Dispatcher.Check(); err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-// Events returns the events service built from cfg, which is closed when
-// the test ends, so no stream outlives it. It fails the test if the
-// service can't be built.
-func Events(t *testing.T, cfg events.Config) *events.Service {
+// Events returns the events service built from cfg, asking through asker,
+// which is closed when the test ends, so no stream outlives it. It fails
+// the test if the service can't be built.
+func Events(t *testing.T, asker dispatch.Asker, cfg events.Config) *events.Service {
 	t.Helper()
-	s, err := events.New(cfg)
+	s, err := events.New(asker, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
