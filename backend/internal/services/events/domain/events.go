@@ -5,9 +5,9 @@ import "time"
 // Names of the events the stream carries, each starting with its source
 // (ADR 0065).
 const (
-	EventCardCreated = "card.created"
-	EventCardUpdated = "card.updated"
-	EventCardDeleted = "card.deleted"
+	CardCreatedEventName = "card.created"
+	CardUpdatedEventName = "card.updated"
+	CardDeletedEventName = "card.deleted"
 )
 
 // CardCreatedEvent is the data of a card.created event: the created card,

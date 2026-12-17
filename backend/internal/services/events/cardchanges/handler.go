@@ -32,7 +32,7 @@ func NewHandler(b publisher) *Handler {
 // encoding failure is returned, for the dispatcher to log: the streams miss
 // the event, and recover when they reconnect.
 func (h *Handler) HandleCreated(_ context.Context, e contract.CardCreated) error {
-	return h.publish(e.OwnerID, domain.EventCardCreated, domain.CardCreatedEvent{
+	return h.publish(e.OwnerID, domain.CardCreatedEventName, domain.CardCreatedEvent{
 		ID:          e.ID,
 		Title:       e.Title,
 		Description: e.Description,
@@ -45,7 +45,7 @@ func (h *Handler) HandleCreated(_ context.Context, e contract.CardCreated) error
 // carrying the card as the update left it, as its GET returns it, its
 // timestamps in UTC. An encoding failure is returned, as HandleCreated's is.
 func (h *Handler) HandleUpdated(_ context.Context, e contract.CardUpdated) error {
-	return h.publish(e.OwnerID, domain.EventCardUpdated, domain.CardUpdatedEvent{
+	return h.publish(e.OwnerID, domain.CardUpdatedEventName, domain.CardUpdatedEvent{
 		ID:          e.ID,
 		Title:       e.Title,
 		Description: e.Description,
@@ -58,7 +58,7 @@ func (h *Handler) HandleUpdated(_ context.Context, e contract.CardUpdated) error
 // carrying the card's ID. An encoding failure is returned, as
 // HandleCreated's is.
 func (h *Handler) HandleDeleted(_ context.Context, e contract.CardDeleted) error {
-	return h.publish(e.OwnerID, domain.EventCardDeleted, domain.CardDeletedEvent{ID: e.ID})
+	return h.publish(e.OwnerID, domain.CardDeletedEventName, domain.CardDeletedEvent{ID: e.ID})
 }
 
 // publish encodes data as the JSON data of an event named name, with an ID
