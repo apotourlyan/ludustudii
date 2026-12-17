@@ -64,11 +64,15 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.events.Publish(ctx, contract.CardDeleted{ID: id, OwnerID: ownerID})
+	h.events.Publish(ctx, toEvent(id, ownerID))
 
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
 
 func validateParamID(id string) error {
 	return validator.UUID7("id", id)
+}
+
+func toEvent(id, ownerID string) contract.CardDeleted {
+	return contract.CardDeleted{ID: id, OwnerID: ownerID}
 }
