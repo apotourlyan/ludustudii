@@ -190,11 +190,13 @@ the reference slice.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
    `authn.UserID` in the handler and filters on `owner_id` in every query;
    someone else's row is not found. Its store and API tests include a second
-   user. An endpoint that changes such a resource publishes its event to the
-   owner's streams once the change is stored, and only when a row changed,
-   as `lcards`' `create`, `update` and `remove` do (ADR 0065): the event's
-   encoding goes in `<svc>/domain/`, its data schema, named after the event,
-   in the spec, and its API test opens a stream (`testkit.OpenStream`).
+   user. An endpoint that changes such a resource publishes a fact from its
+   service's contract once the change is stored, and only when a row
+   changed, as `lcards`' `create`, `update` and `remove` do (ADRs 0065 and
+   0066). The events service subscribes to it and maps it to the stream's
+   event: the event's data type goes in `events/domain/`, its data schema,
+   named after the event, in the spec, and its API test opens a stream
+   (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and
    call one of three registrations on the `*httpkit.API` it receives, one
@@ -236,7 +238,8 @@ the reference slice.
      a test starts rather than adding a goleak ignore. `make check` fails
      when the file is missing or its `TestMain` is anything else.
    - When changing validation or normalization rules, extend the domain unit
-     tests and sanitizer/validator fuzz contracts in `<svc>/contract/`.
+     tests and the sanitizer/validator fuzz contracts beside them, in
+     `<svc>/domain/` (`sanitizer_domain_test.go`).
 7. Client app: if it calls the endpoint, run `make fe-api-types`, then add or
    update the handler and store rules in `frontend/src/api/<svc>/fake/`,
    with only what the client app's flows depend on
@@ -310,25 +313,27 @@ and stack as thrown, and can't tell input from the code's own text
 
 ## Service structure
 
-Every service package has two files besides its subpackages, and `jobs.go`
-when it has jobs and `listeners.go` when it receives what other services
-report (see below); `identity` and `lcards` both follow it:
+Every service package has two files besides its subpackages, and a file for
+each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
+`subscribes.go`, `answers.go` and `asks.go` when it talks to other services
+(see below). `identity` and `lcards` both follow it:
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
   `New` building them. `New` takes `db *sql.DB` first when the service has
-  a store, then what other parts of the app give it (the logger, or another
-  service's part as an interface the service declares), and last a
-  `Config` when it has configuration, holding only values mapped from the
-  environment. It returns `(*Service, error)` when it takes a `Config` or
-  construction can fail, and `*Service` otherwise:
-  `lcards`' `New(db *sql.DB, events Publisher) *Service`,
-  `identity`'s `New(db *sql.DB, sessionListener SessionListener,
+  a store, then what other parts of the app give it (the logger, or the
+  dispatcher's role it sends with, see below), and last a `Config` when it
+  has configuration, holding only values mapped from the environment. It
+  returns `(*Service, error)` when it takes a `Config` or construction can
+  fail, and `*Service` otherwise:
+  `lcards`' `New(db *sql.DB, events dispatch.Publisher) *Service`,
+  `identity`'s `New(db *sql.DB, events dispatch.Publisher,
   cfg Config) (*Service, error)`,
   `telemetry`'s `New(log *slog.Logger, cfg Config) (*Service, error)` and
-  `events`' `New(cfg Config) (*Service, error)`. A nil dependency is a
-  wiring mistake and panics, even in a `New` that returns an error; a
-  `Config` value that can't be used is reported as an error.
+  `events`' `New(asker dispatch.Asker, cfg Config) (*Service, error)`. A
+  nil dependency is a wiring mistake and panics, even in a `New` that
+  returns an error; a `Config` value that can't be used is reported as an
+  error.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
@@ -340,25 +345,63 @@ in a slice like an endpoint's, with its own `handler.go` and `store.go`, and
 runs them. Services never import `internal/jobs`
 ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
 
-A service that tells other services what happened declares, in `service.go`, a
-`<Subject>Listener` interface whose methods are named On plus the fact in the
-past tense (`SessionListener` with `OnSessionDeleted`), as `OnDrain` and
-`OnError` are, and takes one in `New` before its `Config`, panicking on nil. It
-calls it after the change is committed, with a context the client's leaving
-doesn't cancel (`context.WithoutCancel`). A service that receives them declares
-the methods in a third file, `listeners.go`: only methods on `*Service`, one per
-fact, each with a line of delegation at most, listed in the package doc with
-whose fact each is. A listener method takes `ctx` first and only built-in and
-`kit` types, since the two services can't import each other, and returns no
-error: it can't fail the caller's request, logs its own failures, and is
-idempotent (say why in its doc comment). Only `internal/app` wires a listener to
-its publisher.
+Services talk to each other only through contracts and the dispatcher,
+`kit/dispatch`
+([ADR 0066](docs/adr/0066-modules-talk-through-contracts-and-a-dispatcher.md)),
+and hold no reference to each other:
+
+- **A service's contract**, `<svc>/contract/`, holds what it offers the
+  others, as plain types: the facts it publishes, named in the past tense
+  (`SessionDeleted`), and the questions it answers (`IsSessionActive`),
+  each replied to by a `<Question>Reply` (`IsSessionActiveReply`). A
+  contract imports nothing from `internal/services`, its own service
+  included.
+- **A service imports another only through its contract**, from its tests
+  too. depguard checks both rules in `make check`, with a rule per service
+  in `backend/.golangci.yml`: a new service adds its own beside the
+  others'.
+- **Each role is a file** next to `routes.go`, holding only that method on
+  `*Service`, with the list of its facts or questions in its doc comment,
+  each with whose it is:
+  - `publishes.go`: `Publishes() []dispatch.Event`, the facts it publishes,
+    from its own contract (`dispatch.EventOf[contract.SessionDeleted]()`);
+  - `subscribes.go`: `Subscribes() []dispatch.Subscription`, each fact it
+    subscribes to bound to a handler (`dispatch.On(h.Handle)`);
+  - `answers.go`: `Answers() []dispatch.Answer`, each question it answers
+    bound to a handler (`dispatch.Answering(h.Handle)`);
+  - `asks.go`: `Asks() []dispatch.Question`, the questions it asks
+    (`dispatch.QuestionOf[Q, R]()`).
+
+  A handler lives in a slice like an endpoint's, with its `handler.go`, and
+  its `store.go` when it reads the database (`events/sessiondeleted`,
+  `identity/sessionactive`).
+- **A service takes the role it sends with in `New`**, before its
+  `Config`: `dispatch.Publisher` to publish, `dispatch.Asker` to ask, never
+  the `*dispatch.Dispatcher`, which only `internal/app` and the test wiring
+  hold. A service that only receives takes neither. A slice declares its
+  own small interface to publish through (`Publish(ctx, fact any)`), as it
+  does for its store, and asks with `dispatch.Ask[Q, R](ctx, asker, q)`.
+- **A fact is published once the change is committed**, with the
+  request's context: the dispatcher drops its cancellation, calls each
+  subscriber in the publisher's goroutine, and logs a subscriber's error or
+  panic, so a subscriber can't fail the request. A subscriber returns its
+  error rather than logging it, and is idempotent (say why in its doc
+  comment). An asker handles the answerer's error.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
-passes the built services to `api.New` in `internal/app/api/api.go`, which
-only calls their `RegisterRoutes`. A new service adds a parameter there and a
-field in `parts` (`internal/app/handler.go`), and builds in
-`internal/testkit/apitest` so the service API tests mount it.
+the dispatcher (`dispatch.New(log)`) before the services that take a role
+of it. Once the services are built, it registers their roles,
+`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers` and
+`RegisterQuestions`, each with the services that have it, and calls
+`Check`, whose failure stops the start, and which logs the graph.
+Publishing or asking anything no service declared, or before `Check`,
+panics. It then passes the built services to `api.New` in
+`internal/app/api/api.go`, which only calls their `RegisterRoutes`. A new
+service adds a parameter there and a field in `parts`
+(`internal/app/handler.go`), and builds and registers in `apitest.Build`
+(`internal/testkit/apitest`) as in `app.Run`, so the service API tests mount
+it and check the graph. A test that builds a service itself builds it on
+the dispatcher it passes in `apitest.Services`.
 
 Where a service's code goes:
 
@@ -375,7 +418,7 @@ Where a service's code goes:
   holds checks and combinators, no rule of a service.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
-- A service has no shared package besides `domain`.
+- A service has no shared packages besides `domain` and `contract`.
 
 ## Composing the server
 
