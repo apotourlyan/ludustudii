@@ -20,8 +20,9 @@ func hashOf(s string) []byte {
 }
 
 // insertSessions adds a user with a session for each token, directly, so
-// the tests don't depend on registration or login.
-func insertSessions(t *testing.T, db *sql.DB, tokens ...string) {
+// the tests don't depend on registration or login, and returns the user's
+// ID.
+func insertSessions(t *testing.T, db *sql.DB, tokens ...string) string {
 	t.Helper()
 	var uid string
 	if err := db.QueryRowContext(t.Context(),
@@ -38,6 +39,7 @@ func insertSessions(t *testing.T, db *sql.DB, tokens ...string) {
 			t.Fatalf("insert session: %v", err)
 		}
 	}
+	return uid
 }
 
 // hasSession reports whether a session is stored for tok.
@@ -52,15 +54,26 @@ func hasSession(t *testing.T, db *sql.DB, tok string) bool {
 	return ok
 }
 
-// DeleteSession deletes the session with the hash and leaves the others.
+// DeleteSession deletes the session with the hash, returns it, and leaves
+// the others.
 func TestStore_DeleteSession(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
-	insertSessions(t, db, "ended", "kept")
-
-	if err := NewStore(db).DeleteSession(t.Context(), hashOf("ended")); err != nil {
+	uid := insertSessions(t, db, "ended", "kept")
+	var id string
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT id FROM sessions WHERE token_hash = $1`, hashOf("ended"),
+	).Scan(&id); err != nil {
 		t.Fatal(err)
+	}
+
+	deleted, err := NewStore(db).DeleteSession(t.Context(), hashOf("ended"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (deleteSessionResult{SessionID: id, UserID: uid}); deleted == nil || *deleted != want {
+		t.Errorf("deleted: got %+v, want %+v", deleted, want)
 	}
 	if hasSession(t, db, "ended") {
 		t.Error("the session survived its deletion")
@@ -77,8 +90,8 @@ func TestStore_DeleteSession_Unknown(t *testing.T) {
 	db := testkit.NewDB(t)
 	insertSessions(t, db, "kept")
 
-	if err := NewStore(db).DeleteSession(t.Context(), hashOf("unknown")); err != nil {
-		t.Errorf("err: got %v, want nil", err)
+	if deleted, err := NewStore(db).DeleteSession(t.Context(), hashOf("unknown")); err != nil || deleted != nil {
+		t.Errorf("got %+v, %v, want nil, nil", deleted, err)
 	}
 	if !hasSession(t, db, "kept") {
 		t.Error("another session was deleted")
@@ -90,7 +103,7 @@ func TestStore_DeleteSession_CanceledContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token"))
+	_, err := NewStore(testkit.NewDB(t)).DeleteSession(ctx, hashOf("token"))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}

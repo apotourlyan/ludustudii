@@ -1,0 +1,212 @@
+# 0065. Card changes pushed over server-sent events
+
+- Status: In progress
+- Date: 2026-12-15
+- Tags: back-end, front-end, api, architecture
+- Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (card
+  mutations stop invalidating while the stream is connected) and
+  [0060](0060-middleware-before-routing-and-per-route.md) (background
+  routes, which require a session without extending it)
+- Work: #173, #187, #192
+
+## Context
+
+The card list is an infinite query. A card mutation invalidates the lists,
+and the list refetches every page it has loaded, as it does when it goes
+stale or the window regains focus. A tab learns about a change another tab
+or device made only on its next refetch.
+
+A browser can keep an HTTP response open and read events from it as they
+come (server-sent events, `text/event-stream`). `EventSource` sends the
+page's cookies, reconnects on its own after a network failure, and sends the
+ID of the last event it read in `Last-Event-ID`. It keeps no events: a
+change sent while it was disconnected is lost unless the server replays it
+(#174). It gives up for good on an answer that isn't a 200 event stream,
+such as a 401, without telling the page which status it got.
+
+Today's server doesn't suit a response that stays open:
+
+- the server's write timeout ends any response still being written after
+  it;
+- `http.Server.Shutdown` waits for every connection to go idle, which an
+  open stream never does;
+- a request to a route that requires a session extends it
+  ([0060](0060-middleware-before-routing-and-per-route.md)), so a stream
+  that reconnects would keep an untouched session alive;
+- a stream outlives the session it was opened with: after a logout, and a
+  login as someone else in the same browser, it would still carry the first
+  user's changes;
+- `testkit.Do` reads a whole body, and the spec is OpenAPI 3.0.3, which has
+  no schema for the items of a stream.
+
+Browsers limit a page to six HTTP/1.1 connections per origin, shared by
+every tab, so a stream per tab would starve the tabs' other requests.
+
+Services are packages of one binary that will be extracted, each with its
+own database, and they don't import each other
+([0001](0001-single-binary-services-as-packages.md)).
+
+## Decision
+
+### The stream
+
+- **`GET /api/events` streams the user's changes**, as `text/event-stream`,
+  from a service of its own, `events`, which knows no other service's
+  events. It's at the top level, like identity's paths, since it carries
+  every service's events.
+- **It requires a session and doesn't extend it.** The route is registered
+  as a background route (`HandleBackgroundFunc`), which runs the API's
+  `Protected` middleware but not its `Active` middleware, so it requires a
+  session without extending it. `ExtendSession` moves from `Protected` to
+  `Active`, which runs only on the routes registered with `HandleFunc`,
+  whose requests are the user's activity. The stream answers 401 without a
+  session; the spec marks it `sessionCookie`. An open tab doesn't count as
+  use, so the session's idle expiry stays meaningful.
+- **Each event has an ID, a name and JSON data.** The ID is supplied by the
+  service that publishes it and opaque to the client; the server ignores
+  `Last-Event-ID` until #174 replays from it. The name starts with its
+  source (`card.`, later `deck.`), and the data of each kind is a component
+  schema in the spec. The stream sets a reconnection delay, sends a comment
+  often enough that proxies don't drop it as idle, and asks proxies not to
+  buffer it.
+- **Events carry what changed**, so a tab applies one without a request:
+  `card.created` and `card.updated` carry the card as its GET returns it,
+  `card.deleted` its ID.
+
+### Publishing
+
+- **A broker in `kit/pubsub` fans out encoded events by user**, with no
+  knowledge of any service. It's in memory, built by the events service,
+  which gives the services that publish a way to publish, and
+  `internal/app` a way to close it at shutdown. Its buffer and limits are
+  the stream's configuration, so the service that owns the stream builds
+  it.
+- **A service publishes through an interface it declares**, after its store
+  call returns, so only a committed change is published. A publish never
+  fails the request: a lost event is recovered when the stream reconnects.
+  The card stores return the card they wrote, and delete publishes only
+  when it deleted a row. The card endpoints' responses don't change.
+- **Publishing never blocks.** Each stream has a bounded buffer, and a
+  stream whose buffer is full is closed, so a client that has stopped
+  reading can't stall a card request. Its client reconnects.
+
+### Holding a stream open
+
+- **A write deadline per write replaces the server's.** The handler clears
+  the server's deadline through `http.ResponseController`, then sets a
+  deadline of the stream's own from now before each write, and flushes
+  after it. The stream's write timeout is a constant of the events
+  service, not the server's write timeout: it bounds how long one write
+  may wait for the client to take it, which a live client never makes a
+  small event do.
+- **Shutdown ends every stream**: `internal/app` registers the events
+  service's `Close`, which closes the broker, with
+  `http.Server.RegisterOnShutdown`. `internal/app/server` knows no surface.
+- **A stream ends with its session**, and says so first in a
+  `session.ended` event. Identity reports a session that logout deletes or
+  a login replaces through a narrow interface wired in `internal/app`. A
+  stream also sets a timer for its session's expiry; when it fires, the
+  events service asks identity for the session's expiry, through the same
+  kind of interface, and either sets the timer again or ends the stream.
+  The broker's subscriptions carry the session, so only that session's
+  streams end.
+- **Streams are limited for the whole server and per user.** The server's
+  limit is checked first: one stream over it gets 503 with an error code of
+  its own, and one over the user's limit gets 429 with another. Neither
+  sends `Retry-After`: a place frees when a stream ends, not after a
+  period. A browser normally holds one.
+- **The request log has one summary per stream**, written when it ends,
+  with the stream's lifetime as its latency.
+
+### The client app
+
+- **One tab per browser holds the stream.** The tab that gets a Web Lock
+  opens the `EventSource` and relays each event, and each opening and
+  closing of the stream, to every tab over a `BroadcastChannel`. When it
+  closes, another tab gets the lock. The lock and relay are generic, in
+  `src/kit/`; the app shell starts them, in `src/app/`.
+- **Every tab writes each event into its cache**, in the service's folder in
+  `src/api/<service>/`, next to its mutations
+  ([0030](0030-server-state-owned-by-tanstack-query.md)). Writes are
+  idempotent and by ID: a created card goes at the top of every loaded
+  list's first page unless it's there, an updated one replaces it where it
+  appears and sets its detail, and a deleted one leaves the lists and
+  invalidates its detail.
+- **While the stream is connected, card mutations leave the cache to the
+  events**, the tab that made the change included, and card queries don't
+  go stale or refetch on focus. While it isn't, they behave as before.
+- **Each opening of the stream invalidates the card queries once**, the
+  first included, since a change made before it opened never arrives.
+  #174 replaces this with a replay.
+- **The stream follows the user**
+  ([0054](0054-client-app-authentication.md)): it opens once a user is
+  logged in, closes on logout, and reopens on a change of user, whichever
+  tab it happens in. The leader treats `session.ended` like its own 401:
+  it goes to the login page and announces the logout on the session
+  channel, which the other tabs follow. When `EventSource` gives up, which it
+  does alike on a 401, a 429 or a 503, the tabs work as if disconnected, and
+  the leader opens a new one after a backoff: 30 s, doubling after each
+  failure up to a few minutes, and back to 30 s once a stream opens. A
+  stream refused at capacity or during an outage comes back on its own, and
+  a 401 needs no handling of its own: the tabs' next request gets one too,
+  and the session-end watcher logs out, which closes the stream.
+- **Development and tests stream too**: the Vite proxy passes the stream
+  through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
+  the card fake's handlers.
+
+### More instances and the service split
+
+- **One instance only, for now**: a change reaches only the streams on the
+  instance that made it.
+- **More instances, or the split, go through a message bus.** Each service
+  writes its events to an outbox in its own database, in the transaction
+  that made the change; a relay publishes them to the bus, and the service
+  holding the streams subscribes and feeds its broker. The client keeps one
+  stream however many services there are. The bus gets its own record.
+- **A change log for replay (#174) is per service**, in its own database,
+  so one stream needs a position in each service's log, or a bus that
+  keeps an ordered log. #174 decides which.
+
+## Alternatives considered
+
+- **Polling, or refetching on a timer.** Every tab refetches every loaded
+  page on each tick, changed or not, and still lags by up to a tick.
+- **WebSockets.** Messages only go one way here, and a WebSocket gets no
+  automatic reconnection, `Last-Event-ID` or plain HTTP semantics.
+- **A stream per tab**, or a `SharedWorker` holding one. Each tab would hold
+  one of six connections; a `SharedWorker` isn't available everywhere,
+  Chrome on Android among them.
+- **Events carrying only IDs.** Every tab would fetch every changed card,
+  and once services are split, the service holding the streams can't read
+  another service's rows.
+- **Mutation responses carrying the card.** The tab that made the change
+  gets its event anyway; if the wait for it ever shows, optimistic updates
+  cover it, without changing two endpoints' contract.
+- **Postgres LISTEN/NOTIFY between instances.** It reaches only connections
+  to the same database, and each service will have its own.
+- **A stream per service.** Simpler replay, but a stream per service in
+  each browser, and each service repeating the work of long connections.
+- **A fixed lifetime per stream.** Each reconnection refetches the lists
+  until #174, and a session's expiry would still go unnoticed until then.
+- **Letting the stream extend the session.** An idle session would never
+  expire while a tab is open.
+
+## Consequences
+
+- Card changes appear in every tab and device within moments, and the lists
+  refetch only when the stream opens.
+- The tab that made a change shows it once its event arrives, a moment
+  after the response. Optimistic updates are a follow-up.
+- A refetch that started before a change was committed and finishes after
+  its event overwrites the event with older data, until the next change or
+  opening of the stream.
+- A tab leaves a session the server ended without waiting for a request.
+- A new service that publishes adds its events to the spec, publishes
+  through its own interface and writes them in its client folder; the
+  stream, the broker and the relay don't change.
+- More than one instance needs the bus first.
+- The API tests need a stream helper next to `testkit.Do`, which checks the
+  status and headers against the spec, validates each event's data against
+  its component schema, and cancels once it has what it needs.
+- Enforced by those tests, the spec and this record; nothing checks that a
+  service publishes only after its store call returns.

@@ -36,8 +36,12 @@ type response struct {
 type store interface {
 	FindUser(ctx context.Context, email string) (findUserResult, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
-	DeleteSession(ctx context.Context, tokenHash []byte) error
+	DeleteSession(ctx context.Context, tokenHash []byte) (*deleteSessionResult, error)
 	CreateSession(ctx context.Context, p createSessionParams) (createSessionResult, error)
+}
+
+type sessionListener interface {
+	OnSessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 type hasher interface {
@@ -68,6 +72,7 @@ type Handler struct {
 	hasher   hasher
 	policy   domain.SessionPolicy
 	limits   Limits
+	listener sessionListener
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
@@ -75,14 +80,15 @@ type Handler struct {
 
 // NewHandler returns a Handler that finds users, stores their rehashed
 // passwords, and deletes and stores their sessions in s, verifies and
-// rehashes their passwords with h, expires sessions by p and limits logins
-// by l, on the system clock.
-func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits) *Handler {
+// rehashes their passwords with h, expires sessions by p, limits logins by
+// l and reports each session it deletes to listener, on the system clock.
+func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, listener sessionListener) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
 		limits:   l,
+		listener: listener,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
@@ -116,7 +122,11 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits) *Handler {
 //
 // If the request carries a session cookie whose value is a token, it
 // deletes that token's session, whoever it belongs to, so a token planted
-// before the login is worthless after it. It then stores a new session,
+// before the login is worthless after it, and reports the session it
+// deleted to the listener, which ends the session's event streams (ADR
+// 0065): after the deletion, and without an error to return, so the report
+// can't fail the login, with a context the client's leaving doesn't
+// cancel, so it can't cut the report short. It then stores a new session,
 // last used now, with the hash of a new token, sets the session cookie
 // carrying the token, and responds 201 with the session in the body and the
 // current session's URL in the Location header. Store, verification,
@@ -179,8 +189,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	if carried, ok := domain.SessionToken(r); ok {
-		if err := h.store.DeleteSession(ctx, carried.Hash); err != nil {
+		deleted, err := h.store.DeleteSession(ctx, carried.Hash)
+		if err != nil {
 			return err
+		}
+		if deleted != nil {
+			h.listener.OnSessionDeleted(context.WithoutCancel(ctx), deleted.UserID, deleted.SessionID)
 		}
 	}
 

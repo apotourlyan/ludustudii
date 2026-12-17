@@ -66,6 +66,14 @@ var (
 	// ErrUnauthenticated is sent without WWW-Authenticate, because cookie
 	// sessions have no registered scheme (ADR 0047).
 	ErrUnauthenticated = &StatusError{Code: http.StatusUnauthorized, Response: erresp.Unauthenticated()}
+
+	// ErrServerBusy is sent without Retry-After: the server's capacity frees
+	// when one of its streams ends, not after a time (ADR 0065).
+	ErrServerBusy = &StatusError{Code: http.StatusServiceUnavailable, Response: erresp.ServerBusy()}
+
+	// ErrTooManyStreams is sent without Retry-After: a place frees when one
+	// of the user's streams ends, not after a time (ADR 0065).
+	ErrTooManyStreams = &StatusError{Code: http.StatusTooManyRequests, Response: erresp.TooManyStreams()}
 )
 
 // StatusCode returns the status carried by err, or zero for an untyped error.

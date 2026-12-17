@@ -25,6 +25,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -32,10 +33,12 @@ import (
 
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
-// builds the identity and telemetry services from the environment and serves
-// HTTP until the server fails or the process receives SIGINT or SIGTERM (see
-// server.Run), running the services' periodic jobs meanwhile. The database
-// is closed before Run returns.
+// builds the identity, telemetry and events services from the environment,
+// and the learning cards service, which publishes its events through the
+// events service, and serves HTTP until the server fails or the process
+// receives SIGINT or SIGTERM (see server.Run), running the services'
+// periodic jobs meanwhile.
+// The database is closed before Run returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -90,7 +93,18 @@ func Run() (err error) {
 		}
 	}()
 
-	id, err := identity.New(db, identity.Config{
+	// The services publish their events to the streams the events service
+	// holds, through its Publisher, and identity reports the sessions it
+	// deletes to the events service, which ends their streams (ADR 0065).
+	evs, err := events.New(events.Config{
+		StreamLimit:        ev.EventsStreamLimit,
+		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
+	})
+	if err != nil {
+		return fmt.Errorf("create events service: %w", err)
+	}
+
+	id, err := identity.New(db, evs, identity.Config{
 		Argon2: password.Params{
 			Memory:      ev.AuthArgon2Memory,
 			Iterations:  ev.AuthArgon2Iterations,
@@ -145,8 +159,9 @@ func Run() (err error) {
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
 		identity:  id,
-		lcards:    lcards.New(db),
+		lcards:    lcards.New(db, evs.Publisher()),
 		telemetry: tel,
+		events:    evs,
 		readiness: readiness,
 		clientApp: clientApp,
 		docs:      docs,
@@ -155,16 +170,28 @@ func Run() (err error) {
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
 	// server.Run returns only after its tasks have returned, so the jobs
 	// runner stops before the deferred db.Close runs (ADR 0051).
-	return server.Run(&http.Server{
-		Addr:         net.JoinHostPort("", ev.AppPort),
-		Handler:      handler,
-		ReadTimeout:  ev.AppReadTimeout,
-		WriteTimeout: ev.AppWriteTimeout,
-		IdleTimeout:  ev.AppIdleTimeout,
-	}, server.Options{
+	return server.Run(newServer(&ev.AppVars, handler, evs.Close), server.Options{
 		OnDrain:         readiness.MarkStopping,
 		DrainDelay:      ev.AppShutdownDrainDelay,
 		ShutdownTimeout: ev.AppShutdownTimeout,
 		Tasks:           []func(context.Context){runner.Run},
 	})
+}
+
+// newServer returns the HTTP server of handler, configured by the APP_
+// variables in vars, which calls closeStreams when it shuts down to end
+// the event streams. A stream never goes idle, so Shutdown would otherwise
+// wait it out until its timeout (ADR 0065). The events service's Close
+// ends every stream and refuses new ones, and package server, which knows
+// no surface, needn't know of it.
+func newServer(vars *env.AppVars, handler http.Handler, closeStreams func()) *http.Server {
+	srv := &http.Server{
+		Addr:         net.JoinHostPort("", vars.AppPort),
+		Handler:      handler,
+		ReadTimeout:  vars.AppReadTimeout,
+		WriteTimeout: vars.AppWriteTimeout,
+		IdleTimeout:  vars.AppIdleTimeout,
+	}
+	srv.RegisterOnShutdown(closeStreams)
+	return srv
 }

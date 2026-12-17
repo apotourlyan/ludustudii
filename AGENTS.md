@@ -189,20 +189,36 @@ the reference slice.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
    `authn.UserID` in the handler and filters on `owner_id` in every query;
    someone else's row is not found. Its store and API tests include a second
-   user.
+   user. An endpoint that changes such a resource publishes its event to the
+   owner's streams once the change is stored, and only when a row changed,
+   as `lcards`' `create`, `update` and `remove` do (ADR 0065): the event's
+   encoding goes in `<svc>/domain/`, its data schema, named after the event,
+   in the spec, and its API test opens a stream (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
-   `<svc>/routes.go`: build the handler from the service's dependencies and call
-   `api.HandleFunc("METHOD path", h.Handle)` (requires a session) or
-   `api.HandlePublicFunc` (open, matching `security: []` in the spec) on the
-   `*httpkit.API` it receives, one call per method and path. Always include the
-   method; GET also serves HEAD. The API turns the mux's 404 and 405 (with its
-   `Allow`) into the JSON error shape. Middleware of the route's own, such
-   as a body limit below the server-wide one, goes after the handler
-   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in
-   the handler. Middleware that can fail is `httpkit.RouteMiddleware` and
-   returns its error; it never takes the error handler (ADR 0060). A new
-   endpoint dependency goes in the service's `Service` and `New` (see
-   "Service structure"), not in `RegisterRoutes`' signature.
+   `<svc>/routes.go`: build the handler from the service's dependencies and
+   call one of three registrations on the `*httpkit.API` it receives, one
+   call per method and path:
+   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Route`,
+     `Protected` and `Active` middleware: it requires a session and
+     extends it. Use it for a request that's the user's activity, which is
+     most routes.
+   - `api.HandleBackgroundFunc` runs `Route` and `Protected`, not
+     `Active`: it requires a session without extending it. Use it for a
+     request the app makes on its own, such as the event stream.
+   - `api.HandlePublicFunc` runs only `Route`: it's open to anonymous
+     requests, matching `security: []` in the spec, or
+     `[{}, {sessionCookie: []}]` when it uses a session that's present.
+
+   A background route's spec operation still marks `sessionCookie`, like any
+   route that requires a session. Always include the method; GET also serves
+   HEAD. The API turns the mux's 404 and 405 (with its `Allow`) into the JSON
+   error shape. Middleware of the route's own, such as a body limit below the
+   server-wide one, goes after the handler
+   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in the
+   handler. Middleware that can fail is `httpkit.RouteMiddleware` and returns
+   its error; it never takes the error handler (ADR 0060). A new endpoint
+   dependency goes in the service's `Service` and `New` (see "Service
+   structure"), not in `RegisterRoutes`' signature.
 6. Test each layer using the existing patterns:
    - `handler_test.go` (`//go:build unit`): isolate binding, validation and
      store behavior using the existing function fields and interfaces.
@@ -293,17 +309,25 @@ and stack as thrown, and can't tell input from the code's own text
 
 ## Service structure
 
-Every service package has two files besides its subpackages; `identity` and
-`lcards` both follow it:
+Every service package has two files besides its subpackages, and `jobs.go`
+when it has jobs and `listeners.go` when it receives what other services
+report (see below); `identity` and `lcards` both follow it:
 
 - `service.go`: the package doc, `Service` holding the service's built
   dependencies (the database, a hasher, a policy) in unexported fields, and
   `New` building them: `New(db *sql.DB, …)` when the service has a store,
-  with a `Config` after `db` when it has configuration. `New` returns
-  `(*Service, error)` when it takes a `Config` or construction can fail,
-  and `*Service` otherwise: `lcards` has `New(db *sql.DB) *Service`,
-  `identity` `New(db *sql.DB, cfg Config) (*Service, error)` and
-  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`.
+  then what other parts of the app give it, each as an interface the
+  service declares, and last a `Config` when it has configuration.
+  `New` returns `(*Service, error)` when it takes a `Config` or
+  construction can fail, and `*Service` otherwise: `lcards` has
+  `New(db *sql.DB, events Publisher) *Service`, `identity`
+  `New(db *sql.DB, sessionListener SessionListener, cfg Config)
+  (*Service, error)`,
+  `telemetry`, which stores nothing, `New(cfg Config) (*Service, error)`,
+  and `events`, which builds the broker the others publish to,
+  `New(cfg Config) (*Service, error)`. A nil dependency is a wiring
+  mistake and panics, even in a `New` that returns an error; values mapped
+  from the environment are reported as errors.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
@@ -314,6 +338,20 @@ in a slice like an endpoint's, with its own `handler.go` and `store.go`, and
 `internal/app` passes the jobs to `jobs.NewRunner` (`internal/jobs`), which
 runs them. Services never import `internal/jobs`
 ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)).
+
+A service that tells other services what happened declares, in `service.go`, a
+`<Subject>Listener` interface whose methods are named On plus the fact in the
+past tense (`SessionListener` with `OnSessionDeleted`), as `OnDrain` and
+`OnError` are, and takes one in `New` before its `Config`, panicking on nil. It
+calls it after the change is committed, with a context the client's leaving
+doesn't cancel (`context.WithoutCancel`). A service that receives them declares
+the methods in a third file, `listeners.go`: only methods on `*Service`, one per
+fact, each with a line of delegation at most, listed in the package doc with
+whose fact each is. A listener method takes `ctx` first and only built-in and
+`kit` types, since the two services can't import each other, and returns no
+error: it can't fail the caller's request, logs its own failures, and is
+idempotent (say why in its doc comment). Only `internal/app` wires a listener to
+its publisher.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 passes the built services to `api.New` in `internal/app/api/api.go`, which

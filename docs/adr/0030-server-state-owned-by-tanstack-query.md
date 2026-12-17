@@ -6,7 +6,9 @@
   [0036](0036-pages-read-route-data-components-take-props.md) (pages read what
   their load function fills), Amended by
   [0039](0039-last-write-wins-for-user-edited-resources.md) (a form draft keeps
-  no `version`)
+  no `version`), Amended by
+  [0065](0065-card-changes-pushed-over-server-sent-events.md) (card mutations
+  stop invalidating while the stream is connected)
 - Date: 2026-11-09
 - Tags: front-end, architecture, api
 

@@ -12,6 +12,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -33,25 +34,29 @@ type Surface struct {
 // for a request with a session, its summary included, names the user and
 // the session (ADR 0056). Every route requires a session unless its service
 // registers it as public (HandlePublicFunc): a request without one gets 401
-// unauthenticated before the handler runs, and one with a session extends
-// it. A public route resolves the session without extending it (ADR 0060).
-func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, onError httpkit.ErrorHandler) *Surface {
+// unauthenticated before the handler runs. A request with a session extends
+// it only on a route registered with HandleFunc, whose requests are the
+// user's activity. A background route (HandleBackgroundFunc), which the app
+// requests on its own, such as the event stream, requires a session without
+// extending it (ADR 0065), and a public route resolves the session without
+// extending it (ADR 0060).
+func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
 	// log (see httpkit.NewAPI). It resolves the session and never rejects.
 	// On the routes that need a session, Protected rejects a request
-	// without one and records the use of the one it has.
+	// without one. On those that are the user's activity, Active then
+	// records the use of the session.
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError: onError,
-		Route:   []httpkit.RouteMiddleware{id.Authenticate(), logSession},
-		Protected: []httpkit.RouteMiddleware{
-			httpkit.Before(authn.Require),
-			id.ExtendSession(),
-		},
+		OnError:   onError,
+		Route:     []httpkit.RouteMiddleware{id.Authenticate(), logSession},
+		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
+		Active:    []httpkit.RouteMiddleware{id.ExtendSession()},
 	})
 	id.RegisterRoutes(api)
 	cards.RegisterRoutes(api)
 	tel.RegisterRoutes(api)
+	evs.RegisterRoutes(api)
 	return &Surface{
 		// Both run before the API's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(

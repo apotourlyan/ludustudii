@@ -6,8 +6,8 @@ info:
     name: MIT
     url: https://opensource.org/licenses/MIT
   description: |
-    Backend API for accounts, sessions, learning cards and client app error
-    reports.
+    Backend API for accounts, sessions, learning cards, client app error
+    reports and the stream of the user's changes.
 
     Sessions are carried in the __Host-session cookie (HttpOnly, Secure,
     SameSite=Lax, Path=/), which registration (POST /api/users) and login
@@ -26,12 +26,20 @@ info:
     requires a session. Unknown paths and methods answer 404 and 405
     whether or not the request carries a session.
 
+    Every operation that requires a session extends its idle expiry, except
+    the event stream (GET /api/events): an open stream isn't use of the
+    app, so it doesn't keep an idle session alive.
+
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
     cross_origin_request. Login, registration and client error reports are
     rate limited, and answer 429 with code too_many_requests and Retry-After
-    when over a limit. No /api response may be cached: every one carries
-    Cache-Control: no-store.
+    when over a limit. A user may have a limited number of event streams
+    open at once, and one more answers 429 with code too_many_streams,
+    without Retry-After; the server, too, has a limit on the streams it
+    holds open, a capacity limit, and one more answers 503 with code
+    server_busy, without Retry-After. No /api response may be cached: every
+    one carries Cache-Control: no-store.
 
     Requests with JSON bodies must use Content-Type: application/json
     (type and subtype are case-insensitive; media-type parameters are accepted).
@@ -67,6 +75,10 @@ tags:
       Create, read, replace, and delete the current user's learning cards.
   - name: Telemetry
     description: Report the client app's failures to the server's log.
+  - name: Events
+    description: |
+      Stream the changes to the current user's resources as server-sent
+      events.
   - name: Operations
     description: Process liveness and instance readiness outside the JSON API.
 paths:
@@ -88,6 +100,8 @@ paths:
     $ref: './paths/lcard_by_id.yml'
   /api/client-errors:
     $ref: './paths/client_errors.yml'
+  /api/events:
+    $ref: './paths/events.yml'
 components:
   securitySchemes:
     sessionCookie:
@@ -165,6 +179,12 @@ components:
       $ref: './components/schemas/client_error.yml#/ClientTrailEntry'
     ClientRequestId:
       $ref: './components/schemas/client_error.yml#/ClientRequestId'
+    CardCreatedEvent:
+      $ref: './components/schemas/events.yml#/CardCreatedEvent'
+    CardUpdatedEvent:
+      $ref: './components/schemas/events.yml#/CardUpdatedEvent'
+    CardDeletedEvent:
+      $ref: './components/schemas/events.yml#/CardDeletedEvent'
     ErrorResponse:
       $ref: './components/schemas/errors.yml#/ErrorResponse'
     FieldError:
@@ -198,6 +218,10 @@ components:
       $ref: './components/responses/errors.yml#/CrossOriginRequest'
     TooManyRequests:
       $ref: './components/responses/errors.yml#/TooManyRequests'
+    TooManyStreams:
+      $ref: './components/responses/errors.yml#/TooManyStreams'
+    ServerBusy:
+      $ref: './components/responses/errors.yml#/ServerBusy'
     NotFound:
       $ref: './components/responses/errors.yml#/NotFound'
     PayloadTooLarge:
@@ -216,5 +240,9 @@ components:
       $ref: './components/responses/head.yml#/HeadUnauthenticated'
     HeadPayloadTooLarge:
       $ref: './components/responses/head.yml#/HeadPayloadTooLarge'
+    HeadTooManyStreams:
+      $ref: './components/responses/head.yml#/HeadTooManyStreams'
+    HeadServerBusy:
+      $ref: './components/responses/head.yml#/HeadServerBusy'
     HeadUnexpectedError:
       $ref: './components/responses/head.yml#/HeadUnexpectedError'

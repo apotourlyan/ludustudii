@@ -1,0 +1,23 @@
+# The data of each event GET /api/events streams, one component per event,
+# named after it: card.created is CardCreatedEvent.
+CardCreatedEvent:
+  description: |
+    The data of a card.created event: the card that was created, as
+    GET /api/library/cards/{id} returns it.
+  allOf:
+    - $ref: './lcard.yml#/LearningCard'
+CardUpdatedEvent:
+  description: |
+    The data of a card.updated event: the card that was updated, as
+    GET /api/library/cards/{id} returns it after the update.
+  allOf:
+    - $ref: './lcard.yml#/LearningCard'
+CardDeletedEvent:
+  description: |
+    The data of a card.deleted event: the ID of the card that was deleted.
+  type: object
+  additionalProperties: false
+  required: [id]
+  properties:
+    id:
+      $ref: './lcard.yml#/CardId'

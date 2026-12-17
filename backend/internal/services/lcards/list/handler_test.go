@@ -28,10 +28,10 @@ const (
 )
 
 type mockStore struct {
-	listFn func(ctx context.Context, p listParams) (page, error)
+	listFn func(ctx context.Context, p listParams) (listResult, error)
 }
 
-func (m *mockStore) List(ctx context.Context, p listParams) (page, error) {
+func (m *mockStore) List(ctx context.Context, p listParams) (listResult, error) {
 	return m.listFn(ctx, p)
 }
 
@@ -46,9 +46,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		listFn: func(ctx context.Context, p listParams) (page, error) {
+		listFn: func(ctx context.Context, p listParams) (listResult, error) {
 			t.Fatal("unexpected call to listFn")
-			return page{}, errors.New("")
+			return listResult{}, errors.New("")
 		},
 	}
 	if store != nil {
@@ -105,8 +105,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "list error",
 			store: func(m *mockStore) {
-				m.listFn = func(_ context.Context, _ listParams) (page, error) {
-					return page{}, errors.New("")
+				m.listFn = func(_ context.Context, _ listParams) (listResult, error) {
+					return listResult{}, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -115,8 +115,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success without next cursor",
 			store: func(m *mockStore) {
-				m.listFn = func(_ context.Context, _ listParams) (page, error) {
-					return page{Rows: []row{
+				m.listFn = func(_ context.Context, _ listParams) (listResult, error) {
+					return listResult{Cards: []listCard{
 						{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title", Description: "Description"},
 					}}, nil
 				}
@@ -131,9 +131,9 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success with next cursor",
 			store: func(m *mockStore) {
-				m.listFn = func(_ context.Context, _ listParams) (page, error) {
-					return page{
-						Rows: []row{
+				m.listFn = func(_ context.Context, _ listParams) (listResult, error) {
+					return listResult{
+						Cards: []listCard{
 							{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title", Description: "Description"},
 						},
 						NextCursor: "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
@@ -256,9 +256,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 			var gotParams listParams
 			m := &mockStore{
-				listFn: func(_ context.Context, p listParams) (page, error) {
+				listFn: func(_ context.Context, p listParams) (listResult, error) {
 					gotParams = p
-					return page{}, nil
+					return listResult{}, nil
 				},
 			}
 			h := NewHandler(m)
@@ -461,22 +461,22 @@ func TestToResp(t *testing.T) {
 
 	tests := []struct {
 		name string
-		data page
+		data listResult
 		want response
 	}{
 		{
 			name: "nil rows",
-			data: page{},
+			data: listResult{},
 			want: response{Items: []item{}},
 		},
 		{
 			name: "empty rows",
-			data: page{Rows: []row{}},
+			data: listResult{Cards: []listCard{}},
 			want: response{Items: []item{}},
 		},
 		{
 			name: "preserves order",
-			data: page{Rows: []row{
+			data: listResult{Cards: []listCard{
 				{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title 1", Description: "Description 1"},
 				{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Title 2", Description: "Description 2"},
 			}},
@@ -487,8 +487,8 @@ func TestToResp(t *testing.T) {
 		},
 		{
 			name: "next cursor",
-			data: page{
-				Rows:       []row{{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title", Description: "Description"}},
+			data: listResult{
+				Cards:      []listCard{{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title", Description: "Description"}},
 				NextCursor: "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 			},
 			want: response{
@@ -500,7 +500,7 @@ func TestToResp(t *testing.T) {
 			// The store may return the timestamps in any location; the
 			// items give the same instants in UTC.
 			name: "timestamps in UTC",
-			data: page{Rows: []row{{
+			data: listResult{Cards: []listCard{{
 				ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 				Title:       "Title",
 				Description: "Description",
@@ -537,7 +537,7 @@ func TestToResp_JSON(t *testing.T) {
 	t.Parallel()
 
 	// next_cursor must serialize as null, not be omitted.
-	got, err := json.Marshal(toResp(page{}))
+	got, err := json.Marshal(toResp(listResult{}))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

@@ -32,7 +32,7 @@ type response struct {
 }
 
 type lister interface {
-	List(ctx context.Context, p listParams) (page, error)
+	List(ctx context.Context, p listParams) (listResult, error)
 }
 
 // Handler serves the GET /api/library/cards endpoint.
@@ -114,9 +114,9 @@ func toParams(req request, ownerID string) listParams {
 	return listParams{OwnerID: ownerID, Limit: req.Limit, Cursor: req.Cursor}
 }
 
-func toResp(data page) response {
-	items := make([]item, 0, len(data.Rows))
-	for _, d := range data.Rows {
+func toResp(data listResult) response {
+	items := make([]item, 0, len(data.Cards))
+	for _, d := range data.Cards {
 		items = append(items, toItem(d))
 	}
 
@@ -130,7 +130,7 @@ func toResp(data page) response {
 
 // toItem returns the card with its timestamps in UTC, which JSON encodes as
 // RFC 3339.
-func toItem(data row) item {
+func toItem(data listCard) item {
 	return item{
 		ID:          data.ID,
 		Title:       data.Title,

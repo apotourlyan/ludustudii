@@ -23,12 +23,12 @@ import (
 // GET also serves HEAD. Public routes are open to anonymous requests; the
 // others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy, s.registerIPLimit)
+	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy, s.registerIPLimit, s.sessionListener)
 	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy, login.Limits{
 		PerIP:      s.loginIPLimit,
 		PerAccount: s.loginAccountLimit,
-	})
-	lo := logout.NewHandler(logout.NewStore(s.db))
+	}, s.sessionListener)
+	lo := logout.NewHandler(logout.NewStore(s.db), s.sessionListener)
 	cu := currentuser.NewHandler(currentuser.NewStore(s.db))
 	cs := currentsession.NewHandler(currentsession.NewStore(s.db), s.policy)
 
@@ -52,8 +52,9 @@ func (s *Service) Authenticate() httpkit.RouteMiddleware {
 // ExtendSession returns the route middleware that records the use of the
 // session Authenticate resolved, at most once per
 // domain.SessionTouchInterval, which extends its idle expiry. It runs after
-// Authenticate, on routes that require a session, so public routes, such as
-// client error reports, don't keep an idle session alive. It is
+// Authenticate, on the routes whose requests are the user's activity, so
+// public routes, such as client error reports, and background ones, such
+// as the event stream, don't keep an idle session alive. It is
 // extendsession.Handler's Handle adapted with httpkit.Before, so a store
 // error is returned and the route doesn't run.
 func (s *Service) ExtendSession() httpkit.RouteMiddleware {

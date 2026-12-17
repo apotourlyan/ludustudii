@@ -47,7 +47,8 @@ backend/
     │                      # httpkit, password (argon2id), token (opaque bearer tokens),
     │                      # authn (the authenticated user in a request's context, Require),
     │                      # jobs (the contract for declaring jobs, ADR 0051),
-    │                      # ratelimit (token buckets per key or server-wide, ADR 0048)
+    │                      # ratelimit (token buckets per key or server-wide, ADR 0048),
+    │                      # sse (server-sent event fields, JSON events), pubsub (in-memory fan-out, ADR 0065)
     ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
@@ -62,18 +63,21 @@ backend/
     │   │   ├── extendsession/ # handler.go + store.go: records the session's use, extending it
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint
-    │   │   ├── domain/    # shared rules, limits and constants
+    │   │   ├── domain/    # shared rules, limits and constants, and the card events
     │   │   ├── create/    # handler.go + store.go
     │   │   ├── get/
     │   │   ├── list/
     │   │   ├── update/
     │   │   └── remove/
-    │   └── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
-    │       ├── domain/    # the limits of a report and a rule for each kind of value in it
-    │       └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
+    │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
+    │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
+    │   │   └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
+    │   └── events/        # the event stream: New builds the service and its broker; listeners.go ends a deleted session's streams
+    │       ├── domain/    # the stream's path, heartbeat interval, reconnection delay and buffer
+    │       └── stream/    # handler.go: streams the user's changes; no store
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests; the test
-        │                  # telemetry configuration, with generous limits
+        │                  # telemetry and events configuration, with generous limits, and users
         └── identitytest/  # the identity service with cheap hashing and generous limits
 ```
 
@@ -140,25 +144,31 @@ Every surface reports errors to the same `router.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
-reference and the database, and builds every service with its `New`. It maps the
-`AUTH_` variables to an `identity.Config` and passes it to `identity.New`, which
-builds the password hasher and the session policy (`password.NewHasher` and
-`domain.NewSessionPolicy` check their bounds); `lcards.New` needs only the
-database. It maps the `TELEMETRY_` variables, with the logger, to a
-`telemetry.Config` and passes it to `telemetry.New`, which builds the limiters
-of client error reports. The API surface takes the built services and only
-calls their `RegisterRoutes`, so neither it nor the composition root reaches
-into a service's internals. `newHandler` (`internal/app/handler.go`) builds the
-surfaces and mounts them, and `server.Run` owns the process lifecycle: serving,
-draining and graceful shutdown. It also runs the background tasks in
-`server.Options.Tasks`, each in its own goroutine, without knowing what they
-are: they start before the server listens, their context is cancelled once the
-server has shut down or failed, and `Run` returns only after every task has
-returned. `app.Run` passes the jobs runner (see Background jobs) as the one
-task, so the jobs stop before the deferred `db.Close` runs. Tests compose only
-the surfaces they need. Service API tests mount the API surface alone, for
-example. A future binary that serves a subset of the surfaces needs a new
-composition root, not changes to the surfaces
+reference and the database, and builds every service with its `New`. It maps
+the `EVENTS_` variables to an `events.Config` and passes it to `events.New`,
+which builds the `pubsub.Broker` the services publish their events to, with
+the stream's buffer and limits (see [Event stream](#event-stream)). It maps
+the `AUTH_` variables to an `identity.Config` and passes it to `identity.New`
+with the events service, which ends the streams of each session identity
+deletes; `identity.New` builds the password hasher and the session policy
+(`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
+`lcards.New` needs only the database and the events service's `Publisher()`.
+It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
+and passes it to `telemetry.New`, which builds the limiters of client error
+reports. The server it builds calls the events service's `Close` when it shuts
+down (`http.Server.RegisterOnShutdown`), which ends every open stream. The API
+surface takes the built services and only calls their `RegisterRoutes`, so
+neither it nor the composition root reaches into a service's internals.
+`newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
+and `server.Run` owns the process lifecycle: serving, draining and graceful
+shutdown. It also runs the background tasks in `server.Options.Tasks`, each in
+its own goroutine, without knowing what they are: they start before the server
+listens, their context is cancelled once the server has shut down or failed, and
+`Run` returns only after every task has returned. `app.Run` passes the jobs
+runner (see Background jobs) as the one task, so the jobs stop before the
+deferred `db.Close` runs. Tests compose only the surfaces they need. Service API
+tests mount the API surface alone, for example. A future binary that serves a
+subset of the surfaces needs a new composition root, not changes to the surfaces
 ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
 
 #### Routing
@@ -167,21 +177,39 @@ The root mux sends `/api` and `/api/` to an `httpkit.API`, which has its own
 mux for the API routes. Both muxes serve requests themselves, so they set
 `Request.Pattern` and wildcard path values (`r.PathValue("id")`).
 
-- **API endpoints** register with `api.HandleFunc` or
-  `api.HandlePublicFunc`, one call per method and path, in each service's
-  `routes.go`. Each service's `RegisterRoutes` method builds the handlers
-  from the service's dependencies and is called from `api.New`:
+- **API endpoints** register with `api.HandleFunc`,
+  `api.HandleBackgroundFunc` or `api.HandlePublicFunc`, one call per method
+  and path, in each service's `routes.go`. Each service's `RegisterRoutes`
+  method builds the handlers from the service's dependencies and is called
+  from `api.New`:
 
   ```go
   api.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
+  api.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
   api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
   api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
       httpkit.BodyLimit(domain.MaxBodyBytes))
   ```
 
-  `HandleFunc` registers a route that requires a session, and
-  `HandlePublicFunc` one that's open to anonymous requests, so the decision
-  sits next to the route. Route middleware of the route's own, such as a
+  The three registrations differ in what a route runs, so the decision
+  sits next to the route:
+
+  - `HandleFunc` runs `Route`, `Protected` and `Active`: the route requires
+    a session, and its requests are the user's activity, which extends the
+    session. Use it for every route the user's actions call, which is most
+    of them.
+  - `HandleBackgroundFunc` runs `Route` and `Protected`, skipping
+    `Active`: the route requires a session but doesn't extend it. Use it
+    for requests the app makes on its own, such as the event stream, so an
+    open tab doesn't keep an idle session alive.
+  - `HandlePublicFunc` runs only `Route`: the route is open to anonymous
+    requests and resolves a session without extending it. Use it for
+    registration, login, logout and client error reports.
+
+  A background route's spec operation still marks `sessionCookie`, like
+  any route that requires a session; only a public one declares
+  `security: []`, or `[{}, {sessionCookie: []}]` when it uses a session
+  that's present. Route middleware of the route's own, such as a
   body limit below the server-wide one, follows the handler. Patterns
   always include the method, and GET also serves HEAD. Literal segments
   such as `/api/library/cards/due` can sit next to
@@ -206,18 +234,20 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `Recover(onError)` is the one middleware that takes it itself.
 - **A route's steps run in order**: the `Route` middleware of the
   `httpkit.APIConfig` that `httpkit.NewAPI` takes, its `Protected`
-  middleware, then the route's own, then the handler. `Route` wraps every
+  middleware, its `Active` middleware, then the route's own, then the
+  handler. `Route` wraps every
   route after the API mux has matched it, so a middleware that passes on a
   new request (`r.WithContext`) leaves the matched pattern on the request
   the request log reads. `Protected` runs only on routes registered with
-  `HandleFunc`; routes registered with `HandlePublicFunc` skip it.
-  Unmatched requests (404 and 405) run neither. `NewAPI` panics without
-  `OnError` or with an empty `Protected`, so an API can't leave every
-  route open by accident: a route that forgets `HandlePublicFunc` fails
+  `HandleFunc` or `HandleBackgroundFunc`, and `Active` only on those
+  registered with `HandleFunc`. Unmatched requests (404 and 405) run none
+  of them. `NewAPI` panics without `OnError` or with an empty `Protected`
+  or `Active`, so an API can't leave every route open, or extend no
+  session, by accident: a route that forgets `HandlePublicFunc` fails
   closed, with a 401. In `api.New`, `Route` holds the identity service's
-  authentication (`Service.Authenticate`), and `Protected` holds
-  `httpkit.Before(authn.Require)` and the step that extends the session
-  (`Service.ExtendSession`) (see Accounts).
+  authentication (`Service.Authenticate`), `Protected` holds
+  `httpkit.Before(authn.Require)`, and `Active` holds the step that
+  extends the session (`Service.ExtendSession`) (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
   has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
   `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
@@ -276,13 +306,16 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `204` |
 | `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
 | `POST` | `/api/client-errors` | Report client app errors | `202` |
+| `GET` | `/api/events` | Stream the current user's changes | `200` + `text/event-stream` |
 
 `HEAD` is supported wherever `GET` is. The OpenAPI spec in `backend/apispec`
 is the source of truth; the notes below summarize it. The document's
 default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
 `security: []`, as the open ones do: registration, login, and the probes,
-which are outside `/api`. Every learning card route requires a session. An
+which are outside `/api`. Every learning card route requires a session, and
+so does the event stream, which doesn't extend it (see
+[Event stream](#event-stream)). An
 operation that uses a session when one is present but doesn't need it
 declares `security: [{}, {sessionCookie: []}]` (logout and client error
 reports), and counts as open.
@@ -362,7 +395,9 @@ reports), and counts as open.
   | `payload_too_large` | 413 | Body over 1 MiB, or over 64 KiB for client error reports |
   | `unsupported_media_type` | 415 | Body is not `application/json` |
   | `too_many_requests` | 429 | A login, registration or client error report over a rate limit, with a `Retry-After` header in whole seconds |
+  | `too_many_streams` | 429 | An event stream over the user's limit of open streams, without `Retry-After`: a place frees when a stream ends |
   | `unexpected_error` | 500 | Server-side failure; details are only logged |
+  | `server_busy` | 503 | An event stream over the server's limit of open streams, a capacity limit, without `Retry-After`: a place frees when a stream ends |
 
   Field error codes: `required`, `min_length`, `max_length`, `untrimmed`,
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
@@ -451,15 +486,18 @@ Routing). The public routes are `POST /api/users` (register),
 - **Logging out** (`DELETE /api/sessions/current`) is public. It deletes
   the session the request's cookie carries, whether or not that session is
   still valid, so it also ends one that authentication already treated as
-  expired; a cookie whose session doesn't exist isn't an error. It then
-  expires the session cookie and answers `204`, with or without a session.
+  expired; a cookie whose session doesn't exist isn't an error. A session
+  it deletes has its event streams ended (see
+  [Event stream](#event-stream)). It then expires the session cookie and
+  answers `204`, with or without a session.
   The deletion comes first: a failed delete answers `500` without touching
   the cookie, so the client keeps the token and can retry, rather than
   losing it while the session stays valid on the server.
 - **A response that sets a session cookie deletes the session its request
   carried**, at registration and at login alike, so the new session replaces it:
   a token planted before the request is worthless after it ([ADR
-  0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
+  0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
+  and its event streams end.
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
@@ -489,9 +527,9 @@ Routing). The public routes are `POST /api/users` (register),
   the cookie. The user reaches other services only through `kit/authn`
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
-- **Only routes that require a session extend it**: `Service.ExtendSession`,
-  `extendsession.Handler`'s `Handle`, runs in `Protected` after
-  `authn.Require` and records the use `authenticate.Handler` left in the
+- **Only the user's activity extends a session**: `Service.ExtendSession`,
+  `extendsession.Handler`'s `Handle`, runs in `Active`, after `Protected`'s
+  `authn.Require`, and records the use `authenticate.Handler` left in the
   request's context (`domain.WithSessionUse`). A session's use is recorded
   at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
   minute: a request whose session was last recorded that long ago or more
@@ -502,6 +540,10 @@ Routing). The public routes are `POST /api/users` (register),
   who sent them, so a tab that reports failures on its own doesn't keep an
   idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  The event stream requires a session without extending it: it's a
+  background route (`HandleBackgroundFunc`), so it runs `Protected` and
+  skips `Active`, and an open tab doesn't keep an idle session alive
+  ([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
   jobs), which deletes every session whose `expires_at` is at or before
@@ -514,7 +556,7 @@ Routing). The public routes are `POST /api/users` (register),
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
   route and never rejects, and the second runs only on the routes
-  registered with `HandleFunc`.
+  registered with `HandleFunc` or `HandleBackgroundFunc`.
 - **Reading the current user** (`GET /api/users/current`) answers `200` with the
   user (`id` and `email`) whose session the request carries, or
   `401 unauthenticated`, without `WWW-Authenticate`, without a valid
@@ -569,6 +611,67 @@ the server's log
   second record comes with the next request it allows, so after a flood
   that stops, it waits for the next report, however late. The
   `TELEMETRY_CLIENT_ERRORS_` variables set the limits (see Configuration).
+
+#### Event stream
+
+The `events` service streams each user's changes to their browser as
+server-sent events (`GET /api/events`,
+[ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)),
+so a change made in one tab or device shows in the others.
+
+- **Publishing**: a service that changes a user's resources publishes an
+  event to the events service's `pubsub.Broker` (`kit/pubsub`) once the
+  change is stored, keyed by the owner's ID, through a `Publisher`
+  interface of its own. The learning cards service publishes
+  `card.created` and `card.updated` with the card as its GET returns it,
+  and `card.deleted` with the card's ID. A request that changes no card,
+  such as one that answers `404`, publishes nothing. The publisher encodes
+  each event once, with a UUIDv7 `id:`, its name and its JSON data on one
+  `data:` line (`kit/sse`), and every stream writes those bytes as they
+  are: the events service knows no other service's events. An event whose
+  encoding fails is logged at `ERROR`; the request still succeeds. The spec
+  names each event's data schema after the event (`card.created` is
+  `CardCreatedEvent`).
+- **The stream** (`stream.Handler`) subscribes to its user's events, in
+  its session's group, then clears the server's write deadline, which
+  would end it, and answers `200` as `text/event-stream` with
+  `X-Accel-Buffering: no`. It starts with `retry: 3000`, then writes each
+  event as it arrives, and a `: heartbeat` comment after 25 seconds
+  without one, so proxies don't drop it as idle. Each write gets 10
+  seconds of its own from when it starts, unrelated to the server's
+  `APP_WRITE_TIMEOUT`: a write waits only once the connection's send
+  buffer is full, which a live client never lets a small event do. Each
+  is flushed. A `HEAD` ends after the first flush. Last-Event-ID is
+  ignored and nothing is replayed: a client reloads what it shows each
+  time the stream opens.
+- **A stream ends** when its client leaves, when it falls behind (its
+  subscription's 64-event buffer fills: `Publish` never waits for a
+  subscriber, and closes the full subscription instead), when its session
+  is deleted by a logout or replaced by a login or registration (identity
+  reports each to the events service's `OnSessionDeleted` through a
+  `SessionListener` interface it declares, which closes that session's
+  subscriptions and no other's), when a write fails, and when the server
+  shuts down (the broker closes). Once the response is committed, the
+  handler returns nil whichever way it ends. A session that expires, and
+  one the cleanup job deletes, keeps its streams until they end otherwise
+  (#187).
+- **Streams are limited for the whole server and per user.** The server's
+  limit, `EVENTS_STREAM_LIMIT`, 2000 by default, is a capacity limit: the
+  per-user one alone doesn't bound the streams a server holds, since it
+  multiplies by the number of accounts. A user's,
+  `EVENTS_STREAM_LIMIT_PER_USER`, is 8 by default; a browser normally holds
+  one. The broker counts and refuses under one lock, the server's limit
+  first: a stream past it, a `HEAD`'s included, answers `503 server_busy`,
+  and one past the user's `429 too_many_streams`, neither with
+  `Retry-After`. A stream's place frees in both whichever way it ends.
+- **Deploying**: each open stream holds a connection, and so a file
+  descriptor, for as long as it's open. Set the process's file-descriptor
+  limit (`ulimit -n`, or the container's `nofile`) to suit
+  `EVENTS_STREAM_LIMIT`, with room for the database pool and other
+  requests, and limit connections per client address at the proxy in
+  front of the server.
+- **One instance**: the broker is in memory, so a stream gets only the
+  changes made through its own server instance.
 
 ### Probes
 
@@ -692,6 +795,8 @@ required ones.
 | `TELEMETRY_CLIENT_ERRORS_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP limit on client error reports, positive |
 | `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_COUNT` | `300` | Requests of client error reports allowed for the whole server each `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD`, at least 1 |
 | `TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD` | `1m` | Period of the server-wide limit on client error reports, positive |
+| `EVENTS_STREAM_LIMIT` | `2000` | Event streams the server may have open at once, a capacity limit, at least 1; the file-descriptor limit must allow them (see [Event stream](#event-stream)) |
+| `EVENTS_STREAM_LIMIT_PER_USER` | `8` | Event streams a user may have open at once, at least 1 |
 | `DB_TEST_CONNECTION` | — | Test-only: server and role used by integration tests (needs `CREATEDB`) |
 
 Durations use Go's `time.ParseDuration` syntax, which has no unit for days.
@@ -701,8 +806,9 @@ under the new parameters at its user's next login. The `AUTH_ARGON2_`,
 `AUTH_LOGIN_` and `AUTH_REGISTER_` defaults are production values; the
 devcontainer, the end-to-end tests (`frontend/playwright.e2e.config.ts`) and
 `identitytest.Config` set cheap hashing and generous login and registration
-limits. The `TELEMETRY_` defaults are production values too, and
-`apitest.TelemetryConfig` sets limits no test reaches. The connection string
+limits. The `TELEMETRY_` and `EVENTS_` defaults are production values too,
+and `apitest.TelemetryConfig` and `apitest.EventsConfig` set limits no test
+reaches. The connection string
 is logged at startup with its password redacted.
 
 ## Client app
@@ -2201,16 +2307,22 @@ ends. Packages with integration tests opt in by calling `testkit.Run` from
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec can't
-drift apart unnoticed. `identitytest.New(t, db)`
+drift apart unnoticed. `testkit.OpenStream` opens an event stream the same way:
+it validates the response's status and headers, and `Next` validates each
+event's data against the schema named after the event. `AssertEnds` waits for
+the stream to end. `identitytest.New(t, db, sessions)`
 (`internal/testkit/identitytest`) builds the identity service for tests from
-`identitytest.Config()`: cheap hashing, the default session timeouts, and login
-and registration limits no test reaches. `apitest.New(t, db, onError)`
+`identitytest.Config()`, reporting deleted sessions to `sessions`: cheap
+hashing, the default session timeouts, and login and registration limits no
+test reaches. `apitest.New(t, db, onError)`
 (`internal/testkit/apitest`) builds the API surface with every service on `db`,
 so a service's API test never imports another service; the identity API tests
 build their service from a changed `identitytest.Config()`, such as one with a
 low limit, and mount it with `apitest.NewWith`, which builds the services a
 test doesn't pass; the telemetry API tests do the same with
-`apitest.TelemetryConfig(log)`, generous limits by default. They are their
+`apitest.TelemetryConfig(log)`, generous limits by default, and the events API
+tests with `apitest.EventsConfig()`. `apitest.NewUser` registers a user and
+`apitest.LogIn` starts another of its sessions. They are their
 own packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
@@ -2525,6 +2637,8 @@ and registration start without a session, so their records have neither.
 A client error report is one `ERROR` record with the message `client error`
 and the reporting request's IDs (see
 [Client error reports](#client-error-reports)).
+An event stream has one summary, written when it ends, with the stream's
+lifetime as its latency, so `make logs-slow` lists every stream.
 A request whose client went away before any response was written is recorded
 with status `499` ("client closed request") at `INFO`; 499 is never sent
 ([ADR 0050](docs/adr/0050-client-disconnects-are-not-errors.md)).

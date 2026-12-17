@@ -25,7 +25,11 @@ type response struct {
 }
 
 type creator interface {
-	Create(ctx context.Context, p createParams) (row, error)
+	Create(ctx context.Context, p createParams) (createResult, error)
+}
+
+type sessionListener interface {
+	OnSessionDeleted(ctx context.Context, userID, sessionID string)
 }
 
 type hasher interface {
@@ -42,20 +46,23 @@ type Handler struct {
 	hasher   hasher
 	policy   domain.SessionPolicy
 	ipLimit  limiter
+	listener sessionListener
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
 }
 
 // NewHandler returns a Handler that stores users and their first sessions
-// in s, hashes passwords with h, expires sessions by p and limits
-// registrations per client IP by ipLimit, on the system clock.
-func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter) *Handler {
+// in s, hashes passwords with h, expires sessions by p, limits
+// registrations per client IP by ipLimit and reports each session it
+// deletes to listener, on the system clock.
+func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, listener sessionListener) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
 		policy:   p,
 		ipLimit:  ipLimit,
+		listener: listener,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
@@ -73,8 +80,13 @@ func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter) *H
 // with its password hash and a new session, last used now, with the hash of
 // a new token. If the request carries a session cookie whose value is a
 // token, the store deletes that token's session, whoever it belongs to, so a
-// token planted before the registration is worthless after it. Only once all
-// of this is stored does it set the session cookie carrying the new token,
+// token planted before the registration is worthless after it. Once all of
+// this is stored, it reports the session the store deleted to the listener,
+// which ends the session's event streams (ADR 0065), without an error to
+// return, so the report can't fail the registration, and with a context
+// the client's leaving doesn't cancel, so it can't cut the report short.
+// Only then does it set
+// the session cookie carrying the new token,
 // and respond 201 with the user in the body and the current user's URL in
 // the Location header. An oversized body (413) or an unsupported
 // Content-Type (415) is returned for the router's error handler to report,
@@ -122,6 +134,9 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if data.Deleted != nil {
+		h.listener.OnSessionDeleted(context.WithoutCancel(ctx), data.Deleted.UserID, data.Deleted.SessionID)
+	}
 
 	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
 	w.Header().Set("Location", domain.CurrentUserPath)
@@ -145,6 +160,6 @@ func sanitize(req *request) {
 	req.Password = sanitizer.Normalize(req.Password)
 }
 
-func toResp(data row) response {
-	return response(data)
+func toResp(data createResult) response {
+	return response{ID: data.ID, Email: data.Email}
 }

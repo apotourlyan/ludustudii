@@ -8,7 +8,8 @@ import type { ApiFailure } from "@/api/http";
 //   body that isn't the API's shape;
 // - undefined: the user's situation rather than a defect: a network
 //   failure, a session that ended (401), and the failures the app expects
-//   and shows, such as a validation error, a missing card or a rate limit.
+//   and shows, such as a validation error, a missing card, a rate limit or
+//   too many event streams.
 //
 // Every code the spec lists is named, so a new one fails the type check
 // until it's classified here.
@@ -34,8 +35,10 @@ export function failureKind(failure: ApiFailure): "server" | "contract" | undefi
     case "invalid_credentials":
     case "not_found":
     case "too_many_requests":
-    // A server error's code, which a 5xx carries, handled above.
+    case "too_many_streams":
+    // The codes of server errors, which a 5xx carries, handled above.
     case "unexpected_error":
+    case "server_busy":
       return undefined;
     default:
       return failure.code satisfies never;

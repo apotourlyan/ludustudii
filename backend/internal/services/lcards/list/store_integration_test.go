@@ -20,7 +20,7 @@ const (
 )
 
 // insertCard inserts card as it is, timestamps included, owned by ownerID.
-func insertCard(t *testing.T, db *sql.DB, ownerID string, card row) {
+func insertCard(t *testing.T, db *sql.DB, ownerID string, card listCard) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
 		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -39,9 +39,9 @@ func at(hour, minute int) time.Time {
 // The cards' timestamps all differ, so a row that gets another card's or
 // swaps its own fails the comparison.
 var (
-	cardA = row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066a", Title: "Title A", Description: "Description A", CreatedAt: at(9, 0), UpdatedAt: at(9, 30)}
-	cardB = row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066b", Title: "Title B", Description: "Description B", CreatedAt: at(10, 0), UpdatedAt: at(10, 45)}
-	cardC = row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title C", Description: "Description C", CreatedAt: at(11, 0), UpdatedAt: at(11, 0)}
+	cardA = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066a", Title: "Title A", Description: "Description A", CreatedAt: at(9, 0), UpdatedAt: at(9, 30)}
+	cardB = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066b", Title: "Title B", Description: "Description B", CreatedAt: at(10, 0), UpdatedAt: at(10, 45)}
+	cardC = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title C", Description: "Description C", CreatedAt: at(11, 0), UpdatedAt: at(11, 0)}
 )
 
 // seedABC inserts owner's cards out of order to verify ORDER BY id DESC.
@@ -55,10 +55,10 @@ func seedABC(t *testing.T, db *sql.DB) {
 // inUTC returns p with its rows' timestamps in UTC, so it compares with
 // reflect.DeepEqual against rows built with time.UTC, whatever location the
 // driver returns them in.
-func inUTC(p page) page {
-	for i := range p.Rows {
-		p.Rows[i].CreatedAt = p.Rows[i].CreatedAt.UTC()
-		p.Rows[i].UpdatedAt = p.Rows[i].UpdatedAt.UTC()
+func inUTC(p listResult) listResult {
+	for i := range p.Cards {
+		p.Cards[i].CreatedAt = p.Cards[i].CreatedAt.UTC()
+		p.Cards[i].UpdatedAt = p.Cards[i].UpdatedAt.UTC()
 	}
 	return p
 }
@@ -73,7 +73,7 @@ func TestStore_List_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(got.Rows) != 0 || got.NextCursor != "" {
+	if len(got.Cards) != 0 || got.NextCursor != "" {
 		t.Errorf("page: got %+v, want empty", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestStore_List_OrderedByIDDesc(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	want := page{Rows: []row{cardC, cardB, cardA}}
+	want := listResult{Cards: []listCard{cardC, cardB, cardA}}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -107,7 +107,7 @@ func TestStore_List_Pages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first page: unexpected error: %v", err)
 	}
-	wantFirst := page{Rows: []row{cardC, cardB}, NextCursor: cardB.ID}
+	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID}
 	if !reflect.DeepEqual(inUTC(first), wantFirst) {
 		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
 	}
@@ -116,7 +116,7 @@ func TestStore_List_Pages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second page: unexpected error: %v", err)
 	}
-	wantSecond := page{Rows: []row{cardA}}
+	wantSecond := listResult{Cards: []listCard{cardA}}
 	if !reflect.DeepEqual(inUTC(second), wantSecond) {
 		t.Errorf("second page: got %+v, want %+v", second, wantSecond)
 	}
@@ -135,7 +135,7 @@ func TestStore_List_ExactlyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := page{Rows: []row{cardC, cardB, cardA}}
+	want := listResult{Cards: []listCard{cardC, cardB, cardA}}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -158,7 +158,7 @@ func TestStore_List_DeletedCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := page{Rows: []row{cardA}}
+	want := listResult{Cards: []listCard{cardA}}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -174,14 +174,14 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 	seedABC(t, db)
-	insertCard(t, db, other, row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Newer", Description: "Newer", CreatedAt: at(12, 0), UpdatedAt: at(12, 0)})
-	insertCard(t, db, other, row{ID: "01a1730e-199d-7f9f-b59d-3bcd6f840669", Title: "Older", Description: "Older", CreatedAt: at(8, 0), UpdatedAt: at(8, 0)})
+	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Newer", Description: "Newer", CreatedAt: at(12, 0), UpdatedAt: at(12, 0)})
+	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f840669", Title: "Older", Description: "Older", CreatedAt: at(8, 0), UpdatedAt: at(8, 0)})
 
 	first, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2})
 	if err != nil {
 		t.Fatalf("first page: unexpected error: %v", err)
 	}
-	wantFirst := page{Rows: []row{cardC, cardB}, NextCursor: cardB.ID}
+	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID}
 	if !reflect.DeepEqual(inUTC(first), wantFirst) {
 		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
 	}
@@ -190,7 +190,7 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second page: unexpected error: %v", err)
 	}
-	wantSecond := page{Rows: []row{cardA}}
+	wantSecond := listResult{Cards: []listCard{cardA}}
 	if !reflect.DeepEqual(inUTC(second), wantSecond) {
 		t.Errorf("second page: got %+v, want %+v", second, wantSecond)
 	}
@@ -199,7 +199,7 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("third owner: unexpected error: %v", err)
 	}
-	if len(none.Rows) != 0 || none.NextCursor != "" {
+	if len(none.Cards) != 0 || none.NextCursor != "" {
 		t.Errorf("third owner's page: got %+v, want empty", none)
 	}
 }
@@ -217,8 +217,8 @@ func TestStore_List_InvalidLimit(t *testing.T) {
 		if err == nil {
 			t.Errorf("limit %d: got %v, want error", limit, err)
 		}
-		if !reflect.DeepEqual(got, page{}) {
-			t.Errorf("limit %d: got %+v, want %+v", limit, got, page{})
+		if !reflect.DeepEqual(got, listResult{}) {
+			t.Errorf("limit %d: got %+v, want %+v", limit, got, listResult{})
 		}
 	}
 }

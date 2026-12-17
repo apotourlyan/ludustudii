@@ -20,7 +20,7 @@ const (
 )
 
 // insertCard inserts card as it is, timestamps included, owned by ownerID.
-func insertCard(t *testing.T, db *sql.DB, ownerID string, card row) {
+func insertCard(t *testing.T, db *sql.DB, ownerID string, card getResult) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(),
 		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -39,14 +39,14 @@ func TestStore_Get(t *testing.T) {
 
 	// The timestamps all differ, so a row that gets the other card's or
 	// swaps its own fails the comparison.
-	another := row{
+	another := getResult{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066a",
 		Title:       "Title 1",
 		Description: "Description 1",
 		CreatedAt:   time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC),
 		UpdatedAt:   time.Date(2026, 11, 18, 9, 5, 0, 0, time.UTC),
 	}
-	want := row{
+	want := getResult{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066b",
 		Title:       "Title 2",
 		Description: "Description 2",
@@ -90,7 +90,7 @@ func TestStore_Get_OtherOwner(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	card := row{
+	card := getResult{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		Title:       "Title",
 		Description: "Description",

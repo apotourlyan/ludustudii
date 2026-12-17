@@ -54,6 +54,29 @@ func Do(tb testing.TB, s *httptest.Server, o DoOpts) Response {
 	tb.Helper()
 	ctx, cancel := context.WithTimeout(tb.Context(), 10*time.Second)
 	defer cancel()
+	req, resp := send(ctx, tb, s, o)
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			tb.Errorf("close response: %v", err)
+		}
+	}()
+	content, err := io.ReadAll(resp.Body)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	ValidateResponse(tb, req, resp, content)
+	return Response{
+		StatusCode: resp.StatusCode,
+		Header:     resp.Header,
+		Body:       content,
+	}
+}
+
+// send sends the request o describes to s with ctx, without following
+// redirects, and returns the request and its response, whose body the
+// caller closes. It fails the test if the request cannot be sent.
+func send(ctx context.Context, tb testing.TB, s *httptest.Server, o DoOpts) (*http.Request, *http.Response) {
+	tb.Helper()
 	var r io.Reader
 	if o.Body != "" {
 		r = strings.NewReader(o.Body)
@@ -84,21 +107,7 @@ func Do(tb testing.TB, s *httptest.Server, o DoOpts) Response {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			tb.Errorf("close response: %v", err)
-		}
-	}()
-	content, err := io.ReadAll(resp.Body)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	ValidateResponse(tb, req, resp, content)
-	return Response{
-		StatusCode: resp.StatusCode,
-		Header:     resp.Header,
-		Body:       content,
-	}
+	return req, resp
 }
 
 // AssertStatus fails the test unless resp has status code want. The failure

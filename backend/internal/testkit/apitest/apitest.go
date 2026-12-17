@@ -13,6 +13,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
+	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -25,12 +26,16 @@ import (
 type Services struct {
 	Identity  *identity.Service
 	Telemetry *telemetry.Service
+	Events    *events.Service
 }
 
 // New returns the API surface with every service built on db, the identity
-// service as identitytest.New builds it and the telemetry service from
-// TelemetryConfig, discarding its reports, reporting handler errors to
-// onError. It fails the test if a service can't be built.
+// service as identitytest.New builds it, the telemetry service from
+// TelemetryConfig, discarding its reports, and the events service as Events
+// builds it from EventsConfig, which the learning cards service publishes
+// to, and which the identity service reports deleted sessions to,
+// reporting handler errors to onError. It fails the test if a service
+// can't be built.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
 	return NewWith(t, db, onError, Services{})
@@ -38,15 +43,44 @@ func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 
 // NewWith returns the API surface with the services of s, and every other
 // service built on db as New builds it, reporting handler errors to onError.
+// An identity service of s's own reports its deleted sessions wherever it
+// was built to.
 func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services) *api.Surface {
 	t.Helper()
+	if s.Events == nil {
+		s.Events = Events(t, EventsConfig())
+	}
 	if s.Identity == nil {
-		s.Identity = identitytest.New(t, db)
+		s.Identity = identitytest.New(t, db, s.Events)
 	}
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
-	return api.New(s.Identity, lcards.New(db), s.Telemetry, onError)
+	return api.New(s.Identity, lcards.New(db, s.Events.Publisher()), s.Telemetry, s.Events, onError)
+}
+
+// Events returns the events service built from cfg, which is closed when
+// the test ends, so no stream outlives it. It fails the test if the
+// service can't be built.
+func Events(t *testing.T, cfg events.Config) *events.Service {
+	t.Helper()
+	s, err := events.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+// EventsConfig returns the configuration New builds the events service
+// from, through Events: limits on the server's streams and a user's so
+// generous that no test reaches them. Tests of a limit set a low one on the
+// returned value.
+func EventsConfig() events.Config {
+	return events.Config{
+		StreamLimit:        1_000_000,
+		StreamLimitPerUser: 1_000_000,
+	}
 }
 
 // Telemetry returns the telemetry service built from TelemetryConfig,

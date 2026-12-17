@@ -53,6 +53,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream the current user's changes
+         * @description Streams the changes to the current user's resources as server-sent
+         *     events (text/event-stream), as they happen, for as long as the
+         *     connection stays open: changes made from any of the user's sessions,
+         *     tabs or devices, through this server instance. Another user's changes
+         *     are never sent. A change made while no stream was open isn't sent
+         *     later, and Last-Event-ID is ignored, so a client reloads what it shows
+         *     each time the stream opens.
+         *
+         *     Requires a session, but doesn't extend it: an open stream isn't use of
+         *     the app, so a session left idle expires while its stream is open. The
+         *     stream ends when its session is deleted: by a logout
+         *     (DELETE /api/sessions/current), or by a login or registration that
+         *     replaces it. The user's other sessions keep their streams. The stream
+         *     isn't ended when its session expires; an EventSource that reconnects
+         *     then gets 401.
+         *
+         *     The server may have 2000 streams open at once by default, a capacity
+         *     limit, checked first: one more answers 503 with code server_busy, until
+         *     one of the server's streams ends. A user may have 8 streams open at
+         *     once by default, across all of their sessions; a browser normally holds
+         *     one. One more answers 429 with code too_many_streams, until one of the
+         *     user's streams ends. Neither sends Retry-After.
+         *
+         *     The stream starts with the reconnection delay, retry: 3000 (in
+         *     milliseconds), and sends a comment after 25 seconds without an event,
+         *     so proxies don't drop it as idle. It ends when the client leaves, when
+         *     the client falls 64 events behind, when its session is deleted, and
+         *     when the server shuts down; an EventSource then reconnects. A stream
+         *     opened while the server shuts down answers 200 too, with the
+         *     reconnection delay, and ends at once: an EventSource gives up for good
+         *     on any other status, and this way reconnects, to another instance.
+         *
+         *     Each event has an id: line, an ID that's opaque to the client, an
+         *     event: line with its name, and one data: line with its data as JSON,
+         *     whose schema is the component named after the event:
+         *
+         *     - card.created: CardCreatedEvent, the card as
+         *       GET /api/library/cards/{id} returns it, once it's created.
+         *     - card.updated: CardUpdatedEvent, the card as
+         *       GET /api/library/cards/{id} returns it, once it's updated.
+         *     - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+         *
+         *     A request that changes no card, such as one that answers 404, sends no
+         *     event.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Get event stream response headers
+         * @description Answers as the stream does, without a response body, and ends at once.
+         *     It holds a place, the server's and the user's, while it runs, so it
+         *     answers 503 or 429 when the stream would.
+         */
+        head: operations["headEvents"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/cards": {
         parameters: {
             query?: never;
@@ -158,12 +236,13 @@ export interface paths {
          * @description Creates a session for the email and password and sets its cookie.
          *     Every login creates a new session, replacing the one the request's
          *     cookie carried, if any: that session is deleted, whoever it belongs
-         *     to. A failed login leaves it alone. An unknown email and a wrong
-         *     password get the same 401 invalid_credentials. Every attempt counts
-         *     against a limit per client IP, checked before anything else, and
-         *     every failed login against a limit per account (the canonical email),
-         *     checked before the password: past either, login answers 429
-         *     too_many_requests with Retry-After, even for the right password.
+         *     to, and its event streams end. A failed login leaves it alone. An
+         *     unknown email and a wrong password get the same 401
+         *     invalid_credentials. Every attempt counts against a limit per client
+         *     IP, checked before anything else, and every failed login against a
+         *     limit per account (the canonical email), checked before the password:
+         *     past either, login answers 429 too_many_requests with Retry-After,
+         *     even for the right password.
          */
         post: operations["createSession"];
         delete?: never;
@@ -200,10 +279,10 @@ export interface paths {
         /**
          * Log out
          * @description Deletes the session the request's cookie carries, whether or not it is
-         *     still valid, and expires the session cookie. Succeeds without a
-         *     session too: the session is optional, so the operation never answers
-         *     401. A failed deletion answers 500 and leaves the cookie alone, so the
-         *     client can retry.
+         *     still valid, ends its event streams, and expires the session cookie.
+         *     Succeeds without a session too: the session is optional, so the
+         *     operation never answers 401. A failed deletion answers 500 and leaves
+         *     the cookie alone, so the client can retry.
          */
         delete: operations["deleteCurrentSession"];
         options?: never;
@@ -238,7 +317,8 @@ export interface paths {
          * @description Creates an account and logs it in: the response sets the new
          *     session's cookie, as POST /api/sessions does. Registration replaces
          *     the session the request's cookie carried, if any: that session is
-         *     deleted, whoever it belongs to. A failed registration leaves it alone.
+         *     deleted, whoever it belongs to, and its event streams end. A failed
+         *     registration leaves it alone.
          *     The response reveals whether an email has an account (taken).
          *     Registrations are limited per client IP, and the limit slows down
          *     probing for which emails have accounts.
@@ -358,11 +438,25 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * @description The data of a card.created event: the card that was created, as
+         *     GET /api/library/cards/{id} returns it.
+         */
+        CardCreatedEvent: components["schemas"]["LearningCard"];
+        /** @description The data of a card.deleted event: the ID of the card that was deleted. */
+        CardDeletedEvent: {
+            id: components["schemas"]["CardId"];
+        };
+        /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
          * @example 019a0000-0000-7000-8000-000000000001
          */
         CardId: string;
+        /**
+         * @description The data of a card.updated event: the card that was updated, as
+         *     GET /api/library/cards/{id} returns it after the update.
+         */
+        CardUpdatedEvent: components["schemas"]["LearningCard"];
         /**
          * @description One failure in the client app (ADR 0057), with what happened before it.
          *     It never carries what the user entered, the user or the session.
@@ -496,7 +590,7 @@ export interface components {
         Email: string;
         ErrorResponse: {
             /** @enum {string} */
-            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "unexpected_error";
+            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
             /**
              * @description Per-field failures, included only for validation_error responses:
              *     at most 50, the first in the order of the request's fields.
@@ -722,8 +816,32 @@ export interface components {
             };
             content?: never;
         };
+        /**
+         * @description The server already has as many event streams open as it allows, a
+         *     capacity limit. No response body and no Retry-After.
+         */
+        HeadServerBusy: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description The corresponding GET succeeded. No response body. */
         HeadSuccess: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /**
+         * @description The current user already has as many event streams open as the server
+         *     allows. No response body and no Retry-After.
+         */
+        HeadTooManyStreams: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Request-Id": components["headers"]["RequestId"];
@@ -951,6 +1069,26 @@ export interface components {
             };
         };
         /**
+         * @description The server already has as many event streams open as it allows, 2000
+         *     by default, a capacity limit. No Retry-After: a place frees when one of
+         *     the server's streams ends, not after a time.
+         */
+        ServerBusy: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "server_busy"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /**
          * @description The request is over a rate limit: per client IP, or for login also per
          *     account (counting failed logins). Limits slow requests down and clear
          *     with time; no account is locked.
@@ -966,6 +1104,26 @@ export interface components {
                 /**
                  * @example {
                  *       "code": "too_many_requests"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /**
+         * @description The current user already has as many event streams open as the server
+         *     allows, 8 by default. No Retry-After: a place frees when one of the
+         *     user's streams ends, not after a time.
+         */
+        TooManyStreams: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "too_many_streams"
                  *     }
                  */
                 "application/json": components["schemas"]["ErrorResponse"];
@@ -1267,6 +1425,86 @@ export interface operations {
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["UnexpectedError"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The stream, open until the client leaves, falls behind, its session
+             *     is deleted or the server shuts down. The body is a
+             *     text/event-stream, its events described above.
+             */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    /**
+                     * @description Asks proxies, such as nginx, to pass each event on at once
+                     *     rather than buffer the stream.
+                     */
+                    "X-Accel-Buffering": "no";
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example retry: 3000
+                     *
+                     *     id: 019a0000-0000-7000-8000-0000000000aa
+                     *     event: card.created
+                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
+                     *
+                     *     : heartbeat
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyStreams"];
+            500: components["responses"]["UnexpectedError"];
+            503: components["responses"]["ServerBusy"];
+        };
+    };
+    headEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HeadSuccess"];
+            401: components["responses"]["HeadUnauthenticated"];
+            413: components["responses"]["HeadPayloadTooLarge"];
+            429: components["responses"]["HeadTooManyStreams"];
+            500: components["responses"]["HeadUnexpectedError"];
+            503: components["responses"]["HeadServerBusy"];
         };
     };
     listLearningCards: {

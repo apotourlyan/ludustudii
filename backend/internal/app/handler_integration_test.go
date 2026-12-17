@@ -37,8 +37,9 @@ func discardLogger() *slog.Logger {
 // mount the API surface on a database instead (newAPIServer).
 func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.identity = identitytest.New(t, nil)
-	p.lcards = lcards.New(nil)
+	p.events = apitest.Events(t, apitest.EventsConfig())
+	p.identity = identitytest.New(t, nil, p.events)
+	p.lcards = lcards.New(nil, p.events.Publisher())
 	p.telemetry = apitest.Telemetry(t, log)
 	return newHandler(log, p)
 }

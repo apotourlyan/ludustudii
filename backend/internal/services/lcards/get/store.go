@@ -29,7 +29,7 @@ type getParams struct {
 	OwnerID string
 }
 
-type row struct {
+type getResult struct {
 	ID          string
 	Title       string
 	Description string
@@ -39,8 +39,8 @@ type row struct {
 
 // Get returns card p.ID if p.OwnerID owns it, or kit.ErrNotFound: someone
 // else's card is not found, like one that doesn't exist (ADR 0055).
-func (s *Store) Get(ctx context.Context, p getParams) (row, error) {
-	var data row
+func (s *Store) Get(ctx context.Context, p getParams) (getResult, error) {
+	var data getResult
 	err := s.db.
 		QueryRowContext(ctx, getSQL, p.ID, p.OwnerID).
 		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
@@ -48,7 +48,7 @@ func (s *Store) Get(ctx context.Context, p getParams) (row, error) {
 		return data, kit.ErrNotFound
 	}
 	if err != nil {
-		return row{}, fmt.Errorf("get: %w", err)
+		return getResult{}, fmt.Errorf("get: %w", err)
 	}
 	return data, nil
 }

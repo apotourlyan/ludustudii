@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"time"
 )
 
 //go:embed create.sql
@@ -16,8 +17,12 @@ type createParams struct {
 	Description string
 }
 
-type row struct {
-	ID string
+type createResult struct {
+	ID          string
+	Title       string
+	Description string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Store inserts learning cards into the database.
@@ -30,15 +35,15 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Create inserts a card owned by p.OwnerID and returns its database-generated
-// ID.
-func (s *Store) Create(ctx context.Context, p createParams) (row, error) {
-	var data row
+// Create inserts a card owned by p.OwnerID and returns it as stored, with
+// its database-generated ID and timestamps.
+func (s *Store) Create(ctx context.Context, p createParams) (createResult, error) {
+	var data createResult
 	err := s.db.
 		QueryRowContext(ctx, createSQL, p.OwnerID, p.Title, p.Description).
-		Scan(&data.ID)
+		Scan(&data.ID, &data.Title, &data.Description, &data.CreatedAt, &data.UpdatedAt)
 	if err != nil {
-		return row{}, fmt.Errorf("create: %w", err)
+		return createResult{}, fmt.Errorf("create: %w", err)
 	}
 	return data, nil
 }

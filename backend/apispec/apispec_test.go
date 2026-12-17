@@ -17,7 +17,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	for _, p := range []string{"/api/library/cards", "/api/library/cards/{id}", "/api/users", "/api/users/current", "/api/sessions", "/api/sessions/current", "/livez", "/readyz"} {
+	for _, p := range []string{"/api/library/cards", "/api/library/cards/{id}", "/api/users", "/api/users/current", "/api/sessions", "/api/sessions/current", "/api/client-errors", "/api/events", "/livez", "/readyz"} {
 		if doc.Paths.Value(p) == nil {
 			t.Errorf("path %s not documented", p)
 		}

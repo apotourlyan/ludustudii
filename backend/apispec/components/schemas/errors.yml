@@ -16,6 +16,8 @@ ErrorResponse:
         - payload_too_large
         - unsupported_media_type
         - too_many_requests
+        - too_many_streams
+        - server_busy
         - unexpected_error
     errors:
       type: array

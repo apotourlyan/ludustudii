@@ -39,13 +39,16 @@ func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	db := testkit.NewDB(t)
-	id, err := identity.New(db, cfg)
+	evs := apitest.Events(t, apitest.EventsConfig())
+	id, err := identity.New(db, evs, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{Identity: id})))
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
+		Identity: id, Events: evs,
+	})))
 	t.Cleanup(srv.Close)
 	return srv, db
 }

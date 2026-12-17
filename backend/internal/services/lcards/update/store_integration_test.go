@@ -78,7 +78,7 @@ func TestStore_Update(t *testing.T) {
 		Title:       "New Title",
 		Description: "New Description",
 	}
-	if err := s.Update(t.Context(), want); err != nil {
+	if _, err := s.Update(t.Context(), want); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -102,7 +102,7 @@ func TestStore_Update_OtherOwner(t *testing.T) {
 	insertCard(t, db, id, "Original Title", "Original Description")
 	original := getCard(t, db, id)
 
-	err := s.Update(t.Context(), updateParams{
+	_, err := s.Update(t.Context(), updateParams{
 		ID:          id,
 		OwnerID:     other,
 		Title:       "New Title",
@@ -131,7 +131,7 @@ func TestStore_Update_MaxLengths(t *testing.T) {
 		Title:       strings.Repeat("\u00E9", domain.TitleMaxLength),
 		Description: strings.Repeat("\u00E9", domain.DescriptionMaxLength),
 	}
-	if err := s.Update(t.Context(), want); err != nil {
+	if _, err := s.Update(t.Context(), want); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -148,7 +148,7 @@ func TestStore_Update_NotFound(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	err := s.Update(t.Context(), updateParams{
+	_, err := s.Update(t.Context(), updateParams{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		OwnerID:     owner,
 		Title:       "Title",
@@ -167,7 +167,7 @@ func TestStore_Update_RejectsNonUUID(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 
-	err := s.Update(t.Context(), updateParams{
+	_, err := s.Update(t.Context(), updateParams{
 		ID:          "not-a-uuid",
 		OwnerID:     owner,
 		Title:       "Title",
@@ -243,7 +243,7 @@ func TestStore_Update_CheckConstraints(t *testing.T) {
 			}
 			insertCard(t, db, original.ID, original.Title, original.Description)
 
-			err := s.Update(t.Context(), tt.params)
+			_, err := s.Update(t.Context(), tt.params)
 			testkit.AssertPgConstraint(t, err, tt.wantConstraint)
 
 			if got := getCard(t, db, id); got != cardRow(original) {
@@ -262,7 +262,7 @@ func TestStore_Update_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := s.Update(ctx, updateParams{
+	_, err := s.Update(ctx, updateParams{
 		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		OwnerID:     owner,
 		Title:       "Title",
@@ -286,13 +286,21 @@ func TestStore_Update_Timestamps(t *testing.T) {
 	}
 	createdBefore, updatedBefore := getTimestamps(t, db, id)
 	p := updateParams{ID: id, OwnerID: owner, Title: "Updated", Description: "Updated description"}
-	if err := s.Update(t.Context(), p); err != nil {
+	data, err := s.Update(t.Context(), p)
+	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	createdAfter, updatedAfter := getTimestamps(t, db, id)
 	if !createdAfter.Equal(createdBefore) || !updatedAfter.After(updatedBefore) {
 		t.Fatalf("timestamps after update: created_at %v (was %v), updated_at %v (was %v)",
 			createdAfter, createdBefore, updatedAfter, updatedBefore)
+	}
+
+	// The card returned is the one stored, which its event carries.
+	want := updateResult{ID: id, Title: p.Title, Description: p.Description, CreatedAt: createdAfter, UpdatedAt: updatedAfter}
+	if data.ID != want.ID || data.Title != want.Title || data.Description != want.Description ||
+		!data.CreatedAt.Equal(want.CreatedAt) || !data.UpdatedAt.Equal(want.UpdatedAt) {
+		t.Errorf("returned card: got %+v, want %+v", data, want)
 	}
 }
 

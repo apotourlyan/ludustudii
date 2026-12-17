@@ -1,0 +1,114 @@
+parameters:
+  - $ref: '../components/parameters.yml#/RequestId'
+get:
+  tags: [Events]
+  operationId: streamEvents
+  summary: Stream the current user's changes
+  description: |
+    Streams the changes to the current user's resources as server-sent
+    events (text/event-stream), as they happen, for as long as the
+    connection stays open: changes made from any of the user's sessions,
+    tabs or devices, through this server instance. Another user's changes
+    are never sent. A change made while no stream was open isn't sent
+    later, and Last-Event-ID is ignored, so a client reloads what it shows
+    each time the stream opens.
+
+    Requires a session, but doesn't extend it: an open stream isn't use of
+    the app, so a session left idle expires while its stream is open. The
+    stream ends when its session is deleted: by a logout
+    (DELETE /api/sessions/current), or by a login or registration that
+    replaces it. The user's other sessions keep their streams. The stream
+    isn't ended when its session expires; an EventSource that reconnects
+    then gets 401.
+
+    The server may have 2000 streams open at once by default, a capacity
+    limit, checked first: one more answers 503 with code server_busy, until
+    one of the server's streams ends. A user may have 8 streams open at
+    once by default, across all of their sessions; a browser normally holds
+    one. One more answers 429 with code too_many_streams, until one of the
+    user's streams ends. Neither sends Retry-After.
+
+    The stream starts with the reconnection delay, retry: 3000 (in
+    milliseconds), and sends a comment after 25 seconds without an event,
+    so proxies don't drop it as idle. It ends when the client leaves, when
+    the client falls 64 events behind, when its session is deleted, and
+    when the server shuts down; an EventSource then reconnects. A stream
+    opened while the server shuts down answers 200 too, with the
+    reconnection delay, and ends at once: an EventSource gives up for good
+    on any other status, and this way reconnects, to another instance.
+
+    Each event has an id: line, an ID that's opaque to the client, an
+    event: line with its name, and one data: line with its data as JSON,
+    whose schema is the component named after the event:
+
+    - card.created: CardCreatedEvent, the card as
+      GET /api/library/cards/{id} returns it, once it's created.
+    - card.updated: CardUpdatedEvent, the card as
+      GET /api/library/cards/{id} returns it, once it's updated.
+    - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+
+    A request that changes no card, such as one that answers 404, sends no
+    event.
+  responses:
+    '200':
+      description: |
+        The stream, open until the client leaves, falls behind, its session
+        is deleted or the server shuts down. The body is a
+        text/event-stream, its events described above.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
+        X-Accel-Buffering:
+          description: |
+            Asks proxies, such as nginx, to pass each event on at once
+            rather than buffer the stream.
+          required: true
+          schema:
+            type: string
+            enum: ['no']
+      content:
+        text/event-stream:
+          schema:
+            type: string
+          example: |
+            retry: 3000
+
+            id: 019a0000-0000-7000-8000-0000000000aa
+            event: card.created
+            data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
+
+            : heartbeat
+
+    '401':
+      $ref: '../components/responses/errors.yml#/Unauthenticated'
+    '413':
+      $ref: '../components/responses/errors.yml#/PayloadTooLarge'
+    '429':
+      $ref: '../components/responses/errors.yml#/TooManyStreams'
+    '500':
+      $ref: '../components/responses/errors.yml#/UnexpectedError'
+    '503':
+      $ref: '../components/responses/errors.yml#/ServerBusy'
+head:
+  tags: [Events]
+  operationId: headEvents
+  summary: Get event stream response headers
+  description: |
+    Answers as the stream does, without a response body, and ends at once.
+    It holds a place, the server's and the user's, while it runs, so it
+    answers 503 or 429 when the stream would.
+  responses:
+    '200':
+      $ref: '../components/responses/head.yml#/HeadSuccess'
+    '401':
+      $ref: '../components/responses/head.yml#/HeadUnauthenticated'
+    '413':
+      $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
+    '429':
+      $ref: '../components/responses/head.yml#/HeadTooManyStreams'
+    '500':
+      $ref: '../components/responses/head.yml#/HeadUnexpectedError'
+    '503':
+      $ref: '../components/responses/head.yml#/HeadServerBusy'
