@@ -11,6 +11,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 func validConfig() Config {
@@ -106,25 +107,6 @@ func TestNew_StreamLimits(t *testing.T) {
 	}
 }
 
-// Publisher delivers an event to the user's streams, and no other user's.
-func TestService_Publisher(t *testing.T) {
-	t.Parallel()
-	s := newService(t)
-	sub, other := subscribe(t, s, "user", "session"), subscribe(t, s, "other", "session")
-
-	s.Publisher().Publish("user", []byte("event"))
-
-	select {
-	case e := <-sub.Events():
-		if string(e) != "event" {
-			t.Errorf("got %q, want the event", e)
-		}
-	default:
-		t.Error("the user's stream got no event")
-	}
-	assertOpen(t, other, "another user's stream")
-}
-
 // Close ends every stream, and refuses new ones.
 func TestService_Close(t *testing.T) {
 	t.Parallel()
@@ -139,29 +121,67 @@ func TestService_Close(t *testing.T) {
 	}
 }
 
-// identityFacts stands in for identity: it publishes SessionDeleted.
-type identityFacts struct{}
+// publishers stands in for identity and lcards: it publishes their facts.
+type publishers struct{}
 
-func (identityFacts) Publishes() []dispatch.Event {
-	return []dispatch.Event{dispatch.EventOf[contract.SessionDeleted]()}
+func (publishers) Publishes() []dispatch.Event {
+	return []dispatch.Event{
+		dispatch.EventOf[contract.SessionDeleted](),
+		dispatch.EventOf[lcards.CardCreated](),
+		dispatch.EventOf[lcards.CardUpdated](),
+		dispatch.EventOf[lcards.CardDeleted](),
+	}
 }
 
-// The service's subscriptions pass the dispatcher's check against what
-// identity publishes, and a deleted session ends that session's
-// subscriptions, and not another session's of the same user.
-func TestService_Subscribes(t *testing.T) {
-	t.Parallel()
-	s := newService(t)
+// checkedDispatcher returns a dispatcher on which publishers publish and s
+// subscribes, checked.
+func checkedDispatcher(t *testing.T, s *Service) *dispatch.Dispatcher {
+	t.Helper()
 	d := dispatch.New(slog.New(slog.DiscardHandler))
-	d.RegisterEvents(identityFacts{})
+	d.RegisterEvents(publishers{})
 	d.RegisterSubscriptions(s)
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// A deleted session ends that session's subscriptions, and not another
+// session's of the same user.
+func TestService_Subscribes_SessionDeleted(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	d := checkedDispatcher(t, s)
 	deleted, other := subscribe(t, s, "user", "deleted"), subscribe(t, s, "user", "other")
 
 	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
 
 	assertClosed(t, deleted, "the deleted session's subscription")
 	assertOpen(t, other, "another session's subscription")
+}
+
+// Each card fact reaches its owner's streams as an event, and no other
+// user's.
+func TestService_Subscribes_Cards(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	d := checkedDispatcher(t, s)
+	owners, other := subscribe(t, s, "owner", "session"), subscribe(t, s, "other", "session")
+
+	for name, fact := range map[string]any{
+		"card.created": lcards.CardCreated{ID: "card", OwnerID: "owner"},
+		"card.updated": lcards.CardUpdated{ID: "card", OwnerID: "owner"},
+		"card.deleted": lcards.CardDeleted{ID: "card", OwnerID: "owner"},
+	} {
+		d.Publish(t.Context(), fact)
+		select {
+		case e := <-owners.Events():
+			if !strings.Contains(string(e), "\nevent: "+name+"\n") {
+				t.Errorf("%s: got %q", name, e)
+			}
+		default:
+			t.Errorf("%s: the owner's stream got no event", name)
+		}
+	}
+	assertOpen(t, other, "another user's stream")
 }

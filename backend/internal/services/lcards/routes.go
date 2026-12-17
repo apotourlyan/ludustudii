@@ -23,8 +23,8 @@ import (
 // GET also serves HEAD. The API answers other methods on these paths with 405
 // and an Allow header, and deeper paths with 404. Every route requires a
 // session, and a card belongs to the user who created it (ADR 0055). Each
-// card's creation, update and deletion is published to its owner's event
-// streams (ADR 0065).
+// card's creation, update and deletion is published as a fact (publishes.go),
+// which the event stream carries to the card's owner (ADR 0065).
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	l := list.NewHandler(list.NewStore(s.db))
 	g := get.NewHandler(get.NewStore(s.db))

@@ -1,16 +1,16 @@
 // Package events streams each user's changes to their browser as
 // server-sent events (ADR 0065). app.Run builds the service with New from
 // its Config, and New builds the broker the streams read from, since its
-// buffer and limits are the stream's configuration. The other services
-// publish to the broker that Publisher returns, and app.Run registers Close
-// to end every stream at shutdown. routes.go registers the service's endpoint,
-// which lives in stream. The stream knows no other service's events: it
-// writes each one as the service that published it encoded it. The
-// stream's constants are in domain.
+// buffer and limits are the stream's configuration, and app.Run registers
+// Close to end every stream at shutdown. routes.go registers the service's
+// endpoint, which lives in stream. The stream's constants, and the data of
+// its events, are in domain.
 //
 // The service takes other services' facts from their contracts, through
 // kit/dispatch (ADR 0066): subscribes.go declares the facts it subscribes
-// to, each handled in a subpackage of its own, such as sessiondeleted.
+// to, each handled in a subpackage, sessiondeleted or cardchanges. The
+// service owns the stream's format: cardchanges maps each card fact to the
+// stream's event, encodes it and feeds the broker.
 package events
 
 import (
@@ -48,13 +48,6 @@ func New(cfg Config) (*Service, error) {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
 	return &Service{broker: broker}, nil
-}
-
-// Publisher returns the broker the services that change a user's data
-// publish their events to, which delivers each to the user's open streams.
-// Each service takes it through an interface of its own, with only Publish.
-func (s *Service) Publisher() *pubsub.Broker {
-	return s.broker
 }
 
 // Close ends every stream and refuses new ones: app.Run registers it to run

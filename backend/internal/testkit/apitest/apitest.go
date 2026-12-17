@@ -58,8 +58,8 @@ func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services)
 // Build returns s with every service it leaves nil built on db and on
 // s.Dispatcher, or on a new dispatcher when that's nil: the identity
 // service as identitytest.New builds it, the events service as Events
-// builds it from EventsConfig, the learning cards service publishing to
-// the events service, and the telemetry service from TelemetryConfig,
+// builds it from EventsConfig, the learning cards service, and the
+// telemetry service from TelemetryConfig,
 // discarding its reports. It then registers the services' declarations on
 // the dispatcher and checks it, as app.Run does, so every test that builds
 // services through it checks their graph. It fails the test if a service
@@ -76,12 +76,12 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 		s.Identity = identitytest.New(t, db, s.Dispatcher)
 	}
 	if s.Lcards == nil {
-		s.Lcards = lcards.New(db, s.Events.Publisher())
+		s.Lcards = lcards.New(db, s.Dispatcher)
 	}
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
-	s.Dispatcher.RegisterEvents(s.Identity)
+	s.Dispatcher.RegisterEvents(s.Identity, s.Lcards)
 	s.Dispatcher.RegisterSubscriptions(s.Events)
 	if err := s.Dispatcher.Check(); err != nil {
 		t.Fatal(err)

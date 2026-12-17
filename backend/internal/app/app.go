@@ -35,12 +35,12 @@ import (
 // Run loads the environment and sets the default logger, loads the client app
 // and, when APP_API_DOCS is set, the API reference, connects to the database,
 // builds the identity, telemetry and events services from the environment,
-// and the learning cards service, which publishes its events through the
-// events service, registers the services' facts and subscriptions on one
-// dispatcher and checks them, which stops the start when it fails (ADR
-// 0066), and serves HTTP until the server fails or the process receives
-// SIGINT or SIGTERM (see server.Run), running the services' periodic jobs
-// meanwhile. The database is closed before Run returns.
+// and the learning cards service, registers the services' facts and
+// subscriptions on one dispatcher and checks them, which stops the start
+// when it fails (ADR 0066), and serves HTTP until the server fails or the
+// process receives SIGINT or SIGTERM (see server.Run), running the
+// services' periodic jobs meanwhile. The database is closed before Run
+// returns.
 func Run() (err error) {
 	ev, err := env.Load()
 	if err != nil {
@@ -127,8 +127,8 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
-	// The learning cards service publishes its events to the streams the
-	// events service holds, through its Publisher (ADR 0065).
+	cards := lcards.New(db, d)
+
 	evs, err := events.New(events.Config{
 		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
@@ -136,9 +136,8 @@ func Run() (err error) {
 	if err != nil {
 		return fmt.Errorf("create events service: %w", err)
 	}
-	cards := lcards.New(db, evs.Publisher())
 
-	d.RegisterEvents(id)
+	d.RegisterEvents(id, cards)
 	d.RegisterSubscriptions(evs)
 	if err := d.Check(); err != nil {
 		return fmt.Errorf("check service interactions: %w", err)
