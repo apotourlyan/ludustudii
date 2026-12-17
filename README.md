@@ -49,12 +49,12 @@ backend/
     │                      # jobs (the contract for declaring jobs, ADR 0051),
     │                      # ratelimit (token buckets per key or server-wide, ADR 0048),
     │                      # sse (server-sent event fields, JSON events), pubsub (in-memory fan-out, ADR 0065),
-    │                      # dispatch (facts and questions between services, ADR 0066)
+    │                      # dispatch (events and questions between services, ADR 0066)
     ├── jobs/              # the jobs subsystem: the in-process runner for periodic jobs
     ├── services/
     │   ├── identity/      # accounts and sessions: New builds the service, one subpackage per endpoint
     │   │   │              # or job; routes.go registers the routes, jobs.go declares the jobs,
-    │   │   │              # publishes.go and answers.go its facts and questions
+    │   │   │              # publishes.go and answers.go its events and questions
     │   │   ├── contract/  # what it offers other services: SessionDeleted, IsSessionActive
     │   │   ├── domain/    # shared rules, limits and constants, such as the session policy and cookie
     │   │   ├── register/  # handler.go + store.go
@@ -67,8 +67,8 @@ backend/
     │   │   ├── sessionactive/ # handler.go + store.go: answers whether a session is active
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
     │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint;
-    │   │   │              # publishes.go declares its facts
-    │   │   ├── contract/  # the facts it publishes: CardCreated, CardUpdated, CardDeleted
+    │   │   │              # publishes.go declares its events
+    │   │   ├── contract/  # the events it publishes: CardCreated, CardUpdated, CardDeleted
     │   │   ├── domain/    # shared rules, limits and constants
     │   │   ├── create/    # handler.go + store.go
     │   │   ├── get/
@@ -79,11 +79,11 @@ backend/
     │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
     │   │   └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
     │   └── events/        # the event stream: New builds the service and its broker;
-    │       │              # subscribes.go and asks.go declare the facts it takes and the question it asks
+    │       │              # subscribes.go and asks.go declare the events it takes and the question it asks
     │       ├── domain/    # the stream's path, heartbeat interval, reconnection delay and buffer, and its events' data
     │       ├── stream/    # handler.go: streams the user's changes; no store
     │       ├── sessiondeleted/ # handler.go: ends a deleted session's streams
-    │       └── cardchanges/ # handler.go: sends the card facts to their owners' streams as events
+    │       └── cardchanges/ # handler.go: sends the card events to their owners' streams as stream events
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests; the test
         │                  # telemetry and events configuration, with generous limits, and users
@@ -147,14 +147,14 @@ Services talk to each other only through contracts and a dispatcher,
 and hold no reference to each other.
 
 - **A contract**, `<svc>/contract`, holds what a service offers the others,
-  as plain types: the facts it publishes, named in the past tense (identity's
+  as plain types: the events it publishes, named in the past tense (identity's
   `SessionDeleted`, lcards' `CardCreated`, `CardUpdated` and `CardDeleted`),
   and the questions it answers, each with its reply (identity's
   `IsSessionActive`, replied to with `IsSessionActiveReply`).
-- **A fact** is published once its change is committed, with
-  `Publish(ctx, fact)`, and delivered by its type to every subscriber, none
+- **An event** is published once its change is committed, with
+  `Publish(ctx, event)`, and delivered by its type to every subscriber, none
   included, in the order they were registered, in the publisher's goroutine.
-  A subscriber's error or panic is logged at `ERROR` with the fact's type, and
+  A subscriber's error or panic is logged at `ERROR` with the event's type, and
   the others still run, so a subscriber can't fail the publisher's request.
 - **A question** is asked with `dispatch.Ask[Q, R](ctx, asker, q)`, which
   returns the reply of its one answerer, or its error, for the asker to
@@ -171,20 +171,20 @@ and hold no reference to each other.
 `app.Run` builds the dispatcher, then the services on it, registers their
 declarations (`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers`,
 `RegisterQuestions`) and calls `Check` before it serves. The check fails, and
-stops the start, when a fact subscribed to has no publisher, a question asked
+stops the start, when an event subscribed to has no publisher, a question asked
 has no answerer or one that replies with another type, or a question has more
 than one answerer. It then seals the dispatcher: registering panics, and so
 does publishing or asking anything no service declared, or doing either before
 the check, in tests too. `apitest.Build` wires the test services the same way,
 so every API test runs the check. The check logs the graph once, at `INFO`,
-each fact and question with the service that publishes or answers it and the
+each event and question with the service that publishes or answers it and the
 services that subscribe to or ask it, a service named by its package:
 
 ```json
 {
   "level": "INFO",
   "msg": "Service interactions checked",
-  "facts": {
+  "events": {
     "identity/contract.SessionDeleted": { "published_by": ["identity"], "subscribed_by": ["events"] },
     "lcards/contract.CardCreated": { "published_by": ["lcards"], "subscribed_by": ["events"] },
     "lcards/contract.CardDeleted": { "published_by": ["lcards"], "subscribed_by": ["events"] },
@@ -222,7 +222,7 @@ Every surface reports errors to the same `router.ErrorHandler`.
 surface. `app.Run` loads the configuration, the client app, the optional
 reference and the database, builds the dispatcher, and builds every service with
 its `New`. It maps the `AUTH_` variables to an `identity.Config` and passes it
-to `identity.New` with the dispatcher, which identity publishes its facts to;
+to `identity.New` with the dispatcher, which identity publishes its events to;
 `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
 `lcards.New` needs only the database and the dispatcher. It maps the `EVENTS_`
@@ -697,14 +697,14 @@ server-sent events (`GET /api/events`,
 [ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)),
 so a change made in one tab or device shows in the others.
 
-- **Publishing**: a service that changes a user's resources publishes a fact
+- **Publishing**: a service that changes a user's resources publishes an event
   from its contract once the change is stored, through the dispatcher (see
   [How services interact](#how-services-interact)). The learning cards
   service publishes `CardCreated` and `CardUpdated` with the card as stored,
   and `CardDeleted` with the card's ID, each with its owner. A request that
   changes no card, such as one that answers `404`, publishes nothing. The
   events service subscribes to them, and owns the stream's format:
-  `cardchanges` maps each fact to its event, `card.created` and
+  `cardchanges` maps each one to its stream event, `card.created` and
   `card.updated` with the card as its GET returns it and `card.deleted` with
   its ID, encodes it once, with a UUIDv7 `id:`, its name and its JSON data
   on one `data:` line (`kit/sse`), and publishes it to the
@@ -2395,7 +2395,7 @@ it validates the response's status and headers, and `Next` validates each
 event's data against the schema named after the event. `AssertEnds` waits for
 the stream to end. `identitytest.New(t, db, events)`
 (`internal/testkit/identitytest`) builds the identity service for tests from
-`identitytest.Config()`, publishing its facts to `events`: cheap hashing, the
+`identitytest.Config()`, publishing its events to `events`: cheap hashing, the
 default session timeouts, and login and registration limits no test reaches.
 `apitest.New(t, db, onError)` (`internal/testkit/apitest`) builds the API
 surface with every service on `db`, so a service's API test never imports

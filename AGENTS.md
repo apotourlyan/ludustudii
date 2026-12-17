@@ -190,13 +190,13 @@ the reference slice.
    An endpoint on a resource a user owns (ADR 0055) takes the owner from
    `authn.UserID` in the handler and filters on `owner_id` in every query;
    someone else's row is not found. Its store and API tests include a second
-   user. An endpoint that changes such a resource publishes a fact from its
+   user. An endpoint that changes such a resource publishes an event from its
    service's contract once the change is stored, and only when a row
    changed, as `lcards`' `create`, `update` and `remove` do (ADRs 0065 and
-   0066). The events service subscribes to it and maps it to the stream's
-   event: the event's data type goes in `events/domain/`, its data schema,
-   named after the event, in the spec, and its API test opens a stream
-   (`testkit.OpenStream`).
+   0066). The events service subscribes to it and maps it to a stream
+   event: the stream event's data type goes in `events/domain/`, its data
+   schema, named after the stream event, in the spec, and its API test
+   opens a stream (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and
    call one of three registrations on the `*httpkit.API` it receives, one
@@ -351,7 +351,7 @@ Services talk to each other only through contracts and the dispatcher,
 and hold no reference to each other:
 
 - **A service's contract**, `<svc>/contract/`, holds what it offers the
-  others, as plain types: the facts it publishes, named in the past tense
+  others, as plain types: the events it publishes, named in the past tense
   (`SessionDeleted`), and the questions it answers (`IsSessionActive`),
   each replied to by a `<Question>Reply` (`IsSessionActiveReply`). A
   contract imports nothing from `internal/services`, its own service
@@ -361,11 +361,11 @@ and hold no reference to each other:
   in `backend/.golangci.yml`: a new service adds its own beside the
   others'.
 - **Each role is a file** next to `routes.go`, holding only that method on
-  `*Service`, with the list of its facts or questions in its doc comment,
+  `*Service`, with the list of its events or questions in its doc comment,
   each with whose it is:
-  - `publishes.go`: `Publishes() []dispatch.Event`, the facts it publishes,
+  - `publishes.go`: `Publishes() []dispatch.Event`, the events it publishes,
     from its own contract (`dispatch.EventOf[contract.SessionDeleted]()`);
-  - `subscribes.go`: `Subscribes() []dispatch.Subscription`, each fact it
+  - `subscribes.go`: `Subscribes() []dispatch.Subscription`, each event it
     subscribes to bound to a handler (`dispatch.On(h.Handle)`);
   - `answers.go`: `Answers() []dispatch.Answer`, each question it answers
     bound to a handler (`dispatch.Answering(h.Handle)`);
@@ -379,9 +379,9 @@ and hold no reference to each other:
   `Config`: `dispatch.Publisher` to publish, `dispatch.Asker` to ask, never
   the `*dispatch.Dispatcher`, which only `internal/app` and the test wiring
   hold. A service that only receives takes neither. A slice declares its
-  own small interface to publish through (`Publish(ctx, fact any)`), as it
+  own small interface to publish through (`Publish(ctx, event any)`), as it
   does for its store, and asks with `dispatch.Ask[Q, R](ctx, asker, q)`.
-- **A fact is published once the change is committed**, with the
+- **An event is published once the change is committed**, with the
   request's context: the dispatcher drops its cancellation, calls each
   subscriber in the publisher's goroutine, and logs a subscriber's error or
   panic, so a subscriber can't fail the request. A subscriber returns its
