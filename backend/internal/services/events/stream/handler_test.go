@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
@@ -70,19 +71,19 @@ func (b *recordingBroker) tries() int {
 
 // newHandler returns a Handler on b, with the test's options, that asks
 // whether a stream's session is active with isSessionActive.
-func newHandler(b subscriber, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
+func newHandler(b subscriber, isSessionActive func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
 	return &Handler{broker: b, opts: testOptions, isSessionActive: isSessionActive}
 }
 
 // active answers that every session is active.
-func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+func active(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 	return contract.IsSessionActiveAnswer{Active: true}, nil
 }
 
 // notAsked returns a question that fails the test when it's asked.
-func notAsked(t *testing.T) func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+func notAsked(t *testing.T) func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 	t.Helper()
-	return func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	return func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		t.Error("asked whether the session is active")
 		return contract.IsSessionActiveAnswer{}, nil
 	}
@@ -273,7 +274,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
 	asked := make(chan contract.IsSessionActive, 1)
-	h := newHandler(b, func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(_ context.Context, _ dispatch.Asker, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
@@ -301,7 +302,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 func TestHandler_Handle_InactiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
@@ -322,7 +323,7 @@ func TestHandler_Handle_InactiveSession(t *testing.T) {
 func TestHandler_Handle_AskFails(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 		return contract.IsSessionActiveAnswer{Active: true}, errBroken
 	})
 	srv, errs := server(t, h, false)

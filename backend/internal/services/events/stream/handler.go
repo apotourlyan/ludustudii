@@ -23,8 +23,9 @@ type subscriber interface {
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
 	broker          subscriber
+	asker           dispatch.Asker
 	opts            sse.Options
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	isSessionActive func(ctx context.Context, a dispatch.Asker, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
@@ -32,11 +33,10 @@ type Handler struct {
 // asking identity through a whether a stream's session is active.
 func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options) *Handler {
 	return &Handler{
-		broker: b,
-		opts:   opts,
-		isSessionActive: func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-			return dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](ctx, a, q)
-		},
+		broker:          b,
+		asker:           a,
+		opts:            opts,
+		isSessionActive: isSessionActive,
 	}
 }
 
@@ -88,7 +88,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	answer, err := h.isSessionActive(r.Context(),
+	answer, err := h.isSessionActive(r.Context(), h.asker,
 		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
@@ -98,4 +98,8 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	return sse.Serve(w, r, sub.Events(), h.opts)
+}
+
+func isSessionActive(ctx context.Context, a dispatch.Asker, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	return dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](ctx, a, q)
 }
