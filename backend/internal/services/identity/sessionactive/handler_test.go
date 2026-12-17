@@ -45,7 +45,7 @@ func TestHandler_Handle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := (contract.IsSessionActiveAnswer{Active: active}); answer != want {
+		if want := (contract.IsSessionActiveAnswer{IsActive: active}); answer != want {
 			t.Errorf("answer: got %+v, want %+v", answer, want)
 		}
 		if want := (isActiveParams{UserID: userID, ID: sessionID, Now: now}); got != want {
@@ -64,7 +64,7 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	if !errors.Is(err, storeErr) {
 		t.Errorf("error: got %v, want %v", err, storeErr)
 	}
-	if answer.Active {
+	if answer.IsActive {
 		t.Error("a failed answer said active")
 	}
 }

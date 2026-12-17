@@ -34,5 +34,5 @@ func (h *Handler) Handle(ctx context.Context, q contract.IsSessionActive) (contr
 	if err != nil {
 		return contract.IsSessionActiveAnswer{}, err
 	}
-	return contract.IsSessionActiveAnswer{Active: active}, nil
+	return contract.IsSessionActiveAnswer{IsActive: active}, nil
 }

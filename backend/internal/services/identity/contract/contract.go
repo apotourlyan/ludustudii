@@ -24,6 +24,6 @@ type IsSessionActive struct {
 
 // IsSessionActiveAnswer is identity's answer to IsSessionActive.
 type IsSessionActiveAnswer struct {
-	// Active is whether the session is active.
-	Active bool
+	// IsActive is whether the session is active.
+	IsActive bool
 }

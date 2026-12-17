@@ -77,7 +77,7 @@ func newHandler(b subscriber, isSessionActive func(context.Context, dispatch.Ask
 
 // active answers that every session is active.
 func active(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	return contract.IsSessionActiveAnswer{Active: true}, nil
+	return contract.IsSessionActiveAnswer{IsActive: true}, nil
 }
 
 // notAsked returns a question that fails the test when it's asked.
@@ -279,7 +279,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 			t.Error("asked before subscribing")
 		}
 		asked <- q
-		return contract.IsSessionActiveAnswer{Active: true}, nil
+		return contract.IsSessionActiveAnswer{IsActive: true}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, leave := get(t, srv)
@@ -306,7 +306,7 @@ func TestHandler_Handle_InactiveSession(t *testing.T) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
-		return contract.IsSessionActiveAnswer{Active: false}, nil
+		return contract.IsSessionActiveAnswer{IsActive: false}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -324,7 +324,7 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
 	h := newHandler(b, func(context.Context, dispatch.Asker, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-		return contract.IsSessionActiveAnswer{Active: true}, errBroken
+		return contract.IsSessionActiveAnswer{IsActive: true}, errBroken
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
