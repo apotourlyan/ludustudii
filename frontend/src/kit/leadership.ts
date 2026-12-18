@@ -14,8 +14,10 @@ export type LeadingTask = () => () => void;
 
 // Asks to lead by `name`, and runs the task once the tab leads, until the
 // returned function is called. That function gives up the lead: it stops
-// the task if it runs, or withdraws the request if it's still waiting, and
-// does nothing the second time.
+// the task at once if it runs, before the next tab can lead, or withdraws
+// the request if it's still waiting, and does nothing the second time.
+// Since the task stops before the function returns, it can still use what
+// its caller closes next, such as a channel to the other tabs.
 //
 // The task's start and stop may throw. An error from either goes to
 // reportError, which reports it as the window's uncaught error, and the
@@ -27,14 +29,15 @@ export function lead(name: string, task: LeadingTask): () => void {
   }
 
   const withdraw = new AbortController();
-  const { promise: givenUp, resolve: giveUp } = Promise.withResolvers<void>();
+  const { promise: givenUp, resolve: release } = Promise.withResolvers<void>();
+  // What stops the task, while it runs.
+  let stop: (() => void) | undefined;
 
   locks
     .request(name, { signal: withdraw.signal }, async () => {
-      const stop = task();
+      stop = task();
       // The lock is held until the callback's promise settles.
       await givenUp;
-      stop();
     })
     .catch((error: unknown) => {
       // A request withdrawn while it waits rejects with the abort's
@@ -51,9 +54,17 @@ export function lead(name: string, task: LeadingTask): () => void {
     }
     done = true;
     // Withdraws the request if it still waits; once the lock is granted,
-    // aborting does nothing, and giving up ends the callback.
+    // aborting does nothing, and releasing ends the callback, which frees
+    // the lock for the next tab once the task has stopped.
     withdraw.abort();
-    giveUp();
+    const stopping = stop;
+    stop = undefined;
+    try {
+      stopping?.();
+    } catch (error) {
+      reportError(error);
+    }
+    release();
   };
 }
 

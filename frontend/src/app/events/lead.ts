@@ -12,8 +12,9 @@ const LOCK_NAME = "ludustudii:events";
 // the next tab waiting takes over. The holder opens the stream, which
 // reopens after a backoff when EventSource gives it up (connection.ts), and
 // relays each event, each opening and each failure to every tab, itself
-// included, and answers a tab that asks whether it's connected; giving up
-// closes the stream.
+// included, and answers a tab that asks whether it's connected. Giving up
+// closes the stream and tells every tab it's disconnected before the
+// function returns, so the relay can be closed right after.
 export function leadEventStream(relay: EventRelay): () => void {
   return lead(LOCK_NAME, () => holdStream(relay));
 }

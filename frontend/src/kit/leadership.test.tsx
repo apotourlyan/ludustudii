@@ -70,6 +70,37 @@ test("a holder that gives up while it waits never leads", async () => {
   await expect.poll(() => log).toEqual(["first starts", "first stops", "third starts"]);
 });
 
+test("giving up stops the task before it returns", async () => {
+  const log: string[] = [];
+  const giveUp = holder(crypto.randomUUID(), log, "first");
+  await expect.poll(() => log).toEqual(["first starts"]);
+
+  giveUp();
+
+  expect(log).toEqual(["first starts", "first stops"]);
+});
+
+test("a task that fails to stop still gives up the lead, and its error is reported", async () => {
+  const name = crypto.randomUUID();
+  const reported: unknown[] = [];
+  vi.spyOn(window, "reportError").mockImplementation((error) => reported.push(error));
+  const failure = new Error("the task failed to stop");
+  const giveUp = lead(name, () => () => {
+    throw failure;
+  });
+  onTestFinished(giveUp);
+  await expect
+    .poll(async () => (await navigator.locks.query()).held?.filter((lock) => lock.name === name))
+    .toHaveLength(1);
+  const log: string[] = [];
+  holder(name, log, "next");
+
+  giveUp();
+
+  await expect.poll(() => log).toEqual(["next starts"]);
+  expect(reported).toEqual([failure]);
+});
+
 test("giving up twice stops the task once", async () => {
   const log: string[] = [];
   const giveUp = holder(crypto.randomUUID(), log, "first");
