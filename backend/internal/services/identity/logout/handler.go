@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
@@ -16,7 +17,7 @@ type store interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, event any)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the DELETE /api/sessions/current endpoint.

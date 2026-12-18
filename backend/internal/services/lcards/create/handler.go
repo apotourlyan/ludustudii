@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -27,7 +28,7 @@ type creator interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, event any)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the POST /api/library/cards endpoint.

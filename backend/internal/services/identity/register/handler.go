@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
@@ -30,7 +31,7 @@ type creator interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, event any)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 type hasher interface {

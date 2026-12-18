@@ -15,6 +15,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -43,7 +44,7 @@ type recordingPublisher struct {
 	contexts []context.Context
 }
 
-func (p *recordingPublisher) Publish(ctx context.Context, event any) {
+func (p *recordingPublisher) Publish(ctx context.Context, event dispatch.Keyed) {
 	p.events = append(p.events, event)
 	p.contexts = append(p.contexts, ctx)
 }

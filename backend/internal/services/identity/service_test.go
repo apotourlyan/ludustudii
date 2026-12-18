@@ -5,10 +5,10 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +24,7 @@ import (
 // noEvents is a publisher that drops every event.
 type noEvents struct{}
 
-func (noEvents) Publish(context.Context, any) {}
+func (noEvents) Publish(context.Context, dispatch.Keyed) {}
 
 func validConfig() Config {
 	return Config{
@@ -252,7 +252,7 @@ func TestService_Publishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []dispatch.Event{dispatch.EventOf[contract.SessionDeleted]()}
-	if got := s.Publishes(); !slices.Equal(got, want) {
+	if got := s.Publishes(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

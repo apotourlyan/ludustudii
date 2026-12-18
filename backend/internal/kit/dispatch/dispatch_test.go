@@ -15,11 +15,14 @@ import (
 	"testing"
 )
 
-// Events of two types, so delivery by type can be told apart.
+// Events of two types, so delivery by key can be told apart.
 type (
 	created struct{ ID string }
 	deleted struct{ ID string }
 )
+
+func (created) DispatchKey() string { return "test.created" }
+func (deleted) DispatchKey() string { return "test.deleted" }
 
 // publishes is a service that publishes events.
 type publishes []Event
@@ -80,7 +83,10 @@ func checked(t *testing.T, subs ...Subscription) (*Dispatcher, *logBuffer) {
 
 // recording returns a subscription to E that appends name and the event's
 // ID to got, and returns err.
-func recording[E interface{ id() string }](got *[]string, name string, err error) Subscription {
+func recording[E interface {
+	Keyed
+	id() string
+}](got *[]string, name string, err error) Subscription {
 	return On(func(_ context.Context, e E) error {
 		*got = append(*got, name+" "+e.id())
 		return err
@@ -102,9 +108,9 @@ func assertPanics(t *testing.T, want string, f func()) {
 	f()
 }
 
-// An event reaches the subscribers of its own type, in the order they were
-// registered, over services and calls, and no subscriber of another type.
-func TestPublish_DeliversByTypeInOrder(t *testing.T) {
+// An event reaches the subscribers of its key, in the order they were
+// registered, over services and calls, and no subscriber of another key.
+func TestPublish_DeliversByKeyInOrder(t *testing.T) {
 	t.Parallel()
 	var got []string
 	d, _ := newDispatcher()
@@ -139,7 +145,7 @@ func TestPublish_NoSubscribers(t *testing.T) {
 	}
 }
 
-// A subscriber's error is logged at error with the event's type and the
+// A subscriber's error is logged at error with the event's key and the
 // subscriber, and the subscribers after it still run.
 func TestPublish_ErrorIsolated(t *testing.T) {
 	t.Parallel()
@@ -156,7 +162,7 @@ func TestPublish_ErrorIsolated(t *testing.T) {
 	}
 	r := logs.records(t)[len(logs.records(t))-1]
 	for key, want := range map[string]string{
-		"level": "ERROR", "msg": "Subscriber failed", "event": "kit/dispatch.created",
+		"level": "ERROR", "msg": "Subscriber failed", "event": "test.created",
 		"subscriber": "dispatch", "error": "broken",
 	} {
 		if r[key] != want {
@@ -182,7 +188,7 @@ func TestPublish_PanicIsolated(t *testing.T) {
 	}
 	r := logs.records(t)[len(logs.records(t))-1]
 	for key, want := range map[string]string{
-		"level": "ERROR", "msg": "Subscriber panicked", "event": "kit/dispatch.created", "panic": "boom",
+		"level": "ERROR", "msg": "Subscriber panicked", "event": "test.created", "panic": "boom",
 	} {
 		if r[key] != want {
 			t.Errorf("%s: got %v, want %q", key, r[key], want)
@@ -232,8 +238,8 @@ func TestCheck_SubscriptionWithoutPublisher(t *testing.T) {
 		t.Fatal("got no error")
 	}
 	for _, want := range []string{
-		"event kit/dispatch.created is subscribed to by dispatch, and no service publishes it",
-		"event kit/dispatch.deleted is subscribed to by dispatch, and no service publishes it",
+		"event test.created is subscribed to by dispatch, and no service publishes it",
+		"event test.deleted is subscribed to by dispatch, and no service publishes it",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't contain %q", err, want)
@@ -247,6 +253,54 @@ func TestCheck_SubscriptionWithoutPublisher(t *testing.T) {
 	d.RegisterEvents(publishes{EventOf[created](), EventOf[deleted]()})
 	if err := d.Check(); err != nil {
 		t.Errorf("once published: %v", err)
+	}
+}
+
+// createdAgain is a type of its own under created's key.
+type createdAgain struct{}
+
+func (createdAgain) DispatchKey() string { return "test.created" }
+
+// Check fails when two types declare one key, as events, as an event and
+// a question, or in one declaration, naming the key and each type with the
+// service that declared it, once however often the other type is
+// declared, and doesn't seal the dispatcher.
+func TestCheck_DuplicateKey(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		register func(d *Dispatcher)
+	}{
+		{"published and subscribed to", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created]()})
+			d.RegisterSubscriptions(subscribes{On(func(context.Context, createdAgain) error { return nil })})
+		}},
+		{"an event and a question", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created]()})
+			d.RegisterAnswers(answers{Answering(func(context.Context, createdAgain) (findAnswer, error) {
+				return findAnswer{}, nil
+			})})
+		}},
+		{"in one declaration", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created](), EventOf[createdAgain](), EventOf[createdAgain]()})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, logs := newDispatcher()
+			tt.register(d)
+
+			err := d.Check()
+			want := "dispatch: key test.created is declared for dispatch.created by dispatch, " +
+				"and for dispatch.createdAgain by dispatch"
+			if err == nil || err.Error() != want {
+				t.Errorf("got %v, want %q", err, want)
+			}
+			if got := logs.records(t); len(got) != 0 {
+				t.Errorf("a failed check logged %v", got)
+			}
+			assertPanics(t, "dispatch: Publish before Check", func() { d.Publish(t.Context(), created{}) })
+		})
 	}
 }
 
@@ -299,8 +353,8 @@ func TestCheck_LogsGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"kit/dispatch.created":{"published_by":["dispatch"],"subscribed_by":["dispatch","dispatch"]},` +
-		`"kit/dispatch.deleted":{"published_by":["dispatch"],"subscribed_by":[]}}`
+	want := `{"test.created":{"published_by":["dispatch"],"subscribed_by":["dispatch","dispatch"]},` +
+		`"test.deleted":{"published_by":["dispatch"],"subscribed_by":[]}}`
 	if string(got) != want {
 		t.Errorf("events:\n got %s\nwant %s", got, want)
 	}
@@ -308,15 +362,15 @@ func TestCheck_LogsGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = `{"kit/dispatch.find":{"answered_by":["dispatch"],"asked_by":["dispatch"]},` +
-		`"kit/dispatch.other":{"answered_by":["dispatch"],"asked_by":[]}}`
+	want = `{"test.find":{"answered_by":["dispatch"],"asked_by":["dispatch"]},` +
+		`"test.other":{"answered_by":["dispatch"],"asked_by":[]}}`
 	if string(got) != want {
 		t.Errorf("questions:\n got %s\nwant %s", got, want)
 	}
 }
 
-// Publishing before Check, or an event no service declared, is a wiring
-// mistake, and panics.
+// Publishing before Check, a nil event, or an event no service declared,
+// is a wiring mistake, and panics.
 func TestPublish_Panics(t *testing.T) {
 	t.Parallel()
 	d, _ := newDispatcher()
@@ -326,15 +380,38 @@ func TestPublish_Panics(t *testing.T) {
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
-	assertPanics(t, "dispatch: Publish of kit/dispatch.deleted, which no service declared it publishes", func() {
+	assertPanics(t, "dispatch: Publish of test.deleted, which no service declared it publishes", func() {
 		d.Publish(t.Context(), deleted{})
 	})
-	assertPanics(t, "dispatch: Publish of *dispatch.created, which no service declared it publishes", func() {
-		d.Publish(t.Context(), &created{})
-	})
-	assertPanics(t, "dispatch: Publish of nil, which no service declared it publishes", func() {
-		d.Publish(t.Context(), nil)
-	})
+	assertPanics(t, "dispatch: Publish of nil", func() { d.Publish(t.Context(), nil) })
+}
+
+// A pointer to an event has the event's key, so Publish delivers it to the
+// event's subscribers, and each fails its type assertion: the panic is
+// logged, and the subscribers after it still run.
+func TestPublish_Pointer(t *testing.T) {
+	t.Parallel()
+	var got []string
+	d, logs := checked(t, recording[created](&got, "first", nil), recording[created](&got, "second", nil))
+	before := len(logs.records(t))
+
+	d.Publish(t.Context(), &created{ID: "1"})
+
+	if len(got) != 0 {
+		t.Errorf("got %q, want no event handled", got)
+	}
+	records := logs.records(t)[before:]
+	if len(records) != 2 {
+		t.Fatalf("got %d records, want one for each subscriber", len(records))
+	}
+	for _, r := range records {
+		if r["msg"] != "Subscriber panicked" || r["event"] != "test.created" {
+			t.Errorf("record: got %v %v", r["msg"], r["event"])
+		}
+		if p, _ := r["panic"].(string); !strings.Contains(p, "interface conversion") {
+			t.Errorf("panic: got %q, want the failed assertion", p)
+		}
+	}
 }
 
 // Once checked, the dispatcher publishes from many goroutines at once:
@@ -391,6 +468,9 @@ type (
 	other      struct{}
 	findAnswer struct{ Found string }
 )
+
+func (find) DispatchKey() string  { return "test.find" }
+func (other) DispatchKey() string { return "test.other" }
 
 // answers is a service that answers with its answers.
 type answers []Answer
@@ -467,12 +547,12 @@ func TestAsk_Panic(t *testing.T) {
 	d, logs := answered(t, Answering(func(context.Context, find) (findAnswer, error) { panic("boom") }))
 
 	_, err := Ask[find, findAnswer](t.Context(), d, find{})
-	if err == nil || err.Error() != "dispatch: answerer dispatch of kit/dispatch.find panicked: boom" {
+	if err == nil || err.Error() != "dispatch: answerer dispatch of test.find panicked: boom" {
 		t.Errorf("error: got %v", err)
 	}
 	r := logs.records(t)[len(logs.records(t))-1]
 	for key, want := range map[string]string{
-		"level": "ERROR", "msg": "Answerer panicked", "question": "kit/dispatch.find",
+		"level": "ERROR", "msg": "Answerer panicked", "question": "test.find",
 		"answerer": "dispatch", "panic": "boom",
 	} {
 		if r[key] != want {
@@ -481,6 +561,27 @@ func TestAsk_Panic(t *testing.T) {
 	}
 	if stack, _ := r["stack"].(string); !strings.Contains(stack, "dispatch.TestAsk_Panic") {
 		t.Errorf("stack: got %q, want the answerer's", stack)
+	}
+}
+
+// A pointer to a question has the question's key, so Ask asks its
+// answerer, which fails its type assertion: the panic is logged and
+// returned as an error, with a zero answer.
+func TestAsk_Pointer(t *testing.T) {
+	t.Parallel()
+	d, logs := answered(t, answering("found", nil))
+
+	got, err := Ask[*find, findAnswer](t.Context(), d, &find{ID: "1"})
+	if want := "dispatch: answerer dispatch of test.find panicked: interface conversion"; err == nil ||
+		!strings.HasPrefix(err.Error(), want) {
+		t.Errorf("error: got %v, want it to start with %q", err, want)
+	}
+	if got != (findAnswer{}) {
+		t.Errorf("answer: got %+v, want none", got)
+	}
+	r := logs.records(t)[len(logs.records(t))-1]
+	if r["msg"] != "Answerer panicked" || r["question"] != "test.find" {
+		t.Errorf("record: got %v %v", r["msg"], r["question"])
 	}
 }
 
@@ -520,25 +621,25 @@ func TestCheck_Questions(t *testing.T) {
 		{
 			"no answerer", nil,
 			asks{QuestionOf[find, findAnswer]()},
-			"dispatch: question kit/dispatch.find is asked by dispatch, and no service answers it",
+			"dispatch: question test.find is asked by dispatch, and no service answers it",
 		},
 		{
 			"another answer",
 			answers{answering("found", nil)},
 			asks{QuestionOf[find, string]()},
-			"dispatch: question kit/dispatch.find is asked by dispatch for an answer of string, and answered with kit/dispatch.findAnswer",
+			"dispatch: question test.find is asked by dispatch for an answer of string, and answered with dispatch.findAnswer",
 		},
 		{
 			"two answerers",
 			answers{answering("first", nil), answering("second", nil)},
 			nil,
-			"dispatch: question kit/dispatch.find is answered by dispatch, dispatch, and needs exactly one answerer",
+			"dispatch: question test.find is answered by dispatch, dispatch, and needs exactly one answerer",
 		},
 		{
 			"two answerers, asked",
 			answers{answering("first", nil), answering("second", nil)},
 			asks{QuestionOf[find, findAnswer]()},
-			"dispatch: question kit/dispatch.find is answered by dispatch, dispatch, and needs exactly one answerer",
+			"dispatch: question test.find is answered by dispatch, dispatch, and needs exactly one answerer",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -572,9 +673,9 @@ func TestAsk_Panics(t *testing.T) {
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
-	assertPanics(t, "dispatch: Ask of kit/dispatch.other for an answer of kit/dispatch.findAnswer, which no service declared it asks",
+	assertPanics(t, "dispatch: Ask of test.other for an answer of dispatch.findAnswer, which no service declared it asks",
 		func() { _, _ = Ask[other, findAnswer](t.Context(), d, other{}) })
-	assertPanics(t, "dispatch: Ask of kit/dispatch.find for an answer of string, which no service declared it asks",
+	assertPanics(t, "dispatch: Ask of test.find for an answer of string, which no service declared it asks",
 		func() { _, _ = Ask[find, string](t.Context(), d, find{}) })
 }
 
@@ -596,4 +697,16 @@ func TestAsk_Concurrent(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// An event prints as its key, and a question as its key and its answer's
+// type.
+func TestString(t *testing.T) {
+	t.Parallel()
+	if got, want := EventOf[created]().String(), "test.created"; got != want {
+		t.Errorf("event: got %q, want %q", got, want)
+	}
+	if got, want := QuestionOf[find, findAnswer]().String(), "test.find, answered with dispatch.findAnswer"; got != want {
+		t.Errorf("question: got %q, want %q", got, want)
+	}
 }

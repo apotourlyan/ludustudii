@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -24,7 +25,7 @@ type updater interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, event any)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the PUT /api/library/cards/{id} endpoint.

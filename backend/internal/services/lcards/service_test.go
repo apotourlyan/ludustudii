@@ -4,7 +4,7 @@ package lcards_test
 
 import (
 	"context"
-	"slices"
+	"fmt"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
@@ -15,7 +15,7 @@ import (
 // noEvents is a publisher that drops every event.
 type noEvents struct{}
 
-func (noEvents) Publish(context.Context, any) {}
+func (noEvents) Publish(context.Context, dispatch.Keyed) {}
 
 // A nil publisher is a wiring error, so New panics.
 func TestNew_NilPublisher(t *testing.T) {
@@ -38,7 +38,7 @@ func TestService_Publishes(t *testing.T) {
 		dispatch.EventOf[contract.CardUpdated](),
 		dispatch.EventOf[contract.CardDeleted](),
 	}
-	if got := lcards.New(nil, noEvents{}).Publishes(); !slices.Equal(got, want) {
+	if got := lcards.New(nil, noEvents{}).Publishes(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

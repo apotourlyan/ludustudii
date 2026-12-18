@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
@@ -17,7 +18,7 @@ type deleter interface {
 }
 
 type publisher interface {
-	Publish(ctx context.Context, event any)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the DELETE /api/library/cards/{id} endpoint.

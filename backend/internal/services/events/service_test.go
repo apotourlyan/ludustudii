@@ -4,8 +4,8 @@ package events
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +85,7 @@ func TestNew_NilAsker(t *testing.T) {
 func TestService_Asks(t *testing.T) {
 	t.Parallel()
 	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
-	if got := newService(t).Asks(); !slices.Equal(got, want) {
+	if got := newService(t).Asks(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -197,7 +197,7 @@ func TestService_Subscribes_Cards(t *testing.T) {
 	d := checkedDispatcher(t, s)
 	owners, other := subscribe(t, s, "owner", "session"), subscribe(t, s, "other", "session")
 
-	for name, event := range map[string]any{
+	for name, event := range map[string]dispatch.Keyed{
 		"card.created": lcards.CardCreated{ID: "card", OwnerID: "owner"},
 		"card.updated": lcards.CardUpdated{ID: "card", OwnerID: "owner"},
 		"card.deleted": lcards.CardDeleted{ID: "card", OwnerID: "owner"},

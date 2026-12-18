@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
@@ -87,16 +88,16 @@ func (m *mockStore) CreateSession(ctx context.Context, n createSessionParams) (c
 }
 
 // publisherFunc is a publisher that calls itself.
-type publisherFunc func(ctx context.Context, event any)
+type publisherFunc func(ctx context.Context, event dispatch.Keyed)
 
-func (f publisherFunc) Publish(ctx context.Context, event any) {
+func (f publisherFunc) Publish(ctx context.Context, event dispatch.Keyed) {
 	f(ctx, event)
 }
 
 // noPublisher returns a publisher that fails the test on any event.
 func noPublisher(t *testing.T) publisherFunc {
 	t.Helper()
-	return func(_ context.Context, event any) { t.Fatalf("unexpected event published: %v", event) }
+	return func(_ context.Context, event dispatch.Keyed) { t.Fatalf("unexpected event published: %v", event) }
 }
 
 type mockHasher struct {
@@ -744,7 +745,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	var steps []string
 	h := testHandler(t, func(h *Handler, m *mocks) {
 		succeed(m)
-		h.events = publisherFunc(func(ctx context.Context, event any) {
+		h.events = publisherFunc(func(ctx context.Context, event dispatch.Keyed) {
 			if ctx != r.Context() {
 				t.Error("publish: got a context other than the request's")
 			}

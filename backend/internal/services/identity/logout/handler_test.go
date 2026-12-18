@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
@@ -36,7 +37,7 @@ type recordingPublisher struct {
 	contexts []context.Context
 }
 
-func (p *recordingPublisher) Publish(ctx context.Context, event any) {
+func (p *recordingPublisher) Publish(ctx context.Context, event dispatch.Keyed) {
 	p.events = append(p.events, event)
 	p.contexts = append(p.contexts, ctx)
 }
