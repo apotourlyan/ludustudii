@@ -311,10 +311,12 @@ ADR 0042's split, rules in `model/` and a component as a state hook and a
 view, is for components. A process the app shell starts with no page of its
 own, such as the error reporter in `src/app/telemetry/` and the event
 stream in `src/app/events/`, groups its code by the steps of its work
-instead: one file per step, which reads as a unit, with its tests beside it
-(`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`; `lead.ts`,
-`connection.ts`, `backoff.ts` and `follow.ts`), rather than one small file
-per helper.
+instead: one file per step, which reads as a unit, with its unit tests
+beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`;
+`relay.ts`, `connection.ts` and `backoff.ts`), rather than one small file
+per helper. A step that a unit test can't run alone is covered by an
+integration test instead: holding the event stream and handing it over
+between tabs by `tests/integration/event-stream.spec.ts`.
 
 ## Client app errors
 

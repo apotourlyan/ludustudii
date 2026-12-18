@@ -1479,12 +1479,16 @@ reload.
   fails after it opened. Node has no `EventSource`, so the fake
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
-- **Tests**: each step's unit tests beside it; integration tests with two
+- **Tests**: unit tests beside the steps that have them, `relay.ts`,
+  `connection.ts` and `backoff.ts`, and beside `src/kit/`'s
+  `leadership.ts` and `tab-relay.ts`. Holding the stream and handing it
+  over between tabs (`lead.ts`) are covered by integration tests with two
   pages of one context, as two tabs
-  (`tests/integration/event-stream.spec.ts`, `stream-connected.spec.ts`),
-  and the `stream-busy` scenarios for a stream the server refuses; and an
-  end-to-end test with two browser contexts as one user, against the real
-  stream (`tests/e2e/event-stream.spec.ts`).
+  (`tests/integration/event-stream.spec.ts`), and what being connected
+  changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
+  for a stream the server refuses; and an end-to-end test with two browser
+  contexts as one user, against the real stream
+  (`tests/e2e/event-stream.spec.ts`).
 
 #### Error reports
 
