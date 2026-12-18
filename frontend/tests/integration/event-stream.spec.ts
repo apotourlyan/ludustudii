@@ -12,6 +12,7 @@
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
+import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
 import { openStreams, unclosedStreams, watchEventStreams } from "../support/event-streams";
 import { cardItem, cardItems, listRequestCount, watchListRequests } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
@@ -98,6 +99,58 @@ test("closing the page that holds the stream hands it to the other, which then r
   await expect.poll(() => openStreams(follower)).toBe(1);
   await createCardElsewhere(follower, "Krebs cycle");
   await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
+});
+
+// Creates a card in the page that holds the stream, and waits until the
+// other page's list shows it; both pages' fakes then have it.
+async function createCardInBoth(leader: Page, follower: Page, title: string): Promise<void> {
+  await createCardThroughUi(leader, title);
+  await expect(cardItem(follower, title)).toBeVisible();
+}
+
+test("an edit in one page shows on the other's open card page, and in its list", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await openCardFromList(follower, cardItem(follower, "Krebs cycle"));
+
+  await cardItem(leader, "Krebs cycle").getByRole("link", { name: "Edit" }).click();
+  await leader.getByLabel("Title").fill("Citric acid cycle");
+  await leader.getByRole("button", { name: "Save card" }).click();
+  await expect(leader.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+
+  await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await follower.getByRole("link", { name: "Learning cards", exact: true }).click();
+  await expect(cardItem(follower, "Citric acid cycle")).toBeVisible();
+  await expect(cardItems(follower)).toHaveCount(1);
+});
+
+test("a deletion in one page removes the card from the other's list", async ({ context }) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await createCardInBoth(leader, follower, "Glycolysis");
+  const listRequests = await listRequestCount(follower);
+
+  const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
+  await expect(dialog).toBeHidden();
+
+  await expect(cardItem(follower, "Krebs cycle")).toHaveCount(0);
+  await expect(cardItems(follower)).toHaveCount(1);
+  expect(await listRequestCount(follower)).toBe(listRequests);
+});
+
+test("a deletion in one page shows the other's open card page that the card is gone", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await openCardFromList(follower, cardItem(follower, "Krebs cycle"));
+
+  const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
+  await expect(dialog).toBeHidden();
+
+  await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
 });
 
 test("logging out in one page closes the stream, and no page opens another", async ({

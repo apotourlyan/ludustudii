@@ -3,7 +3,7 @@
 // the other fakes through the store. Like the backend's, it needs a
 // logged-in user, whom it reads from the identity fake's store, and answers
 // 401 unauthenticated without one; the 401 is typed with openapi-msw
-// against the spec, and the stream with the spec's event data. It
+// against the spec, and the stream's events by the names it lists. It
 // implements only what the client app's flows depend on: the reconnection
 // delay, and each event with an ID, its name and its data. A test that
 // needs any other response, such as a refusal, overrides a handler.

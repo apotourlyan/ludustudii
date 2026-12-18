@@ -10,6 +10,8 @@ type Schemas = components["schemas"];
 // The data of each event the client knows, by the event's name.
 export interface StreamEventData {
   "card.created": Schemas["CardCreatedEvent"];
+  "card.updated": Schemas["CardUpdatedEvent"];
+  "card.deleted": Schemas["CardDeletedEvent"];
 }
 
 export type StreamEventName = keyof StreamEventData;
@@ -24,6 +26,8 @@ export type StreamEvent = {
 // to the listeners of its name.
 const KNOWN_NAMES: Record<StreamEventName, true> = {
   "card.created": true,
+  "card.updated": true,
+  "card.deleted": true,
 };
 
 const EVENTS_PATH = "/api/events" satisfies keyof paths;

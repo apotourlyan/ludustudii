@@ -1,14 +1,16 @@
-// What a card event from the stream does to the cached card lists (ADR
-// 0065): it changes each loaded list in place, by the card's ID, and keeps
-// every page's cursor; a list that isn't loaded stays unloaded. The lists
-// are seeded as fetched pages, so nothing is fetched.
+// What a card event from the stream does to the cache (ADR 0065): it
+// changes each loaded list in place, by the card's ID, and keeps every
+// page's cursor; a list that isn't loaded stays unloaded, and an event that
+// changes nothing leaves a list's state alone. An update sets the card's
+// detail, and a deletion invalidates it. The queries are seeded as fetched
+// data, so nothing is fetched.
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
 import { writeCardEvent } from "./card-events";
 import { makeCard, makeCards } from "./fake/factories";
-import { lcardQueries } from "./queries";
+import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type CardListData = InfiniteData<LearningCardPage, string | null>;
@@ -49,14 +51,14 @@ test("a created card goes at the top of the first page, and the cursors stay", (
   });
 });
 
-test("a created card that a page already has leaves the list as it was", () => {
+test("a created card that a page already has leaves the list as it was, as fresh as it was", () => {
   const [oldest, newer] = makeCards(2);
   const queryClient = withList([newer!], [oldest!]);
-  const before = cachedList(queryClient);
+  const before = queryClient.getQueryState(listKey);
 
   writeCardEvent(queryClient, { name: "card.created", data: oldest! });
 
-  expect(cachedList(queryClient)).toBe(before);
+  expect(queryClient.getQueryState(listKey)).toBe(before);
 });
 
 test("a created card goes into a list with no cards", () => {
@@ -74,4 +76,106 @@ test("a created card loads no list that isn't loaded", () => {
   writeCardEvent(queryClient, { name: "card.created", data: makeCard() });
 
   expect(queryClient.getQueryCache().findAll()).toEqual([]);
+});
+
+test("an updated card replaces the card where a page has it, and the cursors stay", () => {
+  const [oldest, older, newer] = makeCards(3);
+  const queryClient = withList([newer!, older!], [oldest!]);
+  const updated = { ...older!, title: "Updated" };
+
+  writeCardEvent(queryClient, { name: "card.updated", data: updated });
+
+  expect(cachedList(queryClient)).toEqual({
+    pages: [
+      { items: [newer, updated], next_cursor: "cursor-1" },
+      { items: [oldest], next_cursor: null },
+    ],
+    pageParams: [null, "cursor-1"],
+  });
+});
+
+test("an updated card that no page has leaves the list as it was, as fresh as it was", () => {
+  const [card, other] = makeCards(2);
+  const queryClient = withList([card!]);
+  const before = queryClient.getQueryState(listKey);
+
+  writeCardEvent(queryClient, { name: "card.updated", data: { ...other!, title: "Updated" } });
+
+  expect(queryClient.getQueryState(listKey)).toBe(before);
+});
+
+test("an updated card replaces its detail's data", () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(lcardQueries.detail(card.id).queryKey, card);
+  const updated = { ...card, title: "Updated" };
+
+  writeCardEvent(queryClient, { name: "card.updated", data: updated });
+
+  expect(queryClient.getQueryData(lcardQueries.detail(card.id).queryKey)).toEqual(updated);
+});
+
+test("an updated card loads neither a list nor a detail that isn't loaded", () => {
+  const queryClient = new QueryClient();
+
+  writeCardEvent(queryClient, { name: "card.updated", data: makeCard() });
+
+  expect(queryClient.getQueryCache().findAll()).toEqual([]);
+});
+
+test("a deleted card leaves every page, and the cursors stay", () => {
+  const [oldest, older, newer] = makeCards(3);
+  const queryClient = withList([newer!, older!], [oldest!]);
+
+  writeCardEvent(queryClient, { name: "card.deleted", data: { id: older!.id } });
+
+  expect(cachedList(queryClient)).toEqual({
+    pages: [
+      { items: [newer], next_cursor: "cursor-1" },
+      { items: [oldest], next_cursor: null },
+    ],
+    pageParams: [null, "cursor-1"],
+  });
+});
+
+test("a deleted card that no page has leaves the list as it was, as fresh as it was", () => {
+  const [card, other] = makeCards(2);
+  const queryClient = withList([card!]);
+  const before = queryClient.getQueryState(listKey);
+
+  writeCardEvent(queryClient, { name: "card.deleted", data: { id: other!.id } });
+
+  expect(queryClient.getQueryState(listKey)).toBe(before);
+});
+
+test("a deleted card invalidates its detail", () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const detailKey = lcardQueries.detail(card.id).queryKey;
+  queryClient.setQueryData(detailKey, card);
+
+  writeCardEvent(queryClient, { name: "card.deleted", data: { id: card.id } });
+
+  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+});
+
+test("a deleted card that this tab is deleting leaves its detail to the delete", async () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const detailKey = lcardQueries.detail(card.id).queryKey;
+  queryClient.setQueryData(detailKey, card);
+  const answer = Promise.withResolvers<void>();
+  const deleting = queryClient
+    .getMutationCache()
+    .build(queryClient, {
+      mutationKey: lcardKeys.deletion(),
+      mutationFn: (_variables: { id: string }) => answer.promise,
+    })
+    .execute({ id: card.id });
+
+  writeCardEvent(queryClient, { name: "card.deleted", data: { id: card.id } });
+
+  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+  answer.resolve();
+  await deleting;
 });

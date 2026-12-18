@@ -8,7 +8,10 @@ type Schemas = components["schemas"];
 
 // An event of the event stream about a card (ADR 0065), as the events
 // service's client parses it: its name and its data.
-export type CardEvent = { name: "card.created"; data: Schemas["CardCreatedEvent"] };
+export type CardEvent =
+  | { name: "card.created"; data: Schemas["CardCreatedEvent"] }
+  | { name: "card.updated"; data: Schemas["CardUpdatedEvent"] }
+  | { name: "card.deleted"; data: Schemas["CardDeletedEvent"] };
 
 // A card list's cache entry: the pages fetched so far, and the cursor each
 // was fetched after.
@@ -24,34 +27,110 @@ type CardListData = InfiniteData<LearningCardPage, string | null>;
 //   card is the newest. The first page grows by one, and every page keeps
 //   its cursor: the next page starts after the last card of the one before,
 //   which hasn't changed.
+// - card.updated replaces the card wherever a loaded list has it, and in
+//   its detail query when that has data. A list without it doesn't gain it.
+// - card.deleted removes the card from every loaded list, which keeps the
+//   cursors as a removal on the server does, and invalidates its detail
+//   query, so a page showing the card refetches it and finds it gone. In
+//   the tab whose delete of the card is still waiting for its answer, the
+//   detail is left to the delete, which removes it once it succeeds: the
+//   event can arrive before the answer, and the card's page, about to
+//   leave, would fetch the card into a 404.
 export function writeCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
       updateLists(queryClient, (data) => withCreated(data, event.data));
       return;
+    case "card.updated":
+      updateLists(queryClient, (data) => withUpdated(data, event.data));
+      updateDetail(queryClient, event.data);
+      return;
+    case "card.deleted":
+      updateLists(queryClient, (data) => withoutCard(data, event.data.id));
+      if (!isDeleting(queryClient, event.data.id)) {
+        void queryClient.invalidateQueries({ queryKey: lcardKeys.detail(event.data.id) });
+      }
+      return;
     default:
       // Compile time only: the client parses only the names it knows.
-      event.name satisfies never;
+      event satisfies never;
   }
 }
 
 // Updates every loaded card list's data. A list that isn't loaded is left
 // alone: there's nothing to write into, and its first fetch reads the
-// change. An update that returns the data it got changes nothing.
-function updateLists(queryClient: QueryClient, update: (data: CardListData) => CardListData) {
+// change. An update that returns undefined leaves the list as it was, and
+// as fresh as it was: writing the same data would count as fetching it.
+function updateLists(
+  queryClient: QueryClient,
+  update: (data: CardListData) => CardListData | undefined,
+): void {
   queryClient.setQueriesData<CardListData>({ queryKey: lcardKeys.lists() }, (data) =>
     data === undefined ? undefined : update(data),
   );
 }
 
-// The list with the card at the top of its first page, or as it was when a
+// The list with the card at the top of its first page, or undefined when a
 // page already has the card.
-function withCreated(data: CardListData, card: LearningCard): CardListData {
+function withCreated(data: CardListData, card: LearningCard): CardListData | undefined {
   const [first, ...rest] = data.pages;
   if (first === undefined || data.pages.some((page) => hasCard(page, card.id))) {
-    return data;
+    return undefined;
   }
   return { ...data, pages: [{ ...first, items: [card, ...first.items] }, ...rest] };
+}
+
+// The list with the card replaced where a page has it, or undefined when
+// none does.
+function withUpdated(data: CardListData, card: LearningCard): CardListData | undefined {
+  if (!data.pages.some((page) => hasCard(page, card.id))) {
+    return undefined;
+  }
+  return mapPages(data, (page) => ({
+    ...page,
+    items: page.items.map((item) => (item.id === card.id ? card : item)),
+  }));
+}
+
+// The list without the card, or undefined when no page has it.
+function withoutCard(data: CardListData, id: string): CardListData | undefined {
+  if (!data.pages.some((page) => hasCard(page, id))) {
+    return undefined;
+  }
+  return mapPages(data, (page) => ({
+    ...page,
+    items: page.items.filter((item) => item.id !== id),
+  }));
+}
+
+// The list with each page changed. The cache's structural sharing keeps
+// the pages that come out equal as they were.
+function mapPages(
+  data: CardListData,
+  change: (page: LearningCardPage) => LearningCardPage,
+): CardListData {
+  return { ...data, pages: data.pages.map(change) };
+}
+
+// Whether a delete of the card is waiting for its answer in this tab.
+function isDeleting(queryClient: QueryClient, id: string): boolean {
+  return queryClient
+    .getMutationCache()
+    .findAll({ mutationKey: lcardKeys.deletion(), status: "pending" })
+    .some(({ state }) => isCardRef(state.variables) && state.variables.id === id);
+}
+
+function isCardRef(variables: unknown): variables is { id: string } {
+  return typeof variables === "object" && variables !== null && "id" in variables;
+}
+
+// Sets the card's detail query to the card, when it has data: an entry
+// nobody read isn't made.
+function updateDetail(queryClient: QueryClient, card: LearningCard): void {
+  const key = lcardKeys.detail(card.id);
+  if (queryClient.getQueryData(key) !== undefined) {
+    queryClient.setQueryData(key, card);
+  }
 }
 
 function hasCard(page: LearningCardPage, id: string): boolean {

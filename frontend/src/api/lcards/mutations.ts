@@ -34,6 +34,7 @@ export function useDeleteLearningCard() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: lcardKeys.deletion(),
     mutationFn: deleteLearningCard,
     onSuccess: (_data, { id }) => {
       // Drop the deleted card's cache entry so it is not refetched into a 404.

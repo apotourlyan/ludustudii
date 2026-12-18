@@ -31,9 +31,10 @@ async function showOverview(page: Page): Promise<void> {
   await expectCardAt(page, 1, "日本語: は vs. が", 7);
 }
 
-// Opens the newest card, "Mitochondria", on its page, and returns its ID.
-async function openNewestCard(page: Page): Promise<string> {
-  await page.goto("/library/cards");
+// Opens the newest card, "Mitochondria", on its page, from the overview at
+// `url`, and returns its ID.
+async function openNewestCard(page: Page, url = "/library/cards"): Promise<string> {
+  await page.goto(url);
   const id = await openCardFromList(page, cardAt(page, 1));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondria");
   return id;
@@ -127,9 +128,12 @@ test("a card deleted on its page isn't fetched again while the list loads", asyn
 
 // A card deleted elsewhere answers a write with 404. The error shows as a
 // toast, and the card's queries fetch again, so the list stops showing it.
+// Over the event stream, the deletion would reach the page first (ADR
+// 0065), so these tests run without it, as when the server refuses it.
+const WITHOUT_STREAM_URL = "/library/cards?scenario=stream-busy";
 
 test("deleting a card deleted elsewhere on its page shows the error", async ({ page }) => {
-  const id = await openNewestCard(page);
+  const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   await deleteCardElsewhere(page, id);
 
   const dialog = await deleteCard(page, page.getByRole("main"));
@@ -141,7 +145,7 @@ test("deleting a card deleted elsewhere on its page shows the error", async ({ p
 });
 
 test("saving a card deleted elsewhere keeps the input and shows the error", async ({ page }) => {
-  const id = await openNewestCard(page);
+  const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Mitochondria");
   await deleteCardElsewhere(page, id);

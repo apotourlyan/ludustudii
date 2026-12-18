@@ -23,9 +23,12 @@ test("data that isn't JSON fails with an error naming the event, not the data", 
   expect(failure).toEqual(new Error("event stream: the data of a card.created event isn't JSON"));
 });
 
-test.each(["card.created"])("%s is an event the client knows", (name) => {
-  expect(isStreamEventName(name)).toBe(true);
-});
+test.each(["card.created", "card.updated", "card.deleted"])(
+  "%s is an event the client knows",
+  (name) => {
+    expect(isStreamEventName(name)).toBe(true);
+  },
+);
 
 test.each(["deck.created", "toString", "", undefined])("%s isn't", (name) => {
   expect(isStreamEventName(name)).toBe(false);

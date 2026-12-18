@@ -29,10 +29,12 @@ export function followRelay(queryClient: QueryClient, message: EventRelayMessage
 function writeStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   switch (event.name) {
     case "card.created":
+    case "card.updated":
+    case "card.deleted":
       writeCardEvent(queryClient, event);
       return;
     default:
       // Compile time only: the stream parses only the names it knows.
-      event.name satisfies never;
+      event satisfies never;
   }
 }

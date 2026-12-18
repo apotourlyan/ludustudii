@@ -107,3 +107,42 @@ test("a create that fails publishes nothing", async () => {
 
   expect(published).toEqual([]);
 });
+
+test("updating a card publishes card.updated to its owner, with the card as GET returns it", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const card = makeCard();
+  store.seed(user.id, [card]);
+
+  await send("PUT", `/api/library/cards/${card.id}`, CONTENT);
+
+  const { body } = await send("GET", `/api/library/cards/${card.id}`);
+  expect(published).toEqual([{ userId: user.id, event: { name: "card.updated", data: body } }]);
+});
+
+test("deleting a card publishes card.deleted to its owner, with its ID", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const card = makeCard();
+  store.seed(user.id, [card]);
+
+  await send("DELETE", `/api/library/cards/${card.id}`);
+
+  expect(published).toEqual([
+    { userId: user.id, event: { name: "card.deleted", data: { id: card.id } } },
+  ]);
+});
+
+test.each([
+  ["PUT", CONTENT],
+  ["DELETE", undefined],
+])("a %s of a card that isn't there publishes nothing", async (method, body) => {
+  identity.seed([sampleUser()]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+  expect((await send(method, `/api/library/cards/${ID}`, body)).status).toBe(404);
+
+  expect(published).toEqual([]);
+});

@@ -78,6 +78,14 @@ export const scenarios = {
     cardStore.seed(logInSampleUser(), sampleCards());
     return failingHandlers([`${apiBaseUrls.lcards}/api/library/*`]);
   },
+  // The default scenario's cards, but the server is at its capacity for
+  // event streams: every request for the stream answers 503 server_busy, so
+  // the app works without it, and learns of a change elsewhere only when it
+  // asks the server (ADR 0065).
+  "stream-busy": () => {
+    cardStore.seed(logInSampleUser(), sampleCards());
+    return [refusedStreamHandler()];
+  },
   // The sample user exists, but nobody is logged in, with the default
   // scenario's cards.
   "logged-out": () => {
@@ -110,6 +118,14 @@ export function failingHandlers(paths: readonly string[] = apiPaths): RequestHan
     http.all(path, () =>
       HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
     ),
+  );
+}
+
+// Answers every request for the event stream with 503 server_busy, as the
+// backend does at its capacity for streams. An EventSource gives up on it.
+function refusedStreamHandler(): RequestHandler {
+  return http.get(`${apiBaseUrls.events}/api/events`, () =>
+    HttpResponse.json({ code: "server_busy" }, { status: 503, headers: requestIdHeader() }),
   );
 }
 

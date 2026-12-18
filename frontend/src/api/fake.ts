@@ -48,10 +48,14 @@ export function shareFakeChangesWithOtherPages(): void {
 function applyElsewhere(userId: string, event: StreamEvent): void {
   switch (event.name) {
     case "card.created":
+    case "card.updated":
       cardStore.seed(userId, [event.data]);
+      return;
+    case "card.deleted":
+      cardStore.remove(userId, event.data.id);
       return;
     default:
       // Compile time only: every event the fake publishes is handled.
-      event.name satisfies never;
+      event satisfies never;
   }
 }

@@ -9,9 +9,11 @@
 // middleware resolved. Without one, they answer 401 unauthenticated before
 // anything else; with one, they see only that user's cards (ADR 0055).
 //
-// Creating a card publishes card.created to the events fake's store once
-// the card is stored, with the card as GET returns it, as the backend's
-// cards publish their changes to the events service (ADR 0065).
+// Each change to a card publishes its event to the events fake's store
+// once it's stored, as the backend's cards publish theirs to the events
+// service (ADR 0065): card.created and card.updated with the card as GET
+// returns it, card.deleted with its ID. A request that changes no card,
+// such as one that answers 404, publishes nothing.
 //
 // Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
 // /api/library/cards/{id}.
@@ -138,6 +140,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "replaced":
+          events.publish(ownerId, { name: "card.updated", data: result.card });
           return response(204).empty({ headers });
       }
     }),
@@ -159,6 +162,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "removed":
+          events.publish(ownerId, { name: "card.deleted", data: { id } });
           return response(204).empty({ headers });
       }
     }),

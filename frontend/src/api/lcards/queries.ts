@@ -9,6 +9,8 @@ export const lcardKeys = {
   all: ["lcards"] as const,
   lists: () => [...lcardKeys.all, "list"] as const,
   detail: (id: string) => [...lcardKeys.all, "detail", id] as const,
+  // The delete mutation's, which a card event looks for (card-events.ts).
+  deletion: () => [...lcardKeys.all, "delete"] as const,
 };
 
 export const lcardQueries = {

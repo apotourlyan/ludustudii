@@ -14,8 +14,10 @@ import type { PathParams, ServerSentEventResolverExtras } from "msw";
 
 import type { StreamEvent, StreamEventData } from "../stream";
 
-// The events a stream sends, by name, as MSW's sse handler types them.
-export type FakeEventMap = { [N in keyof StreamEventData]: StreamEventData[N] };
+// The events a stream sends, by name, as MSW's sse handler types them. The
+// data is typed where it's published, as a StreamEvent, whose name and data
+// MSW's message type can't keep together.
+export type FakeEventMap = Record<keyof StreamEventData, unknown>;
 
 // An open stream, as MSW's sse handler gives it.
 export type FakeStreamClient = ServerSentEventResolverExtras<FakeEventMap, PathParams>["client"];
