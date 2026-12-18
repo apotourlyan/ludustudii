@@ -42,39 +42,65 @@ type Keyed interface {
 	DispatchKey() string
 }
 
-// message is a type of event or question as a declaration names it: its
-// key, its zero value, and a test of whether a value is of the type, so
-// Check can tell two types declaring one key apart.
-type message struct {
+// eventType is a type of event as a declaration names it: its key, its
+// name, and a test of whether a value is of it.
+type eventType struct {
 	key  string
-	zero Keyed
+	name string
 	is   func(v Keyed) bool
 }
 
-// messageOf names the type M.
-func messageOf[M Keyed]() message {
-	var zero M
-	return message{
+// eventOf names the type E.
+func eventOf[E Keyed]() eventType {
+	var zero E
+	return eventType{
 		key:  zero.DispatchKey(),
-		zero: zero,
-		is:   func(v Keyed) bool { _, ok := v.(M); return ok },
+		name: typeName[E](),
+		is:   func(v Keyed) bool { _, ok := v.(E); return ok },
 	}
 }
 
-// answerType names a type of answer: its zero value, and a test of whether
-// a value is of the type.
+// questionType is a type of question as a declaration names it: its key,
+// its name, a test of whether a value is of it, and its answer's type.
+type questionType struct {
+	key    string
+	name   string
+	is     func(v Keyed) bool
+	answer answerType
+}
+
+// questionOf names the type Q, answered with A.
+func questionOf[Q Keyed, A any]() questionType {
+	var zero Q
+	return questionType{
+		key:    zero.DispatchKey(),
+		name:   typeName[Q](),
+		is:     func(v Keyed) bool { _, ok := v.(Q); return ok },
+		answer: answerOf[A](),
+	}
+}
+
+// answerType names a type of answer: its name, a test of whether a value
+// is of it, and a test of whether another answerType names the same type.
 type answerType struct {
-	zero any
-	is   func(v any) bool
+	name    string
+	is      func(v any) bool
+	matches func(t answerType) bool
 }
 
 // answerOf names the type A.
 func answerOf[A any]() answerType {
-	var zero A
 	return answerType{
-		zero: zero,
-		is:   func(v any) bool { _, ok := v.(A); return ok },
+		name:    typeName[A](),
+		is:      func(v any) bool { _, ok := v.(A); return ok },
+		matches: func(t answerType) bool { var zero A; return t.is(zero) },
 	}
+}
+
+// typeName names the type T as %T does, such as contract.SessionDeleted,
+// interfaces included.
+func typeName[T any]() string {
+	return strings.TrimPrefix(fmt.Sprintf("%T", (*T)(nil)), "*")
 }
 
 // Publisher publishes events. *Dispatcher is the only one; a service takes
@@ -86,24 +112,26 @@ type Publisher interface {
 
 // Event names a type of event, as a service declares that it publishes it.
 type Event struct {
-	msg message
+	typ eventType
 }
 
 // EventOf names the event type E.
 func EventOf[E Keyed]() Event {
-	return Event{msg: messageOf[E]()}
+	return Event{typ: eventOf[E]()}
 }
 
 // String returns the event's key.
 func (e Event) String() string {
-	return e.msg.key
+	return e.typ.key
 }
 
 // Subscription binds a handler to a type of event, as a service declares it
 // subscribes to it.
 type Subscription struct {
-	msg    message
-	handle func(ctx context.Context, event Keyed) error
+	typ eventType
+	// matches reports whether the owner's type, t, is the subscription's.
+	matches func(t eventType) bool
+	handle  func(ctx context.Context, event Keyed) error
 }
 
 // On binds h to the events of type E, which is inferred from h. An event
@@ -111,7 +139,8 @@ type Subscription struct {
 // assertion: Publish recovers the panic and logs it.
 func On[E Keyed](h func(ctx context.Context, e E) error) Subscription {
 	return Subscription{
-		msg: messageOf[E](),
+		typ:     eventOf[E](),
+		matches: func(t eventType) bool { var zero E; return t.is(zero) },
 		handle: func(ctx context.Context, event Keyed) error {
 			return h(ctx, event.(E))
 		},
@@ -127,26 +156,29 @@ type Asker interface {
 // Question names a type of question and the type of its answer, as a
 // service declares it asks it.
 type Question struct {
-	msg    message
-	answer answerType
+	typ questionType
+	// matches reports whether the owner's type, t, is the question's.
+	matches func(t questionType) bool
 }
 
 // QuestionOf names the question type Q, answered with A.
 func QuestionOf[Q Keyed, A any]() Question {
-	return Question{msg: messageOf[Q](), answer: answerOf[A]()}
+	return Question{
+		typ:     questionOf[Q, A](),
+		matches: func(t questionType) bool { var zero Q; return t.is(zero) },
+	}
 }
 
 // String returns the question's key and its answer's type, such as
 // "identity.is_session_active, answered with contract.IsSessionActiveAnswer".
 func (q Question) String() string {
-	return fmt.Sprintf("%s, answered with %T", q.msg.key, q.answer.zero)
+	return q.typ.key + ", answered with " + q.typ.answer.name
 }
 
 // Answer binds an answerer to a type of question, as a service declares it
 // answers it.
 type Answer struct {
-	msg    message
-	answer answerType
+	typ    questionType
 	handle func(ctx context.Context, q Keyed) (any, error)
 }
 
@@ -156,8 +188,7 @@ type Answer struct {
 // returns it as an error.
 func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answer {
 	return Answer{
-		msg:    messageOf[Q](),
-		answer: answerOf[A](),
+		typ: questionOf[Q, A](),
 		handle: func(ctx context.Context, q Keyed) (any, error) {
 			return h(ctx, q.(Q))
 		},
@@ -202,30 +233,37 @@ type AsksQuestions interface {
 	Asks() []Question
 }
 
-// subscriber is a registered subscription and the service it's of.
-type subscriber struct {
+// publisher is the service that claimed an event's key, the one that
+// publishes it, with the type subscribers must match.
+type publisher struct {
 	service string
-	handle  func(ctx context.Context, event Keyed) error
+	typ     eventType
 }
 
-// answerer is a registered answer and the service it's of.
+// answerer is the service that claimed a question's key, the one that
+// answers it, with the type askers must match, and its handler.
 type answerer struct {
 	service string
-	answer  answerType
+	typ     questionType
 	handle  func(ctx context.Context, q Keyed) (any, error)
 }
 
-// askers are the services that ask a question for one type of answer.
-type askers struct {
-	answer   answerType
-	services []string
+// subscriber is a registered subscription and the service it's of.
+type subscriber struct {
+	service string
+	sub     Subscription
 }
 
-// declared is the first type declared under a key, and the service that
-// declared it.
-type declared struct {
-	zero    Keyed
+// asker is a registered question and the service that asks it.
+type asker struct {
 	service string
+	q       Question
+}
+
+// same reports whether a and b are one service asking one type of question
+// for one type of answer.
+func (a asker) same(b asker) bool {
+	return a.service == b.service && a.q.matches(b.q.typ) && a.q.typ.answer.matches(b.q.typ.answer)
 }
 
 // Dispatcher delivers events and questions between services, by their
@@ -239,28 +277,28 @@ type Dispatcher struct {
 	// are only read, so Publish and Ask need no lock.
 	mu          sync.Mutex
 	sealed      atomic.Bool
-	types       map[string]declared
-	conflicts   []string // keys declared by two types, as Check reports them
-	publishers  map[string][]string
+	publishers  map[string]publisher // each event's key's owner
+	answerers   map[string]answerer  // each question's key's owner
+	reclaimed   []string             // each key claimed again, as Check reports it
 	subscribers map[string][]subscriber
-	answerers   map[string][]answerer
-	askers      map[string][]askers // by answer type, in registration order
+	askers      map[string][]asker
 }
 
 // New returns a Dispatcher that logs to log.
 func New(log *slog.Logger) *Dispatcher {
 	return &Dispatcher{
 		log:         log,
-		types:       map[string]declared{},
-		publishers:  map[string][]string{},
+		publishers:  map[string]publisher{},
+		answerers:   map[string]answerer{},
 		subscribers: map[string][]subscriber{},
-		answerers:   map[string][]answerer{},
-		askers:      map[string][]askers{},
+		askers:      map[string][]asker{},
 	}
 }
 
-// RegisterEvents registers the events each of services publishes. It panics
-// once the dispatcher is checked.
+// RegisterEvents registers the events each of services publishes, claiming
+// each event's key for the service: a key claimed again, by any service and
+// with any type, is a conflict Check reports. It panics once the dispatcher
+// is checked.
 func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -268,10 +306,12 @@ func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 	for _, s := range services {
 		name := serviceName(s)
 		for _, e := range s.Publishes() {
-			d.declare(name, e.msg)
-			if !slices.Contains(d.publishers[e.msg.key], name) {
-				d.publishers[e.msg.key] = append(d.publishers[e.msg.key], name)
+			if first, ok := d.publishers[e.typ.key]; ok {
+				d.reclaimed = append(d.reclaimed, fmt.Sprintf("dispatch: event %s is published by %s, and again by %s",
+					e.typ.key, first.service, name))
+				continue
 			}
+			d.publishers[e.typ.key] = publisher{service: name, typ: e.typ}
 		}
 	}
 }
@@ -286,15 +326,15 @@ func (d *Dispatcher) RegisterSubscriptions(services ...SubscribesToEvents) {
 	for _, s := range services {
 		name := serviceName(s)
 		for _, sub := range s.Subscribes() {
-			d.declare(name, sub.msg)
-			d.subscribers[sub.msg.key] = append(d.subscribers[sub.msg.key],
-				subscriber{service: name, handle: sub.handle})
+			d.subscribers[sub.typ.key] = append(d.subscribers[sub.typ.key], subscriber{service: name, sub: sub})
 		}
 	}
 }
 
-// RegisterAnswers registers the answers of each of services. It panics once
-// the dispatcher is checked.
+// RegisterAnswers registers the answers of each of services, claiming each
+// question's key for the service: a key claimed again, by any service and
+// with any type, is a conflict Check reports. It panics once the
+// dispatcher is checked.
 func (d *Dispatcher) RegisterAnswers(services ...AnswersQuestions) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -302,9 +342,12 @@ func (d *Dispatcher) RegisterAnswers(services ...AnswersQuestions) {
 	for _, s := range services {
 		name := serviceName(s)
 		for _, a := range s.Answers() {
-			d.declare(name, a.msg)
-			d.answerers[a.msg.key] = append(d.answerers[a.msg.key],
-				answerer{service: name, answer: a.answer, handle: a.handle})
+			if first, ok := d.answerers[a.typ.key]; ok {
+				d.reclaimed = append(d.reclaimed, fmt.Sprintf("dispatch: question %s is answered by %s, and again by %s",
+					a.typ.key, first.service, name))
+				continue
+			}
+			d.answerers[a.typ.key] = answerer{service: name, typ: a.typ, handle: a.handle}
 		}
 	}
 }
@@ -318,43 +361,11 @@ func (d *Dispatcher) RegisterQuestions(services ...AsksQuestions) {
 	for _, s := range services {
 		name := serviceName(s)
 		for _, q := range s.Asks() {
-			d.declare(name, q.msg)
-			d.addAsker(q.msg.key, q.answer, name)
-		}
-	}
-}
-
-// addAsker records that service asks the question key for an answer of
-// answer's type.
-func (d *Dispatcher) addAsker(key string, answer answerType, service string) {
-	groups := d.askers[key]
-	for i := range groups {
-		if g := &groups[i]; g.answer.is(answer.zero) {
-			if !slices.Contains(g.services, service) {
-				g.services = append(g.services, service)
+			a := asker{service: name, q: q}
+			if !slices.ContainsFunc(d.askers[q.typ.key], a.same) {
+				d.askers[q.typ.key] = append(d.askers[q.typ.key], a)
 			}
-			return
 		}
-	}
-	d.askers[key] = append(groups, askers{answer: answer, services: []string{service}})
-}
-
-// declare records that service declares m. The first type declared under
-// a key keeps it; a later declaration of another type under it is a
-// conflict, which Check reports.
-func (d *Dispatcher) declare(service string, m message) {
-	first, ok := d.types[m.key]
-	if !ok {
-		d.types[m.key] = declared{zero: m.zero, service: service}
-		return
-	}
-	if m.is(first.zero) {
-		return
-	}
-	conflict := fmt.Sprintf("dispatch: key %s is declared for %T by %s, and for %T by %s",
-		m.key, first.zero, first.service, m.zero, service)
-	if !slices.Contains(d.conflicts, conflict) {
-		d.conflicts = append(d.conflicts, conflict)
 	}
 }
 
@@ -365,76 +376,91 @@ func (d *Dispatcher) mustBeOpen(method string) {
 	}
 }
 
-// Check checks the registered graph: no two types declare the same key,
-// every event subscribed to has a publisher, every question asked has an
-// answerer, which answers with the type the askers expect, and no question
-// has more than one answerer. It reports each key and each event and
-// question that breaks it, joined when several do. When the graph holds,
-// it logs it once at info, each event with the services that publish and
-// subscribe to it, and each question with the services that answer and ask
-// it, and seals the dispatcher: registering afterwards panics, and
-// publishing and asking are allowed.
+// Check checks the registered graph: no key is claimed twice, as an event
+// or a question or as both; every event subscribed to has a publisher, and
+// every question asked an answerer, its key's owner, whose type is the
+// subscription's or the question's, and whose answer is of the type the
+// askers expect. It reports each key, event and question that breaks it,
+// joined when several do. When the graph holds, it logs it once at info,
+// each event with the service that publishes it and those that subscribe
+// to it, and each question with the service that answers it and those
+// that ask it, and seals the dispatcher: registering afterwards panics,
+// and publishing and asking are allowed.
 func (d *Dispatcher) Check() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	var errs []error
-	for _, c := range d.conflicts {
-		errs = append(errs, errors.New(c))
+	errs := slices.Clone(d.reclaimed)
+	report := func(format string, args ...any) {
+		if msg := fmt.Sprintf(format, args...); !slices.Contains(errs, msg) {
+			errs = append(errs, msg)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(d.publishers)) {
+		if a, ok := d.answerers[key]; ok {
+			report("dispatch: key %s is published by %s as an event, and answered by %s as a question",
+				key, d.publishers[key].service, a.service)
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(d.subscribers)) {
-		if len(d.publishers[key]) == 0 {
-			errs = append(errs, fmt.Errorf("dispatch: event %s is subscribed to by %s, and no service publishes it",
-				key, strings.Join(d.subscriberNames(key), ", ")))
+		p, ok := d.publishers[key]
+		if !ok {
+			report("dispatch: event %s is subscribed to by %s, and no service publishes it",
+				key, strings.Join(d.subscriberNames(key), ", "))
+			continue
 		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(d.answerers)) {
-		if names := d.answererNames(key); len(names) > 1 {
-			errs = append(errs, fmt.Errorf("dispatch: question %s is answered by %s, and needs exactly one answerer",
-				key, strings.Join(names, ", ")))
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(d.askers)) {
-		answerers := d.answerers[key]
-		for _, g := range d.askers[key] {
-			names := strings.Join(g.services, ", ")
-			switch {
-			case len(answerers) == 0:
-				errs = append(errs, fmt.Errorf("dispatch: question %s is asked by %s, and no service answers it",
-					key, names))
-			case len(answerers) == 1 && !g.answer.is(answerers[0].answer.zero):
-				errs = append(errs, fmt.Errorf("dispatch: question %s is asked by %s for an answer of %T, and answered with %T",
-					key, names, g.answer.zero, answerers[0].answer.zero))
+		for _, s := range d.subscribers[key] {
+			if !s.sub.matches(p.typ) {
+				report("dispatch: event %s is subscribed to by %s as %s, and published by %s as %s",
+					key, s.service, s.sub.typ.name, p.service, p.typ.name)
 			}
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return err
+	for _, key := range slices.Sorted(maps.Keys(d.askers)) {
+		o, ok := d.answerers[key]
+		if !ok {
+			report("dispatch: question %s is asked by %s, and no service answers it",
+				key, strings.Join(d.askerNames(key), ", "))
+			continue
+		}
+		for _, a := range d.askers[key] {
+			if !a.q.matches(o.typ) {
+				report("dispatch: question %s is asked by %s as %s, and answered by %s as %s",
+					key, a.service, a.q.typ.name, o.service, o.typ.name)
+			}
+			if !a.q.typ.answer.matches(o.typ.answer) {
+				report("dispatch: question %s is asked by %s for an answer of %s, and answered with %s",
+					key, a.service, a.q.typ.answer.name, o.typ.answer.name)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		joined := make([]error, len(errs))
+		for i, msg := range errs {
+			joined[i] = errors.New(msg)
+		}
+		return errors.Join(joined...)
 	}
 	d.sealed.Store(true)
 	d.logGraph()
 	return nil
 }
 
-// logGraph logs every event a service publishes, with the services that
-// publish and subscribe to it, and every question a service answers, with
-// the services that answer and ask it.
+// logGraph logs every event a service publishes, with the service that
+// publishes it and those that subscribe to it, and every question a service
+// answers, with the service that answers it and those that ask it.
 func (d *Dispatcher) logGraph() {
 	events := make([]slog.Attr, 0, len(d.publishers))
 	for _, key := range slices.Sorted(maps.Keys(d.publishers)) {
 		events = append(events, slog.Group(key,
-			slog.Any("published_by", d.publishers[key]),
+			slog.Any("published_by", []string{d.publishers[key].service}),
 			slog.Any("subscribed_by", d.subscriberNames(key)),
 		))
 	}
 	questions := make([]slog.Attr, 0, len(d.answerers))
 	for _, key := range slices.Sorted(maps.Keys(d.answerers)) {
-		askers := []string{}
-		for _, g := range d.askers[key] {
-			askers = append(askers, g.services...)
-		}
 		questions = append(questions, slog.Group(key,
-			slog.Any("answered_by", d.answererNames(key)),
-			slog.Any("asked_by", askers),
+			slog.Any("answered_by", []string{d.answerers[key].service}),
+			slog.Any("asked_by", d.askerNames(key)),
 		))
 	}
 	d.log.LogAttrs(context.Background(), slog.LevelInfo, "Service interactions checked",
@@ -442,12 +468,14 @@ func (d *Dispatcher) logGraph() {
 		slog.Attr{Key: "questions", Value: slog.GroupValue(questions...)})
 }
 
-// answererNames returns the services that answer the question key, in the
-// order they were registered.
-func (d *Dispatcher) answererNames(key string) []string {
+// askerNames returns the services that ask the question key, each once,
+// in the order they were registered.
+func (d *Dispatcher) askerNames(key string) []string {
 	names := []string{}
-	for _, a := range d.answerers[key] {
-		names = append(names, a.service)
+	for _, a := range d.askers[key] {
+		if !slices.Contains(names, a.service) {
+			names = append(names, a.service)
+		}
 	}
 	return names
 }
@@ -498,7 +526,7 @@ func (d *Dispatcher) deliver(ctx context.Context, key string, s subscriber, even
 				"event", key, "subscriber", s.service, "panic", v, "stack", string(debug.Stack()))
 		}
 	}()
-	if err := s.handle(ctx, event); err != nil {
+	if err := s.sub.handle(ctx, event); err != nil {
 		d.log.ErrorContext(ctx, "Subscriber failed", "event", key, "subscriber", s.service, "error", err)
 	}
 }
@@ -510,12 +538,12 @@ func (d *Dispatcher) ask(ctx context.Context, q Keyed, answer answerType) (_ any
 		panic("dispatch: Ask before Check")
 	}
 	key := q.DispatchKey()
-	if !slices.ContainsFunc(d.askers[key], func(g askers) bool { return g.answer.is(answer.zero) }) {
-		panic(fmt.Sprintf("dispatch: Ask of %s for an answer of %T, which no service declared it asks", key, answer.zero))
+	if !slices.ContainsFunc(d.askers[key], func(a asker) bool { return answer.matches(a.q.typ.answer) }) {
+		panic("dispatch: Ask of " + key + " for an answer of " + answer.name + ", which no service declared it asks")
 	}
-	// Check made sure an asked question has exactly one answerer, which
-	// answers with the type its askers declared.
-	a := d.answerers[key][0]
+	// Check made sure an asked question's key is owned by its answerer,
+	// which answers with the type its askers declared.
+	a := d.answerers[key]
 	ctx = context.WithoutCancel(ctx)
 	defer func() {
 		if p := recover(); p != nil {

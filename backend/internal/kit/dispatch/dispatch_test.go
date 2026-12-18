@@ -261,45 +261,100 @@ type createdAgain struct{}
 
 func (createdAgain) DispatchKey() string { return "test.created" }
 
-// Check fails when two types declare one key, as events, as an event and
-// a question, or in one declaration, naming the key and each type with the
-// service that declared it, once however often the other type is
-// declared, and doesn't seal the dispatcher.
-func TestCheck_DuplicateKey(t *testing.T) {
+// Check fails for a key claimed again, as an event, as a question or as
+// both, by another service or the same one, with the same type or another,
+// naming the key and each claimant, and doesn't seal the dispatcher.
+func TestCheck_KeyClaimedTwice(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name     string
 		register func(d *Dispatcher)
+		want     string
 	}{
-		{"published and subscribed to", func(d *Dispatcher) {
+		{"published by two services", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created]()}, publishes{EventOf[created]()})
+		}, "dispatch: event test.created is published by dispatch, and again by dispatch"},
+		{"published twice in one declaration", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created](), EventOf[created]()})
+		}, "dispatch: event test.created is published by dispatch, and again by dispatch"},
+		{"answered by two services", func(d *Dispatcher) {
+			d.RegisterAnswers(answers{answering("first", nil)}, answers{answering("second", nil)})
+		}, "dispatch: question test.find is answered by dispatch, and again by dispatch"},
+		{"an event and a question of one type", func(d *Dispatcher) {
 			d.RegisterEvents(publishes{EventOf[created]()})
-			d.RegisterSubscriptions(subscribes{On(func(context.Context, createdAgain) error { return nil })})
-		}},
-		{"an event and a question", func(d *Dispatcher) {
+			d.RegisterAnswers(answers{Answering(func(context.Context, created) (findAnswer, error) {
+				return findAnswer{}, nil
+			})})
+		}, "dispatch: key test.created is published by dispatch as an event, and answered by dispatch as a question"},
+		{"an event and a question of another type", func(d *Dispatcher) {
 			d.RegisterEvents(publishes{EventOf[created]()})
 			d.RegisterAnswers(answers{Answering(func(context.Context, createdAgain) (findAnswer, error) {
 				return findAnswer{}, nil
 			})})
-		}},
-		{"in one declaration", func(d *Dispatcher) {
-			d.RegisterEvents(publishes{EventOf[created](), EventOf[createdAgain](), EventOf[createdAgain]()})
-		}},
+		}, "dispatch: key test.created is published by dispatch as an event, and answered by dispatch as a question"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d, logs := newDispatcher()
 			tt.register(d)
 
-			err := d.Check()
-			want := "dispatch: key test.created is declared for dispatch.created by dispatch, " +
-				"and for dispatch.createdAgain by dispatch"
-			if err == nil || err.Error() != want {
-				t.Errorf("got %v, want %q", err, want)
+			if err := d.Check(); err == nil || err.Error() != tt.want {
+				t.Errorf("got %v, want %q", err, tt.want)
 			}
 			if got := logs.records(t); len(got) != 0 {
 				t.Errorf("a failed check logged %v", got)
 			}
 			assertPanics(t, "dispatch: Publish before Check", func() { d.Publish(t.Context(), created{}) })
+		})
+	}
+}
+
+// findAgain is a type of its own under find's key.
+type findAgain struct{}
+
+func (findAgain) DispatchKey() string { return "test.find" }
+
+// Check fails for a subscription or a question whose key has no owner of
+// its kind, or whose type isn't the owner's, naming the key, the services
+// and the types.
+func TestCheck_Owners(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		register func(d *Dispatcher)
+		want     string
+	}{
+		{"a subscription to a question", func(d *Dispatcher) {
+			d.RegisterAnswers(answers{Answering(func(context.Context, createdAgain) (findAnswer, error) {
+				return findAnswer{}, nil
+			})})
+			d.RegisterSubscriptions(subscribes{On(func(context.Context, created) error { return nil })})
+		}, "dispatch: event test.created is subscribed to by dispatch, and no service publishes it"},
+		{"a subscription of another type", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created]()})
+			d.RegisterSubscriptions(subscribes{On(func(context.Context, createdAgain) error { return nil })})
+		}, "dispatch: event test.created is subscribed to by dispatch as dispatch.createdAgain, " +
+			"and published by dispatch as dispatch.created"},
+		{"a question of an event", func(d *Dispatcher) {
+			d.RegisterEvents(publishes{EventOf[created]()})
+			d.RegisterQuestions(asks{QuestionOf[createdAgain, findAnswer]()})
+		}, "dispatch: question test.created is asked by dispatch, and no service answers it"},
+		{"a question of another type", func(d *Dispatcher) {
+			d.RegisterAnswers(answers{answering("found", nil)})
+			d.RegisterQuestions(asks{QuestionOf[findAgain, findAnswer]()})
+		}, "dispatch: question test.find is asked by dispatch as dispatch.findAgain, and answered by dispatch as dispatch.find"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, logs := newDispatcher()
+			tt.register(d)
+
+			if err := d.Check(); err == nil || err.Error() != tt.want {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+			if got := logs.records(t); len(got) != 0 {
+				t.Errorf("a failed check logged %v", got)
+			}
 		})
 	}
 }
@@ -607,9 +662,8 @@ func TestAsk_DropsCancellation(t *testing.T) {
 	}
 }
 
-// Check fails for a question asked that no service answers, one answered
-// with another answer than its askers expect, and one with more than one
-// answerer, asked or not, naming each.
+// Check fails for a question asked that no service answers, and one
+// answered with another answer than its askers expect, naming each.
 func TestCheck_Questions(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -628,18 +682,6 @@ func TestCheck_Questions(t *testing.T) {
 			answers{answering("found", nil)},
 			asks{QuestionOf[find, string]()},
 			"dispatch: question test.find is asked by dispatch for an answer of string, and answered with dispatch.findAnswer",
-		},
-		{
-			"two answerers",
-			answers{answering("first", nil), answering("second", nil)},
-			nil,
-			"dispatch: question test.find is answered by dispatch, dispatch, and needs exactly one answerer",
-		},
-		{
-			"two answerers, asked",
-			answers{answering("first", nil), answering("second", nil)},
-			asks{QuestionOf[find, findAnswer]()},
-			"dispatch: question test.find is answered by dispatch, dispatch, and needs exactly one answerer",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
