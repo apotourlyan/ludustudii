@@ -4,6 +4,7 @@
 
 import { network } from "virtual:msw";
 
+import { eventStreamStore } from "@/api/events/fake/store";
 import { fakeHandlers, shareFakeChangesWithOtherPages } from "@/api/fake";
 import { clientErrorStore, type ClientErrorReport } from "@/api/telemetry/fake/store";
 
@@ -21,6 +22,10 @@ declare global {
     // Set in the mock mode: the error reports the fake backend received,
     // for the integration tests, which check what the app reported.
     fakeClientErrorReports?: () => readonly ClientErrorReport[];
+    // Set in the mock mode: closes the page's fake's event streams, and
+    // refuses the next request for one with 503 server_busy, for the
+    // integration tests of a stream that fails after it opened.
+    fakeDropEventStreams?: () => void;
   }
 }
 
@@ -58,6 +63,7 @@ export async function startFakeBackend(): Promise<void> {
   // them as through one server.
   shareFakeChangesWithOtherPages();
   window.fakeClientErrorReports = () => clientErrorStore.reports();
+  window.fakeDropEventStreams = () => eventStreamStore.drop();
 
   console.info(
     `[fake backend] scenario "${scenario}"${delayMs > 0 ? `, ${delayMs} ms delay` : ""}`,

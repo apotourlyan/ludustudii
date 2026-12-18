@@ -2,7 +2,8 @@
 // the page: every EventSource it opens, for a test that checks which of a
 // browser's pages holds the stream, and that none does once the user has
 // logged out. The page's EventSource is wrapped in an init script, before
-// the app opens one.
+// the app opens one. A test can also have the page's fake backend drop
+// its streams (src/mock/start.ts).
 
 import { expect, type Page } from "@playwright/test";
 
@@ -12,6 +13,7 @@ declare global {
   interface Window {
     // Set by watchEventStreams: every EventSource the page has opened.
     eventStreams?: EventSource[];
+    fakeDropEventStreams?: () => void;
   }
 }
 
@@ -55,4 +57,12 @@ export function unclosedStreams(page: Page): Promise<number> {
 export async function waitForStreamOpening(page: Page): Promise<void> {
   await expect.poll(() => openStreams(page), { message: "open event streams" }).toBe(1);
   await waitForListRequests(page);
+}
+
+// Has the page's fake backend close its event streams, as a server that
+// drops its connections does, and refuse the next request for one with
+// 503 server_busy: the EventSource that reconnects then gives up, and the
+// page that holds the stream waits out its backoff.
+export async function dropStreams(page: Page): Promise<void> {
+  await page.evaluate(() => window.fakeDropEventStreams!());
 }

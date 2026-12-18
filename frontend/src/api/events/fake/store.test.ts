@@ -1,7 +1,8 @@
 // The fake's event streams: an event goes to the open streams of the user
 // whose resource changed, and to no other user's (ADR 0055), each with an
-// ID, its name and its data; a stream that closes hears nothing more, and a
-// reset closes every one. Recording clients stand in for MSW's.
+// ID, its name and its data; a stream that closes hears nothing more, a
+// reset closes every one, and a drop closes them and refuses the next
+// request. Recording clients stand in for MSW's.
 
 import { expect, test } from "vitest";
 
@@ -92,4 +93,24 @@ test("a reset closes every open stream", () => {
 
   expect([first.state.closed, second.state.closed]).toEqual([true, true]);
   expect(first.sent).toEqual([]);
+});
+
+test("a drop closes every open stream, and refuses the next request only", () => {
+  const store = new EventStreamStore();
+  const stream = recordingClient();
+  store.open(USER, stream.client);
+
+  store.drop();
+
+  expect(stream.state.closed).toBe(true);
+  expect([store.refuses(), store.refuses()]).toEqual([true, false]);
+});
+
+test("a reset after a drop refuses nothing", () => {
+  const store = new EventStreamStore();
+  store.drop();
+
+  store.reset();
+
+  expect(store.refuses()).toBe(false);
 });

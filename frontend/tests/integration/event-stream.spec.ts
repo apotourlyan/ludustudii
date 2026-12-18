@@ -14,7 +14,12 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
-import { openStreams, unclosedStreams, watchEventStreams } from "../support/event-streams";
+import {
+  dropStreams,
+  openStreams,
+  unclosedStreams,
+  watchEventStreams,
+} from "../support/event-streams";
 import {
   cardItem,
   cardItems,
@@ -174,6 +179,27 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
+});
+
+// The stream fails after it opened: the fake drops it, and refuses the
+// request with which EventSource reconnects, so EventSource gives it up.
+// The other page hears that it's disconnected, so a change there refetches
+// its list.
+test("a stream that fails after it opened leaves the other page disconnected", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await waitForListRequests(follower);
+  const listRequests = await listRequestCount(follower);
+
+  await dropStreams(leader);
+  // EventSource reconnects after the server's 3-second retry, and the
+  // fake refuses it.
+  await expect.poll(() => unclosedStreams(leader), { timeout: 10_000 }).toBe(0);
+  await createCardThroughUi(follower, "Krebs cycle");
+
+  await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
+  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
 });
 
 // The server refuses the first stream with 503 (the stream-busy-once

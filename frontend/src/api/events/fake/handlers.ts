@@ -5,8 +5,9 @@
 // 401 unauthenticated without one; the 401 is typed with openapi-msw
 // against the spec, and the stream's events by the names it lists. It
 // implements only what the client app's flows depend on: the reconnection
-// delay, and each event with an ID, its name and its data. A test that
-// needs any other response, such as a refusal, overrides a handler.
+// delay, each event with an ID, its name and its data, and the 503
+// server_busy that refuses the request after a drop (EventStreamStore's
+// drop). A test that needs any other response overrides a handler.
 //
 // MSW's stream needs EventSource, which only browsers have: in Node, which
 // has none, the fake serves no stream.
@@ -40,11 +41,14 @@ export function eventsHandlers(
   const http = createOpenApiHttp<paths>({ baseUrl });
 
   return [
-    // Without a user, 401; with one, nothing, which passes the request on
-    // to the stream below.
+    // Without a user, 401; with one, 503 after a drop, and otherwise
+    // nothing, which passes the request on to the stream below.
     http.get(EVENTS_PATH, ({ response }) => {
       if (identity.currentUser() === undefined) {
         return response(401).json({ code: "unauthenticated" }, { headers: requestIdHeader() });
+      }
+      if (store.refuses()) {
+        return response(503).json({ code: "server_busy" }, { headers: requestIdHeader() });
       }
       return undefined;
     }),

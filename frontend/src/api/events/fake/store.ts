@@ -36,15 +36,30 @@ export class EventStreamStore {
   readonly #streams = new Map<FakeStreamClient, string>();
   // The ID the next event sent gets, opaque to the client as the backend's.
   #nextEventId = 1;
+  // Whether to refuse the next request for the stream.
+  #refusesNext = false;
   #otherPages: BroadcastChannel | undefined;
 
-  // Closes every open stream.
+  // Closes every open stream, and refuses no request.
   reset(): void {
-    // Closing a client deletes it, which a Map's iteration allows.
-    for (const client of this.#streams.keys()) {
-      client.close();
-    }
-    this.#streams.clear();
+    this.#closeAll();
+    this.#refusesNext = false;
+  }
+
+  // Closes every open stream, as a server that drops its connections does,
+  // and refuses the next request for the stream (refuses), so an
+  // EventSource that reconnects gives up.
+  drop(): void {
+    this.#closeAll();
+    this.#refusesNext = true;
+  }
+
+  // Whether to refuse this request for the stream, which counts it: true
+  // for the first request after a drop.
+  refuses(): boolean {
+    const refuses = this.#refusesNext;
+    this.#refusesNext = false;
+    return refuses;
   }
 
   // Adds the user's stream, until it closes. MSW closes a stream's client
@@ -77,6 +92,14 @@ export class EventStreamStore {
       this.#send(data.userId, data.event);
       elsewhere(data.userId, data.event);
     });
+  }
+
+  #closeAll(): void {
+    // Closing a client deletes it, which a Map's iteration allows.
+    for (const client of this.#streams.keys()) {
+      client.close();
+    }
+    this.#streams.clear();
   }
 
   #send(userId: string, { name, data }: StreamEvent): void {
