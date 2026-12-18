@@ -107,6 +107,7 @@ func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answ
 // before the dispatcher is checked, and for a question no service declared
 // it asks with an answer of type A: both are wiring mistakes.
 func (a Asker) Ask[Q Keyed, A any](ctx context.Context, q Q) (A, error) {
+	a.d.mustBeChecked("Ask")
 	answer, err := a.d.ask(ctx, q, answerOf[A]())
 	if err != nil {
 		var zero A
@@ -139,9 +140,6 @@ func (a asker) same(b asker) bool {
 // ask asks q of the one answerer of its key, and returns its answer, of
 // answer's type, or its error. Ask calls it, so no other package can.
 func (d *Dispatcher) ask(ctx context.Context, q Keyed, answer answerType) (_ any, err error) {
-	if !d.sealed.Load() {
-		panic("dispatch: Ask before Check")
-	}
 	key := q.DispatchKey()
 	if !slices.ContainsFunc(d.askers[key], func(a asker) bool { return answer.matches(a.q.typ.answer) }) {
 		panic("dispatch: Ask of " + key + " for an answer of " + answer.name + ", which no service declared it asks")

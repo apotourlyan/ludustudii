@@ -91,9 +91,7 @@ type subscriber struct {
 // panics before Check, and for a nil event or one no service declared it
 // publishes: each is a wiring mistake.
 func (d *Dispatcher) Publish(ctx context.Context, event Keyed) {
-	if !d.sealed.Load() {
-		panic("dispatch: Publish before Check")
-	}
+	d.mustBeChecked("Publish")
 	if event == nil {
 		panic("dispatch: Publish of nil")
 	}

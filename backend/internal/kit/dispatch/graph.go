@@ -38,7 +38,7 @@ type AsksQuestions interface {
 func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.mustBeOpen("RegisterEvents")
+	d.mustNotBeChecked("RegisterEvents")
 	for _, s := range services {
 		name := serviceName(s)
 		for _, e := range s.Publishes() {
@@ -58,7 +58,7 @@ func (d *Dispatcher) RegisterEvents(services ...PublishesEvents) {
 func (d *Dispatcher) RegisterSubscriptions(services ...SubscribesToEvents) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.mustBeOpen("RegisterSubscriptions")
+	d.mustNotBeChecked("RegisterSubscriptions")
 	for _, s := range services {
 		name := serviceName(s)
 		for _, sub := range s.Subscribes() {
@@ -74,7 +74,7 @@ func (d *Dispatcher) RegisterSubscriptions(services ...SubscribesToEvents) {
 func (d *Dispatcher) RegisterAnswers(services ...AnswersQuestions) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.mustBeOpen("RegisterAnswers")
+	d.mustNotBeChecked("RegisterAnswers")
 	for _, s := range services {
 		name := serviceName(s)
 		for _, a := range s.Answers() {
@@ -93,7 +93,7 @@ func (d *Dispatcher) RegisterAnswers(services ...AnswersQuestions) {
 func (d *Dispatcher) RegisterQuestions(services ...AsksQuestions) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.mustBeOpen("RegisterQuestions")
+	d.mustNotBeChecked("RegisterQuestions")
 	for _, s := range services {
 		name := serviceName(s)
 		for _, q := range s.Asks() {
@@ -105,10 +105,17 @@ func (d *Dispatcher) RegisterQuestions(services ...AsksQuestions) {
 	}
 }
 
-// mustBeOpen panics, naming the method, once the dispatcher is sealed.
-func (d *Dispatcher) mustBeOpen(method string) {
-	if d.sealed.Load() {
+// mustNotBeChecked panics, naming the method, once Check has passed.
+func (d *Dispatcher) mustNotBeChecked(method string) {
+	if d.checked.Load() {
 		panic("dispatch: " + method + " after Check")
+	}
+}
+
+// mustBeChecked panics, naming the method, until Check has passed.
+func (d *Dispatcher) mustBeChecked(method string) {
+	if !d.checked.Load() {
+		panic("dispatch: " + method + " before Check")
 	}
 }
 
@@ -120,8 +127,9 @@ func (d *Dispatcher) mustBeOpen(method string) {
 // joined when several do. When the graph holds, it logs it once at info,
 // each event with the service that publishes it and those that subscribe
 // to it, and each question with the service that answers it and those
-// that ask it, and seals the dispatcher: registering afterwards panics,
-// and publishing and asking are allowed.
+// that ask it, and marks the dispatcher checked: registering afterwards
+// panics, and publishing and asking are allowed. A check that fails leaves
+// it unchecked, so registering can go on and Check run again.
 func (d *Dispatcher) Check() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -176,7 +184,7 @@ func (d *Dispatcher) Check() error {
 		}
 		return errors.Join(joined...)
 	}
-	d.sealed.Store(true)
+	d.checked.Store(true)
 	d.logGraph()
 	return nil
 }

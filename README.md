@@ -189,9 +189,9 @@ declarations (`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers`,
 stops the start, when a key is claimed again, by any service, as an event, a
 question or both; when an event subscribed to has no publisher or a question
 asked no answerer; when a subscription's or question's type isn't its owner's;
-or when a question's answer isn't of the type its askers expect. It then seals
-the dispatcher: registering panics, and so does publishing or asking anything
-no service declared, or doing either before the check, in tests too.
+or when a question's answer isn't of the type its askers expect. Once the
+check passes, registering panics; publishing or asking anything no service
+declared panics, and so does either before the check passes, in tests too.
 `apitest.Build` wires the test services the same way, so every API test runs
 the check. The check logs the graph once, at `INFO`, each event and question by
 its key, with the service that publishes or answers it and the services that

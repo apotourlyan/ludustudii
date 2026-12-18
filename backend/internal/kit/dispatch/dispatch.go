@@ -8,9 +8,9 @@
 //
 // Each service declares what it publishes, subscribes to, answers and
 // asks. internal/app registers the declarations on one Dispatcher, then
-// calls Check, which checks the graph, logs it and seals the dispatcher. A
-// service holds only the roles it sends with, Publisher and Asker, never
-// the Dispatcher.
+// calls Check, which checks the graph and logs it: registering panics after
+// a check passes, and publishing and asking before. A service holds only
+// the roles it sends with, Publisher and Asker, never the Dispatcher.
 //
 // Delivery is synchronous, in the publisher's goroutine: the package runs
 // no goroutines of its own.
@@ -50,10 +50,12 @@ func typeName[T any]() string {
 type Dispatcher struct {
 	log *slog.Logger
 
-	// mu serializes registration and Check. Once sealed is set, the maps
-	// are only read, so Publish and Ask need no lock.
+	// mu serializes registration and Check. checked is set once Check
+	// passes, and only then: registering panics after it, and publishing
+	// and asking before it. From then on the maps are only read, so
+	// Publish and Ask need no lock.
 	mu          sync.Mutex
-	sealed      atomic.Bool
+	checked     atomic.Bool
 	publishers  map[string]publisher // each event's key's owner
 	answerers   map[string]answerer  // each question's key's owner
 	reclaimed   []string             // each key claimed again, as Check reports it

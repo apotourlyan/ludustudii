@@ -20,7 +20,8 @@ type subscribes []Subscription
 func (s subscribes) Subscribes() []Subscription { return s }
 
 // Check fails for each event subscribed to that no service publishes,
-// naming the event and its subscribers, and doesn't seal the dispatcher.
+// naming the event and its subscribers, and leaves the dispatcher
+// unchecked.
 func TestCheck_SubscriptionWithoutPublisher(t *testing.T) {
 	t.Parallel()
 	d, logs := newDispatcher()
@@ -59,7 +60,7 @@ func (createdAgain) DispatchKey() string { return "test.created" }
 
 // Check fails for a key claimed again, as an event, as a question or as
 // both, by another service or the same one, with the same type or another,
-// naming the key and each claimant, and doesn't seal the dispatcher.
+// naming the key and each claimant, and leaves the dispatcher unchecked.
 func TestCheck_KeyClaimedTwice(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -155,8 +156,8 @@ func TestCheck_Owners(t *testing.T) {
 	}
 }
 
-// A checked dispatcher is sealed: registering anything panics.
-func TestCheck_Seals(t *testing.T) {
+// Once Check has passed, registering anything panics.
+func TestCheck_RegisteringAfterPanics(t *testing.T) {
 	t.Parallel()
 	d, _ := checked(t)
 	assertPanics(t, "dispatch: RegisterEvents after Check", func() {
