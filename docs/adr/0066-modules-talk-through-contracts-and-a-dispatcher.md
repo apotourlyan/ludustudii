@@ -69,12 +69,16 @@ it.
 - **Each service declares its roles**, in a file per role it has:
   `publishes.go` (`Publishes`), `subscribes.go` (`Subscribes`),
   `answers.go` (`Answers`) and `asks.go` (`Asks`).
+- **Each key has one owner:** each event has one publisher and each
+  question one answerer, the service whose contract defines it.
+  Registering a key a second time fails the check, whoever registers it.
 - **`internal/app` registers them, then checks the graph** before serving:
-  every subscription has a publisher, every question asked has exactly one
-  answerer. A failed check stops the start. Publishing or asking anything
-  no service declared panics, as does doing either before the check, so
-  no interaction escapes it, in tests included. The check logs the graph,
-  each event and question with whose it is and who takes it.
+  every key is owned once, and every subscription and every question asked
+  has an owner, of its own type. A failed check stops the start.
+  Publishing or asking anything no service declared panics, as does doing
+  either before the check, so no interaction escapes it, in tests
+  included. The check logs the graph, each event and question with whose
+  it is and who takes it.
 
 ### Later
 
