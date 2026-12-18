@@ -7,6 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { deleteCard, openCardFromList } from "../support/cards";
+import { waitForStreamOpening, watchEventStreams } from "../support/event-streams";
 import {
   cardAt,
   cardItem,
@@ -218,12 +219,16 @@ for (const view of VIEWS) {
 
 // A later page that fails is tried again when the window scrolls back to
 // the end, not over and over while it stays there. A failed request is
-// tried three times, with the two retries of src/app/query-client.ts.
+// tried three times, with the two retries of src/app/query-client.ts. The
+// event stream's opening refetches the list once (ADR 0065); the count
+// starts after it.
 test("a later page that fails to load stays silent, and is tried again on scrolling", async ({
   page,
 }) => {
   await watchListRequests(page);
+  await watchEventStreams(page);
   await openOverview(page, "list", "many");
+  await waitForStreamOpening(page);
   await failListRequests(page);
   const before = await listRequestCount(page);
 

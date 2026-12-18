@@ -4,6 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { openCardFromList } from "../support/cards";
+import { waitForStreamOpening, watchEventStreams } from "../support/event-streams";
 import {
   cardAt,
   cardItems,
@@ -116,14 +117,17 @@ test("the navigation marks the overview as the current page in either view", asy
 // for a navigation that only changes the search params, unless it goes to
 // the same URL (README, "Display state"). The list's staleTime
 // (QUERY_STALE_TIME_MS in src/app/query-client.ts) is 30 seconds; past it,
-// a loader that ran would refetch the list.
+// a loader that ran would refetch the list. The event stream's opening
+// refetches the list once (ADR 0065); the count starts after it.
 test("switching views doesn't reload the list, and entering the overview does", async ({
   page,
 }) => {
   await watchListRequests(page);
+  await watchEventStreams(page);
   await page.clock.install();
   await page.goto("/library/cards");
   await expect(cardItems(page)).toHaveCount(8);
+  await waitForStreamOpening(page);
   await failListRequests(page);
   const before = await listRequestCount(page);
   await page.clock.fastForward("00:31");

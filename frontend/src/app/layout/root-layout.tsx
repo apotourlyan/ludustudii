@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { SessionEndingAlert } from "@/modules/account";
 
+import { useEventStream } from "../events/use-event-stream";
 import { useVisitor } from "../session/use-visitor";
 import { useWatchSession } from "../session/use-watch-session";
 import { useReportFailedRequests } from "../telemetry/use-report-failed-requests";
@@ -22,10 +23,13 @@ import { NavigationProgress } from "./navigation-progress";
 // follows the logins and logouts of the app's other tabs, and reports the
 // queries and mutations that fail with a server error or a contract
 // mismatch (ADR 0057), or with an error of their own code (ADR 0064).
+// While a user is logged in, it keeps the cache current from the event
+// stream that the browser's tabs share (ADR 0065).
 export function RootLayout() {
   useWatchSession();
   useReportFailedRequests();
   const visitor = useVisitor();
+  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined);
 
   return (
     <React.Fragment>

@@ -3,6 +3,7 @@
 // How this is configured at runtime is decided once a service moves to
 // another origin or behind a gateway (ADR 0031).
 export const apiBaseUrls = {
+  events: "",
   identity: "",
   lcards: "",
   telemetry: "",

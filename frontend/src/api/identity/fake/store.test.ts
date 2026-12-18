@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { uuidv7 } from "../../fake/uuidv7";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./factories";
 import { IdentityStore } from "./store";
 
@@ -30,7 +31,7 @@ test("a login with the right pair makes the user current, and returns a session"
 });
 
 test("the email is compared in canonical form: trimmed, NFC and lowercased", () => {
-  const user = { ...sampleUser(), email: "René@Example.com" };
+  const user = { ...sampleUser(), id: uuidv7(), email: "René@Example.com" };
   store.seed([user]);
 
   const result = store.logIn("  RENE\u0301@example.COM ", user.password);

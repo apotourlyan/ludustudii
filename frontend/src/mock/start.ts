@@ -4,7 +4,7 @@
 
 import { network } from "virtual:msw";
 
-import { fakeHandlers } from "@/api/fake";
+import { fakeHandlers, shareFakeChangesWithOtherPages } from "@/api/fake";
 import { clientErrorStore, type ClientErrorReport } from "@/api/telemetry/fake/store";
 
 import {
@@ -54,6 +54,9 @@ export async function startFakeBackend(): Promise<void> {
     onUnhandledFrame: "bypass",
   });
   await network.enable();
+  // The app's other tabs run fakes of their own; changes cross between
+  // them as through one server.
+  shareFakeChangesWithOtherPages();
   window.fakeClientErrorReports = () => clientErrorStore.reports();
 
   console.info(

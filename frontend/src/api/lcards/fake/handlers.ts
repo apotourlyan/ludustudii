@@ -9,11 +9,16 @@
 // middleware resolved. Without one, they answer 401 unauthenticated before
 // anything else; with one, they see only that user's cards (ADR 0055).
 //
+// Creating a card publishes card.created to the events fake's store once
+// the card is stored, with the card as GET returns it, as the backend's
+// cards publish their changes to the events service (ADR 0065).
+//
 // Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
 // /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
+import { eventStreamStore, type EventStreamStore } from "../../events/fake/store";
 import { isUuid7, requestIdHeader, validationError, type FieldError } from "../../fake/http";
 import { identityStore, type IdentityStore } from "../../identity/fake/store";
 import type { paths } from "../../schema.gen";
@@ -30,11 +35,13 @@ const invalidId = validationError([{ field: "id", code: "invalid_uuid7" }]);
 const unauthenticated = { code: "unauthenticated" } as const;
 
 // The handlers for the lcards service at baseUrl (apiBaseUrls.lcards),
-// answering from the store as the user logged in to identity.
+// answering from the store as the user logged in to identity, and
+// publishing their changes to the events store.
 export function lcardsHandlers(
   baseUrl: string,
   store: CardStore = cardStore,
   identity: IdentityStore = identityStore,
+  events: EventStreamStore = eventStreamStore,
 ) {
   const http = createOpenApiHttp<paths>({ baseUrl });
 
@@ -82,6 +89,7 @@ export function lcardsHandlers(
       }
 
       const card = store.create(ownerId, content);
+      events.publish(ownerId, { name: "card.created", data: card });
       return response(201).json(
         { id: card.id },
         { headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` } },
