@@ -1,6 +1,6 @@
-import { openEventStream } from "@/api/events";
 import { lead } from "@/kit/leadership";
 
+import { connect } from "./connection";
 import type { EventRelay } from "./relay";
 
 // The Web Lock the tabs ask for: its holder holds the stream.
@@ -9,13 +9,11 @@ const LOCK_NAME = "ludustudii:events";
 // Asks to hold the event stream for the browser's tabs, until the returned
 // function gives it up (ADR 0065). One tab at a time holds it
 // (src/kit/leadership.ts); when that tab gives it up, closes or crashes,
-// the next tab waiting takes over. The holder opens the stream and relays
-// each event, each opening and each failure to every tab, itself included,
-// and answers a tab that asks whether it's connected; giving up closes the
-// stream.
-//
-// EventSource reconnects on its own after a network failure: its failure
-// while it does is a failure, and its next opening an opening again.
+// the next tab waiting takes over. The holder opens the stream, which
+// reopens after a backoff when EventSource gives it up (connection.ts), and
+// relays each event, each opening and each failure to every tab, itself
+// included, and answers a tab that asks whether it's connected; giving up
+// closes the stream.
 export function leadEventStream(relay: EventRelay): () => void {
   return lead(LOCK_NAME, () => holdStream(relay));
 }
@@ -31,19 +29,15 @@ function holdStream(relay: EventRelay): () => void {
       relay.send({ kind: "status", connected });
     }
   });
-  const close = openEventStream({
-    opened: () => {
+  const close = connect({
+    connected: () => {
       connected = true;
       relay.send({ kind: "connected" });
     },
     received: (event) => relay.send({ kind: "event", event }),
-    // Once for each failure in a row: EventSource may fail every few
-    // seconds while it reconnects.
-    failed: () => {
-      if (connected) {
-        connected = false;
-        relay.send({ kind: "disconnected" });
-      }
+    disconnected: () => {
+      connected = false;
+      relay.send({ kind: "disconnected" });
     },
   });
   return () => {

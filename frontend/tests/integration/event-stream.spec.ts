@@ -8,24 +8,31 @@
 // changes with as through one server (src/api/fake.ts), but not their
 // sessions, which a real browser's tabs share through the session cookie:
 // a test that logs out in one page logs out the other's fake too. Each page
-// starts with no cards, so a card a test creates is the only one.
+// starts with no cards, so a card a test creates is the only one, unless
+// its scenario says otherwise.
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
 import { openStreams, unclosedStreams, watchEventStreams } from "../support/event-streams";
-import { cardItem, cardItems, listRequestCount, watchListRequests } from "../support/overview";
+import {
+  cardItem,
+  cardItems,
+  listRequestCount,
+  waitForListRequests,
+  watchListRequests,
+} from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 
 const LIST_URL = "/library/cards?scenario=empty";
 
-// A page of the context showing the empty overview, whose event streams and
-// list requests are watched.
-async function openOverview(context: BrowserContext): Promise<Page> {
+// A page of the context showing the overview at `url`, the empty one by
+// default, whose event streams and list requests are watched.
+async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Page> {
   const page = await context.newPage();
   await watchEventStreams(page);
   await watchListRequests(page);
-  await page.goto(LIST_URL);
+  await page.goto(url);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   return page;
 }
@@ -167,4 +174,31 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
+});
+
+// The server refuses the first stream with 503 (the stream-busy-once
+// scenario), and EventSource gives it up. The pages work as disconnected,
+// so a change refetches the list, until the page that holds the stream
+// opens it again, 30 seconds later, on the page's clock.
+test("a stream the server refused opens again after the backoff", async ({ context }) => {
+  await context.clock.install();
+  const leader = await openOverview(context, "/library/cards?scenario=stream-busy-once");
+  await expect.poll(() => leader.evaluate(() => window.eventStreams!.length)).toBe(1);
+  await expect.poll(() => unclosedStreams(leader)).toBe(0);
+  const follower = await openOverview(context, "/library/cards?scenario=stream-busy-once");
+  await waitForListRequests(follower);
+  let listRequests = await listRequestCount(follower);
+
+  await createCardThroughUi(follower, "Krebs cycle");
+  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
+
+  await context.clock.fastForward("00:30");
+  await expect.poll(() => openStreams(leader)).toBe(1);
+  // The opening refetches the follower's list once.
+  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests + 1);
+  await waitForListRequests(follower);
+  listRequests = await listRequestCount(follower);
+  await createCardThroughUi(follower, "Glycolysis");
+  await expect(cardItem(follower, "Glycolysis")).toBeVisible();
+  expect(await listRequestCount(follower)).toBe(listRequests);
 });
