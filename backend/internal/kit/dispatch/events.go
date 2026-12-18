@@ -82,14 +82,15 @@ type subscriber struct {
 
 // Publish calls every subscriber of event's key, in the order they were
 // registered, in the caller's goroutine, with ctx without its
-// cancellation, so a client that leaves doesn't cut short what its
-// request caused. An event without subscribers reaches none. A subscriber
-// that returns an error or panics is logged at error, with the event's
-// key, and the others still run: a subscriber can't fail the publisher. A
-// pointer to an event has its key too, so it reaches the subscribers, and
-// each fails its type assertion, which is logged as a panic. Publish
-// panics before Check, and for a nil event or one no service declared it
-// publishes: each is a wiring mistake.
+// cancellation: the event's change is already committed, so its
+// subscribers finish even when the client has left, unlike an answerer,
+// which stops with its asker. An event without subscribers reaches none.
+// A subscriber that returns an error or panics is logged at error, with
+// the event's key, and the others still run: a subscriber can't fail the
+// publisher. A pointer to an event has its key too, so it reaches the
+// subscribers, and each fails its type assertion, which is logged as a
+// panic. Publish panics before Check, and for a nil event or one no
+// service declared it publishes: each is a wiring mistake.
 func (d *Dispatcher) Publish(ctx context.Context, event Keyed) {
 	d.mustBeChecked("Publish")
 	if event == nil {

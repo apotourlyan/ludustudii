@@ -123,22 +123,23 @@ func TestAsk_Pointer(t *testing.T) {
 	}
 }
 
-// An answerer gets the asker's context without its cancellation.
-func TestAsk_DropsCancellation(t *testing.T) {
+// An answerer gets the asker's context as it is: its values, and its end.
+func TestAsk_KeepsCancellation(t *testing.T) {
 	t.Parallel()
 	var got context.Context
 	d, _ := answered(t, Answering(func(ctx context.Context, _ find) (findAnswer, error) {
 		got = ctx
-		return findAnswer{}, nil
+		return findAnswer{}, ctx.Err()
 	}))
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "value"))
 	cancel()
 
-	if _, err := d.Asker().Ask[find, findAnswer](ctx, find{}); err != nil {
-		t.Fatal(err)
+	_, err := d.Asker().Ask[find, findAnswer](ctx, find{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error: got %v, want context.Canceled", err)
 	}
-	if got.Done() != nil || got.Err() != nil {
-		t.Error("the answerer's context can be cancelled")
+	if !errors.Is(got.Err(), context.Canceled) {
+		t.Errorf("the answerer's context: got %v, want it cancelled", got.Err())
 	}
 	if got.Value(ctxKey{}) != "value" {
 		t.Error("the answerer's context lost the asker's values")

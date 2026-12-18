@@ -334,3 +334,34 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 	}
 	assertClosed(t, b)
 }
+
+// A stream whose client leaves while it asks whether its session is
+// active stops asking, returns an error wrapping context.Canceled, which
+// the error handler takes for the client leaving, and closes its
+// subscription.
+func TestHandler_Handle_LeavesWhileAsking(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	asking := make(chan struct{})
+	h := newHandler(b, func(ctx context.Context, _ contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		close(asking)
+		<-ctx.Done()
+		return contract.IsSessionActiveAnswer{}, ctx.Err()
+	})
+	ctx, leave := context.WithCancel(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: userID}))
+	defer leave()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	errs := make(chan error, 1)
+	go func() { errs <- h.Handle(httptest.NewRecorder(), r) }()
+
+	select {
+	case <-asking:
+	case <-time.After(wait):
+		t.Fatal("didn't ask whether the session is active")
+	}
+	leave()
+	if err := returned(t, errs); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	assertClosed(t, b)
+}

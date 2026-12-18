@@ -101,10 +101,12 @@ func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answ
 }
 
 // Ask asks q of the one answerer of its key and returns the answerer's
-// answer or its error, which the asker handles. The answerer gets ctx
-// without its cancellation. A panicking answerer is logged at error with
-// its stack, and its panic returned as an error, as is a q of the key that
-// isn't of the answerer's type, such as a pointer to one. Ask panics
+// answer or its error, which the asker handles. The answerer gets ctx as
+// it is, cancellation included: the asker waits for the answer, so once it
+// has gone, the work behind the answer stops too. A panicking answerer is
+// logged at error with its stack, and its panic returned as an error, as
+// is a q of the key that isn't of the answerer's type, such as a pointer
+// to one. Ask panics
 // before the dispatcher is checked, for a question no service declared it
 // asks with an answer of type A, and on an Asker that Dispatcher.Asker
 // didn't hand out, which has no dispatcher: each is a wiring mistake.
@@ -152,7 +154,6 @@ func (d *Dispatcher) ask(ctx context.Context, q Keyed, answer answerType) (_ any
 	// Check made sure an asked question's key is owned by its answerer,
 	// which answers with the type its askers declared.
 	a := d.answerers[key]
-	ctx = context.WithoutCancel(ctx)
 	defer func() {
 		if p := recover(); p != nil {
 			d.log.ErrorContext(ctx, "Answerer panicked",

@@ -394,7 +394,9 @@ and hold no reference to each other:
   subscriber in the publisher's goroutine, and logs a subscriber's error or
   panic, so a subscriber can't fail the request. A subscriber returns its
   error rather than logging it, and is idempotent (say why in its doc
-  comment). An asker handles the answerer's error.
+  comment). A question is asked with the asker's context as it is, so an
+  answerer stops when its asker has gone, and the asker handles its
+  error.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 the dispatcher (`dispatch.New(log)`) before the services that take a role

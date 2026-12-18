@@ -61,7 +61,9 @@ func NewHandler(
 //
 // Once it has subscribed, it asks identity whether the session is active
 // (contract.IsSessionActive, ADR 0065). When it isn't, it returns 401
-// unauthenticated, and when asking fails, the error; otherwise it returns
+// unauthenticated, and when asking fails, the error: wrapping
+// context.Canceled when the client leaves while it asks, which the error
+// handler takes for the client leaving (ADR 0050). Otherwise it returns
 // what sse.Serve returns: the error when it can't clear the server's write
 // deadline, before anything is written, and nil once the response is
 // committed, however the stream ends (ADR 0050). It always closes its

@@ -170,9 +170,11 @@ and hold no reference to each other.
   and passes the function to the slice that asks it. Called, it returns the
   answer of the question's one answerer, or its error, for the asker to
   handle. An answerer's panic is logged and returned as an error.
-- Subscribers and answerers get the caller's context without its
-  cancellation, so a client that leaves doesn't cut short what its request
-  caused.
+- A subscriber gets the publisher's context without its cancellation: the
+  event's change is already committed, so its subscribers finish even when
+  the client has left. An answerer gets the asker's context as it is: the
+  asker waits for the answer, so once it has gone, the work behind the
+  answer stops too.
 - **Each service declares its roles**, a file each: `publishes.go`,
   `subscribes.go`, `answers.go` and `asks.go`. A service takes
   `dispatch.Publisher` or `*dispatch.Asker` in `New` when it sends that way;
