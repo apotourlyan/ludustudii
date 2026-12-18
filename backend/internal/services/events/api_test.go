@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
+	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -422,4 +424,52 @@ func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 	ev.Close()
 
 	open(t, srv, u).AssertEnds(t)
+}
+
+// A stream subscribes, then asks identity whether its session is active,
+// and ends with 401 when it isn't (ADR 0065). The request reaches the
+// stream's handler carrying a deleted session, as Authenticate set it
+// before the deletion, and identity answers through the dispatcher. The
+// handler closes its subscription: with a limit of one stream per user,
+// the user's other session can then open one.
+func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher()
+	cfg := apitest.EventsConfig()
+	cfg.StreamLimitPerUser = 1
+	ev := apitest.Events(t, d.Asker(), cfg)
+	srv, db := newServerWith(t, apitest.Services{Dispatcher: d, Events: ev})
+	u := apitest.NewUser(t, srv)
+
+	var sessionID string
+	if err := db.QueryRowContext(t.Context(),
+		`DELETE FROM sessions WHERE user_id = $1 RETURNING id`, u.ID,
+	).Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	other := apitest.LogIn(t, srv, u)
+
+	// The stream's routes alone, behind the API's Protected middleware,
+	// with the session in the request's context instead of Authenticate.
+	pass := func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }
+	api := httpkit.NewAPI(httpkit.APIConfig{
+		OnError:   router.ErrorHandler(slog.New(slog.DiscardHandler)),
+		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
+		Active:    []httpkit.RouteMiddleware{pass},
+	})
+	ev.RegisterRoutes(api)
+	r := httptest.NewRequestWithContext(
+		authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: u.ID}),
+		http.MethodGet, path, nil)
+	w := httptest.NewRecorder()
+
+	api.ServeHTTP(w, r)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status: got %d, want 401\n%s", w.Code, w.Body)
+	}
+	testkit.AssertJSON(t, w.Body.Bytes(), `{"code":"unauthenticated"}`)
+	if got := head(t, srv, other); got != http.StatusOK {
+		t.Errorf("the other session's HEAD: got %d, want 200: the subscription wasn't closed", got)
+	}
 }
