@@ -1,0 +1,132 @@
+---
+name: self-review
+description: Review your own branch before pushing it, review fixes
+  included. Read the whole diff against this repository's conventions,
+  fix what's mechanical, and leave design decisions to the maintainer.
+  Use before every push, and before opening or updating a pull request.
+---
+
+# Self-review
+
+Your branch is read commit by commit by a maintainer whose time is the
+scarcest thing in this project. Every remark below has been made in a
+review before; finding it yourself saves a round. AGENTS.md and the ADRs
+hold the rules; this checklist says how to look for where a change breaks
+them.
+
+## Steps
+
+1. **Read the whole change**, not only the last edit:
+   - before the first push: `git log --reverse origin/main..HEAD` and
+     `git diff origin/main...HEAD`;
+   - for review fixes: `git log --reverse origin/<branch>..HEAD` and
+     `git diff origin/<branch>...HEAD`, plus the code those commits touch.
+2. **Go through every section of the checklist**, against the diff and
+   the code around it. Note each finding with its `file:line`.
+3. **Fix what's mechanical**: a name, a stale comment, a missing test, a
+   leftover. Before the pull request is open, fold each fix into the
+   commit it belongs to; after, add new commits (AGENTS.md "Commits").
+4. **Don't decide design.** When a fix would change how modules connect,
+   what a record decides, a public contract, or what a user sees, don't
+   make it: describe the options and their trade-offs in the pull request
+   description, and leave the choice to the maintainer.
+5. **Rewrite the pull request description** to the branch as it is now
+   (below), then verify as AGENTS.md asks before pushing.
+
+## Checklist
+
+### Names
+
+- **Follow the nearest existing convention.** Before naming anything,
+  find its closest equivalent in the code and match it: a store's
+  results are `<method>Result`, its inputs `<method>Params`; a
+  dependency is named for its role (`store`, `limits`), not its type.
+- **Name a type for its role, not its shape.** A wire format in `domain`
+  named like the domain's model (`Card`) will be mistaken for it.
+- **Avoid a word that will mean something else later,** or already does
+  elsewhere: a "key" in a message broker is a partition key; "expired"
+  doesn't describe a deleted session.
+- **Name a state after the public step that changes it**, not after an
+  implementation idea, and make paired helpers mirror each other
+  (`mustBeChecked`, `mustNotBeChecked`).
+
+### Ownership
+
+- **A value lives with whoever decides it.** A service's `Config` holds
+  only values `internal/app` maps from the environment. A constant lives
+  in the `domain` of the service it belongs to. `internal/app` wires; it
+  doesn't choose a service's values.
+- **Don't reuse a setting for a different question** because the numbers
+  happen to agree (the server's write timeout is not a stream's per-write
+  deadline).
+- **A module knows only what it must.** A service that publishes a change
+  doesn't know how another service delivers it; a format belongs to the
+  service that speaks it.
+
+### Necessity
+
+- **Every field, parameter and return value has a reader today.** Remove
+  anything kept for a future issue; that issue adds it.
+- **No abstraction for a single use.** A few short copies are fine; a
+  wrapper, interface or helper needs a second user or a real simplification
+  to earn its place.
+
+### Indirection
+
+- **No value passed only to be passed on.** If a function holds a
+  dependency and also a function that takes it, bind it once.
+- **No closures where steps can simply follow each other,** and no loop
+  condition that mixes a one-time decision with a loop's exit.
+- **One helper per check.** If one side of a rule has a helper and the
+  other reads the state inline, give both sides a helper.
+- **A trick needs a name.** Code that works for a reason the reader must
+  know (a closed channel makes a loop return at once) goes behind a
+  function whose name says what it's for, with the reason in its doc.
+
+### Construction and lifecycle
+
+- **A required dependency goes in `New`.** Nothing is half-built after
+  `New` returns; no setter finishes it later.
+- **A nil dependency is a wiring mistake and panics; a bad configuration
+  value is an error** returned from `New`.
+- **Choose each callback's context on purpose,** and say why in its doc
+  comment: work that follows a committed change may outlive the client;
+  work someone is waiting for must stop with them.
+- **Follow everything that can stay open or stuck**: shutdown, a client
+  that leaves, a write that blocks, a query that stalls, and what each
+  holds meanwhile (a goroutine, a connection, a place under a limit).
+
+### Tests
+
+- **A rule about ordering or a race gets an end-to-end test** with the
+  real parts, not only a unit test with a fake: the fake proves the
+  handler's reaction, not that the rule holds.
+- **Each failure path has a test**, the error and the cleanup after it
+  (a subscription closed, a place freed).
+
+### Text
+
+- **After any rename, the old name is gone everywhere**: code, doc
+  comments, tests, ADRs, AGENTS.md, the README and the pull request.
+  Search for it.
+- **Doc comments describe what the code does now**, wrapped cleanly to 80
+  columns.
+- **A record and the code agree.** If the work changed what an ADR says,
+  edit the record as its status allows (docs/adr/README.md Rules).
+
+### Commits and the pull request
+
+- **Each commit is one feature, complete, and passes `make check`**
+  (AGENTS.md "Commits"). Subjects follow the title format, at most 64
+  characters.
+- **The pull request description states the end result**: what the
+  branch does and why, how it was verified, the ADRs affected, and
+  Follow-ups. Never the history of review rounds ("commits 9 to 11
+  rename…").
+- **No security finding goes in any GitHub text**, commits included.
+  Describe a fix as the rule it enforces, and report the finding in chat.
+
+## References
+
+`.claude/skills/review-pr/references/past-reviews.md` has worked examples
+of each kind of finding, from earlier reviews.
