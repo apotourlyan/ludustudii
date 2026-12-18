@@ -51,9 +51,9 @@ own database, and they don't import each other
 ### The stream
 
 - **`GET /api/events` streams the user's changes**, as `text/event-stream`,
-  from a service of its own, `events`, which knows no other service's
-  events. It's at the top level, like identity's paths, since it carries
-  every service's events.
+  from a service of its own, `events`, which owns the stream's format.
+  It's at the top level, like identity's paths, since it carries every
+  service's events.
 - **It requires a session and doesn't extend it.** The route is registered
   as a background route (`HandleBackgroundFunc`), which runs the API's
   `Protected` middleware but not its `Active` middleware, so it requires a
@@ -62,8 +62,9 @@ own database, and they don't import each other
   whose requests are the user's activity. The stream answers 401 without a
   session; the spec marks it `sessionCookie`. An open tab doesn't count as
   use, so the session's idle expiry stays meaningful.
-- **Each event has an ID, a name and JSON data.** The ID is supplied by the
-  service that publishes it and opaque to the client; the server ignores
+- **Each event has an ID, a name and JSON data.** The ID is given by the
+  events service as it encodes the event, and opaque to the client; the
+  server ignores
   `Last-Event-ID` until #174 replays from it. The name starts with its
   source (`card.`, later `deck.`), and the data of each kind is a component
   schema in the spec. The stream sets a reconnection delay, sends a comment
@@ -76,16 +77,20 @@ own database, and they don't import each other
 ### Publishing
 
 - **A broker in `kit/pubsub` fans out encoded events by user**, with no
-  knowledge of any service. It's in memory, built by the events service,
-  which gives the services that publish a way to publish, and
-  `internal/app` a way to close it at shutdown. Its buffer and limits are
-  the stream's configuration, so the service that owns the stream builds
-  it.
-- **A service publishes through an interface it declares**, after its store
-  call returns, so only a committed change is published. A publish never
-  fails the request: a lost event is recovered when the stream reconnects.
-  The card stores return the card they wrote, and delete publishes only
-  when it deleted a row. The card endpoints' responses don't change.
+  knowledge of any service. It's in memory, built and fed by the events
+  service, which gives `internal/app` a way to close it at shutdown. Its
+  buffer and limits are the stream's configuration, so the service that
+  owns the stream builds it.
+- **Services publish their events through the dispatcher**
+  ([0066](0066-modules-talk-through-contracts-and-a-dispatcher.md)), after
+  their store call returns, so only a committed change is published. The
+  events service subscribes to them: it maps each one to the stream's own
+  wire type, encodes it and feeds its broker, so it owns the stream's
+  format, and a service that publishes knows nothing of the stream. A
+  publish never fails the request: a lost event is recovered when the
+  stream reconnects. The card stores return the card they wrote, and
+  delete publishes only when it deleted a row. The card endpoints'
+  responses don't change.
 - **Publishing never blocks.** Each stream has a bounded buffer, and a
   stream whose buffer is full is closed, so a client that has stopped
   reading can't stall a card request. Its client reconnects.
@@ -103,13 +108,14 @@ own database, and they don't import each other
   service's `Close`, which closes the broker, with
   `http.Server.RegisterOnShutdown`. `internal/app/server` knows no surface.
 - **A stream ends with its session**, and says so first in a
-  `session.ended` event. Identity reports a session that logout deletes or
-  a login replaces through a narrow interface wired in `internal/app`. A
-  stream also sets a timer for its session's expiry; when it fires, the
-  events service asks identity for the session's expiry, through the same
-  kind of interface, and either sets the timer again or ends the stream.
-  The broker's subscriptions carry the session, so only that session's
-  streams end.
+  `session.ended` event. Identity publishes `SessionDeleted` for a session
+  that logout deletes or a login replaces, which the events service
+  subscribes to. A stream subscribes first, then asks identity whether its
+  session is active, and ends with 401 when it isn't. A stream also sets a
+  timer for its session's expiry; when it fires, the events service asks
+  identity for the session's expiry, through the dispatcher too, and either
+  sets the timer again or ends the stream. The broker's subscriptions carry
+  the session, so only that session's streams end.
 - **Streams are limited for the whole server and per user.** The server's
   limit is checked first: one stream over it gets 503 with an error code of
   its own, and one over the user's limit gets 429 with another. Neither
@@ -201,9 +207,11 @@ own database, and they don't import each other
   its event overwrites the event with older data, until the next change or
   opening of the stream.
 - A tab leaves a session the server ended without waiting for a request.
-- A new service that publishes adds its events to the spec, publishes
-  through its own interface and writes them in its client folder; the
-  stream, the broker and the relay don't change.
+- A new service that publishes adds its events to its contract and its
+  stream events to the spec, the events service subscribes to its events
+  and maps them to the stream events, and the client writes them in the
+  service's client folder; the stream, the broker and the relay don't
+  change.
 - More than one instance needs the bus first.
 - The API tests need a stream helper next to `testkit.Do`, which checks the
   status and headers against the spec, validates each event's data against

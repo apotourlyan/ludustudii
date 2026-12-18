@@ -14,10 +14,11 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 // ownerID is the user every request carries unless a test makes it
@@ -35,19 +36,31 @@ func (m *mockStore) Create(ctx context.Context, p createParams) (createResult, e
 	return m.createFn(ctx, p)
 }
 
-// published is an event the handler published, and the user it was for.
-type published struct {
-	userID string
-	event  string
-}
-
-// recordingPublisher keeps what the handler publishes.
+// recordingPublisher keeps the events the handler publishes, and the
+// contexts it publishes them with.
 type recordingPublisher struct {
-	events []published
+	events   []any
+	contexts []context.Context
 }
 
-func (p *recordingPublisher) Publish(userID string, event []byte) {
-	p.events = append(p.events, published{userID, string(event)})
+func (p *recordingPublisher) Publish(ctx context.Context, event dispatch.Keyed) {
+	p.events = append(p.events, event)
+	p.contexts = append(p.contexts, ctx)
+}
+
+// assertPublished fails the test unless h published want and no other
+// event, with the request r's context.
+func assertPublished(t *testing.T, h *Handler, r *http.Request, want ...any) {
+	t.Helper()
+	p := h.events.(*recordingPublisher)
+	if !slices.Equal(p.events, want) {
+		t.Errorf("published: got %+v, want %+v", p.events, want)
+	}
+	for _, ctx := range p.contexts {
+		if ctx != r.Context() {
+			t.Error("published with another context than the request's")
+		}
+	}
 }
 
 func testContext(t *testing.T, body []byte) (*http.Request, *httptest.ResponseRecorder) {
@@ -76,7 +89,6 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 		events:   &recordingPublisher{},
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
-		encode:   domain.EncodeEvent,
 	}
 	if setup != nil {
 		setup(h)
@@ -375,9 +387,8 @@ func TestToResp(t *testing.T) {
 	}
 }
 
-// The card the store returns is published to its owner once it's stored,
-// encoded as its card.created event. Nothing is published when the store
-// fails, and a card whose event can't be encoded is still created.
+// The card the store returns is published once it's stored, with its
+// owner, as a CardCreated. Nothing is published when the store fails.
 func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
@@ -397,24 +408,15 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("stored", func(t *testing.T) {
 		t.Parallel()
-		var encoded domain.Event
-		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
-			h.encode = func(e domain.Event) ([]byte, error) {
-				encoded = e
-				return []byte("the event"), nil
-			}
-		})
+		h := testHandler(t, storeReturns(stored, nil), nil)
 		req, rec := testContext(t, body)
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
-		if want := domain.CardCreatedEventData(stored); encoded != domain.Event(want) {
-			t.Errorf("encoded: got %T %+v, want %T %+v", encoded, encoded, want, want)
-		}
-		got := h.events.(*recordingPublisher).events
-		if want := []published{{ownerID, "the event"}}; !slices.Equal(got, want) {
-			t.Errorf("published: got %+v, want %+v", got, want)
-		}
+		assertPublished(t, h, req, contract.CardCreated{
+			ID: stored.ID, OwnerID: ownerID, Title: stored.Title, Description: stored.Description,
+			CreatedAt: stored.CreatedAt, UpdatedAt: stored.UpdatedAt,
+		})
 	})
 
 	t.Run("store error", func(t *testing.T) {
@@ -424,25 +426,6 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		if err := h.Handle(rec, req); err == nil {
 			t.Fatal("got no error")
 		}
-		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
-			t.Errorf("published %+v, want nothing", got)
-		}
-	})
-
-	t.Run("encoding error", func(t *testing.T) {
-		t.Parallel()
-		h := testHandler(t, storeReturns(stored, nil), func(h *Handler) {
-			h.encode = func(domain.Event) ([]byte, error) { return nil, errors.New("encode") }
-		})
-		req, rec := testContext(t, body)
-		if err := h.Handle(rec, req); err != nil {
-			t.Fatal(err)
-		}
-		if rec.Code != http.StatusCreated {
-			t.Errorf("status: got %d, want 201", rec.Code)
-		}
-		if got := h.events.(*recordingPublisher).events; len(got) != 0 {
-			t.Errorf("published %+v, want nothing", got)
-		}
+		assertPublished(t, h, req)
 	})
 }

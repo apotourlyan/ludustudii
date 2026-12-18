@@ -1,4 +1,5 @@
-// Package domain holds the constants of the event stream (ADR 0065).
+// Package domain holds the constants of the event stream and the data of
+// its events, as the spec describes them (ADR 0065).
 package domain
 
 import "time"

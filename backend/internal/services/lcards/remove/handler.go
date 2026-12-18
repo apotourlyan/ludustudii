@@ -3,14 +3,14 @@ package remove
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 type deleter interface {
@@ -18,7 +18,7 @@ type deleter interface {
 }
 
 type publisher interface {
-	Publish(userID string, event []byte)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the DELETE /api/library/cards/{id} endpoint.
@@ -26,7 +26,6 @@ type Handler struct {
 	store           deleter
 	events          publisher
 	validateParamID func(id string) error
-	encode          func(e domain.Event) ([]byte, error)
 }
 
 // NewHandler returns a Handler that uses s for storage and publishes each
@@ -36,18 +35,17 @@ func NewHandler(s deleter, p publisher) *Handler {
 		store:           s,
 		events:          p,
 		validateParamID: validateParamID,
-		encode:          domain.EncodeEvent,
 	}
 }
 
-// Handle deletes the card whose ID is the {id} path parameter, publishes its
-// card.deleted event, with the card's ID, to the owner's event streams (ADR
-// 0065), and responds 204, 400 for an invalid ID, or 404 for an ID the user
-// that authn.UserID reports has no card with. Someone else's card is not
-// found, exactly like one that doesn't exist (ADR 0055). The event is
-// published once the store has returned, and only when it deleted a card, so
-// a 404 publishes nothing; a failure to encode it is logged without failing
-// the request. The API rejects anonymous requests before Handle
+// Handle deletes the card whose ID is the {id} path parameter, publishes it
+// as a contract.CardDeleted, which the event stream carries to the owner
+// (ADR 0065), and responds 204, 400 for an invalid ID, or 404 for an ID the
+// user that authn.UserID reports has no card with. Someone else's card is
+// not found, exactly like one that doesn't exist (ADR 0055). The event is
+// published once the store has returned, and only when it deleted a card,
+// so a 404 publishes nothing; a subscriber can't fail the request (ADR
+// 0066). The API rejects anonymous requests before Handle
 // runs; the handler still checks UserID's ok as a safeguard, so the store never
 // runs without an owner, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
@@ -67,11 +65,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(toEvent(id)); err != nil {
-		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardDeleted, "error", err)
-	} else {
-		h.events.Publish(ownerID, event)
-	}
+	h.events.Publish(ctx, toEvent(id, ownerID))
 
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
@@ -80,6 +74,6 @@ func validateParamID(id string) error {
 	return validator.UUID7("id", id)
 }
 
-func toEvent(id string) domain.CardDeletedEventData {
-	return domain.CardDeletedEventData{ID: id}
+func toEvent(id, ownerID string) contract.CardDeleted {
+	return contract.CardDeleted{ID: id, OwnerID: ownerID}
 }

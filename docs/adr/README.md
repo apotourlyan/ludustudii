@@ -68,7 +68,7 @@ Records in force. Superseded records are kept as history in
 
 | No. | Decision | Status | Tags |
 | --- | --- | --- | --- |
-| [0001](0001-single-binary-services-as-packages.md) | Single binary now, services as packages | Accepted | back-end, architecture |
+| [0001](0001-single-binary-services-as-packages.md) | Single binary now, services as packages | Accepted, Amended by [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) | back-end, architecture |
 | [0002](0002-standard-library-first-minimal-dependencies.md) | Standard library first, minimal dependencies | Accepted | back-end, dependencies |
 | [0003](0003-self-contained-server-binary.md) | Self-contained server binary | Accepted | back-end, front-end, architecture |
 | [0004](0004-spec-first-open-api-contract.md) | Spec-first OpenAPI contract | Accepted | back-end, api |
@@ -127,3 +127,4 @@ Records in force. Superseded records are kept as history in
 | [0063](0063-error-reports-wait-out-a-rate-limit.md) | Error reports wait out a rate limit | Accepted | front-end, observability |
 | [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | Query and mutation failures that aren't API errors are reported | Accepted | front-end, back-end, observability |
 | [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | In progress | back-end, front-end, api, architecture |
+| [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) | Modules talk through contracts and a dispatcher | Accepted | back-end, architecture |

@@ -1,24 +1,27 @@
 // Package events streams each user's changes to their browser as
 // server-sent events (ADR 0065). app.Run builds the service with New from
 // its Config, and New builds the broker the streams read from, since its
-// buffer and limits are the stream's configuration. The other services
-// publish to the broker that Publisher returns, and app.Run registers Close
-// to end every stream at shutdown. routes.go registers the service's endpoint,
-// which lives in stream. The stream knows no other service's events: it
-// writes each one as the service that published it encoded it. The
-// stream's constants are in domain.
+// buffer and limits are the stream's configuration, and app.Run registers
+// Close to end every stream at shutdown. routes.go registers the service's
+// endpoint, which lives in stream. The stream's constants, and the data of
+// its events, are in domain.
 //
-// The service receives these facts from other services, each through a
-// method in listeners.go, and names whose each is:
-//
-//	OnSessionDeleted  identity: a session was deleted; ends its streams
+// The service takes other services' events and answers from their
+// contracts, through kit/dispatch (ADR 0066): subscribes.go declares the
+// events it subscribes to, each handled in a subpackage, sessiondeleted or
+// cardchanges, and asks.go the questions it asks, which stream asks. The
+// service owns the stream's format: cardchanges maps each card event to a
+// stream event, encodes it and feeds the broker.
 package events
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 // Config is what the service is configured with.
@@ -32,14 +35,20 @@ type Config struct {
 
 // Service holds the dependencies of the event stream.
 type Service struct {
-	broker *pubsub.Broker
+	broker          *pubsub.Broker
+	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits. It reports a stream limit, the server's or a user's, that isn't
-// positive, joined when both are.
-func New(cfg Config) (*Service, error) {
+// limits, asking identity through asker whether a stream's session is
+// active, a question it binds once. It reports a stream limit, the
+// server's or a user's, that isn't positive, joined when both are. It
+// panics when asker is nil: that's a wiring error, not configuration.
+func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
+	if asker == nil {
+		panic("events.New: asker is nil")
+	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,
 		Total:  cfg.StreamLimit,
@@ -48,14 +57,10 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
-	return &Service{broker: broker}, nil
-}
-
-// Publisher returns the broker the services that change a user's data
-// publish their events to, which delivers each to the user's open streams.
-// Each service takes it through an interface of its own, with only Publish.
-func (s *Service) Publisher() *pubsub.Broker {
-	return s.broker
+	return &Service{
+		broker:          broker,
+		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
+	}, nil
 }
 
 // Close ends every stream and refuses new ones: app.Run registers it to run

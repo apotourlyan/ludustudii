@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
@@ -20,51 +21,82 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
-// Services are services a test builds itself, from a configuration of its
-// own, such as one with a low limit. NewWith builds those left nil as New
-// does.
+// Services are the services the API serves, and the dispatcher they talk
+// through (ADR 0066). A test sets those it builds itself, from a
+// configuration of its own, such as one with a low limit, and Build builds
+// those left nil.
 type Services struct {
-	Identity  *identity.Service
-	Telemetry *telemetry.Service
-	Events    *events.Service
+	// Dispatcher is the dispatcher every service is built on, registered
+	// with and checked on. A service the test builds itself must be built
+	// on it: one built on another dispatcher panics when it publishes,
+	// since that dispatcher is never checked. Build makes one, discarding
+	// its logs, when it's nil.
+	Dispatcher *dispatch.Dispatcher
+	Identity   *identity.Service
+	Lcards     *lcards.Service
+	Telemetry  *telemetry.Service
+	Events     *events.Service
 }
 
-// New returns the API surface with every service built on db, the identity
-// service as identitytest.New builds it, the telemetry service from
-// TelemetryConfig, discarding its reports, and the events service as Events
-// builds it from EventsConfig, which the learning cards service publishes
-// to, and which the identity service reports deleted sessions to,
-// reporting handler errors to onError. It fails the test if a service
-// can't be built.
+// New returns the API surface with every service built on db as Build
+// builds it, reporting handler errors to onError. It fails the test if a
+// service can't be built or the dispatcher's check fails.
 func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 	t.Helper()
 	return NewWith(t, db, onError, Services{})
 }
 
 // NewWith returns the API surface with the services of s, and every other
-// service built on db as New builds it, reporting handler errors to onError.
-// An identity service of s's own reports its deleted sessions wherever it
-// was built to.
+// service built on db as Build builds it, reporting handler errors to
+// onError.
 func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services) *api.Surface {
 	t.Helper()
+	s = Build(t, db, s)
+	return api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, onError)
+}
+
+// Build returns s with every service it leaves nil built on db and on
+// s.Dispatcher, or on a new dispatcher when that's nil: the identity
+// service as identitytest.New builds it, the events service as Events
+// builds it from EventsConfig, the learning cards service, and the
+// telemetry service from TelemetryConfig,
+// discarding its reports. It then registers the services' declarations on
+// the dispatcher and checks it, as app.Run does, so every test that builds
+// services through it checks their graph. It fails the test if a service
+// can't be built or the check fails.
+func Build(t *testing.T, db *sql.DB, s Services) Services {
+	t.Helper()
+	if s.Dispatcher == nil {
+		s.Dispatcher = dispatch.New(slog.New(slog.DiscardHandler))
+	}
 	if s.Events == nil {
-		s.Events = Events(t, EventsConfig())
+		s.Events = Events(t, s.Dispatcher.Asker(), EventsConfig())
 	}
 	if s.Identity == nil {
-		s.Identity = identitytest.New(t, db, s.Events)
+		s.Identity = identitytest.New(t, db, s.Dispatcher)
+	}
+	if s.Lcards == nil {
+		s.Lcards = lcards.New(db, s.Dispatcher)
 	}
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
-	return api.New(s.Identity, lcards.New(db, s.Events.Publisher()), s.Telemetry, s.Events, onError)
+	s.Dispatcher.RegisterEvents(s.Identity, s.Lcards)
+	s.Dispatcher.RegisterSubscriptions(s.Events)
+	s.Dispatcher.RegisterAnswers(s.Identity)
+	s.Dispatcher.RegisterQuestions(s.Events)
+	if err := s.Dispatcher.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
-// Events returns the events service built from cfg, which is closed when
-// the test ends, so no stream outlives it. It fails the test if the
-// service can't be built.
-func Events(t *testing.T, cfg events.Config) *events.Service {
+// Events returns the events service built from cfg, asking through asker,
+// which is closed when the test ends, so no stream outlives it. It fails
+// the test if the service can't be built.
+func Events(t *testing.T, asker *dispatch.Asker, cfg events.Config) *events.Service {
 	t.Helper()
-	s, err := events.New(cfg)
+	s, err := events.New(asker, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

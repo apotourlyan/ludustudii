@@ -3,14 +3,15 @@ package update
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
@@ -24,7 +25,7 @@ type updater interface {
 }
 
 type publisher interface {
-	Publish(userID string, event []byte)
+	Publish(ctx context.Context, event dispatch.Keyed)
 }
 
 // Handler serves the PUT /api/library/cards/{id} endpoint.
@@ -34,7 +35,6 @@ type Handler struct {
 	bind            func(r *http.Request, i any) error
 	validate        func(req request) error
 	validateParamID func(id string) error
-	encode          func(e domain.Event) ([]byte, error)
 }
 
 // NewHandler returns a Handler that uses s for storage and publishes each
@@ -46,16 +46,15 @@ func NewHandler(s updater, p publisher) *Handler {
 		bind:            bind,
 		validate:        validate,
 		validateParamID: validateParamID,
-		encode:          domain.EncodeEvent,
 	}
 }
 
 // Handle sanitizes and validates the JSON title and description, replaces them
 // on the card whose ID is the {id} path parameter, publishes the card as the
-// update left it, in its card.updated event, to the owner's event streams
-// (ADR 0065), and responds 204. The event is published once the store has
-// returned, and only for a card it updated; a failure to encode it is logged
-// without failing the request. Invalid input or an ID that is not a UUIDv7
+// update left it, as a contract.CardUpdated, which the event stream carries
+// to the owner (ADR 0065), and responds 204. The event is published once the
+// store has returned, and only for a card it updated; a subscriber can't
+// fail the request (ADR 0066). Invalid input or an ID that is not a UUIDv7
 // (case-insensitive) gets 400 and an ID the user that authn.UserID reports
 // has no card with gets 404. Someone else's card is not found, exactly like
 // one that doesn't exist (ADR 0055). An oversized
@@ -92,11 +91,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	if event, err := h.encode(toEvent(data)); err != nil {
-		slog.ErrorContext(ctx, "Failed to encode a card event", "event", domain.EventCardUpdated, "error", err)
-	} else {
-		h.events.Publish(ownerID, event)
-	}
+	h.events.Publish(ctx, toEvent(data, ownerID))
 
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
@@ -130,6 +125,13 @@ func toParams(req request, id, ownerID string) updateParams {
 	}
 }
 
-func toEvent(data updateResult) domain.CardUpdatedEventData {
-	return domain.CardUpdatedEventData(data)
+func toEvent(data updateResult, ownerID string) contract.CardUpdated {
+	return contract.CardUpdated{
+		ID:          data.ID,
+		OwnerID:     ownerID,
+		Title:       data.Title,
+		Description: data.Description,
+		CreatedAt:   data.CreatedAt,
+		UpdatedAt:   data.UpdatedAt,
+	}
 }

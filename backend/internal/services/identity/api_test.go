@@ -16,6 +16,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
@@ -39,15 +40,15 @@ func newServer(t *testing.T) (*httptest.Server, *sql.DB) {
 func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB) {
 	t.Helper()
 	db := testkit.NewDB(t)
-	evs := apitest.Events(t, apitest.EventsConfig())
-	id, err := identity.New(db, evs, cfg)
+	log := slog.New(slog.DiscardHandler)
+	d := dispatch.New(log)
+	id, err := identity.New(db, d, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	log := slog.New(slog.DiscardHandler)
 	onError := router.ErrorHandler(log)
 	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
-		Identity: id, Events: evs,
+		Dispatcher: d, Identity: id,
 	})))
 	t.Cleanup(srv.Close)
 	return srv, db

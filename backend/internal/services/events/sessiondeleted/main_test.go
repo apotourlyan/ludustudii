@@ -1,6 +1,6 @@
 //go:build unit || integration
 
-package contract
+package sessiondeleted
 
 import (
 	"os"

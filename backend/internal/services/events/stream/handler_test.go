@@ -16,6 +16,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 const (
@@ -65,6 +66,26 @@ func (b *recordingBroker) tries() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.keys)
+}
+
+// newHandler returns a Handler on b, with the test's options, that asks
+// whether a stream's session is active with isSessionActive.
+func newHandler(b subscriber, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
+	return NewHandler(b, isSessionActive, testOptions)
+}
+
+// active answers that every session is active.
+func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	return contract.IsSessionActiveAnswer{IsActive: true}, nil
+}
+
+// notAsked returns a question that fails the test when it's asked.
+func notAsked(t *testing.T) func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	t.Helper()
+	return func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		t.Error("asked whether the session is active")
+		return contract.IsSessionActiveAnswer{}, nil
+	}
 }
 
 // server serves h on a real connection, each request with the session's
@@ -118,7 +139,7 @@ func returned(t *testing.T, errs <-chan error) error {
 func TestHandler_Handle_Anonymous(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
-	srv, errs := server(t, NewHandler(b, testOptions), true)
+	srv, errs := server(t, newHandler(b, notAsked(t)), true)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 	if err := returned(t, errs); !errors.Is(err, httpkit.ErrUnauthenticated) {
@@ -148,7 +169,7 @@ func TestHandler_Handle_Limits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := newBroker(t, tt.total, tt.perUser)
-			srv, errs := server(t, NewHandler(b, testOptions), false)
+			srv, errs := server(t, newHandler(b, active), false)
 			first, leave := get(t, srv)
 			defer func() { _ = first.Body.Close() }()
 
@@ -174,7 +195,7 @@ func TestHandler_Handle_Limits(t *testing.T) {
 		t.Parallel()
 		b := newBroker(t, 4, 4)
 		b.err = errBroken
-		srv, errs := server(t, NewHandler(b, testOptions), false)
+		srv, errs := server(t, newHandler(b, notAsked(t)), false)
 		res, _ := get(t, srv)
 		defer func() { _ = res.Body.Close() }()
 		if err := returned(t, errs); !errors.Is(err, errBroken) {
@@ -194,7 +215,7 @@ func TestHandler_Handle_BrokerClosed(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
 	b.Close()
-	srv, errs := server(t, NewHandler(b, testOptions), false)
+	srv, errs := server(t, newHandler(b, notAsked(t)), false)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 
@@ -218,7 +239,7 @@ func TestHandler_Handle_BrokerClosed(t *testing.T) {
 func TestHandler_Handle_SessionGroup(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
-	srv, errs := server(t, NewHandler(b, testOptions), false)
+	srv, errs := server(t, newHandler(b, active), false)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 
@@ -233,4 +254,114 @@ func TestHandler_Handle_SessionGroup(t *testing.T) {
 	if err := returned(t, errs); err != nil {
 		t.Fatalf("got %v, want nil", err)
 	}
+}
+
+// assertClosed fails the test unless the stream's subscription is closed:
+// the user, allowed one, can subscribe again.
+func assertClosed(t *testing.T, b *recordingBroker) {
+	t.Helper()
+	sub, err := b.Broker.Subscribe(userID, sessionID)
+	if err != nil {
+		t.Fatalf("subscribe again: %v, want the stream's place free", err)
+	}
+	sub.Close()
+}
+
+// Once it has subscribed, a stream asks whether its session is active, for
+// its session's user, and serves the stream when it is.
+func TestHandler_Handle_ActiveSession(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	asked := make(chan contract.IsSessionActive, 1)
+	h := newHandler(b, func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		if b.tries() != 1 {
+			t.Error("asked before subscribing")
+		}
+		asked <- q
+		return contract.IsSessionActiveAnswer{IsActive: true}, nil
+	})
+	srv, errs := server(t, h, false)
+	res, leave := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if got := res.Header.Get("Content-Type"); got != "text/event-stream" {
+		t.Errorf("Content-Type: got %q, want text/event-stream", got)
+	}
+	if got, want := <-asked, (contract.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
+		t.Errorf("asked: got %+v, want %+v", got, want)
+	}
+	leave()
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// A session that isn't active once the stream has subscribed ends the
+// stream with 401 unauthenticated, and closes its subscription.
+func TestHandler_Handle_InactiveSession(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		if b.tries() != 1 {
+			t.Error("asked before subscribing")
+		}
+		return contract.IsSessionActiveAnswer{IsActive: false}, nil
+	})
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, httpkit.ErrUnauthenticated) {
+		t.Fatalf("got %v, want ErrUnauthenticated", err)
+	}
+	assertClosed(t, b)
+}
+
+// A failure to ask whether the session is active is returned, and closes
+// the subscription.
+func TestHandler_Handle_AskFails(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		return contract.IsSessionActiveAnswer{IsActive: true}, errBroken
+	})
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, errBroken) {
+		t.Fatalf("got %v, want errBroken", err)
+	}
+	assertClosed(t, b)
+}
+
+// A stream whose client leaves while it asks whether its session is
+// active stops asking, returns an error wrapping context.Canceled, which
+// the error handler takes for the client leaving, and closes its
+// subscription.
+func TestHandler_Handle_LeavesWhileAsking(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	asking := make(chan struct{})
+	h := newHandler(b, func(ctx context.Context, _ contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		close(asking)
+		<-ctx.Done()
+		return contract.IsSessionActiveAnswer{}, ctx.Err()
+	})
+	ctx, leave := context.WithCancel(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: userID}))
+	defer leave()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	errs := make(chan error, 1)
+	go func() { errs <- h.Handle(httptest.NewRecorder(), r) }()
+
+	select {
+	case <-asking:
+	case <-time.After(wait):
+		t.Fatal("didn't ask whether the session is active")
+	}
+	leave()
+	if err := returned(t, errs); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	assertClosed(t, b)
 }

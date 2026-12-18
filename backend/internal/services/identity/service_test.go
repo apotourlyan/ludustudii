@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,15 +14,17 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/jobs"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
-// noSessions is a session listener that ignores every report.
-type noSessions struct{}
+// noEvents is a publisher that drops every event.
+type noEvents struct{}
 
-func (noSessions) OnSessionDeleted(context.Context, string, string) {}
+func (noEvents) Publish(context.Context, dispatch.Keyed) {}
 
 func validConfig() Config {
 	return Config{
@@ -35,16 +38,16 @@ func validConfig() Config {
 	}
 }
 
-// A nil listener is a wiring error, so New panics rather than report it.
-func TestNew_NilListener(t *testing.T) {
+// A nil publisher is a wiring error, so New panics rather than report it.
+func TestNew_NilPublisher(t *testing.T) {
 	t.Parallel()
 	defer func() {
-		if got, want := recover(), "identity.New: sessionListener is nil"; got != want {
+		if got, want := recover(), "identity.New: events is nil"; got != want {
 			t.Errorf("panic: got %v, want %q", got, want)
 		}
 	}()
 	_, _ = New(nil, nil, validConfig())
-	t.Error("New returned with a nil listener")
+	t.Error("New returned with a nil publisher")
 }
 
 func TestNew_Errors(t *testing.T) {
@@ -140,7 +143,7 @@ func TestNew_Errors(t *testing.T) {
 			t.Parallel()
 			cfg := validConfig()
 			tt.modify(&cfg)
-			s, err := New(nil, noSessions{}, cfg)
+			s, err := New(nil, noEvents{}, cfg)
 			if err == nil {
 				t.Fatal("got nil error")
 			}
@@ -165,7 +168,7 @@ func TestNew_Errors(t *testing.T) {
 // each path is method-not-allowed with Allow: POST, without reaching a handler.
 func TestNew_RegistersRoutes(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, noSessions{}, validConfig())
+	s, err := New(nil, noEvents{}, validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +197,7 @@ func TestNew_RegistersRoutes(t *testing.T) {
 // the jobs runner accepts.
 func TestService_PeriodicJobs(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, noSessions{}, validConfig())
+	s, err := New(nil, noEvents{}, validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,5 +218,41 @@ func TestService_PeriodicJobs(t *testing.T) {
 	}
 	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic); err != nil {
 		t.Errorf("new runner: %v", err)
+	}
+}
+
+// The service declares the questions it answers: IsSessionActive, so a
+// dispatcher on which it's asked checks.
+func TestService_Answers(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, noEvents{}, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dispatch.New(slog.New(slog.DiscardHandler))
+	d.RegisterAnswers(s)
+	d.RegisterQuestions(sessionQuestions{})
+	if err := d.Check(); err != nil {
+		t.Error(err)
+	}
+}
+
+// sessionQuestions asks whether a session is active.
+type sessionQuestions struct{}
+
+func (sessionQuestions) Asks() []dispatch.Question {
+	return []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
+}
+
+// The service declares the events it publishes: SessionDeleted.
+func TestService_Publishes(t *testing.T) {
+	t.Parallel()
+	s, err := New(nil, noEvents{}, validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []dispatch.Event{dispatch.EventOf[contract.SessionDeleted]()}
+	if got := s.Publishes(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

@@ -1,0 +1,39 @@
+package domain
+
+import "time"
+
+// Names of the events the stream carries, each starting with its source
+// (ADR 0065).
+const (
+	CardCreatedEventName = "card.created"
+	CardUpdatedEventName = "card.updated"
+	CardDeletedEventName = "card.deleted"
+)
+
+// CardCreatedEvent is the data of a card.created event: the created card,
+// as GET /api/library/cards/{id} returns it. It matches the spec's
+// CardCreatedEvent schema.
+type CardCreatedEvent struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// CardUpdatedEvent is the data of a card.updated event: the card as the
+// update left it, as GET /api/library/cards/{id} returns it. It matches the
+// spec's CardUpdatedEvent schema.
+type CardUpdatedEvent struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// CardDeletedEvent is the data of a card.deleted event: the deleted card's
+// ID. It matches the spec's CardDeletedEvent schema.
+type CardDeletedEvent struct {
+	ID string `json:"id"`
+}

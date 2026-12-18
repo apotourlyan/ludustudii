@@ -4,10 +4,15 @@ package events
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 func validConfig() Config {
@@ -17,9 +22,15 @@ func validConfig() Config {
 	}
 }
 
+// noAsker returns an Asker on a dispatcher that's never checked, for the
+// tests that don't ask: asking through it panics.
+func noAsker() *dispatch.Asker {
+	return dispatch.New(slog.New(slog.DiscardHandler)).Asker()
+}
+
 func newService(t *testing.T) *Service {
 	t.Helper()
-	s, err := New(validConfig())
+	s, err := New(noAsker(), validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,10 +68,32 @@ func assertClosed(t *testing.T, sub *pubsub.Subscription, name string) {
 	}
 }
 
+// A nil asker is a wiring error, so New panics rather than report it.
+func TestNew_NilAsker(t *testing.T) {
+	t.Parallel()
+	defer func() {
+		if got, want := recover(), "events.New: asker is nil"; got != want {
+			t.Errorf("panic: got %v, want %q", got, want)
+		}
+	}()
+	_, _ = New(nil, validConfig())
+	t.Error("New returned with a nil asker")
+}
+
+// The service declares the questions it asks: IsSessionActive, which
+// identity answers.
+func TestService_Asks(t *testing.T) {
+	t.Parallel()
+	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
+	if got := newService(t).Asks(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
-	if _, err := New(cfg); err != nil {
+	if _, err := New(noAsker(), cfg); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -69,7 +102,7 @@ func TestNew(t *testing.T) {
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
 	cfg := Config{StreamLimit: 0, StreamLimitPerUser: 0}
-	s, err := New(cfg)
+	s, err := New(noAsker(), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}
@@ -88,7 +121,7 @@ func TestNew_StreamLimits(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
 	cfg.StreamLimit, cfg.StreamLimitPerUser = 2, 1
-	s, err := New(cfg)
+	s, err := New(noAsker(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,25 +136,6 @@ func TestNew_StreamLimits(t *testing.T) {
 	}
 }
 
-// Publisher delivers an event to the user's streams, and no other user's.
-func TestService_Publisher(t *testing.T) {
-	t.Parallel()
-	s := newService(t)
-	sub, other := subscribe(t, s, "user", "session"), subscribe(t, s, "other", "session")
-
-	s.Publisher().Publish("user", []byte("event"))
-
-	select {
-	case e := <-sub.Events():
-		if string(e) != "event" {
-			t.Errorf("got %q, want the event", e)
-		}
-	default:
-		t.Error("the user's stream got no event")
-	}
-	assertOpen(t, other, "another user's stream")
-}
-
 // Close ends every stream, and refuses new ones.
 func TestService_Close(t *testing.T) {
 	t.Parallel()
@@ -134,4 +148,69 @@ func TestService_Close(t *testing.T) {
 	if _, err := s.broker.Subscribe("user", "session"); !errors.Is(err, pubsub.ErrClosed) {
 		t.Errorf("Subscribe after Close: got %v, want ErrClosed", err)
 	}
+}
+
+// publishers stands in for identity and lcards: it publishes their events.
+type publishers struct{}
+
+func (publishers) Publishes() []dispatch.Event {
+	return []dispatch.Event{
+		dispatch.EventOf[contract.SessionDeleted](),
+		dispatch.EventOf[lcards.CardCreated](),
+		dispatch.EventOf[lcards.CardUpdated](),
+		dispatch.EventOf[lcards.CardDeleted](),
+	}
+}
+
+// checkedDispatcher returns a dispatcher on which publishers publish and s
+// subscribes, checked.
+func checkedDispatcher(t *testing.T, s *Service) *dispatch.Dispatcher {
+	t.Helper()
+	d := dispatch.New(slog.New(slog.DiscardHandler))
+	d.RegisterEvents(publishers{})
+	d.RegisterSubscriptions(s)
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// A deleted session ends that session's subscriptions, and not another
+// session's of the same user.
+func TestService_Subscribes_SessionDeleted(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	d := checkedDispatcher(t, s)
+	deleted, other := subscribe(t, s, "user", "deleted"), subscribe(t, s, "user", "other")
+
+	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
+
+	assertClosed(t, deleted, "the deleted session's subscription")
+	assertOpen(t, other, "another session's subscription")
+}
+
+// Each card event reaches its owner's streams as a stream event, and no
+// other user's.
+func TestService_Subscribes_Cards(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	d := checkedDispatcher(t, s)
+	owners, other := subscribe(t, s, "owner", "session"), subscribe(t, s, "other", "session")
+
+	for name, event := range map[string]dispatch.Keyed{
+		"card.created": lcards.CardCreated{ID: "card", OwnerID: "owner"},
+		"card.updated": lcards.CardUpdated{ID: "card", OwnerID: "owner"},
+		"card.deleted": lcards.CardDeleted{ID: "card", OwnerID: "owner"},
+	} {
+		d.Publish(t.Context(), event)
+		select {
+		case e := <-owners.Events():
+			if !strings.Contains(string(e), "\nevent: "+name+"\n") {
+				t.Errorf("%s: got %q", name, e)
+			}
+		default:
+			t.Errorf("%s: the owner's stream got no event", name)
+		}
+	}
+	assertOpen(t, other, "another user's stream")
 }

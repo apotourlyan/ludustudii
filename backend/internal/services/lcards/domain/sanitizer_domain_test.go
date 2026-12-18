@@ -1,6 +1,6 @@
 //go:build unit
 
-package contract
+package domain_test
 
 import (
 	"errors"

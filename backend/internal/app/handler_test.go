@@ -19,19 +19,15 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
 	"github.com/apotourlyan/ludustudii/internal/kit/staticfile"
-	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
-	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 // newTestHandler builds the handler with the test services on no database,
 // so the tests that use it never reach a store.
 func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
-	p.events = apitest.Events(t, apitest.EventsConfig())
-	p.identity = identitytest.New(t, nil, p.events)
-	p.lcards = lcards.New(nil, p.events.Publisher())
-	p.telemetry = apitest.Telemetry(t, log)
+	s := apitest.Build(t, nil, apitest.Services{Telemetry: apitest.Telemetry(t, log)})
+	p.identity, p.lcards, p.telemetry, p.events = s.Identity, s.Lcards, s.Telemetry, s.Events
 	return newHandler(log, p)
 }
 
