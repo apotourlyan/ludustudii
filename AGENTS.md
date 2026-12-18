@@ -12,6 +12,9 @@ backend source paths and `PKG` values below are relative to `backend/`.
 - Every commit must pass `make check`. Verify it once, before pushing, with
   `git rebase -x 'make check' origin/main` (see "Commits"). `make check` needs
   `DB_TEST_CONNECTION` (set in the devcontainer).
+- Before each push, review fixes included, run the self-review skill
+  (`.claude/skills/self-review`) on the branch, and fix what it finds
+  before verifying.
 - CI runs `make check` on every push and pull request
   (`.github/workflows/ci.yml`). A failing CI run means the change isn't done.
 - While iterating, use focused tests, for example:
@@ -39,6 +42,9 @@ backend source paths and `PKG` values below are relative to `backend/`.
   locally with `PR_TITLE='type: summary' make pr-title-check`.
 - Fixes requested in review go on the same branch as new commits; the pull
   request updates automatically.
+- A pull request can be reviewed with the review-pr skill
+  (`.claude/skills/review-pr`), which reports and never changes anything on
+  GitHub.
 - Never merge, approve, enable auto-merge, or rebase onto `main` and
   force-push. The maintainer reviews and squash-merges.
 - When asked to resolve a pull request's conflicts with `main`, merge
