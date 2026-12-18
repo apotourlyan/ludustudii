@@ -51,12 +51,14 @@ it.
 - **`kit/dispatch` carries every interaction between services.** A service
   holds no reference to another.
 - **Events:** `Publish(ctx, event)` delivers the event to every subscriber of
-  its type, none included, in the publisher's goroutine, in the order they
+  its key, none included, in the publisher's goroutine, in the order they
   were registered. A publisher publishes after its change is committed. A
   subscriber's error or panic is logged and stops nothing else; the
   publisher can't be failed by a subscriber.
-- **Questions:** `Ask[Q, A](ctx, asker, q)` returns the answer of the one
-  answerer of `Q`, or its error, which the asker handles. A panicking
+- **Questions:** an asker's generic method `Ask[Q, A](ctx, q)` returns the
+  answer of the one answerer of `Q`, or its error, which the asker handles.
+  A service binds each question it asks once, as a method value
+  (`asker.Ask[Q, A]`), and its slices hold only that function. A panicking
   answerer is logged and its panic returned as an error.
 - **Handlers get the caller's context without its cancellation**, so a
   client that leaves doesn't cut short work its request already caused.
