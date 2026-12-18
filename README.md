@@ -1434,8 +1434,9 @@ reload.
   in every tab (`invalidateCards`), since a change made before the stream
   opened never arrives as an event; a fetch already under way, which may
   have read the cards before, is invalidated again once it ends. While the
-  tab is connected, the card queries never go stale and don't refetch on
-  focus, and a create, an edit or a delete invalidates nothing, since its
+  tab is connected, the card queries go stale only after 5 minutes, a
+  backstop for a connection that died without an error, and don't refetch
+  on focus, and a create, an edit or a delete invalidates nothing, since its
   own event brings the change, to every tab; a 404 on an edit or a delete
   still refetches the card's queries, since the card may have gone while
   the tab wasn't connected. Otherwise, before the first opening, after a
@@ -1457,16 +1458,25 @@ reload.
   answer that isn't a `200` event stream, such as `401`, `429
   too_many_streams` or `503 server_busy`, and then the holder opens a new
   one after 30 seconds, doubling after each failure in a row up to 5
-  minutes, and back to 30 seconds once one opens. The stream's failures
-  are the browser's reconnections, not the app's errors, so nothing
-  reports them. In `make dev`, Vite's `/api` proxy passes the stream on
-  as it comes and keeps it open past Node's 5-minute request timeout, so
-  the stream needs no proxy setting of its own.
+  minutes, and back to 30 seconds once one opens. `EventSource` can't see
+  the server's heartbeat comments, so a connection that died without an
+  error, as when the computer sleeps, looks open: while connected, the
+  holder closes the stream and opens a new one when the browser goes
+  online, and when the page becomes visible after being hidden longer than
+  the 25-second heartbeat interval, telling the tabs they're disconnected
+  in between. The stream's failures are the browser's reconnections, not
+  the app's errors, so nothing reports them. In `make dev`, Vite's `/api`
+  proxy passes the stream on as it comes and keeps it open past Node's
+  5-minute request timeout, so the stream needs no proxy setting of its
+  own.
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
   change to its store, which sends it to its user's open streams;
-  `resetFakeStores` closes them. Node has no `EventSource`, so the fake
+  `resetFakeStores` closes them. In the mock mode,
+  `window.fakeDropEventStreams` closes them too, and has the fake refuse
+  the next request with `503 server_busy`, for a test of a stream that
+  fails after it opened. Node has no `EventSource`, so the fake
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: each step's unit tests beside it; integration tests with two
