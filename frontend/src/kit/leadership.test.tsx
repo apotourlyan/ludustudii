@@ -130,6 +130,30 @@ test("a task that fails to start gives up the lead, and its error is reported", 
   expect(reported).toEqual([failure]);
 });
 
+test("a lead given up once its lock is granted, before its callback runs, never starts", async () => {
+  // The lock is granted at once, but its callback runs only once the test
+  // lets it, after the give-up: aborting then withdraws nothing.
+  const { promise: callbackMayRun, resolve: letCallbackRun } = Promise.withResolvers<void>();
+  let released: Promise<void> | undefined;
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: (_name: string, _options: LockOptions, callback: () => Promise<void>) => {
+        released = callbackMayRun.then(callback);
+        return released;
+      },
+    },
+  });
+  const log: string[] = [];
+  const giveUp = lead(crypto.randomUUID(), recordedTask(log, "first"));
+
+  giveUp();
+  letCallbackRun();
+
+  // The callback's promise settles, which releases the lock.
+  await expect(released).resolves.toBeUndefined();
+  expect(log).toEqual([]);
+});
+
 test("without Web Locks, the holder leads alone at once", () => {
   vi.stubGlobal("navigator", {});
   const name = crypto.randomUUID();
