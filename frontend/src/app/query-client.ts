@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { QUERY_STALE_TIME_MS } from "@/api/config";
 import { ApiError } from "@/api/http";
+
 // Retries after the first failure, for failures that a retry can fix.
 const QUERY_MAX_RETRIES = 2;
 

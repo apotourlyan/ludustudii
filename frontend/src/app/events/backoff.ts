@@ -6,8 +6,8 @@
 // stream refused at capacity or during an outage comes back on its own,
 // and a 401 ends with the logout that the next request's 401 brings.
 
-export const FIRST_DELAY_MS = 30_000;
-export const MAX_DELAY_MS = 5 * 60_000;
+const FIRST_DELAY_MS = 30_000;
+const MAX_DELAY_MS = 5 * 60_000;
 
 export interface Backoff {
   // Runs the task after the current delay, then doubles the delay, up to

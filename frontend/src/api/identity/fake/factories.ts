@@ -11,7 +11,7 @@ export const SAMPLE_PASSWORD = "correct horse battery staple";
 // page's fake seeds the sample user anew, and the fakes of a browser's pages
 // share their changes by the user's ID (src/api/events/fake/store.ts), as
 // the pages would share one server.
-export const SAMPLE_USER_ID = "019a0000-0000-7000-8000-0000000000a1";
+const SAMPLE_USER_ID = "019a0000-0000-7000-8000-0000000000a1";
 
 // The user the mock mode's scenarios seed.
 export function sampleUser(): FakeUser {
