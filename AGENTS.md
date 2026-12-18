@@ -246,7 +246,12 @@ the reference slice.
    ([ADR 0032](docs/adr/0032-stateful-fake-backend-with-msw.md)). This can
    follow step 1, so UI work can start before the server side exists.
    `make fe-typecheck` fails when a fake handler no longer matches
-   the spec; behavior mismatches need checking by hand.
+   the spec; behavior mismatches need checking by hand. A fake handler
+   that changes a resource a user owns publishes the stream event the
+   server would, to the events fake's store, once the change is stored,
+   as the card fake does; the client app writes the event into its cache
+   in `frontend/src/api/<svc>/`, as `card-events.ts` does (README, Client
+   app → The event stream).
 
 ## Adding a client app page
 
@@ -298,10 +303,12 @@ Follow the card form (`src/modules/library/`) and the login form
 
 ADR 0042's split, rules in `model/` and a component as a state hook and a
 view, is for components. A process the app shell starts with no page of its
-own, such as the error reporter in `src/app/telemetry/`, groups its code by
-the steps of its work instead: one file per step, which reads as a unit,
-with its tests beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and
-`trail.ts`), rather than one small file per helper.
+own, such as the error reporter in `src/app/telemetry/` and the event
+stream in `src/app/events/`, groups its code by the steps of its work
+instead: one file per step, which reads as a unit, with its tests beside it
+(`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`; `lead.ts`,
+`connection.ts`, `backoff.ts` and `follow.ts`), rather than one small file
+per helper.
 
 ## Client app errors
 
