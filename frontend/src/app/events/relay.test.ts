@@ -11,6 +11,9 @@ import { isEventRelayMessage } from "./relay";
 test.each([
   ["an event", { kind: "event", event: { name: "card.created", data: makeCard() } }],
   ["an opening", { kind: "connected" }],
+  ["a failure", { kind: "disconnected" }],
+  ["a question", { kind: "status-asked" }],
+  ["an answer", { kind: "status", connected: true }],
 ])("%s is a message", (_, message) => {
   expect(isEventRelayMessage(message)).toBe(true);
 });
@@ -22,6 +25,8 @@ test.each([
   ["no kind", {}],
   ["an unknown kind", { kind: "reconnected" }],
   ["an event without the event", { kind: "event" }],
+  ["an answer without its status", { kind: "status" }],
+  ["an answer whose status isn't a boolean", { kind: "status", connected: "yes" }],
   ["an event of an unknown name", { kind: "event", event: { name: "deck.created", data: {} } }],
   ["an event without data", { kind: "event", event: { name: "card.created" } }],
   [

@@ -1,5 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { QUERY_STALE_TIME_MS } from "../config";
+import { isStreamConnected } from "../events";
 import { getLearningCard, getLearningCards } from "./requests";
 
 // Every key starts with the backend service name, so one resource has one
@@ -13,6 +15,16 @@ export const lcardKeys = {
   deletion: () => [...lcardKeys.all, "delete"] as const,
 };
 
+// While the event stream is connected, its events keep the cards current
+// (ADR 0065): the card queries never go stale, and don't refetch when the
+// window regains focus. While it isn't, the app's defaults apply: they go
+// stale after QUERY_STALE_TIME_MS, and a refocused window refetches them
+// once they are. Both are functions, which TanStack Query calls each time
+// it decides, so the rule changes the moment the stream's status does, for
+// the queries already on screen too.
+const cardStaleTime = () => (isStreamConnected() ? Infinity : QUERY_STALE_TIME_MS);
+const refetchCardsOnFocus = () => !isStreamConnected();
+
 export const lcardQueries = {
   // The cards, newest first, a page at a time: the cache keeps the pages
   // fetched so far, and a refetch fetches as many again from the first, each
@@ -25,10 +37,14 @@ export const lcardQueries = {
       initialPageParam: null as string | null,
       getNextPageParam: (page) => page.next_cursor,
       select: (data) => data.pages.flatMap((page) => page.items),
+      staleTime: cardStaleTime,
+      refetchOnWindowFocus: refetchCardsOnFocus,
     }),
   detail: (id: string) =>
     queryOptions({
       queryKey: lcardKeys.detail(id),
       queryFn: ({ signal }) => getLearningCard(id, signal),
+      staleTime: cardStaleTime,
+      refetchOnWindowFocus: refetchCardsOnFocus,
     }),
 };

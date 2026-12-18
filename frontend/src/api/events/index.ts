@@ -3,3 +3,4 @@
 // from a file in this folder.
 export type { StreamEvent } from "./stream";
 export { isStreamEventName, openEventStream } from "./stream";
+export { isStreamConnected, setStreamConnected } from "./status";

@@ -1,7 +1,8 @@
-// What the tab that holds the event stream tells the browser's tabs, over a
-// tab relay (src/kit/tab-relay.ts), itself included (ADR 0065). Every tab
-// does the same with each message (follow.ts), so a tab that holds the
-// stream behaves as the others do.
+// What the tabs tell each other of the event stream, over a tab relay
+// (src/kit/tab-relay.ts), the sender included (ADR 0065). The tab that
+// holds the stream tells what happens to it, and answers a tab that asks
+// whether it's connected; every tab does the same with what it's told
+// (follow.ts), so the tab that holds the stream behaves as the others do.
 
 import { isStreamEventName, type StreamEvent } from "@/api/events";
 import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
@@ -10,7 +11,14 @@ export type EventRelayMessage =
   // An event arrived on the stream.
   | { kind: "event"; event: StreamEvent }
   // The stream opened, the first time or again.
-  | { kind: "connected" };
+  | { kind: "connected" }
+  // The stream failed or closed, or a tab took it over and hasn't opened
+  // it yet.
+  | { kind: "disconnected" }
+  // A tab that starts asks whether the stream is connected ...
+  | { kind: "status-asked" }
+  // ... and the tab that holds the stream answers.
+  | { kind: "status"; connected: boolean };
 
 export type EventRelay = TabRelay<EventRelayMessage>;
 
@@ -35,7 +43,11 @@ export function isEventRelayMessage(data: unknown): data is EventRelayMessage {
         isObject(data.event) && isStreamEventName(data.event.name) && isObject(data.event.data)
       );
     case "connected":
+    case "disconnected":
+    case "status-asked":
       return true;
+    case "status":
+      return typeof data.connected === "boolean";
     default:
       return false;
   }

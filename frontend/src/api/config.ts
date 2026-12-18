@@ -8,3 +8,8 @@ export const apiBaseUrls = {
   lcards: "",
   telemetry: "",
 } as const;
+
+// How long fetched data counts as fresh before a read refetches it: the
+// query client's default (src/app/query-client.ts), which a service's
+// queries fall back to when they decide their staleness themselves.
+export const QUERY_STALE_TIME_MS = 30_000;

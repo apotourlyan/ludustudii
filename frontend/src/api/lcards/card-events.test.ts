@@ -4,11 +4,15 @@
 // changes nothing leaves a list's state alone. An update sets the card's
 // detail, and a deletion invalidates it. The queries are seeded as fetched
 // data, so nothing is fetched.
+//
+// Each opening of the stream marks the card queries stale (invalidateCards),
+// a fetch under way included; those tests fetch through a query function
+// they finish themselves.
 
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { writeCardEvent } from "./card-events";
+import { invalidateCards, writeCardEvent } from "./card-events";
 import { makeCard, makeCards } from "./fake/factories";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -178,4 +182,73 @@ test("a deleted card that this tab is deleting leaves its detail to the delete",
   expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
   answer.resolve();
   await deleting;
+});
+
+// A query function whose fetches finish when the test says, each with the
+// card, and that counts them.
+function heldFetches(card: LearningCard) {
+  const finishes: (() => void)[] = [];
+  let count = 0;
+  return {
+    queryFn: () =>
+      new Promise<LearningCard>((resolve) => {
+        count += 1;
+        finishes.push(() => resolve(card));
+      }),
+    count: () => count,
+    finishAll: async () => {
+      for (const finish of finishes.splice(0)) {
+        finish();
+      }
+      // Lets the fetches store their data and what follows them run.
+      await new Promise((resolve) => setTimeout(resolve));
+    },
+  };
+}
+
+test("a card query nobody shows is marked stale without a fetch", () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const key = lcardKeys.detail(card.id);
+  queryClient.setQueryData(key, card);
+
+  invalidateCards(queryClient);
+
+  expect(queryClient.getQueryState(key)).toMatchObject({
+    isInvalidated: true,
+    fetchStatus: "idle",
+  });
+});
+
+test("a fetch under way for a card query nobody shows yet leaves it stale once it ends", async () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const key = lcardKeys.detail(card.id);
+  const fetches = heldFetches(card);
+  const fetched = queryClient.query({ queryKey: key, queryFn: fetches.queryFn });
+
+  invalidateCards(queryClient);
+  await fetches.finishAll();
+
+  await expect(fetched).resolves.toEqual(card);
+  expect(queryClient.getQueryState(key)).toMatchObject({ data: card, isInvalidated: true });
+  expect(fetches.count()).toBe(1);
+});
+
+test("a fetch under way for a card query on screen is replaced by one fetch", async () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const key = lcardKeys.detail(card.id);
+  queryClient.setQueryData(key, card);
+  const fetches = heldFetches(card);
+  const observer = new QueryObserver(queryClient, { queryKey: key, queryFn: fetches.queryFn });
+  // Its data is stale, so showing it starts a fetch.
+  const unsubscribe = observer.subscribe(() => undefined);
+
+  invalidateCards(queryClient);
+  await fetches.finishAll();
+
+  expect(fetches.count()).toBe(2);
+  expect(queryClient.getQueryState(key)).toMatchObject({ isInvalidated: false });
+  unsubscribe();
 });

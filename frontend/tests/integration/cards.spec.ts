@@ -31,6 +31,12 @@ async function showOverview(page: Page): Promise<void> {
   await expectCardAt(page, 1, "日本語: は vs. が", 7);
 }
 
+// The overview with the server refusing the event stream (the stream-busy
+// scenario), for a test of what a page does without it: a change reaches
+// the cache only through the mutation's invalidation, or a refetch (ADR
+// 0065).
+const WITHOUT_STREAM_URL = "/library/cards?scenario=stream-busy";
+
 // Opens the newest card, "Mitochondria", on its page, from the overview at
 // `url`, and returns its ID.
 async function openNewestCard(page: Page, url = "/library/cards"): Promise<string> {
@@ -98,10 +104,11 @@ test("a card deleted on its page leaves the list, and Back doesn't return to it"
 // The delete removes the card's cached copy while its page is still on
 // screen, waiting for the list to load. A re-render then would fetch the
 // deleted card and fail; holding the list's request keeps the card's page
-// up for as long as the test watches it.
+// up for as long as the test watches it. The list loads again only without
+// the event stream, whose event would otherwise update it in place.
 test("a card deleted on its page isn't fetched again while the list loads", async ({ page }) => {
   await interceptFetch(page);
-  const id = await openNewestCard(page);
+  const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   const fetched: string[] = [];
   page.on("request", (request) => {
     if (
@@ -129,8 +136,7 @@ test("a card deleted on its page isn't fetched again while the list loads", asyn
 // A card deleted elsewhere answers a write with 404. The error shows as a
 // toast, and the card's queries fetch again, so the list stops showing it.
 // Over the event stream, the deletion would reach the page first (ADR
-// 0065), so these tests run without it, as when the server refuses it.
-const WITHOUT_STREAM_URL = "/library/cards?scenario=stream-busy";
+// 0065), so these tests run without it.
 
 test("deleting a card deleted elsewhere on its page shows the error", async ({ page }) => {
   const id = await openNewestCard(page, WITHOUT_STREAM_URL);

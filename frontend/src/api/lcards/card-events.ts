@@ -140,6 +140,24 @@ function hasCard(page: LearningCardPage, id: string): boolean {
 // Marks every card query stale, refetching those on screen and the others
 // when they're next read, for each opening of the event stream: a change
 // made before it opened never arrives as an event (ADR 0065).
+//
+// A fetch already under way may have read the cards before the stream
+// opened, and what it stores would then pass for fresh. Invalidating
+// cancels it and fetches again only for a query on screen that has data;
+// any other query it's fetching, such as the one a page's loader fetches
+// before the page shows, is marked stale again once that fetch has stored
+// its data.
 export function invalidateCards(queryClient: QueryClient): void {
+  const underWay = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: lcardKeys.all, fetchStatus: "fetching" })
+    .filter((query) => !query.isActive() || query.state.data === undefined);
   void queryClient.invalidateQueries({ queryKey: lcardKeys.all });
+  for (const query of underWay) {
+    query.promise?.then(
+      () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true }),
+      // A failed fetch stores no data; the query's observers deal with it.
+      () => undefined,
+    );
+  }
 }
