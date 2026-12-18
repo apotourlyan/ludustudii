@@ -14,8 +14,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { cardIdOf, deleteCard } from "../support/cards";
+import { waitForStreamOpening, watchEventStreams } from "../support/event-streams";
 import { logInThroughUi } from "../support/login";
-import { cardAt } from "../support/overview";
+import { cardAt, watchListRequests } from "../support/overview";
 import { recordApiRequests } from "../support/requests";
 import { toasts } from "../support/toasts";
 
@@ -46,10 +47,16 @@ async function expectSentToLogIn(page: Page, redirect: string): Promise<void> {
   await expect(toasts(page)).toHaveCount(0);
 }
 
-// The overview, loaded, and the ID of its newest card.
+// The overview, loaded, and the ID of its newest card, once the event
+// stream has opened and its opening's refetch of the list has settled
+// (ADR 0065): a refetch still to come when the session ends would answer
+// the 401 first, from the overview, before the test's own request.
 async function openOverview(page: Page): Promise<string> {
+  await watchEventStreams(page);
+  await watchListRequests(page);
   await page.goto("/library/cards");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await waitForStreamOpening(page);
   return cardIdOf(cardAt(page, 1));
 }
 
