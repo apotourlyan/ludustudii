@@ -61,17 +61,22 @@ type Dispatcher struct {
 	reclaimed   []string             // each key claimed again, as Check reports it
 	subscribers map[string][]subscriber
 	askers      map[string][]asker
+
+	// asker is the one Asker the dispatcher hands out, through Asker.
+	asker Asker
 }
 
 // New returns a Dispatcher that logs to log.
 func New(log *slog.Logger) *Dispatcher {
-	return &Dispatcher{
+	d := &Dispatcher{
 		log:         log,
 		publishers:  map[string]publisher{},
 		answerers:   map[string]answerer{},
 		subscribers: map[string][]subscriber{},
 		askers:      map[string][]asker{},
 	}
+	d.asker = Asker{d: d}
+	return d
 }
 
 // serviceName names the service v is: the last element of its type's

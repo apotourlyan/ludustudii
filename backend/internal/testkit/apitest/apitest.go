@@ -94,7 +94,7 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 // Events returns the events service built from cfg, asking through asker,
 // which is closed when the test ends, so no stream outlives it. It fails
 // the test if the service can't be built.
-func Events(t *testing.T, asker dispatch.Asker, cfg events.Config) *events.Service {
+func Events(t *testing.T, asker *dispatch.Asker, cfg events.Config) *events.Service {
 	t.Helper()
 	s, err := events.New(asker, cfg)
 	if err != nil {

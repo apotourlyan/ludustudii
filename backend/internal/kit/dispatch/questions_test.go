@@ -165,6 +165,15 @@ func TestAsk_Panics(t *testing.T) {
 		func() { _, _ = d.Asker().Ask[find, string](t.Context(), find{}) })
 }
 
+// Asking through an Asker that Dispatcher.Asker didn't hand out, which has
+// no dispatcher, is a wiring mistake, and panics.
+func TestAsk_NotFromDispatcher(t *testing.T) {
+	t.Parallel()
+	const want = "dispatch: Ask on an Asker not made by Dispatcher.Asker"
+	assertPanics(t, want, func() { _, _ = (&Asker{}).Ask[find, findAnswer](t.Context(), find{}) })
+	assertPanics(t, want, func() { _, _ = (*Asker)(nil).Ask[find, findAnswer](t.Context(), find{}) })
+}
+
 // Once checked, the dispatcher answers from many goroutines at once: run
 // with -race, which make be-test-unit does.
 func TestAsk_Concurrent(t *testing.T) {

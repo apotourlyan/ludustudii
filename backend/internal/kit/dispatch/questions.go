@@ -45,16 +45,17 @@ func answerOf[A any]() answerType {
 }
 
 // Asker asks questions through a dispatcher, with Ask. Only
-// (*Dispatcher).Asker makes one. A service takes an Asker in New to ask,
-// and binds each question it asks once, as a method value, such as
+// (*Dispatcher).Asker hands one out, as a pointer. A service takes an
+// *Asker in New to ask, and binds each question it asks once, as a method
+// value, such as
 // asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer].
 type Asker struct {
 	d *Dispatcher
 }
 
-// Asker returns an Asker that asks through d.
-func (d *Dispatcher) Asker() Asker {
-	return Asker{d: d}
+// Asker returns the Asker that asks through d, the same one every time.
+func (d *Dispatcher) Asker() *Asker {
+	return &d.asker
 }
 
 // Question names a type of question and the type of its answer, as a
@@ -104,9 +105,13 @@ func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answ
 // without its cancellation. A panicking answerer is logged at error with
 // its stack, and its panic returned as an error, as is a q of the key that
 // isn't of the answerer's type, such as a pointer to one. Ask panics
-// before the dispatcher is checked, and for a question no service declared
-// it asks with an answer of type A: both are wiring mistakes.
-func (a Asker) Ask[Q Keyed, A any](ctx context.Context, q Q) (A, error) {
+// before the dispatcher is checked, for a question no service declared it
+// asks with an answer of type A, and on an Asker that Dispatcher.Asker
+// didn't hand out, which has no dispatcher: each is a wiring mistake.
+func (a *Asker) Ask[Q Keyed, A any](ctx context.Context, q Q) (A, error) {
+	if a == nil || a.d == nil {
+		panic("dispatch: Ask on an Asker not made by Dispatcher.Asker")
+	}
 	a.d.mustBeChecked("Ask")
 	answer, err := a.d.ask(ctx, q, answerOf[A]())
 	if err != nil {

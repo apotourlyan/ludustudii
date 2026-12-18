@@ -330,7 +330,7 @@ each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
   `identity`'s `New(db *sql.DB, events dispatch.Publisher,
   cfg Config) (*Service, error)`,
   `telemetry`'s `New(log *slog.Logger, cfg Config) (*Service, error)` and
-  `events`' `New(asker dispatch.Asker, cfg Config) (*Service, error)`. A
+  `events`' `New(asker *dispatch.Asker, cfg Config) (*Service, error)`. A
   nil dependency is a wiring mistake and panics, even in a `New` that
   returns an error; a `Config` value that can't be used is reported as an
   error.
@@ -379,12 +379,12 @@ and hold no reference to each other:
   its `store.go` when it reads the database (`events/sessiondeleted`,
   `identity/sessionactive`).
 - **A service takes the role it sends with in `New`**, before its
-  `Config`: `dispatch.Publisher` to publish, `dispatch.Asker` to ask, never
+  `Config`: `dispatch.Publisher` to publish, `*dispatch.Asker` to ask, never
   the `*dispatch.Dispatcher`, which only `internal/app` and the test wiring
   hold. A service that only receives takes neither. A slice declares its
   own small interface to publish through
   (`Publish(ctx, event dispatch.Keyed)`), as it does for its store. A
-  service that asks takes a `dispatch.Asker` (`d.Asker()`) in `New` and
+  service that asks takes a `*dispatch.Asker` (`d.Asker()`) in `New` and
   binds each question once, as a method value of `Ask`
   (`asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer]`),
   and passes the function to the slice that asks it, which holds only the

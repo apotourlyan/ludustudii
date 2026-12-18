@@ -44,11 +44,10 @@ type Service struct {
 // limits, asking identity through asker whether a stream's session is
 // active, a question it binds once. It reports a stream limit, the
 // server's or a user's, that isn't positive, joined when both are. It
-// panics when asker is the zero Asker, which asks through no dispatcher:
-// that's a wiring error, not configuration.
-func New(asker dispatch.Asker, cfg Config) (*Service, error) {
-	if asker == (dispatch.Asker{}) {
-		panic("events.New: asker is the zero Asker")
+// panics when asker is nil: that's a wiring error, not configuration.
+func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
+	if asker == nil {
+		panic("events.New: asker is nil")
 	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,

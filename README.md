@@ -163,8 +163,8 @@ and hold no reference to each other.
   included, in the order they were registered, in the publisher's goroutine.
   A subscriber's error or panic is logged at `ERROR` with the event's key, and
   the others still run, so a subscriber can't fail the publisher's request.
-- **A question** is asked through a `dispatch.Asker`, which the dispatcher
-  makes (`d.Asker()`) and a service that asks takes in `New`. The service
+- **A question** is asked through a `*dispatch.Asker`, which the dispatcher
+  hands out (`d.Asker()`) and a service that asks takes in `New`. The service
   binds each question once, as a method value of the generic `Ask`
   (`asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer]`),
   and passes the function to the slice that asks it. Called, it returns the
@@ -175,7 +175,7 @@ and hold no reference to each other.
   caused.
 - **Each service declares its roles**, a file each: `publishes.go`,
   `subscribes.go`, `answers.go` and `asks.go`. A service takes
-  `dispatch.Publisher` or `dispatch.Asker` in `New` when it sends that way;
+  `dispatch.Publisher` or `*dispatch.Asker` in `New` when it sends that way;
   only `internal/app`, and the tests that wire services as it does, hold the
   `*dispatch.Dispatcher`.
 - **Each key has one owner**, the service whose contract defines it: an
