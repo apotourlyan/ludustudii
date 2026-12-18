@@ -174,15 +174,20 @@ and hold no reference to each other.
   `dispatch.Publisher` or `dispatch.Asker` in `New` when it sends that way;
   only `internal/app`, and the tests that wire services as it does, hold the
   `*dispatch.Dispatcher`.
+- **Each key has one owner**, the service whose contract defines it: an
+  event's one publisher, or a question's one answerer. `RegisterEvents` and
+  `RegisterAnswers` claim the keys; subscriptions and questions only look
+  them up.
 
 `app.Run` builds the dispatcher, then the services on it, registers their
 declarations (`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers`,
 `RegisterQuestions`) and calls `Check` before it serves. The check fails, and
-stops the start, when two types declare the same key, an event subscribed to
-has no publisher, a question asked has no answerer or one that answers with
-another type, or a question has more than one answerer. It then seals the
-dispatcher: registering panics, and so does publishing or asking anything no
-service declared, or doing either before the check, in tests too.
+stops the start, when a key is claimed again, by any service, as an event, a
+question or both; when an event subscribed to has no publisher or a question
+asked no answerer; when a subscription's or question's type isn't its owner's;
+or when a question's answer isn't of the type its askers expect. It then seals
+the dispatcher: registering panics, and so does publishing or asking anything
+no service declared, or doing either before the check, in tests too.
 `apitest.Build` wires the test services the same way, so every API test runs
 the check. The check logs the graph once, at `INFO`, each event and question by
 its key, with the service that publishes or answers it and the services that
