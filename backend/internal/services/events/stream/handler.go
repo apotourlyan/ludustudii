@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
-	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
@@ -23,18 +22,21 @@ type subscriber interface {
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
 	broker          subscriber
-	asker           dispatch.Asker
 	opts            sse.Options
-	isSessionActive func(ctx context.Context, a dispatch.Asker, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
-// asking identity through a whether a stream's session is active.
-func NewHandler(b subscriber, a dispatch.Asker, opts sse.Options) *Handler {
+// asking identity with isSessionActive whether a stream's session is
+// active.
+func NewHandler(
+	b subscriber,
+	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
+	opts sse.Options,
+) *Handler {
 	return &Handler{
 		broker:          b,
-		asker:           a,
 		opts:            opts,
 		isSessionActive: isSessionActive,
 	}
@@ -88,7 +90,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	answer, err := h.isSessionActive(r.Context(), h.asker,
+	answer, err := h.isSessionActive(r.Context(),
 		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
@@ -98,8 +100,4 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	return sse.Serve(w, r, sub.Events(), h.opts)
-}
-
-func isSessionActive(ctx context.Context, a dispatch.Asker, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	return dispatch.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](ctx, a, q)
 }

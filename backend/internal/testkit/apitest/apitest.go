@@ -70,7 +70,7 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 		s.Dispatcher = dispatch.New(slog.New(slog.DiscardHandler))
 	}
 	if s.Events == nil {
-		s.Events = Events(t, s.Dispatcher, EventsConfig())
+		s.Events = Events(t, s.Dispatcher.Asker(), EventsConfig())
 	}
 	if s.Identity == nil {
 		s.Identity = identitytest.New(t, db, s.Dispatcher)

@@ -129,7 +129,7 @@ func Run() (err error) {
 
 	cards := lcards.New(db, dispatcher)
 
-	events, err := events.New(dispatcher, events.Config{
+	events, err := events.New(dispatcher.Asker(), events.Config{
 		StreamLimit:        ev.EventsStreamLimit,
 		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
 	})

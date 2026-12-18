@@ -15,11 +15,13 @@
 package events
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 // Config is what the service is configured with.
@@ -33,19 +35,20 @@ type Config struct {
 
 // Service holds the dependencies of the event stream.
 type Service struct {
-	broker *pubsub.Broker
-	asker  dispatch.Asker
+	broker          *pubsub.Broker
+	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
 // limits, asking identity through asker whether a stream's session is
-// active. It reports a stream limit, the server's or a user's, that isn't
-// positive, joined when both are. It panics when asker is nil: that's a
-// wiring error, not configuration.
+// active, a question it binds once. It reports a stream limit, the
+// server's or a user's, that isn't positive, joined when both are. It
+// panics when asker is the zero Asker, which asks through no dispatcher:
+// that's a wiring error, not configuration.
 func New(asker dispatch.Asker, cfg Config) (*Service, error) {
-	if asker == nil {
-		panic("events.New: asker is nil")
+	if asker == (dispatch.Asker{}) {
+		panic("events.New: asker is the zero Asker")
 	}
 	broker, err := pubsub.NewBroker(pubsub.Options{
 		Buffer: domain.StreamBuffer,
@@ -55,7 +58,10 @@ func New(asker dispatch.Asker, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
-	return &Service{broker: broker, asker: asker}, nil
+	return &Service{
+		broker:          broker,
+		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
+	}, nil
 }
 
 // Close ends every stream and refuses new ones: app.Run registers it to run

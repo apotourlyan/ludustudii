@@ -52,7 +52,7 @@ func newLimitedServer(t *testing.T, server, perUser int) *httptest.Server {
 	cfg.StreamLimit = server
 	cfg.StreamLimitPerUser = perUser
 	d := newDispatcher()
-	srv, _ := newServerWith(t, apitest.Services{Dispatcher: d, Events: apitest.Events(t, d, cfg)})
+	srv, _ := newServerWith(t, apitest.Services{Dispatcher: d, Events: apitest.Events(t, d.Asker(), cfg)})
 	return srv
 }
 
@@ -415,7 +415,7 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 	t.Parallel()
 	d := newDispatcher()
-	ev := apitest.Events(t, d, apitest.EventsConfig())
+	ev := apitest.Events(t, d.Asker(), apitest.EventsConfig())
 	srv, _ := newServerWith(t, apitest.Services{Dispatcher: d, Events: ev})
 	u := apitest.NewUser(t, srv)
 

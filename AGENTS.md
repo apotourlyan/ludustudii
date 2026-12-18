@@ -382,8 +382,13 @@ and hold no reference to each other:
   `Config`: `dispatch.Publisher` to publish, `dispatch.Asker` to ask, never
   the `*dispatch.Dispatcher`, which only `internal/app` and the test wiring
   hold. A service that only receives takes neither. A slice declares its
-  own small interface to publish through (`Publish(ctx, event any)`), as it
-  does for its store, and asks with `dispatch.Ask[Q, A](ctx, asker, q)`.
+  own small interface to publish through
+  (`Publish(ctx, event dispatch.Keyed)`), as it does for its store. A
+  service that asks takes a `dispatch.Asker` (`d.Asker()`) in `New` and
+  binds each question once, as a method value of `Ask`
+  (`asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer]`),
+  and passes the function to the slice that asks it, which holds only the
+  function.
 - **An event is published once the change is committed**, with the
   request's context: the dispatcher drops its cancellation, calls each
   subscriber in the publisher's goroutine, and logs a subscriber's error or

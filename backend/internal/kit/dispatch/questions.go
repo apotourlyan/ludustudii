@@ -44,10 +44,17 @@ func answerOf[A any]() answerType {
 	}
 }
 
-// Asker asks questions, through Ask. Its method is unexported, so only
-// *Dispatcher implements it; a service takes it in New to ask.
-type Asker interface {
-	ask(ctx context.Context, q Keyed, answer answerType) (any, error)
+// Asker asks questions through a dispatcher, with Ask. Only
+// (*Dispatcher).Asker makes one. A service takes an Asker in New to ask,
+// and binds each question it asks once, as a method value, such as
+// asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer].
+type Asker struct {
+	d *Dispatcher
+}
+
+// Asker returns an Asker that asks through d.
+func (d *Dispatcher) Asker() Asker {
+	return Asker{d: d}
 }
 
 // Question names a type of question and the type of its answer, as a
@@ -92,15 +99,15 @@ func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answ
 	}
 }
 
-// Ask asks q of the one answerer of its key, through a, and returns the
-// answerer's answer or its error, which the asker handles. The answerer
-// gets ctx without its cancellation. A panicking answerer is logged at
-// error with its stack, and its panic returned as an error, as is a q of
-// the key that isn't of the answerer's type, such as a pointer to one. Ask
-// panics before the dispatcher is checked, and for a question no service
-// declared it asks with an answer of type A: both are wiring mistakes.
-func Ask[Q Keyed, A any](ctx context.Context, a Asker, q Q) (A, error) {
-	answer, err := a.ask(ctx, q, answerOf[A]())
+// Ask asks q of the one answerer of its key and returns the answerer's
+// answer or its error, which the asker handles. The answerer gets ctx
+// without its cancellation. A panicking answerer is logged at error with
+// its stack, and its panic returned as an error, as is a q of the key that
+// isn't of the answerer's type, such as a pointer to one. Ask panics
+// before the dispatcher is checked, and for a question no service declared
+// it asks with an answer of type A: both are wiring mistakes.
+func (a Asker) Ask[Q Keyed, A any](ctx context.Context, q Q) (A, error) {
+	answer, err := a.d.ask(ctx, q, answerOf[A]())
 	if err != nil {
 		var zero A
 		return zero, err

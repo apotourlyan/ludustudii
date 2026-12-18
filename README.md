@@ -163,8 +163,12 @@ and hold no reference to each other.
   included, in the order they were registered, in the publisher's goroutine.
   A subscriber's error or panic is logged at `ERROR` with the event's key, and
   the others still run, so a subscriber can't fail the publisher's request.
-- **A question** is asked with `dispatch.Ask[Q, A](ctx, asker, q)`, which
-  returns the answer of its one answerer, or its error, for the asker to
+- **A question** is asked through a `dispatch.Asker`, which the dispatcher
+  makes (`d.Asker()`) and a service that asks takes in `New`. The service
+  binds each question once, as a method value of the generic `Ask`
+  (`asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer]`),
+  and passes the function to the slice that asks it. Called, it returns the
+  answer of the question's one answerer, or its error, for the asker to
   handle. An answerer's panic is logged and returned as an error.
 - Subscribers and answerers get the caller's context without its
   cancellation, so a client that leaves doesn't cut short what its request

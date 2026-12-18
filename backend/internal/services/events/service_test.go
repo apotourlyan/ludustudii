@@ -22,10 +22,10 @@ func validConfig() Config {
 	}
 }
 
-// noAsker returns a dispatcher that's never checked, for the tests that
-// don't ask: asking on it panics.
-func noAsker() *dispatch.Dispatcher {
-	return dispatch.New(slog.New(slog.DiscardHandler))
+// noAsker returns an Asker on a dispatcher that's never checked, for the
+// tests that don't ask: asking through it panics.
+func noAsker() dispatch.Asker {
+	return dispatch.New(slog.New(slog.DiscardHandler)).Asker()
 }
 
 func newService(t *testing.T) *Service {
@@ -68,16 +68,17 @@ func assertClosed(t *testing.T, sub *pubsub.Subscription, name string) {
 	}
 }
 
-// A nil asker is a wiring error, so New panics rather than report it.
-func TestNew_NilAsker(t *testing.T) {
+// The zero Asker asks through no dispatcher, a wiring error, so New panics
+// rather than report it.
+func TestNew_ZeroAsker(t *testing.T) {
 	t.Parallel()
 	defer func() {
-		if got, want := recover(), "events.New: asker is nil"; got != want {
+		if got, want := recover(), "events.New: asker is the zero Asker"; got != want {
 			t.Errorf("panic: got %v, want %q", got, want)
 		}
 	}()
-	_, _ = New(nil, validConfig())
-	t.Error("New returned with a nil asker")
+	_, _ = New(dispatch.Asker{}, validConfig())
+	t.Error("New returned with the zero Asker")
 }
 
 // The service declares the questions it asks: IsSessionActive, which

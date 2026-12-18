@@ -49,7 +49,7 @@ func TestAsk_Answer(t *testing.T) {
 	t.Parallel()
 	d, _ := answered(t, answering("found", nil))
 
-	got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"})
+	got, err := d.Asker().Ask[find, findAnswer](t.Context(), find{ID: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestAsk_Error(t *testing.T) {
 	d, logs := answered(t, answering("found", errBroken))
 	before := len(logs.records(t))
 
-	got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"})
+	got, err := d.Asker().Ask[find, findAnswer](t.Context(), find{ID: "1"})
 	if !errors.Is(err, errBroken) {
 		t.Errorf("error: got %v, want %v", err, errBroken)
 	}
@@ -84,7 +84,7 @@ func TestAsk_Panic(t *testing.T) {
 	t.Parallel()
 	d, logs := answered(t, Answering(func(context.Context, find) (findAnswer, error) { panic("boom") }))
 
-	_, err := Ask[find, findAnswer](t.Context(), d, find{})
+	_, err := d.Asker().Ask[find, findAnswer](t.Context(), find{})
 	if err == nil || err.Error() != "dispatch: answerer dispatch of test.find panicked: boom" {
 		t.Errorf("error: got %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAsk_Pointer(t *testing.T) {
 	t.Parallel()
 	d, logs := answered(t, answering("found", nil))
 
-	got, err := Ask[*find, findAnswer](t.Context(), d, &find{ID: "1"})
+	got, err := d.Asker().Ask[*find, findAnswer](t.Context(), &find{ID: "1"})
 	if want := "dispatch: answerer dispatch of test.find panicked: interface conversion"; err == nil ||
 		!strings.HasPrefix(err.Error(), want) {
 		t.Errorf("error: got %v, want it to start with %q", err, want)
@@ -134,7 +134,7 @@ func TestAsk_DropsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "value"))
 	cancel()
 
-	if _, err := Ask[find, findAnswer](ctx, d, find{}); err != nil {
+	if _, err := d.Asker().Ask[find, findAnswer](ctx, find{}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Done() != nil || got.Err() != nil {
@@ -154,15 +154,15 @@ func TestAsk_Panics(t *testing.T) {
 		return findAnswer{}, nil
 	})})
 	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
-	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = Ask[find, findAnswer](t.Context(), d, find{}) })
+	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = d.Asker().Ask[find, findAnswer](t.Context(), find{}) })
 
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
 	}
 	assertPanics(t, "dispatch: Ask of test.other for an answer of dispatch.findAnswer, which no service declared it asks",
-		func() { _, _ = Ask[other, findAnswer](t.Context(), d, other{}) })
+		func() { _, _ = d.Asker().Ask[other, findAnswer](t.Context(), other{}) })
 	assertPanics(t, "dispatch: Ask of test.find for an answer of string, which no service declared it asks",
-		func() { _, _ = Ask[find, string](t.Context(), d, find{}) })
+		func() { _, _ = d.Asker().Ask[find, string](t.Context(), find{}) })
 }
 
 // Once checked, the dispatcher answers from many goroutines at once: run
@@ -176,7 +176,7 @@ func TestAsk_Concurrent(t *testing.T) {
 	for range goroutines {
 		wg.Go(func() {
 			for range each {
-				if got, err := Ask[find, findAnswer](t.Context(), d, find{ID: "1"}); err != nil || got.Found != "found 1" {
+				if got, err := d.Asker().Ask[find, findAnswer](t.Context(), find{ID: "1"}); err != nil || got.Found != "found 1" {
 					t.Errorf("got %+v, %v", got, err)
 				}
 			}
