@@ -353,9 +353,12 @@ and hold no reference to each other:
 - **A service's contract**, `<svc>/contract/`, holds what it offers the
   others, as plain types: the events it publishes, named in the past tense
   (`SessionDeleted`), and the questions it answers (`IsSessionActive`),
-  each answered by a `<Question>Answer` (`IsSessionActiveAnswer`). A
-  contract imports nothing from `internal/services`, its own service
-  included.
+  each answered by a `<Question>Answer` (`IsSessionActiveAnswer`). Each
+  event and question names itself with a `DispatchKey` method, with a value
+  receiver, returning `"<service>.<name>"` in snake case
+  (`identity.session_deleted`): the dispatcher knows it by that key, which
+  is unique across services and never changes once published. A contract
+  imports nothing from `internal/services`, its own service included.
 - **A service imports another only through its contract**, from its tests
   too. depguard checks both rules in `make check`, with a rule per service
   in `backend/.golangci.yml`: a new service adds its own beside the

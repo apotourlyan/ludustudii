@@ -151,10 +151,17 @@ and hold no reference to each other.
   `SessionDeleted`, lcards' `CardCreated`, `CardUpdated` and `CardDeleted`),
   and the questions it answers, each with its answer (identity's
   `IsSessionActive`, answered by `IsSessionActiveAnswer`).
+- **Each event and question names itself** with a `DispatchKey` method,
+  returning `"<service>.<name>"` in snake case (`identity.session_deleted`,
+  `lcards.card_created`, `identity.is_session_active`). The dispatcher knows
+  it by that key, so the key is unique across services, and it never
+  changes once published: after the split it becomes the event's topic or
+  the question's method. `Publish` takes only such a message
+  (`dispatch.Keyed`).
 - **An event** is published once its change is committed, with
-  `Publish(ctx, event)`, and delivered by its type to every subscriber, none
+  `Publish(ctx, event)`, and delivered by its key to every subscriber, none
   included, in the order they were registered, in the publisher's goroutine.
-  A subscriber's error or panic is logged at `ERROR` with the event's type, and
+  A subscriber's error or panic is logged at `ERROR` with the event's key, and
   the others still run, so a subscriber can't fail the publisher's request.
 - **A question** is asked with `dispatch.Ask[Q, A](ctx, asker, q)`, which
   returns the answer of its one answerer, or its error, for the asker to
@@ -171,27 +178,28 @@ and hold no reference to each other.
 `app.Run` builds the dispatcher, then the services on it, registers their
 declarations (`RegisterEvents`, `RegisterSubscriptions`, `RegisterAnswers`,
 `RegisterQuestions`) and calls `Check` before it serves. The check fails, and
-stops the start, when an event subscribed to has no publisher, a question asked
-has no answerer or one that answers with another type, or a question has more
-than one answerer. It then seals the dispatcher: registering panics, and so
-does publishing or asking anything no service declared, or doing either before
-the check, in tests too. `apitest.Build` wires the test services the same way,
-so every API test runs the check. The check logs the graph once, at `INFO`,
-each event and question with the service that publishes or answers it and the
-services that subscribe to or ask it, a service named by its package:
+stops the start, when two types declare the same key, an event subscribed to
+has no publisher, a question asked has no answerer or one that answers with
+another type, or a question has more than one answerer. It then seals the
+dispatcher: registering panics, and so does publishing or asking anything no
+service declared, or doing either before the check, in tests too.
+`apitest.Build` wires the test services the same way, so every API test runs
+the check. The check logs the graph once, at `INFO`, each event and question by
+its key, with the service that publishes or answers it and the services that
+subscribe to or ask it, a service named by its package:
 
 ```json
 {
   "level": "INFO",
   "msg": "Service interactions checked",
   "events": {
-    "identity/contract.SessionDeleted": { "published_by": ["identity"], "subscribed_by": ["events"] },
-    "lcards/contract.CardCreated": { "published_by": ["lcards"], "subscribed_by": ["events"] },
-    "lcards/contract.CardDeleted": { "published_by": ["lcards"], "subscribed_by": ["events"] },
-    "lcards/contract.CardUpdated": { "published_by": ["lcards"], "subscribed_by": ["events"] }
+    "identity.session_deleted": { "published_by": ["identity"], "subscribed_by": ["events"] },
+    "lcards.card_created": { "published_by": ["lcards"], "subscribed_by": ["events"] },
+    "lcards.card_deleted": { "published_by": ["lcards"], "subscribed_by": ["events"] },
+    "lcards.card_updated": { "published_by": ["lcards"], "subscribed_by": ["events"] }
   },
   "questions": {
-    "identity/contract.IsSessionActive": { "answered_by": ["identity"], "asked_by": ["events"] }
+    "identity.is_session_active": { "answered_by": ["identity"], "asked_by": ["events"] }
   }
 }
 ```
