@@ -60,10 +60,14 @@ it.
   A service binds each question it asks once, as a method value
   (`asker.Ask[Q, A]`), and its slices hold only that function. A panicking
   answerer is logged and its panic returned as an error.
-- **Handlers get the caller's context without its cancellation**, so a
-  client that leaves doesn't cut short work its request already caused.
+- **A subscriber gets the publisher's context without its cancellation:**
+  the event's change is already committed, so its subscribers finish even
+  when the client has left.
+- **An answerer gets the asker's context as it is:** the asker waits for
+  the answer, so once the asker is gone, the work behind the answer stops
+  too.
 - **A service takes the role it sends with:** `dispatch.Publisher` to
-  publish, `dispatch.Asker` to ask, never the dispatcher itself, which only
+  publish, `*dispatch.Asker` to ask, never the dispatcher itself, which only
   `internal/app` holds. A service that only receives takes neither.
 
 ### Declaring the graph
