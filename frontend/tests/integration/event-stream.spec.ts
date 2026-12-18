@@ -165,6 +165,20 @@ test("a deletion in one page shows the other's open card page that the card is g
   await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
 });
 
+test("a deletion in one page shows the other's open edit page that the card is gone", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await cardItem(follower, "Krebs cycle").getByRole("link", { name: "Edit" }).click();
+  await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Edit card");
+
+  const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
+  await expect(dialog).toBeHidden();
+
+  await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
+});
+
 test("logging out in one page closes the stream, and no page opens another", async ({
   context,
 }) => {

@@ -134,7 +134,8 @@ test("a card deleted on its page isn't fetched again while the list loads", asyn
 });
 
 // A card deleted elsewhere answers a write with 404. The error shows as a
-// toast, and the card's queries fetch again, so the list stops showing it.
+// toast, and the card's queries fetch again, so the list stops showing it
+// and its edit page shows it as gone.
 // Over the event stream, the deletion would reach the page first (ADR
 // 0065), so these tests run without it.
 
@@ -150,7 +151,7 @@ test("deleting a card deleted elsewhere on its page shows the error", async ({ p
   await expect(page.getByText("Mitochondria", { exact: true })).toHaveCount(0);
 });
 
-test("saving a card deleted elsewhere keeps the input and shows the error", async ({ page }) => {
+test("saving a card deleted elsewhere shows the error and the card as gone", async ({ page }) => {
   const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Mitochondria");
@@ -160,7 +161,7 @@ test("saving a card deleted elsewhere keeps the input and shows the error", asyn
   await page.getByRole("button", { name: "Save card" }).click();
 
   await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
-  await expect(page.getByLabel("Title")).toHaveValue("Mitochondrion");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
   await showOverview(page);
   await expect(page.getByText("Mitochondria", { exact: true })).toHaveCount(0);
 });
