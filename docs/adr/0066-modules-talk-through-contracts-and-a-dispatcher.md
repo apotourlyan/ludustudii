@@ -38,6 +38,11 @@ it.
   the event in the past tense (`SessionDeleted`) or the question
   (`IsSessionActive`, answered by `IsSessionActiveAnswer`), importing
   nothing from any service.
+- **Each event and question names itself** with a `DispatchKey` method,
+  returning `"<service>.<name>"` in snake case (`identity.session_deleted`),
+  which the dispatcher keys it by. A key is unique across services and
+  never changes once published: after the split it becomes the event's
+  topic or the question's method.
 - **A service imports another service only through its contract**, and a
   contract imports no service; a check in `make check` enforces both.
 
