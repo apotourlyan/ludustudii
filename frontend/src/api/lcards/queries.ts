@@ -4,6 +4,11 @@ import { QUERY_STALE_TIME_MS } from "../config";
 import { isStreamConnected } from "../events";
 import { getLearningCard, getLearningCards } from "./requests";
 
+// How long card data stays fresh while the stream is connected: 5 minutes,
+// a backstop for a connection that died without an error, which the tab
+// holding the stream can't always tell (ADR 0065).
+const CONNECTED_STALE_TIME_MS = 5 * 60_000;
+
 // Every key starts with the backend service name, so one resource has one
 // cache entry whichever screen reads it. Other services' mutations may import
 // this factory to invalidate learning cards.
@@ -16,13 +21,14 @@ export const lcardKeys = {
 };
 
 // While the event stream is connected, its events keep the cards current
-// (ADR 0065): the card queries never go stale, and don't refetch when the
-// window regains focus. While it isn't, the app's defaults apply: they go
-// stale after QUERY_STALE_TIME_MS, and a refocused window refetches them
-// once they are. Both are functions, which TanStack Query calls each time
-// it decides, so the rule changes the moment the stream's status does, for
+// (ADR 0065): the card queries go stale only after
+// CONNECTED_STALE_TIME_MS, and don't refetch when the window regains
+// focus. While it isn't, the app's defaults apply: they go stale after
+// QUERY_STALE_TIME_MS, and a refocused window refetches them once they
+// are. Both are functions, which TanStack Query calls each time it
+// decides, so the rule changes the moment the stream's status does, for
 // the queries already on screen too.
-const cardStaleTime = () => (isStreamConnected() ? Infinity : QUERY_STALE_TIME_MS);
+const cardStaleTime = () => (isStreamConnected() ? CONNECTED_STALE_TIME_MS : QUERY_STALE_TIME_MS);
 const refetchCardsOnFocus = () => !isStreamConnected();
 
 export const lcardQueries = {

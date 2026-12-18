@@ -1,16 +1,17 @@
 // What the event stream changes about a page's requests (ADR 0065),
 // against the fake backend: while the stream is connected, a card's
 // change reaches the cache as its event, so creating, editing and deleting
-// a card fetch no list page, and the list neither goes stale nor refetches
-// when the window regains focus. While it isn't, as when the server
-// refuses it (the stream-busy scenario), they refetch as before.
+// a card fetch no list page, and the list goes stale only after 5 minutes,
+// and doesn't refetch when the window regains focus. While it isn't, as
+// when the server refuses it (the stream-busy scenario), they refetch as
+// before.
 //
 // The requests are counted from inside the page (watchListRequests), from
 // once the stream's opening has refetched the list.
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { deleteCard } from "../support/cards";
+import { deleteCard, openCardFromList } from "../support/cards";
 import {
   openStreams,
   unclosedStreams,
@@ -129,11 +130,28 @@ test("with the stream connected, a list past its stale time doesn't refetch on f
   await openOverview(page, "default");
   await waitForStreamOpening(page);
   const listRequests = await listRequestCount(page);
-  await page.clock.fastForward("00:31");
+  await page.clock.fastForward("05:01");
 
   await refocusWindow(page);
 
   expect(await listRequestCount(page)).toBe(listRequests);
+});
+
+// The stale time is a backstop for a stream that died without an error,
+// which looks connected.
+test("with the stream connected, a list shown again past its stale time refetches", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openOverview(page, "default");
+  await waitForStreamOpening(page);
+  const listRequests = await listRequestCount(page);
+  await page.clock.fastForward("05:01");
+
+  await openCardFromList(page, cardItems(page).first());
+  await page.getByRole("link", { name: "Learning cards", exact: true }).click();
+
+  await expect.poll(() => listRequestCount(page)).toBe(listRequests + 1);
 });
 
 test("with the stream refused, a list past its stale time refetches on focus", async ({ page }) => {

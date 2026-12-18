@@ -1,9 +1,12 @@
 // The event stream's connection, as the tab that holds it sees it: each
 // opening is told, and a failure once after each, however many times
 // EventSource fails while it reconnects; a stream EventSource gave up opens
-// again after the backoff, unless the connection is closed first. A fake
-// EventSource, which the test opens and fails, stands in for the browser's,
-// and Vitest's fake timers for the clock.
+// again after the backoff, unless the connection is closed first. While
+// connected, a stream that may have died without an error, after the
+// browser went online or the page was hidden longer than the heartbeat
+// interval, is closed and opened again. A fake EventSource, which the test
+// opens and fails, stands in for the browser's, event targets for the
+// window and the document, and Vitest's fake timers for the clock.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -42,12 +45,26 @@ class FakeEventSource extends EventTarget {
   }
 }
 
+// A document whose visibility the test changes.
+class FakeDocument extends EventTarget {
+  visibilityState: DocumentVisibilityState = "visible";
+
+  changeVisibility(state: DocumentVisibilityState): void {
+    this.visibilityState = state;
+    this.dispatchEvent(new Event("visibilitychange"));
+  }
+}
+
 // Every EventSource made, in order.
 let sources: FakeEventSource[];
+let page: { window: EventTarget; document: FakeDocument };
 
 beforeEach(() => {
   sources = [];
+  page = { window: new EventTarget(), document: new FakeDocument() };
   vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal("window", page.window);
+  vi.stubGlobal("document", page.document);
   vi.useFakeTimers();
 });
 
@@ -123,6 +140,95 @@ test("closing the connection cancels a reopening that waits", () => {
 
   close();
   vi.advanceTimersByTime(30_000);
+
+  expect(sources).toHaveLength(1);
+});
+
+// The browser goes online again, after a network change.
+function goOnline(): void {
+  page.window.dispatchEvent(new Event("online"));
+}
+
+// The page is hidden for `ms` milliseconds, then becomes visible.
+function hideFor(ms: number): void {
+  page.document.changeVisibility("hidden");
+  vi.advanceTimersByTime(ms);
+  page.document.changeVisibility("visible");
+}
+
+test("going online while connected opens a new stream, with a failure told in between", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  const first = latest();
+  first.open();
+
+  goOnline();
+
+  expect(first.closed).toBe(true);
+  expect(sources).toHaveLength(2);
+  expect(handlers.disconnected).toHaveBeenCalledOnce();
+  latest().open();
+  expect(handlers.connected).toHaveBeenCalledTimes(2);
+  close();
+});
+
+test("going online while not connected leaves the stream to EventSource", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().fail();
+
+  goOnline();
+
+  expect(sources).toHaveLength(1);
+  expect(latest().closed).toBe(false);
+  close();
+});
+
+test("becoming visible after being hidden longer than the heartbeat interval opens a new stream", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  const first = latest();
+  first.open();
+
+  hideFor(25_001);
+
+  expect(first.closed).toBe(true);
+  expect(sources).toHaveLength(2);
+  expect(handlers.disconnected).toHaveBeenCalledOnce();
+  close();
+});
+
+test("becoming visible after being hidden for the heartbeat interval or less keeps the stream", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  latest().open();
+
+  hideFor(25_000);
+
+  expect(sources).toHaveLength(1);
+  expect(handlers.disconnected).not.toHaveBeenCalled();
+  close();
+});
+
+test("a page hidden when the connection starts counts as hidden from then", () => {
+  page.document.visibilityState = "hidden";
+  const close = connect(recordingHandlers());
+  latest().open();
+  vi.advanceTimersByTime(25_001);
+
+  page.document.changeVisibility("visible");
+
+  expect(sources).toHaveLength(2);
+  close();
+});
+
+test("once closed, the connection opens no stream on going online or becoming visible", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+
+  close();
+  goOnline();
+  hideFor(25_001);
 
   expect(sources).toHaveLength(1);
 });
