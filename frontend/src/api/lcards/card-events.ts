@@ -21,40 +21,46 @@ type CardListData = InfiniteData<LearningCardPage, string | null>;
 // it reports (ADR 0030), in every tab, the one that made the change
 // included. The writes are by the card's ID and idempotent, so an event that
 // arrives twice, or after a refetch that already shows its change, changes
-// nothing:
-// - card.created puts the card at the top of the first page of every loaded
-//   list, unless a page already has it. The list is newest first, and a new
-//   card is the newest. The first page grows by one, and every page keeps
-//   its cursor: the next page starts after the last card of the one before,
-//   which hasn't changed.
-// - card.updated replaces the card wherever a loaded list has it, and in
-//   its detail query when that has data. A list without it doesn't gain it.
-// - card.deleted removes the card from every loaded list, which keeps the
-//   cursors as a removal on the server does, and invalidates its detail
-//   query, so a page showing the card refetches it and finds it gone. In
-//   the tab whose delete of the card is still waiting for its answer, the
-//   detail is left to the delete, which removes it once it succeeds: the
-//   event can arrive before the answer, and the card's page, about to
-//   leave, would fetch the card into a 404.
-export function writeCardEvent(queryClient: QueryClient, event: CardEvent): void {
+// nothing.
+export function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
-      updateLists(queryClient, (data) => withCreated(data, event.data));
+      handleCreated(queryClient, event.data);
       return;
     case "card.updated":
-      updateLists(queryClient, (data) => withUpdated(data, event.data));
-      updateDetail(queryClient, event.data);
+      handleUpdated(queryClient, event.data);
       return;
     case "card.deleted":
-      updateLists(queryClient, (data) => withoutCard(data, event.data.id));
-      if (!isDeleting(queryClient, event.data.id)) {
-        void queryClient.invalidateQueries({ queryKey: lcardKeys.detail(event.data.id) });
-      }
+      handleDeleted(queryClient, event.data.id);
       return;
     default:
       // Compile time only: the client parses only the names it knows.
       event satisfies never;
   }
+}
+
+// Puts the card at the top of the first page of every loaded list, unless a
+// page already has it. The list is newest first, and a new card is the
+// newest. The first page grows by one, and every page keeps its cursor: the
+// next page starts after the last card of the one before, which hasn't
+// changed.
+function handleCreated(queryClient: QueryClient, card: LearningCard): void {
+  updateLists(queryClient, (data) => withCreated(data, card));
+}
+
+// Replaces the card wherever a loaded list has it, and in its detail query
+// when that has data. A list without it doesn't gain it.
+function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
+  updateLists(queryClient, (data) => withUpdated(data, card));
+  updateDetail(queryClient, card);
+}
+
+// Removes the card from every loaded list, which keeps the cursors as a
+// removal on the server does, and invalidates its detail query, so a page
+// showing the card refetches it and finds it gone.
+function handleDeleted(queryClient: QueryClient, id: string): void {
+  updateLists(queryClient, (data) => withDeleted(data, id));
+  invalidateDetail(queryClient, id);
 }
 
 // Updates every loaded card list's data. A list that isn't loaded is left
@@ -93,7 +99,7 @@ function withUpdated(data: CardListData, card: LearningCard): CardListData | und
 }
 
 // The list without the card, or undefined when no page has it.
-function withoutCard(data: CardListData, id: string): CardListData | undefined {
+function withDeleted(data: CardListData, id: string): CardListData | undefined {
   if (!data.pages.some((page) => hasCard(page, id))) {
     return undefined;
   }
@@ -130,6 +136,16 @@ function updateDetail(queryClient: QueryClient, card: LearningCard): void {
   const key = lcardKeys.detail(card.id);
   if (queryClient.getQueryData(key) !== undefined) {
     queryClient.setQueryData(key, card);
+  }
+}
+
+// Invalidates the card's detail query, unless a delete of the card is
+// waiting for its answer in this tab. That detail is left to the delete,
+// which removes it once it succeeds: the event can arrive before the answer,
+// and the card's page, about to leave, would fetch the card into a 404.
+function invalidateDetail(queryClient: QueryClient, id: string): void {
+  if (!isDeleting(queryClient, id)) {
+    void queryClient.invalidateQueries({ queryKey: lcardKeys.detail(id) });
   }
 }
 

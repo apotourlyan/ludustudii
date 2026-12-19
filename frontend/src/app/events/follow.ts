@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { setStreamConnected, type StreamEvent } from "@/api/events";
-import { invalidateCards, writeCardEvent } from "@/api/lcards";
+import { invalidateCards, handleCardEvent } from "@/api/lcards";
 
 import type { EventRelayMessage } from "./relay";
 
@@ -21,7 +21,7 @@ import type { EventRelayMessage } from "./relay";
 export function followRelay(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {
     case "event":
-      writeStreamEvent(queryClient, message.event);
+      handleStreamEvent(queryClient, message.event);
       return;
     case "connected":
       setStreamConnected(true);
@@ -41,12 +41,12 @@ export function followRelay(queryClient: QueryClient, message: EventRelayMessage
   }
 }
 
-function writeStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
+function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   switch (event.name) {
     case "card.created":
     case "card.updated":
     case "card.deleted":
-      writeCardEvent(queryClient, event);
+      handleCardEvent(queryClient, event);
       return;
     default:
       // Compile time only: the stream parses only the names it knows.
