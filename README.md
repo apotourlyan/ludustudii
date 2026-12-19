@@ -1078,7 +1078,9 @@ each at least 3:1 against a card in both themes. The marks are only on
 the overview, which keeps its newest-first order.
 
 Both card URLs show `LearningCardNotFoundPage` for an ID that names no card,
-and a card's page shows it in place once the card is deleted elsewhere.
+and a card's page and its edit page show it in place once the card is
+deleted elsewhere. The edit page drops any unsaved input then: the card is
+the user's own, and no save can succeed.
 Creating a card and saving an edit end on the card's page; Cancel goes to
 the card's page from its editor, and to the list from the new card's form.
 Deleting a card on its page ends on the list; deleting one in the list
