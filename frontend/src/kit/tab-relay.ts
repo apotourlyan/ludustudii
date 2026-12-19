@@ -36,7 +36,7 @@ export function createTabRelay<M>(
   const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(name);
   channel?.addEventListener("message", (event: MessageEvent<unknown>) => {
     if (isMessage(event.data)) {
-      listeners.tell(event.data);
+      listeners.emit(event.data);
     }
   });
 
@@ -45,7 +45,7 @@ export function createTabRelay<M>(
       if (closed) {
         return;
       }
-      listeners.tell(message);
+      listeners.emit(message);
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel's postMessage takes no target origin; the rule is for window.postMessage
       channel?.postMessage(message);
     },
