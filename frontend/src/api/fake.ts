@@ -1,10 +1,15 @@
 // The fake backend (ADR 0032): every service's fake handlers, at the same
-// base URLs as the real clients, and a way to reset every fake store.
-// Nothing here depends on the browser, so tests can run the fake in Node.
+// base URLs as the real clients, a way to reset every fake store, and, for
+// the mock mode, a way to share changes with the fakes of the browser's
+// other pages. Nothing here depends on the browser, so tests can run the
+// fake in Node, without the event stream, which needs EventSource.
 
 import type { RequestHandler } from "msw";
 
 import { apiBaseUrls } from "./config";
+import { eventsHandlers } from "./events/fake/handlers";
+import { eventStreamStore } from "./events/fake/store";
+import type { StreamEvent } from "./events/stream";
 import { identityHandlers } from "./identity/fake/handlers";
 import { identityStore } from "./identity/fake/store";
 import { lcardsHandlers } from "./lcards/fake/handlers";
@@ -13,14 +18,44 @@ import { telemetryHandlers } from "./telemetry/fake/handlers";
 import { clientErrorStore } from "./telemetry/fake/store";
 
 export const fakeHandlers: readonly RequestHandler[] = [
+  ...eventsHandlers(apiBaseUrls.events),
   ...identityHandlers(apiBaseUrls.identity),
   ...lcardsHandlers(apiBaseUrls.lcards),
   ...telemetryHandlers(apiBaseUrls.telemetry),
 ];
 
-// Empties every fake store, which logs out.
+// Empties every fake store, which logs out, and closes the fake's event
+// streams.
 export function resetFakeStores(): void {
   identityStore.reset();
   cardStore.reset();
   clientErrorStore.reset();
+  eventStreamStore.reset();
+}
+
+// From now on, shares the changes this page's fake makes with the fakes of
+// the browser's other pages, for the mock mode, where each page runs a fake
+// of its own. A browser's tabs share one server, and one of them holds the
+// event stream for all (ADR 0065), so each page's fake sends its events to
+// the others' streams, and applies theirs to its own cards: a card made in
+// one page can be opened, edited and deleted in another. What a page's
+// scenario seeds stays its own.
+export function shareFakeChangesWithOtherPages(): void {
+  eventStreamStore.shareWithOtherPages(applyElsewhere);
+}
+
+// Applies an event another page's fake published to this page's stores.
+function applyElsewhere(userId: string, event: StreamEvent): void {
+  switch (event.name) {
+    case "card.created":
+    case "card.updated":
+      cardStore.seed(userId, [event.data]);
+      return;
+    case "card.deleted":
+      cardStore.remove(userId, event.data.id);
+      return;
+    default:
+      // Compile time only: every event the fake publishes is handled.
+      event satisfies never;
+  }
 }

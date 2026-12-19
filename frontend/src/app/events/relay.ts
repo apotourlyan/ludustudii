@@ -1,0 +1,58 @@
+// What the tabs tell each other of the event stream, over a tab relay
+// (src/kit/tab-relay.ts), the sender included (ADR 0065). The tab that
+// holds the stream tells what happens to it, and answers a tab that asks
+// whether it's connected; every tab does the same with what it's told
+// (follow.ts), so the tab that holds the stream behaves as the others do.
+
+import { isStreamEventName, type StreamEvent } from "@/api/events";
+import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
+
+export type EventRelayMessage =
+  // An event arrived on the stream.
+  | { kind: "event"; event: StreamEvent }
+  // The stream opened, the first time or again.
+  | { kind: "connected" }
+  // The stream failed or closed, or a tab took it over and hasn't opened
+  // it yet.
+  | { kind: "disconnected" }
+  // A tab that starts asks whether the stream is connected ...
+  | { kind: "status-asked" }
+  // ... and the tab that holds the stream answers.
+  | { kind: "status"; connected: boolean };
+
+export type EventRelay = TabRelay<EventRelayMessage>;
+
+const RELAY_NAME = "ludustudii:events";
+
+// The tab's relay, which hears every tab's messages, its own included.
+export function createEventRelay(): EventRelay {
+  return createTabRelay(RELAY_NAME, isEventRelayMessage);
+}
+
+// Whether a message from another tab is one the relay carries: anything
+// else, such as a message of an older or newer version of the app in
+// another tab, is ignored. An event must have a name this tab knows, and
+// data; the stream's code parsed it, and its data is the server's.
+export function isEventRelayMessage(data: unknown): data is EventRelayMessage {
+  if (!isObject(data)) {
+    return false;
+  }
+  switch (data.kind) {
+    case "event":
+      return (
+        isObject(data.event) && isStreamEventName(data.event.name) && isObject(data.event.data)
+      );
+    case "connected":
+    case "disconnected":
+    case "status-asked":
+      return true;
+    case "status":
+      return typeof data.connected === "boolean";
+    default:
+      return false;
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}

@@ -21,7 +21,7 @@ export interface CardPage {
   nextCursor: string | null;
 }
 
-export type ReplaceResult = { outcome: "replaced" } | { outcome: "not_found" };
+export type ReplaceResult = { outcome: "replaced"; card: LearningCard } | { outcome: "not_found" };
 
 export type RemoveResult = { outcome: "removed" } | { outcome: "not_found" };
 
@@ -95,17 +95,16 @@ export class CardStore {
     return { ...card };
   }
 
-  // Replaces the content of ownerId's card with this ID.
+  // Replaces the content of ownerId's card with this ID, and returns the
+  // card as replaced.
   replace(ownerId: string, id: string, content: CardContent): ReplaceResult {
     const card = this.#find(ownerId, id);
     if (!card) {
       return { outcome: "not_found" };
     }
-    this.#cards.set(id, {
-      ownerId,
-      card: { ...card, ...content, updated_at: new Date().toISOString() },
-    });
-    return { outcome: "replaced" };
+    const replaced = { ...card, ...content, updated_at: new Date().toISOString() };
+    this.#cards.set(id, { ownerId, card: replaced });
+    return { outcome: "replaced", card: { ...replaced } };
   }
 
   // Removes ownerId's card with this ID.

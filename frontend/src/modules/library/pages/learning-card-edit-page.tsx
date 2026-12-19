@@ -4,14 +4,26 @@ import { linkOptions, useNavigate } from "@tanstack/react-router";
 import { lcardQueries } from "@/api/lcards";
 
 import { LearningCardForm } from "../components/learning-card-form";
+import { LearningCardNotFoundPage } from "./learning-card-not-found-page";
+import { isMissingCard } from "./learning-card-page.load";
 
 // Edits a learning card, then shows it on its page, as Cancel does. Reads
 // what loadLearningCardEditPage, in learning-card-edit-page.load.ts, fills; a
-// missing card never reaches it.
+// missing card never reaches it. A card deleted while its edit page is
+// open shows as gone, as on its page (LearningCardPage): the detail's
+// refetch, after the event stream invalidates it (ADR 0065) or a save
+// answers 404, answers 404 too, and the page shows the route's not-found
+// page instead, dropping any unsaved input. The card is the user's own
+// (ADR 0055), so they deleted it themselves, and no save can succeed: the
+// form keeps its input for a failure the user can retry, which a missing
+// card isn't.
 export function LearningCardEditPage({ cardId }: { cardId: string }) {
-  const { data: card } = useSuspenseQuery(lcardQueries.detail(cardId));
+  const { data: card, error } = useSuspenseQuery(lcardQueries.detail(cardId));
   const navigate = useNavigate();
   const cancelLink = linkOptions({ to: "/library/cards/$cardId", params: { cardId } });
+  if (isMissingCard(error)) {
+    return <LearningCardNotFoundPage />;
+  }
 
   // The promise is returned, not voided: the form awaits onSaved and stays
   // in its saving state until the card's page has loaded.

@@ -9,11 +9,18 @@
 // middleware resolved. Without one, they answer 401 unauthenticated before
 // anything else; with one, they see only that user's cards (ADR 0055).
 //
+// Each change to a card publishes its event to the events fake's store
+// once it's stored, as the backend's cards publish theirs to the events
+// service (ADR 0065): card.created and card.updated with the card as GET
+// returns it, card.deleted with its ID. A request that changes no card,
+// such as one that answers 404, publishes nothing.
+//
 // Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
 // /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
+import { eventStreamStore, type EventStreamStore } from "../../events/fake/store";
 import { isUuid7, requestIdHeader, validationError, type FieldError } from "../../fake/http";
 import { identityStore, type IdentityStore } from "../../identity/fake/store";
 import type { paths } from "../../schema.gen";
@@ -30,11 +37,13 @@ const invalidId = validationError([{ field: "id", code: "invalid_uuid7" }]);
 const unauthenticated = { code: "unauthenticated" } as const;
 
 // The handlers for the lcards service at baseUrl (apiBaseUrls.lcards),
-// answering from the store as the user logged in to identity.
+// answering from the store as the user logged in to identity, and
+// publishing their changes to the events store.
 export function lcardsHandlers(
   baseUrl: string,
   store: CardStore = cardStore,
   identity: IdentityStore = identityStore,
+  events: EventStreamStore = eventStreamStore,
 ) {
   const http = createOpenApiHttp<paths>({ baseUrl });
 
@@ -82,6 +91,7 @@ export function lcardsHandlers(
       }
 
       const card = store.create(ownerId, content);
+      events.publish(ownerId, { name: "card.created", data: card });
       return response(201).json(
         { id: card.id },
         { headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` } },
@@ -130,6 +140,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "replaced":
+          events.publish(ownerId, { name: "card.updated", data: result.card });
           return response(204).empty({ headers });
       }
     }),
@@ -151,6 +162,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "removed":
+          events.publish(ownerId, { name: "card.deleted", data: { id } });
           return response(204).empty({ headers });
       }
     }),

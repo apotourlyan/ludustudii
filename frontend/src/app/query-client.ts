@@ -1,9 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 
+import { QUERY_STALE_TIME_MS } from "@/api/config";
 import { ApiError } from "@/api/http";
 
-// How long fetched data counts as fresh before a read refetches it.
-const QUERY_STALE_TIME_MS = 30_000;
 // Retries after the first failure, for failures that a retry can fix.
 const QUERY_MAX_RETRIES = 2;
 

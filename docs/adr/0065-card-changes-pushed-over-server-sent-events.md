@@ -140,7 +140,9 @@ own database, and they don't import each other
   invalidates its detail.
 - **While the stream is connected, card mutations leave the cache to the
   events**, the tab that made the change included, and card queries don't
-  go stale or refetch on focus. While it isn't, they behave as before.
+  refetch on focus, and go stale only after 5 minutes, as a backstop for a
+  connection that died without an error. While it isn't, they behave as
+  before.
 - **Each opening of the stream invalidates the card queries once**, the
   first included, since a change made before it opened never arrives.
   #174 replaces this with a replay.
@@ -156,6 +158,12 @@ own database, and they don't import each other
   stream refused at capacity or during an outage comes back on its own, and
   a 401 needs no handling of its own: the tabs' next request gets one too,
   and the session-end watcher logs out, which closes the stream.
+- **A connection that may have died silently is reopened.** `EventSource`
+  can't see the server's heartbeat comments, so a connection dropped
+  without an error, as when a laptop sleeps or a network changes, never
+  fails. While connected, the leader closes the stream and opens it again
+  when the browser goes `online`, and when the page becomes visible after
+  being hidden longer than the heartbeat interval.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
@@ -200,7 +208,8 @@ own database, and they don't import each other
 ## Consequences
 
 - Card changes appear in every tab and device within moments, and the lists
-  refetch only when the stream opens.
+  refetch when the stream opens, and otherwise only when one is shown more
+  than 5 minutes after its last fetch.
 - The tab that made a change shows it once its event arrives, a moment
   after the response. Optimistic updates are a follow-up.
 - A refetch that started before a change was committed and finishes after

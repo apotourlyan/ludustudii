@@ -1,0 +1,103 @@
+import { openEventStream, type StreamEvent } from "@/api/events";
+
+import { createBackoff } from "./backoff";
+
+// How long the server's stream stays silent before it sends a heartbeat
+// comment, the backend's (the events service's HeartbeatInterval). A page
+// hidden for longer, as a sleeping computer's, may have lost the stream
+// without an error.
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
+// What happens to the connection: it opened, an event arrived, or it
+// failed after having been open.
+export interface ConnectionHandlers {
+  connected(): void;
+  received(event: StreamEvent): void;
+  disconnected(): void;
+}
+
+// The event stream's connection, for the tab that holds it (lead.ts), open
+// until the returned function closes it. EventSource reconnects on its own
+// after a network failure. When it gives up for good, on an answer that
+// isn't a 200 event stream, the connection closes the stream and opens a
+// new one after a backoff (backoff.ts), which a stream that opens resets.
+//
+// It tells each opening, and a failure once after each, whether
+// EventSource reconnects or gives up: EventSource may fail every few
+// seconds while it reconnects. Its failures are the browser's
+// reconnections, not the app's errors, so nothing reports them.
+//
+// A connection can also die without an error, as when the computer sleeps
+// or the network changes: EventSource can't see the server's heartbeat
+// comments, so it keeps waiting on a stream that will never send again.
+// While connected, the connection closes the stream and opens a new one
+// when the browser goes online, and when the page becomes visible after
+// being hidden longer than the heartbeat interval, and tells a failure in
+// between, as the new stream may miss what the old one did.
+export function connect(handlers: ConnectionHandlers): () => void {
+  const backoff = createBackoff();
+  let connected = false;
+  // When the page was hidden, while it is.
+  let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
+  let close = open();
+
+  // Tells a failure, once after each opening.
+  function disconnect(): void {
+    if (connected) {
+      connected = false;
+      handlers.disconnected();
+    }
+  }
+
+  function open(): () => void {
+    return openEventStream({
+      opened: () => {
+        backoff.reset();
+        connected = true;
+        handlers.connected();
+      },
+      received: (event) => handlers.received(event),
+      failed: () => disconnect(),
+      gaveUp: () => {
+        disconnect();
+        close();
+        backoff.after(() => {
+          close = open();
+        });
+      },
+    });
+  }
+
+  // Closes the stream and opens a new one, if it's connected: otherwise
+  // EventSource reconnects on its own, or the backoff is under way.
+  function reopen(): void {
+    if (!connected) {
+      return;
+    }
+    connected = false;
+    handlers.disconnected();
+    close();
+    close = open();
+  }
+
+  function visibilityChanged(): void {
+    if (document.visibilityState === "hidden") {
+      hiddenSince ??= Date.now();
+      return;
+    }
+    const hiddenFor = hiddenSince === undefined ? 0 : Date.now() - hiddenSince;
+    hiddenSince = undefined;
+    if (hiddenFor > HEARTBEAT_INTERVAL_MS) {
+      reopen();
+    }
+  }
+
+  window.addEventListener("online", reopen);
+  document.addEventListener("visibilitychange", visibilityChanged);
+  return () => {
+    window.removeEventListener("online", reopen);
+    document.removeEventListener("visibilitychange", visibilityChanged);
+    backoff.cancel();
+    close();
+  };
+}
