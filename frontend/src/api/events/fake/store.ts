@@ -74,6 +74,11 @@ export class EventStreamStore {
     };
   }
 
+  // The ID of each open stream's user, one per stream.
+  openStreamUsers(): string[] {
+    return [...this.#streams.values()];
+  }
+
   // Sends the event to the user's open streams, and to the other pages'
   // fakes, once shareWithOtherPages is on.
   publish(userId: string, event: StreamEvent): void {

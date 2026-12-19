@@ -114,3 +114,15 @@ test("a reset after a drop refuses nothing", () => {
 
   expect(store.refuses()).toBe(false);
 });
+
+test("each open stream's user is listed, once per stream", () => {
+  const store = new EventStreamStore();
+  const closed = recordingClient();
+  store.open(USER, recordingClient().client);
+  store.open(USER, closed.client);
+  store.open(OTHER_USER, recordingClient().client);
+
+  closed.client.close();
+
+  expect(store.openStreamUsers()).toEqual([USER, OTHER_USER]);
+});

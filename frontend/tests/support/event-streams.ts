@@ -3,7 +3,7 @@
 // browser's pages holds the stream, and that none does once the user has
 // logged out. The page's EventSource is wrapped in an init script, before
 // the app opens one. A test can also have the page's fake backend drop
-// its streams (src/mock/start.ts).
+// its streams, and read whose streams it has open (src/mock/start.ts).
 
 import { expect, type Page } from "@playwright/test";
 
@@ -14,6 +14,7 @@ declare global {
     // Set by watchEventStreams: every EventSource the page has opened.
     eventStreams?: EventSource[];
     fakeDropEventStreams?: () => void;
+    fakeEventStreamUsers?: () => readonly string[];
   }
 }
 
@@ -65,4 +66,10 @@ export async function waitForStreamOpening(page: Page): Promise<void> {
 // page that holds the stream waits out its backoff.
 export async function dropStreams(page: Page): Promise<void> {
   await page.evaluate(() => window.fakeDropEventStreams!());
+}
+
+// The ID of the user of each event stream the page's fake backend has open:
+// the streams of the page's EventSources, as the fake sees them.
+export async function fakeStreamUsers(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...window.fakeEventStreamUsers!()]);
 }

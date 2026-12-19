@@ -16,10 +16,12 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
 import {
   dropStreams,
+  fakeStreamUsers,
   openStreams,
   unclosedStreams,
   watchEventStreams,
 } from "../support/event-streams";
+import { logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
   cardItems,
@@ -42,14 +44,15 @@ async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Pa
   return page;
 }
 
-// Two pages showing the overview: the first holds the stream, connected,
-// and the second follows it.
+// Two pages showing the overview at `url`: the first holds the stream,
+// connected, and the second follows it.
 async function openTwoOverviews(
   context: BrowserContext,
+  url = LIST_URL,
 ): Promise<{ leader: Page; follower: Page }> {
-  const leader = await openOverview(context);
+  const leader = await openOverview(context, url);
   await expect.poll(() => openStreams(leader)).toBe(1);
-  const follower = await openOverview(context);
+  const follower = await openOverview(context, url);
   expect(await unclosedStreams(follower)).toBe(0);
   return { leader, follower };
 }
@@ -193,6 +196,38 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
+});
+
+// The follower logs in as the second user from the login page, as the
+// session-ending alert's renewal opens it, which a logged-in user can
+// reach. The leader's fake logs them in first, as the shared session
+// cookie would; the leader then follows the login on the session channel.
+// Only the follower's overview is checked: the leader's, which stays
+// mounted through the login, keeps the first user's queries (#203).
+test("a change of user closes the first user's stream, and opens one for the new user", async ({
+  context,
+}) => {
+  const url = "/library/cards?scenario=second-user";
+  const { leader, follower } = await openTwoOverviews(context, url);
+  const status = await leader.evaluate(async ({ email, password }) => {
+    const response = await fetch("/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    return response.status;
+  }, SECOND_USER);
+  expect(status, "the leader's fake's login").toBe(201);
+  await follower.goto("/account/login?reason=renew&scenario=second-user");
+
+  await logInThroughUi(follower, SECOND_USER);
+
+  await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await expect
+    .poll(async () => [...(await fakeStreamUsers(leader)), ...(await fakeStreamUsers(follower))])
+    .toEqual([SECOND_USER.id]);
+  await createCardThroughUi(follower, "Krebs cycle");
+  await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
 });
 
 // The stream fails after it opened: the fake drops it, and refuses the

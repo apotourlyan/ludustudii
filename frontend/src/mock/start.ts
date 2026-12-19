@@ -26,6 +26,10 @@ declare global {
     // refuses the next request for one with 503 server_busy, for the
     // integration tests of a stream that fails after it opened.
     fakeDropEventStreams?: () => void;
+    // Set in the mock mode: the ID of the user of each of the page's
+    // fake's open event streams, for the integration tests of a change of
+    // user.
+    fakeEventStreamUsers?: () => readonly string[];
   }
 }
 
@@ -64,6 +68,7 @@ export async function startFakeBackend(): Promise<void> {
   shareFakeChangesWithOtherPages();
   window.fakeClientErrorReports = () => clientErrorStore.reports();
   window.fakeDropEventStreams = () => eventStreamStore.drop();
+  window.fakeEventStreamUsers = () => eventStreamStore.openStreamUsers();
 
   console.info(
     `[fake backend] scenario "${scenario}"${delayMs > 0 ? `, ${delayMs} ms delay` : ""}`,

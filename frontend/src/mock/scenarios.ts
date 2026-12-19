@@ -7,7 +7,7 @@ import { delay, http, HttpResponse, type RequestHandler } from "msw";
 import { apiBaseUrls } from "@/api/config";
 import { resetFakeStores } from "@/api/fake";
 import { requestIdHeader } from "@/api/fake/http";
-import { logInSampleUser, sampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { makeCards, sampleCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
@@ -41,6 +41,12 @@ export const scenarios = {
   // No cards.
   empty: () => {
     logInSampleUser();
+    return [];
+  },
+  // No cards, and a second user, not logged in, to log in as.
+  "second-user": () => {
+    logInSampleUser();
+    identityStore.seed([secondUser()]);
     return [];
   },
   // More cards than fit on one page.

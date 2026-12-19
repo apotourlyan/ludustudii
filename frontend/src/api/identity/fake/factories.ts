@@ -18,6 +18,17 @@ export function sampleUser(): FakeUser {
   return { id: SAMPLE_USER_ID, email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
 }
 
+// A second user, whom the second-user scenario seeds besides the sample
+// user, to log in as. Their ID is fixed for the same reason as the sample
+// user's.
+export function secondUser(): FakeUser {
+  return {
+    id: "019a0000-0000-7000-8000-0000000000a2",
+    email: "other@example.com",
+    password: "another horse battery staple",
+  };
+}
+
 // Seeds the sample user, logs in as them and returns their ID, to own the
 // cards a scenario or a test seeds. The session starts now with a new ID,
 // unless the options give it an earlier start or a fixed ID.
