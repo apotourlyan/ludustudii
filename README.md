@@ -1556,13 +1556,13 @@ The server's side is [Client error reports](#client-error-reports).
 - **The trail**: each report carries the last 30 things that happened
   before it in the app load, oldest first. The lower layers offer
   listeners and never import the reporter: `apiResponses`
-  (`src/api/http.ts`) tells each response's method, path template
+  (`src/api/http.ts`) emits each response's method, path template
   (openapi-fetch's `schemaPath`), status, or none for a network failure,
   and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
   error toast's message; and `sessionReplacements` (`src/api/identity/`)
   each reset of the cache for a new session, with whether a user follows.
   Each is a `Subscribable` (`src/kit/listeners.ts`), which the reporter
-  listens to with `.on(...)`; only the code that owns the event tells it.
+  listens to with `.on(...)`; only the code that owns the event emits it.
   Navigations come from the router's `onResolved`, by route pattern and
   params, a splat's as `_splat` only; `useWatchSession` records a session
   that ended, and another tab's login.
