@@ -2232,17 +2232,17 @@ Playwright's `context.setOffline`), the fake fails every API request as a
 network error; MSW's worker answers requests from inside the page, so it
 would otherwise keep answering them.
 
-Every scenario has one user, `user@example.com` with the password
+Every scenario has the sample user, `user@example.com` with the password
 `correct horse battery staple`, and all but `logged-out` start logged in as
-them. The fake can't set the backend's HttpOnly session cookie, so its identity
-store simply remembers the current session, in the page's memory, like the
-cards: who it is for, when it started and its ID, from which
-`GET /api/sessions/current` and login's response compute its `expires_at` and
-`ends_at` as the backend does. The cards are scoped to who is logged in, as the
-backend's are: the card fake reads the user from the identity fake's store,
-answers `401 unauthenticated` when nobody is logged in, and shows a user only
-their own cards. A scenario's cards are the sample user's, so a user registered
-in the mock mode starts with none.
+them; `second-user` also has a second user to log in as. The fake can't set the
+backend's HttpOnly session cookie, so its identity store simply remembers the
+current session, in the page's memory, like the cards: who it is for, when it
+started and its ID, from which `GET /api/sessions/current` and login's response
+compute its `expires_at` and `ends_at` as the backend does. The cards are scoped
+to who is logged in, as the backend's are: the card fake reads the user from the
+identity fake's store, answers `401 unauthenticated` when nobody is logged in,
+and shows a user only their own cards. A scenario's cards are the sample user's,
+so a user registered in the mock mode starts with none.
 
 Query parameters on the URL the app loads with choose the data:
 
@@ -2251,6 +2251,7 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=default` | About eight cards with varied markdown (also when omitted) |
 | `scenario=empty` | No cards |
 | `scenario=many` | 150 cards, more than one page |
+| `scenario=second-user` | No cards, and a second user, `other@example.com` with the password `another horse battery staple`, not logged in, to log in as |
 | `scenario=failing` | Every API request answers `500 unexpected_error` |
 | `scenario=failing-cards` | The default scenario's cards, but every learning cards request answers `500 unexpected_error`; the rest of the API, error reports included, works |
 | `scenario=logged-out` | The default scenario's cards, with nobody logged in |
