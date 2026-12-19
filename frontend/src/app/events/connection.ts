@@ -19,12 +19,13 @@ export interface ConnectionHandlers {
 // The event stream's connection, for the tab that holds it (lead.ts), open
 // until the returned function closes it. EventSource reconnects on its own
 // after a network failure. When it gives up for good, on an answer that
-// isn't a 200 event stream, the connection opens a new one after a backoff
-// (backoff.ts), which a stream that opens resets.
+// isn't a 200 event stream, the connection closes the stream and opens a
+// new one after a backoff (backoff.ts), which a stream that opens resets.
 //
-// It tells each opening, and a failure once after each: EventSource may
-// fail every few seconds while it reconnects. Its failures are the
-// browser's reconnections, not the app's errors, so nothing reports them.
+// It tells each opening, and a failure once after each, whether
+// EventSource reconnects or gives up: EventSource may fail every few
+// seconds while it reconnects. Its failures are the browser's
+// reconnections, not the app's errors, so nothing reports them.
 //
 // A connection can also die without an error, as when the computer sleeps
 // or the network changes: EventSource can't see the server's heartbeat
@@ -40,6 +41,14 @@ export function connect(handlers: ConnectionHandlers): () => void {
   let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
   let close = open();
 
+  // Tells a failure, once after each opening.
+  function disconnect(): void {
+    if (connected) {
+      connected = false;
+      handlers.disconnected();
+    }
+  }
+
   function open(): () => void {
     return openEventStream({
       opened: () => {
@@ -48,17 +57,13 @@ export function connect(handlers: ConnectionHandlers): () => void {
         handlers.connected();
       },
       received: (event) => handlers.received(event),
-      failed: (gaveUp) => {
-        if (connected) {
-          connected = false;
-          handlers.disconnected();
-        }
-        if (gaveUp) {
-          close();
-          backoff.after(() => {
-            close = open();
-          });
-        }
+      failed: () => disconnect(),
+      gaveUp: () => {
+        disconnect();
+        close();
+        backoff.after(() => {
+          close = open();
+        });
       },
     });
   }
