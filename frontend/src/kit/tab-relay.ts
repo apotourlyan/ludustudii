@@ -5,15 +5,14 @@
 // sends to its own listeners itself, and a tab hears its own messages as
 // the other tabs do. Every other tab hears them over the channel.
 
-import { createListeners } from "./listeners";
+import { createListeners, type Subscribable } from "./listeners";
 
-export interface TabRelay<M> {
+// A tab's relay, whose listeners (on) hear every message, this tab's and
+// the other tabs'.
+export interface TabRelay<M> extends Subscribable<M> {
   // Delivers the message to this tab's listeners, then sends it to every
   // other tab.
   send(message: M): void;
-  // Calls the listener with each message, this tab's and the other tabs',
-  // until the returned function is called.
-  on(listener: (message: M) => void): () => void;
   // Closes the channel: nothing more is sent or heard. The listeners stay,
   // and hear nothing more.
   close(): void;
