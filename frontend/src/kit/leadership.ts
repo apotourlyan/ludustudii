@@ -5,8 +5,8 @@
 //
 // It's a named Web Lock: the tab granted the lock leads, and holds the
 // lock until it gives up, and the browser releases a closed tab's locks.
-// Without Web Locks, in an older browser or a test environment that lacks
-// them, the tab can't know of the others and leads alone, at once.
+// Web Locks exist in every secure context, the only kind of page it
+// supports: outside one, lead throws.
 
 // While the tab leads: starts the task, and returns what stops it, which
 // runs when the tab gives up the lead.
@@ -24,11 +24,6 @@ export type LeadingTask = () => () => void;
 // reportError, which reports it as the window's uncaught error, and the
 // tab stops leading once its start threw.
 export function lead(name: string, task: LeadingTask): () => void {
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (locks === undefined) {
-    return leadAlone(task);
-  }
-
   const withdraw = new AbortController();
   const { promise: givenUp, resolve: release } = Promise.withResolvers<void>();
   // What stops the task, while it runs.
@@ -36,7 +31,7 @@ export function lead(name: string, task: LeadingTask): () => void {
   // Whether the lead was given up.
   let done = false;
 
-  locks
+  navigator.locks
     .request(name, { signal: withdraw.signal }, async () => {
       // Given up once the lock was granted, before this ran, which the
       // abort can't withdraw: the task never starts, and returning frees
@@ -73,24 +68,5 @@ export function lead(name: string, task: LeadingTask): () => void {
       reportError(error);
     }
     release();
-  };
-}
-
-// Leads at once, without Web Locks, until the returned function is called.
-function leadAlone(task: LeadingTask): () => void {
-  let stop: (() => void) | undefined;
-  try {
-    stop = task();
-  } catch (error) {
-    reportError(error);
-  }
-  return () => {
-    const stopping = stop;
-    stop = undefined;
-    try {
-      stopping?.();
-    } catch (error) {
-      reportError(error);
-    }
   };
 }

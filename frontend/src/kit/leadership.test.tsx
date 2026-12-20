@@ -153,15 +153,3 @@ test("a lead given up once its lock is granted, before its callback runs, never 
   await expect(released).resolves.toBeUndefined();
   expect(log).toEqual([]);
 });
-
-test("without Web Locks, the holder leads alone at once", () => {
-  vi.stubGlobal("navigator", {});
-  const name = crypto.randomUUID();
-  const log: string[] = [];
-
-  const first = holder(name, log, "first");
-  holder(name, log, "second");
-  first();
-
-  expect(log).toEqual(["first starts", "second starts", "first stops"]);
-});
