@@ -25,7 +25,7 @@ export type LeadingTask = () => () => void;
 // tab stops leading once its start threw.
 export function lead(name: string, task: LeadingTask): () => void {
   const withdraw = new AbortController();
-  const { promise: givenUp, resolve: release } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
   // What stops the task, while it runs.
   let stop: (() => void) | undefined;
   // Whether the lead was given up.
@@ -41,7 +41,7 @@ export function lead(name: string, task: LeadingTask): () => void {
       }
       stop = task();
       // The lock is held until the callback's promise settles.
-      await givenUp;
+      await released;
     })
     .catch((error: unknown) => {
       // A request withdrawn while it waits rejects with the abort's
