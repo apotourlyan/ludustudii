@@ -9,7 +9,7 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { lcardsStream } from "./card-events";
+import { lcardsStream } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";

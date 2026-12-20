@@ -24,7 +24,7 @@ import { eventStreamStore, type EventStreamStore } from "../../events/fake/store
 import { isUuid7, requestIdHeader, validationError, type FieldError } from "../../fake/http";
 import { identityStore, type IdentityStore } from "../../identity/fake/store";
 import type { paths } from "../../schema.gen";
-import type { CardEvent } from "../card-events";
+import type { CardEvent } from "../events";
 import { cardStore, type CardContent, type CardStore } from "./store";
 
 const CARDS_PATH = "/api/library/cards";

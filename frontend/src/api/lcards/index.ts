@@ -10,5 +10,5 @@ export type {
 export { lcardKeys, lcardQueries } from "./queries";
 // The cards' binding to the event stream, for the app shell's stream
 // process (ADR 0065).
-export { lcardsStream } from "./card-events";
+export { lcardsStream } from "./events";
 export { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";

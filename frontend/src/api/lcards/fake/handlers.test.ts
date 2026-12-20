@@ -4,7 +4,7 @@ import { beforeEach, expect, test } from "vitest";
 import { EventStreamStore } from "../../events/fake/store";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "../../identity/fake/factories";
 import { IdentityStore } from "../../identity/fake/store";
-import type { CardEvent } from "../card-events";
+import type { CardEvent } from "../events";
 import { makeCard } from "./factories";
 import { lcardsHandlers } from "./handlers";
 import { CardStore } from "./store";

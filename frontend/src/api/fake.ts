@@ -12,7 +12,7 @@ import { eventStreamStore } from "./events/fake/store";
 import type { StreamEvent } from "./events/stream";
 import { identityHandlers } from "./identity/fake/handlers";
 import { identityStore } from "./identity/fake/store";
-import { lcardsStream, type CardEvent } from "./lcards/card-events";
+import { lcardsStream, type CardEvent } from "./lcards/events";
 import { lcardsHandlers } from "./lcards/fake/handlers";
 import { cardStore } from "./lcards/fake/store";
 import { telemetryHandlers } from "./telemetry/fake/handlers";

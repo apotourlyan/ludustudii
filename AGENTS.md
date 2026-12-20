@@ -271,11 +271,11 @@ as `lcards` does. A service's events take:
   each a name and its data schema from `schema.gen.ts`, with its queries'
   root key, every name of `E`, and the handler that writes each event into
   the cache, by ID and idempotent, next to its mutations (`lcardsStream`
-  in `card-events.ts`);
+  in `events.ts`);
 - **one entry** in the list of bindings, `streamBindings` in
   `frontend/src/app/events/bindings.ts`;
 - **the handler's unit tests**, beside it, through the binding
-  (`card-events.test.ts`).
+  (`events.test.ts`).
 
 Nothing else changes: the stream listens to the bindings' names, the relay
 carries their events, every tab dispatches each event to its binding, each

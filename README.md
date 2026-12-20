@@ -1418,7 +1418,7 @@ reload.
   is how a service binds its events to it: its queries' root key, its
   events' names, and the handler that writes them into the cache. The cards'
   binding, `lcardsStream`, and what a card event does to the cache, in
-  `src/api/lcards/` (`card-events.ts`). The process in `src/app/events/`,
+  `src/api/lcards/` (`events.ts`). The process in `src/app/events/`,
   one file per step: `use-event-stream.ts` starts it from the root layout,
   `bindings.ts` lists the bindings, `relay.ts` names the tabs' messages,
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
@@ -1496,7 +1496,7 @@ reload.
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
   `connection.ts`, `backoff.ts` and `invalidate.ts`, beside each binding's
-  handler (`card-events.ts`), and beside `src/kit/`'s
+  handler (`src/api/lcards/events.ts`), and beside `src/kit/`'s
   `leadership.ts` and `tab-relay.ts`. Holding the stream and handing it
   over between tabs (`lead.ts`) are covered by integration tests with two
   pages of one context, as two tabs

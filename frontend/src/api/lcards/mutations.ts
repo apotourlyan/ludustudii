@@ -7,7 +7,7 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // A mutation's success invalidates the queries the change affects, which
 // refetch them, whether or not the event stream is connected, until the
 // mutations write the server's answer into the cache (#185). The change's
-// event reaches every tab too, this one included (card-events.ts, ADR
+// event reaches every tab too, this one included (events.ts, ADR
 // 0065): the event and the refetch are both idempotent, so whichever comes
 // second changes nothing. A 404 from a write invalidates too: the card was
 // deleted elsewhere.
