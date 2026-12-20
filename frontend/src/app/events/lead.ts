@@ -1,7 +1,7 @@
 import { lead } from "@/kit/leadership";
 
 import { connect } from "./connection";
-import type { EventRelay } from "./relay";
+import type { EventRelay, EventRelayMessage } from "./relay";
 
 // The Web Lock the tabs ask for: its holder holds the stream.
 const LOCK_NAME = "ludustudii:events";
@@ -25,11 +25,7 @@ function holdStream(relay: EventRelay): () => void {
   // A tab that held the stream may have closed while it was connected, and
   // told nobody: until this one opens it, the tabs work as disconnected.
   relay.send({ kind: "disconnected" });
-  const stopAnswering = relay.on((message) => {
-    if (message.kind === "status-requested") {
-      relay.send({ kind: "status", connected });
-    }
-  });
+  const stopListening = relay.on((message) => handleRelayMessage(relay, connected, message));
   const close = connect({
     connected: () => {
       connected = true;
@@ -43,7 +39,39 @@ function holdStream(relay: EventRelay): () => void {
   });
   return () => {
     close();
-    stopAnswering();
+    stopListening();
     relay.send({ kind: "disconnected" });
   };
+}
+
+// What the tab that holds the stream does with each message the relay
+// carries, besides what every tab does (follow.ts). connected is whether
+// its stream is connected, as the connection says.
+function handleRelayMessage(
+  relay: EventRelay,
+  connected: boolean,
+  message: EventRelayMessage,
+): void {
+  switch (message.kind) {
+    case "status-requested":
+      handleStatusRequested(relay, connected);
+      return;
+    case "event":
+    case "connected":
+    case "disconnected":
+    case "status":
+      // The holder sends these, and follows them in its own tab as every
+      // tab does (follow.ts): no other tab holds the stream while it does,
+      // so none of them is another's.
+      return;
+    default:
+      // Compile time only: the relay drops any other message.
+      message satisfies never;
+  }
+}
+
+// A tab that starts requests the status, which only the holder knows: it
+// answers whether its stream is connected.
+function handleStatusRequested(relay: EventRelay, connected: boolean): void {
+  relay.send({ kind: "status", connected });
 }
