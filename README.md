@@ -1297,9 +1297,8 @@ session's absolute end.
     401, the tab's own finding, announces `logged-out`. Otherwise each
     follower would announce back, and the tabs would follow each other's
     echoes.
-  - **Best effort**: without `BroadcastChannel`, announcing and listening
-    do nothing, and a tab learns of the change as before: another tab's
-    logout reaches it as its next request's 401, which `useWatchSession`
+  - **A missed announcement**: a tab that misses another's logout still
+    learns of it from its next request's 401, which `useWatchSession`
     handles.
 - **The session-ending alert** warns before the session's absolute end, which no
   use of the session moves ([ADR
