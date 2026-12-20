@@ -2,9 +2,9 @@ import { getResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
 import { EventStreamStore } from "../../events/fake/store";
-import type { StreamEvent } from "../../events/stream";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "../../identity/fake/factories";
 import { IdentityStore } from "../../identity/fake/store";
+import type { CardEvent } from "../card-events";
 import { makeCard } from "./factories";
 import { lcardsHandlers } from "./handlers";
 import { CardStore } from "./store";
@@ -13,8 +13,9 @@ const BASE_URL = "http://lcards.test";
 
 let identity: IdentityStore;
 let store: CardStore;
-// What the handlers published to the events store, with the user's ID.
-let published: { userId: string; event: StreamEvent }[];
+// What the handlers published to the events store, with the user's ID:
+// card events, which the handlers type as they publish them.
+let published: { userId: string; event: CardEvent }[];
 let events: EventStreamStore;
 
 beforeEach(() => {
@@ -23,7 +24,8 @@ beforeEach(() => {
   published = [];
   events = new EventStreamStore();
   events.publish = (userId, event) => {
-    published.push({ userId, event });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the card handlers publish only CardEvents, which they check as they do
+    published.push({ userId, event: event as CardEvent });
   };
 });
 

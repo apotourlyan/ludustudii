@@ -1,43 +1,20 @@
 // The event stream as the API defines it (GET /api/events, ADR 0065): the
 // current user's changes as server-sent events, each with a name and JSON
-// data whose schema is the component named after it.
+// data whose schema is the component named after it. The stream knows no
+// service: it reads the events of the names it's given, which each
+// service binds to it (binding.ts).
 
 import { apiBaseUrls } from "../config";
-import type { components, paths } from "../schema.gen";
+import type { paths } from "../schema.gen";
 
-type Schemas = components["schemas"];
-
-// The data of each event the client knows, by the event's name.
-export interface StreamEventData {
-  "card.created": Schemas["CardCreatedEvent"];
-  "card.updated": Schemas["CardUpdatedEvent"];
-  "card.deleted": Schemas["CardDeletedEvent"];
+// An event from the stream: its name, and its data, which the service the
+// name belongs to types.
+export interface StreamEvent {
+  name: string;
+  data: unknown;
 }
-
-export type StreamEventName = keyof StreamEventData;
-
-// An event from the stream: its name, and its data.
-export type StreamEvent = {
-  [N in StreamEventName]: { name: N; data: StreamEventData[N] };
-}[StreamEventName];
-
-// Every name the client knows. An event of any other name, such as one a
-// newer server sends, is ignored: EventSource delivers a named event only
-// to the listeners of its name.
-const KNOWN_NAMES: Record<StreamEventName, true> = {
-  "card.created": true,
-  "card.updated": true,
-  "card.deleted": true,
-};
 
 const EVENTS_PATH = "/api/events" satisfies keyof paths;
-
-// Whether the name is one of an event the client knows.
-export function isStreamEventName(name: unknown): name is StreamEventName {
-  return typeof name === "string" && Object.hasOwn(KNOWN_NAMES, name);
-}
-
-const STREAM_EVENT_NAMES = Object.keys(KNOWN_NAMES).filter(isStreamEventName);
 
 // What happens to an open stream.
 export interface StreamHandlers {
@@ -57,12 +34,15 @@ export interface StreamHandlers {
 
 // Opens the stream, and calls the handlers with what happens to it until
 // the returned function closes it. The browser sends the session cookie.
+// It reads the events of the names given; an event of any other name, such
+// as one a newer server sends, is ignored: EventSource delivers a named
+// event only to the listeners of its name.
 //
 // An event whose data isn't JSON is dropped, and an error naming the event
 // goes to reportError, which reports it as the window's uncaught error: the
 // server and the client disagree. The error carries no part of the data,
 // which holds what the user typed (ADR 0062).
-export function openEventStream(handlers: StreamHandlers): () => void {
+export function openEventStream(names: readonly string[], handlers: StreamHandlers): () => void {
   const source = new EventSource(`${apiBaseUrls.events}${EVENTS_PATH}`);
   source.addEventListener("open", () => handlers.opened());
   // Each error calls one of failed and gaveUp: EventSource has closed a
@@ -74,7 +54,7 @@ export function openEventStream(handlers: StreamHandlers): () => void {
       handlers.failed();
     }
   });
-  for (const name of STREAM_EVENT_NAMES) {
+  for (const name of names) {
     source.addEventListener(name, (message) => {
       let event: StreamEvent;
       try {
@@ -89,9 +69,10 @@ export function openEventStream(handlers: StreamHandlers): () => void {
   return () => source.close();
 }
 
-// The event of this name with this data, as the stream sends it. Throws
-// when the data isn't JSON, naming the event but not its data.
-export function parseStreamEvent(name: StreamEventName, data: string): StreamEvent {
+// The event of this name, one openEventStream was given, with this data,
+// as the stream sends it. Throws when the data isn't JSON, naming the
+// event but not its data.
+export function parseStreamEvent(name: string, data: string): StreamEvent {
   try {
     return { name, data: JSON.parse(data) };
   } catch {

@@ -8,6 +8,9 @@ import { makeCard } from "@/api/lcards/fake/factories";
 
 import { isEventRelayMessage } from "./relay";
 
+// The names of the bindings' events, as the relay is given them.
+const NAMES = ["card.created", "card.updated", "card.deleted"];
+
 test.each([
   ["an event", { kind: "event", event: { name: "card.created", data: makeCard() } }],
   ["an opening", { kind: "connected" }],
@@ -15,7 +18,7 @@ test.each([
   ["a question", { kind: "status-asked" }],
   ["an answer", { kind: "status", connected: true }],
 ])("%s is a message", (_, message) => {
-  expect(isEventRelayMessage(message)).toBe(true);
+  expect(isEventRelayMessage(message, NAMES)).toBe(true);
 });
 
 test.each([
@@ -28,11 +31,12 @@ test.each([
   ["an answer without its status", { kind: "status" }],
   ["an answer whose status isn't a boolean", { kind: "status", connected: "yes" }],
   ["an event of an unknown name", { kind: "event", event: { name: "deck.created", data: {} } }],
+  ["an event whose name isn't a string", { kind: "event", event: { name: 1, data: {} } }],
   ["an event without data", { kind: "event", event: { name: "card.created" } }],
   [
     "an event with data that isn't an object",
     { kind: "event", event: { name: "card.created", data: "x" } },
   ],
 ])("%s isn't a message", (_, data) => {
-  expect(isEventRelayMessage(data)).toBe(false);
+  expect(isEventRelayMessage(data, NAMES)).toBe(false);
 });

@@ -1,13 +1,14 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
+import { defineStreamBinding } from "../events";
 import type { components } from "../schema.gen";
 import { lcardKeys } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type Schemas = components["schemas"];
 
-// An event of the event stream about a card (ADR 0065), as the events
-// service's client parses it: its name and its data.
+// An event of the event stream about a card (ADR 0065): its name, and its
+// data, whose schema the spec names after it.
 export type CardEvent =
   | { name: "card.created"; data: Schemas["CardCreatedEvent"] }
   | { name: "card.updated"; data: Schemas["CardUpdatedEvent"] }
@@ -17,12 +18,21 @@ export type CardEvent =
 // was fetched after.
 type CardListData = InfiniteData<LearningCardPage, string | null>;
 
+// The card events, bound to the event stream (ADR 0065): the stream keeps
+// the card queries current, and each card event is written into the cache
+// by handleCardEvent.
+export const lcardsStream = defineStreamBinding<CardEvent>({
+  queryKey: lcardKeys.all,
+  names: { "card.created": true, "card.updated": true, "card.deleted": true },
+  handle: handleCardEvent,
+});
+
 // Writes a card event into the cache, next to the mutations whose changes
 // it reports (ADR 0030), in every tab, the one that made the change
 // included. The writes are by the card's ID and idempotent, so an event that
 // arrives twice, or after a refetch that already shows its change, changes
 // nothing.
-export function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
+function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
       handleCreated(queryClient, event.data);
@@ -34,7 +44,7 @@ export function handleCardEvent(queryClient: QueryClient, event: CardEvent): voi
       handleDeleted(queryClient, event.data.id);
       return;
     default:
-      // Compile time only: the client parses only the names it knows.
+      // Compile time only: the stream dispatches only the binding's names.
       event satisfies never;
   }
 }
@@ -151,29 +161,4 @@ function invalidateDetail(queryClient: QueryClient, id: string): void {
 
 function hasCard(page: LearningCardPage, id: string): boolean {
   return page.items.some((item) => item.id === id);
-}
-
-// Marks every card query stale, refetching those on screen and the others
-// when they're next read, for each opening of the event stream: a change
-// made before it opened never arrives as an event (ADR 0065).
-//
-// A fetch already under way may have read the cards before the stream
-// opened, and what it stores would then pass for fresh. Invalidating
-// cancels it and fetches again only for a query on screen that has data;
-// any other query it's fetching, such as the one a page's loader fetches
-// before the page shows, is marked stale again once that fetch has stored
-// its data.
-export function invalidateCards(queryClient: QueryClient): void {
-  const underWay = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: lcardKeys.all, fetchStatus: "fetching" })
-    .filter((query) => !query.isActive() || query.state.data === undefined);
-  void queryClient.invalidateQueries({ queryKey: lcardKeys.all });
-  for (const query of underWay) {
-    query.promise?.then(
-      () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true }),
-      // A failed fetch stores no data; the query's observers deal with it.
-      () => undefined,
-    );
-  }
 }

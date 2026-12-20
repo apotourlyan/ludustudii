@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { setStreamConnected } from "@/api/events";
 
+import { streamEventNames } from "./bindings";
 import { followRelay } from "./follow";
 import { leadEventStream } from "./lead";
 import { createEventRelay } from "./relay";
@@ -33,7 +34,7 @@ export function useEventStream(userId: string | undefined): void {
     if (userId === undefined) {
       return;
     }
-    const relay = createEventRelay();
+    const relay = createEventRelay(streamEventNames);
     const stopFollowing = relay.on((message) => followRelay(queryClient, message));
     relay.send({ kind: "status-asked" });
     const giveUpStream = leadEventStream(relay);

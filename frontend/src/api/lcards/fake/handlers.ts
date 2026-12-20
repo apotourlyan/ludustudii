@@ -24,6 +24,7 @@ import { eventStreamStore, type EventStreamStore } from "../../events/fake/store
 import { isUuid7, requestIdHeader, validationError, type FieldError } from "../../fake/http";
 import { identityStore, type IdentityStore } from "../../identity/fake/store";
 import type { paths } from "../../schema.gen";
+import type { CardEvent } from "../card-events";
 import { cardStore, type CardContent, type CardStore } from "./store";
 
 const CARDS_PATH = "/api/library/cards";
@@ -91,7 +92,7 @@ export function lcardsHandlers(
       }
 
       const card = store.create(ownerId, content);
-      events.publish(ownerId, { name: "card.created", data: card });
+      events.publish(ownerId, { name: "card.created", data: card } satisfies CardEvent);
       return response(201).json(
         { id: card.id },
         { headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` } },
@@ -140,7 +141,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "replaced":
-          events.publish(ownerId, { name: "card.updated", data: result.card });
+          events.publish(ownerId, { name: "card.updated", data: result.card } satisfies CardEvent);
           return response(204).empty({ headers });
       }
     }),
@@ -162,7 +163,7 @@ export function lcardsHandlers(
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
         case "removed":
-          events.publish(ownerId, { name: "card.deleted", data: { id } });
+          events.publish(ownerId, { name: "card.deleted", data: { id } } satisfies CardEvent);
           return response(204).empty({ headers });
       }
     }),

@@ -12,6 +12,7 @@ import { eventStreamStore } from "./events/fake/store";
 import type { StreamEvent } from "./events/stream";
 import { identityHandlers } from "./identity/fake/handlers";
 import { identityStore } from "./identity/fake/store";
+import { lcardsStream, type CardEvent } from "./lcards/card-events";
 import { lcardsHandlers } from "./lcards/fake/handlers";
 import { cardStore } from "./lcards/fake/store";
 import { telemetryHandlers } from "./telemetry/fake/handlers";
@@ -46,6 +47,9 @@ export function shareFakeChangesWithOtherPages(): void {
 
 // Applies an event another page's fake published to this page's stores.
 function applyElsewhere(userId: string, event: StreamEvent): void {
+  if (!isCardEvent(event)) {
+    return;
+  }
   switch (event.name) {
     case "card.created":
     case "card.updated":
@@ -55,7 +59,13 @@ function applyElsewhere(userId: string, event: StreamEvent): void {
       cardStore.remove(userId, event.data.id);
       return;
     default:
-      // Compile time only: every event the fake publishes is handled.
+      // Compile time only: every card event is handled.
       event satisfies never;
   }
+}
+
+// Whether the event is a card's: the card fake, the only one that
+// publishes, types the events it publishes as CardEvents.
+function isCardEvent(event: StreamEvent): event is CardEvent {
+  return lcardsStream.names.includes(event.name);
 }

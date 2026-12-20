@@ -1,6 +1,7 @@
 import { openEventStream, type StreamEvent } from "@/api/events";
 
 import { createBackoff } from "./backoff";
+import { streamEventNames } from "./bindings";
 
 // How long the server's stream stays silent before it sends a heartbeat
 // comment, the backend's (the events service's HeartbeatInterval). A page
@@ -50,7 +51,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
   }
 
   function open(): () => void {
-    return openEventStream({
+    return openEventStream(streamEventNames, {
       opened: () => {
         backoff.reset();
         connected = true;

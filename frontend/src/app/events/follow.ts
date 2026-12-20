@@ -1,17 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { setStreamConnected, type StreamEvent } from "@/api/events";
-import { invalidateCards, handleCardEvent } from "@/api/lcards";
 
+import { streamBindings } from "./bindings";
+import { invalidateKey } from "./invalidate";
 import type { EventRelayMessage } from "./relay";
 
 // What every tab does with each message the relay carries (relay.ts), the
 // tab that holds the stream included (ADR 0065):
-// - an event is written into the cache by the service it's about, in that
-//   service's client folder (ADR 0030);
+// - an event is written into the cache by the binding of its name, which
+//   its service's client declares (bindings.ts, ADR 0030);
 // - each opening of the stream makes the tab connected, and invalidates
-//   the queries the stream keeps current, once: a change made before it
-//   opened never arrives as an event;
+//   every binding's key, once: a change made before it opened never
+//   arrives as an event;
 // - a failure makes it disconnected, and an answer to a tab's question
 //   tells it which, without invalidating: the tab that asked has just
 //   loaded what it shows.
@@ -25,7 +26,9 @@ export function followRelay(queryClient: QueryClient, message: EventRelayMessage
       return;
     case "connected":
       setStreamConnected(true);
-      invalidateCards(queryClient);
+      for (const binding of streamBindings) {
+        invalidateKey(queryClient, binding.queryKey);
+      }
       return;
     case "disconnected":
       setStreamConnected(false);
@@ -41,15 +44,17 @@ export function followRelay(queryClient: QueryClient, message: EventRelayMessage
   }
 }
 
+// Each binding, by the names of its events.
+const bindingsByName = new Map(
+  streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
+);
+
+// Writes the event into the cache through the binding of its name. The
+// relay carries only events of a binding's names, with the data the server
+// sent (relay.ts), so the event is one of its binding's service's: the
+// binding's type, which the list holds as never (bindings.ts).
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
-  switch (event.name) {
-    case "card.created":
-    case "card.updated":
-    case "card.deleted":
-      handleCardEvent(queryClient, event);
-      return;
-    default:
-      // Compile time only: the stream parses only the names it knows.
-      event satisfies never;
-  }
+  const binding = bindingsByName.get(event.name);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
+  binding?.handle(queryClient, event as never);
 }

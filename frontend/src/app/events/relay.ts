@@ -4,7 +4,7 @@
 // whether it's connected; every tab does the same with what it's told
 // (follow.ts), so the tab that holds the stream behaves as the others do.
 
-import { isStreamEventName, type StreamEvent } from "@/api/events";
+import type { StreamEvent } from "@/api/events";
 import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
 
 export type EventRelayMessage =
@@ -24,23 +24,30 @@ export type EventRelay = TabRelay<EventRelayMessage>;
 
 const RELAY_NAME = "ludustudii:events";
 
-// The tab's relay, which hears every tab's messages, its own included.
-export function createEventRelay(): EventRelay {
-  return createTabRelay(RELAY_NAME, isEventRelayMessage);
+// The tab's relay, which hears every tab's messages, its own included, and
+// carries the events of these names, the bindings' (bindings.ts).
+export function createEventRelay(names: readonly string[]): EventRelay {
+  return createTabRelay(RELAY_NAME, (data) => isEventRelayMessage(data, names));
 }
 
 // Whether a message from another tab is one the relay carries: anything
 // else, such as a message of an older or newer version of the app in
-// another tab, is ignored. An event must have a name this tab knows, and
+// another tab, is ignored. An event must have one of these names, and
 // data; the stream's code parsed it, and its data is the server's.
-export function isEventRelayMessage(data: unknown): data is EventRelayMessage {
+export function isEventRelayMessage(
+  data: unknown,
+  names: readonly string[],
+): data is EventRelayMessage {
   if (!isObject(data)) {
     return false;
   }
   switch (data.kind) {
     case "event":
       return (
-        isObject(data.event) && isStreamEventName(data.event.name) && isObject(data.event.data)
+        isObject(data.event) &&
+        typeof data.event.name === "string" &&
+        names.includes(data.event.name) &&
+        isObject(data.event.data)
       );
     case "connected":
     case "disconnected":
