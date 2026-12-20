@@ -2,7 +2,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { followRelay } from "./follow";
+import { handleRelayMessage } from "./follow";
 import { leadEventStream } from "./lead";
 import { createEventRelay } from "./relay";
 import { setStreamConnected } from "./status";
@@ -34,7 +34,7 @@ export function useEventStream(userId: string | undefined): void {
       return;
     }
     const relay = createEventRelay();
-    const stopFollowing = relay.on((message) => followRelay(queryClient, message));
+    const stopFollowing = relay.on((message) => handleRelayMessage(queryClient, message));
     relay.send({ kind: "status-asked" });
     const stopLeading = leadEventStream(relay);
     return () => {

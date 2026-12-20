@@ -20,7 +20,7 @@ import { setStreamConnected } from "./status";
 // The bindings' queries follow whether the tab is connected, through their
 // query defaults (status.ts). A question is for the tab that holds the
 // stream (lead.ts) to answer.
-export function followRelay(queryClient: QueryClient, message: EventRelayMessage): void {
+export function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {
     case "event":
       handleStreamEvent(queryClient, message.event);
