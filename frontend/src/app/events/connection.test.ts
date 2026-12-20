@@ -1,6 +1,6 @@
 // The event stream's connection, as the tab that holds it sees it: each
 // opening is told, and a failure once after each, however many times
-// EventSource fails while it reconnects; a stream EventSource gave up opens
+// EventSource fails while it reconnects; a stream the server refused opens
 // again after the backoff, unless the connection is closed first. While
 // connected, a stream that may have died without an error, after the
 // browser went online or the page was hidden longer than the heartbeat
@@ -37,10 +37,11 @@ class FakeEventSource extends EventTarget {
     this.dispatchEvent(new Event("open"));
   }
 
-  // Fails while EventSource reconnects on its own, or, with gaveUp, after
-  // it has given up, as on an answer that isn't a 200 event stream.
-  fail({ gaveUp = false } = {}): void {
-    this.readyState = gaveUp ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
+  // Fails while EventSource reconnects on its own, or, with refused, after
+  // the server refused the stream with an answer that isn't a 200 event
+  // stream, when EventSource closes it.
+  fail({ refused = false } = {}): void {
+    this.readyState = refused ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
     this.dispatchEvent(new Event("error"));
   }
 }
@@ -116,13 +117,13 @@ test("a failure after an opening is told once, not again while EventSource recon
   close();
 });
 
-test("a stream EventSource gave up is closed, and a new one opens after 30 seconds", () => {
+test("a stream the server refused is closed, and a new one opens after 30 seconds", () => {
   const handlers = recordingHandlers();
   const close = connect(handlers);
   const first = latest();
   first.open();
 
-  first.fail({ gaveUp: true });
+  first.fail({ refused: true });
 
   expect(first.closed).toBe(true);
   expect(handlers.disconnected).toHaveBeenCalledOnce();
@@ -136,7 +137,7 @@ test("a stream EventSource gave up is closed, and a new one opens after 30 secon
 
 test("closing the connection cancels a reopening that waits", () => {
   const close = connect(recordingHandlers());
-  latest().fail({ gaveUp: true });
+  latest().fail({ refused: true });
 
   close();
   vi.advanceTimersByTime(30_000);

@@ -42,7 +42,7 @@ export function openStreams(page: Page): Promise<number> {
 
 // How many of the page's event streams aren't closed: open, or connecting,
 // as EventSource is while it reconnects. A stream the app closed, or that
-// EventSource gave up, is closed.
+// the server refused, is closed.
 export function unclosedStreams(page: Page): Promise<number> {
   return page.evaluate(
     () => window.eventStreams!.filter((stream) => stream.readyState !== EventSource.CLOSED).length,

@@ -19,14 +19,15 @@ export interface ConnectionHandlers {
 
 // The event stream's connection, for the tab that holds it (lead.ts), open
 // until the returned function closes it. EventSource reconnects on its own
-// after a network failure. When it gives up for good, on an answer that
-// isn't a 200 event stream, the connection closes the stream and opens a
-// new one after a backoff (backoff.ts), which a stream that opens resets.
+// after a network failure. When the server refuses the stream, with an
+// answer that isn't a 200 event stream, EventSource gives up for good, and
+// the connection closes the stream and opens a new one after a backoff
+// (backoff.ts), which a stream that opens resets.
 //
 // It tells each opening, and a failure once after each, whether
-// EventSource reconnects or gives up: EventSource may fail every few
-// seconds while it reconnects. Its failures are the browser's
-// reconnections, not the app's errors, so nothing reports them.
+// EventSource reconnects or the server refused the stream: EventSource
+// may fail every few seconds while it reconnects. Its failures are the
+// browser's reconnections, not the app's errors, so nothing reports them.
 //
 // A connection can also die without an error, as when the computer sleeps
 // or the network changes: EventSource can't see the server's heartbeat
@@ -59,7 +60,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
       },
       received: (event) => handlers.received(event),
       failed: () => disconnect(),
-      gaveUp: () => {
+      refused: () => {
         disconnect();
         close();
         backoff.after(() => {

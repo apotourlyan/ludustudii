@@ -26,10 +26,10 @@ export interface StreamHandlers {
   // The stream failed, and EventSource is reconnecting on its own, as it
   // does after a network failure.
   failed(): void;
-  // The stream failed, and EventSource has given up for good, as it does
-  // on an answer that isn't a 200 event stream, such as a 401, a 429 or a
-  // 503: it opens no stream again on its own.
-  gaveUp(): void;
+  // The server refused the stream, opening it or reconnecting, with an
+  // answer that isn't a 200 event stream, such as a 401, a 429 or a 503:
+  // EventSource has closed it, and opens no stream again on its own.
+  refused(): void;
 }
 
 // Opens the stream, and calls the handlers with what happens to it until
@@ -45,11 +45,12 @@ export interface StreamHandlers {
 export function openEventStream(names: readonly string[], handlers: StreamHandlers): () => void {
   const source = new EventSource(`${apiBaseUrls.events}${EVENTS_PATH}`);
   source.addEventListener("open", () => handlers.opened());
-  // Each error calls one of failed and gaveUp: EventSource has closed a
-  // stream it gave up, and is connecting again while it reconnects.
+  // Each error calls one of failed and refused: EventSource has closed a
+  // stream the server refused, and is connecting again while it
+  // reconnects.
   source.addEventListener("error", () => {
     if (source.readyState === EventSource.CLOSED) {
-      handlers.gaveUp();
+      handlers.refused();
     } else {
       handlers.failed();
     }
