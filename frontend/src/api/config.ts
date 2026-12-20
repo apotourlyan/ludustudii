@@ -10,6 +10,7 @@ export const apiBaseUrls = {
 } as const;
 
 // How long fetched data counts as fresh before a read refetches it: the
-// query client's default (src/app/query-client.ts), which a service's
-// queries fall back to when they decide their staleness themselves.
+// query client's default (src/app/query-client.ts), which the queries the
+// event stream keeps current follow too while it isn't connected
+// (src/app/events/status.ts).
 export const QUERY_STALE_TIME_MS = 30_000;
