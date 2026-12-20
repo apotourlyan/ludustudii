@@ -78,8 +78,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
     if (!connected) {
       return;
     }
-    connected = false;
-    handlers.disconnected();
+    disconnect();
     closeStream();
     closeStream = openStream();
   }
