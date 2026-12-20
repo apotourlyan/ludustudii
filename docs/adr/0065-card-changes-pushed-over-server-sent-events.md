@@ -68,9 +68,15 @@ own database, and they don't import each other
   server ignores
   `Last-Event-ID` until #174 replays from it. The name starts with its
   source (`card.`, later `deck.`), and the data of each kind is a component
-  schema in the spec. The stream sets a reconnection delay, sends a comment
-  often enough that proxies don't drop it as idle, and asks proxies not to
-  buffer it.
+  schema in the spec. The stream sets a reconnection delay and asks
+  proxies not to buffer it.
+- **A heartbeat shows the stream is alive.** It's an event named
+  `heartbeat`, without an ID, so `Last-Event-ID` still names the last
+  change, whose data carries the interval it's sent at. The stream sends
+  one once it opens, and again whenever it has been silent for that
+  interval, often enough that proxies don't drop it as idle. The interval
+  is the server's alone: the client takes it from the heartbeat, so a
+  change of the server's changes the client's watchdog too.
 - **Events carry what changed**, so a tab applies one without a request:
   `card.created` and `card.updated` carry the card as its GET returns it,
   `card.deleted` its ID.
@@ -148,9 +154,7 @@ own database, and they don't import each other
 - **While the stream is connected, the queries under a binding's key**
   don't refetch on focus, and go stale only after 5 minutes. One that goes
   stale refetches only when it's read again, mounted or navigated back to,
-  not while it stays on screen: after a connection died without an error,
-  a list shown again refetches once its data is older than 5 minutes, but
-  a page that stays open isn't refetched. While the stream isn't
+  not while it stays on screen. While the stream isn't
   connected, the app's defaults apply. The process sets both as the query
   client's defaults for each binding's key, as functions that read whether
   the stream is connected, so the queries already on screen follow a
@@ -174,15 +178,18 @@ own database, and they don't import each other
   stream refused at capacity or during an outage comes back on its own, and
   a 401 needs no handling of its own: the tabs' next request gets one too,
   and the session-end watcher logs out, which closes the stream.
-- **A connection that may have died silently is reopened.** `EventSource`
-  can't see the server's heartbeat comments, so a connection dropped
+- **A connection that died silently is reopened.** A connection dropped
   without an error, as when a laptop sleeps or a network changes, never
-  fails. While connected, the leader closes the stream and opens it again
-  when the browser goes `online`, and when the page becomes visible after
-  being hidden longer than the heartbeat interval. The leader is often a
-  hidden tab, which stays hidden while the user works in another: a
-  stream that died while the computer slept is then caught only on
-  `online`, or, once #202 adds it, by a heartbeat watchdog.
+  fails. The leader treats no message, heartbeat or event, within two of
+  the intervals the stream announced as a failure: it tells the tabs
+  they're disconnected, closes the stream and opens a new one, as it does
+  when the browser goes `online`. The watchdog runs in a hidden tab too,
+  which the leader often is, while the user works in another. A page that
+  becomes visible after being hidden longer than the interval reopens the
+  stream at once, since a browser may run a hidden tab's timers late.
+  Before the first heartbeat, neither applies. The heartbeat stays in the
+  leader: it isn't a binding's event, the relay doesn't carry it, and
+  nothing writes it into the cache.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
@@ -219,6 +226,11 @@ own database, and they don't import each other
   to the same database, and each service will have its own.
 - **A stream per service.** Simpler replay, but a stream per service in
   each browser, and each service repeating the work of long connections.
+- **A heartbeat comment.** `EventSource` never shows a comment to the
+  page, which then can't tell a quiet stream from a dead one.
+- **A copy of the heartbeat interval in the client.** The two would drift
+  apart, and a client watching for a shorter interval than the server's
+  would reopen streams that are alive.
 - **A fixed lifetime per stream.** Each reconnection refetches the lists
   until #174, and a session's expiry would still go unnoticed until then.
 - **Letting the stream extend the session.** An idle session would never
@@ -238,6 +250,9 @@ own database, and they don't import each other
   started with. Once that fetch ends, the query is marked stale: on screen
   it refetches then, and otherwise when it's next read.
 - A tab leaves a session the server ended without waiting for a request.
+- A stream that died silently is reopened within two heartbeat intervals,
+  50 seconds by default, or later in a hidden tab whose timers the browser
+  delays.
 - A new service that publishes adds its events to its contract and its
   stream events to the spec, the events service subscribes to its events
   and maps them to the stream events, and the client declares the
