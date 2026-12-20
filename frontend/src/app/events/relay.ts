@@ -7,6 +7,8 @@
 import type { StreamEvent } from "@/api/events";
 import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
 
+import { streamEventNames } from "./bindings";
+
 export type EventRelayMessage =
   // An event arrived on the stream.
   | { kind: "event"; event: StreamEvent }
@@ -25,9 +27,9 @@ export type EventRelay = TabRelay<EventRelayMessage>;
 const RELAY_NAME = "ludustudii:events";
 
 // The tab's relay, which hears every tab's messages, its own included, and
-// carries the events of these names, the bindings' (bindings.ts).
-export function createEventRelay(names: readonly string[]): EventRelay {
-  return createTabRelay(RELAY_NAME, (data) => isEventRelayMessage(data, names));
+// carries the events of the bindings' names (bindings.ts).
+export function createEventRelay(): EventRelay {
+  return createTabRelay(RELAY_NAME, (data) => isEventRelayMessage(data, streamEventNames));
 }
 
 // Whether a message from another tab is one the relay carries: anything
