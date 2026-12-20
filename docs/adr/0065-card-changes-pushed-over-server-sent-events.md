@@ -8,7 +8,7 @@
   and the refetch on focus of the queries it keeps current) and
   [0060](0060-middleware-before-routing-and-per-route.md) (background
   routes, which require a session without extending it)
-- Work: #173, #187, #192
+- Work: #173, #187, #192, #202
 
 ## Context
 
