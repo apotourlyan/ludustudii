@@ -7,8 +7,9 @@
   their load function fills), Amended by
   [0039](0039-last-write-wins-for-user-edited-resources.md) (a form draft keeps
   no `version`), Amended by
-  [0065](0065-card-changes-pushed-over-server-sent-events.md) (card mutations
-  stop invalidating while the stream is connected)
+  [0065](0065-card-changes-pushed-over-server-sent-events.md) (the event
+  stream writes into the cache, and sets the stale time and the refetch on
+  focus of the queries it keeps current)
 - Date: 2026-11-09
 - Tags: front-end, architecture, api
 
