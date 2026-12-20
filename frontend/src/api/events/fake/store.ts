@@ -5,7 +5,7 @@
 // user whose resource changed, and to no other user's (ADR 0055). Each
 // stream sends the heartbeat as the backend's does: once it opens, and
 // again whenever it has been silent for the heartbeat interval, which a
-// test can set (setHeartbeatInterval).
+// test can set (setHeartbeatInterval), until a test silences it (silence).
 //
 // In the mock mode, each page runs a fake backend of its own, but one
 // browser's tabs share one server. A page's store can share what it
@@ -33,12 +33,13 @@ export type FakeStreamClient = ServerSentEventResolverExtras<FakeEventMap, PathP
 // service's HeartbeatInterval).
 const HEARTBEAT_INTERVAL_MS = 25_000;
 
-// An open stream: its user's ID, the interval of its heartbeat, and the
-// timer of its next heartbeat.
+// An open stream: its user's ID, the interval of its heartbeat, the timer
+// of its next heartbeat, and whether it's silenced.
 interface OpenStream {
   userId: string;
   heartbeatIntervalMs: number;
   heartbeat?: ReturnType<typeof setTimeout>;
+  silent?: boolean;
 }
 
 // An event as it crosses to another page's fake: the event, and the ID of
@@ -81,6 +82,17 @@ export class EventStreamStore {
   drop(): void {
     this.#closeAll();
     this.#refusesNext = true;
+  }
+
+  // Silences every open stream: it stays open, but sends nothing more, no
+  // heartbeat and no event, as a connection that died without an error,
+  // which the page's EventSource can't tell from a quiet one. Streams
+  // opened from then on send as usual.
+  silence(): void {
+    for (const stream of this.#streams.values()) {
+      clearTimeout(stream.heartbeat);
+      stream.silent = true;
+    }
   }
 
   // Whether to refuse this request for the stream, which counts it: true
@@ -157,13 +169,16 @@ export class EventStreamStore {
     this.#sendTo(client, stream, { event: "heartbeat", data });
   }
 
-  // Sends the message to the stream, and sends its heartbeat once it has
-  // been silent for its interval from then.
+  // Sends the message to the stream, unless it's silenced, and sends its
+  // heartbeat once it has been silent for its interval from then.
   #sendTo(
     client: FakeStreamClient,
     stream: OpenStream,
     message: Parameters<FakeStreamClient["send"]>[0],
   ): void {
+    if (stream.silent === true) {
+      return;
+    }
     client.send(message);
     clearTimeout(stream.heartbeat);
     stream.heartbeat = setTimeout(

@@ -1,10 +1,10 @@
 // The fake's event streams: an event goes to the open streams of the user
 // whose resource changed, and to no other user's (ADR 0055), each with an
 // ID, its name and its data; each stream sends the heartbeat once it opens
-// and after each silence of its interval; a stream that closes hears
-// nothing more, a reset closes every one, and a drop closes them and
-// refuses the next request. Recording clients stand in for MSW's, and
-// Vitest's fake timers for the clock.
+// and after each silence of its interval; a silenced stream sends nothing
+// more; a stream that closes hears nothing more, a reset closes every one,
+// and a drop closes them and refuses the next request. Recording clients
+// stand in for MSW's, and Vitest's fake timers for the clock.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -197,4 +197,23 @@ test("a stream that closed sends no more heartbeats", () => {
   vi.advanceTimersByTime(25_000);
 
   expect(stream.heartbeats).toHaveLength(1);
+});
+
+test("a silenced stream stays open and sends nothing more, while a stream opened later sends as usual", () => {
+  const store = new EventStreamStore();
+  const silenced = recordingClient();
+  store.open(USER, silenced.client);
+
+  store.silence();
+  const later = recordingClient();
+  store.open(USER, later.client);
+  store.publish(USER, { name: "card.created", data: makeCard() });
+  vi.advanceTimersByTime(25_000);
+
+  expect(silenced.state.closed).toBe(false);
+  expect(silenced.sent).toEqual([]);
+  expect(silenced.heartbeats).toHaveLength(1);
+  expect(later.sent).toHaveLength(1);
+  expect(later.heartbeats).toHaveLength(2);
+  expect(store.openStreamUsers()).toEqual([USER, USER]);
 });

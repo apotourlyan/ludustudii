@@ -5,7 +5,7 @@
 // service binds to it (binding.ts).
 
 import { apiBaseUrls } from "../config";
-import type { paths } from "../schema.gen";
+import type { components, paths } from "../schema.gen";
 
 // An event from the stream: its name, and its data, which the service the
 // name belongs to types.
@@ -16,6 +16,10 @@ export interface StreamEvent {
 
 const EVENTS_PATH = "/api/events" satisfies keyof paths;
 
+// The name of the stream's heartbeat, which the server sends once the
+// stream opens and again after each silence of its interval.
+const HEARTBEAT_EVENT = "heartbeat";
+
 // What happens to an open stream.
 export interface StreamHandlers {
   // The stream opened, the first time or again after EventSource
@@ -23,6 +27,9 @@ export interface StreamHandlers {
   opened(): void;
   // An event arrived.
   received(event: StreamEvent): void;
+  // The heartbeat arrived, carrying the interval the server sends it at, in
+  // milliseconds.
+  heartbeat(intervalMs: number): void;
   // The stream failed, and EventSource is reconnecting on its own, as it
   // does after a network failure.
   failed(): void;
@@ -34,14 +41,16 @@ export interface StreamHandlers {
 
 // Opens the stream, and calls the handlers with what happens to it until
 // the returned function closes it. The browser sends the session cookie.
-// It reads the events of the names given; an event of any other name, such
-// as one a newer server sends, is ignored: EventSource delivers a named
-// event only to the listeners of its name.
+// It reads the events of the names given, and the heartbeat, which is no
+// service's: it goes to the heartbeat handler, never to received. An event
+// of any other name, such as one a newer server sends, is ignored:
+// EventSource delivers a named event only to the listeners of its name.
 //
-// An event whose data isn't JSON is dropped, and an error naming the event
-// goes to reportError, which reports it as the window's uncaught error: the
-// server and the client disagree. The error carries no part of the data,
-// which holds what the user typed (ADR 0062).
+// An event whose data isn't JSON, or a heartbeat that carries no interval,
+// is dropped, and an error naming the event goes to reportError, which
+// reports it as the window's uncaught error: the server and the client
+// disagree. The error carries no part of the data, which holds what the
+// user typed (ADR 0062).
 export function openEventStream(names: readonly string[], handlers: StreamHandlers): () => void {
   const source = new EventSource(`${apiBaseUrls.events}${EVENTS_PATH}`);
   source.addEventListener("open", () => handlers.opened());
@@ -67,6 +76,16 @@ export function openEventStream(names: readonly string[], handlers: StreamHandle
       handlers.received(event);
     });
   }
+  source.addEventListener(HEARTBEAT_EVENT, (message) => {
+    let intervalMs: number;
+    try {
+      intervalMs = parseHeartbeat(message.data);
+    } catch (error) {
+      reportError(error);
+      return;
+    }
+    handlers.heartbeat(intervalMs);
+  });
   return () => source.close();
 }
 
@@ -79,4 +98,29 @@ export function parseStreamEvent(name: string, data: string): StreamEvent {
   } catch {
     throw new Error(`event stream: the data of a ${name} event isn't JSON`);
   }
+}
+
+// The interval, in milliseconds, of the heartbeat with this data, as the
+// stream sends it. Throws when the data isn't JSON, or carries no interval
+// that's a positive whole number, naming the event but not its data.
+export function parseHeartbeat(data: string): number {
+  const { data: heartbeat } = parseStreamEvent(HEARTBEAT_EVENT, data);
+  if (
+    !isHeartbeat(heartbeat) ||
+    !Number.isSafeInteger(heartbeat.interval_ms) ||
+    heartbeat.interval_ms < 1
+  ) {
+    throw new Error("event stream: a heartbeat event carries no interval");
+  }
+  return heartbeat.interval_ms;
+}
+
+// Whether the data has the shape of a heartbeat's, its interval a number.
+function isHeartbeat(data: unknown): data is components["schemas"]["HeartbeatEvent"] {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "interval_ms" in data &&
+    typeof data.interval_ms === "number"
+  );
 }

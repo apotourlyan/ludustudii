@@ -2,14 +2,17 @@
 // opening is told, and a failure once after each, however many times
 // EventSource fails while it reconnects; a stream the server refused opens
 // again after the backoff, unless the connection is closed first. While
-// connected, a stream that may have died without an error, after the
-// browser went online or the page was hidden longer than the heartbeat
-// interval, is closed and opened again. A fake EventSource, which the test
-// opens and fails, stands in for the browser's, event targets for the
-// window and the document, and Vitest's fake timers for the clock.
+// connected, a stream that may have died without an error is closed and
+// opened again: one silent for two of the heartbeat intervals it announced,
+// and one open when the browser went online or the page was hidden longer
+// than the interval. A fake EventSource, which the test opens, fails and
+// sends heartbeats and events through, stands in for the browser's, event
+// targets for the window and the document, and Vitest's fake timers for
+// the clock.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { streamEventNames } from "./bindings";
 import { connect, type ConnectionHandlers } from "./connection";
 
 // An EventSource the test drives: it opens, and fails as the browser's
@@ -35,6 +38,22 @@ class FakeEventSource extends EventTarget {
   open(): void {
     this.readyState = FakeEventSource.OPEN;
     this.dispatchEvent(new Event("open"));
+  }
+
+  // Sends the heartbeat, carrying the server's interval.
+  heartbeat(intervalMs: number): void {
+    this.dispatchEvent(
+      new MessageEvent("heartbeat", { data: JSON.stringify({ interval_ms: intervalMs }) }),
+    );
+  }
+
+  // Sends an event of a binding's.
+  receive(): void {
+    const name = streamEventNames[0];
+    if (name === undefined) {
+      throw new Error("no binding names an event");
+    }
+    this.dispatchEvent(new MessageEvent(name, { data: "{}" }));
   }
 
   // Fails while EventSource reconnects on its own, or, with refused, after
@@ -190,6 +209,7 @@ test("becoming visible after being hidden longer than the heartbeat interval ope
   const close = connect(handlers);
   const first = latest();
   first.open();
+  first.heartbeat(25_000);
 
   hideFor(25_001);
 
@@ -203,6 +223,7 @@ test("becoming visible after being hidden for the heartbeat interval or less kee
   const handlers = recordingHandlers();
   const close = connect(handlers);
   latest().open();
+  latest().heartbeat(25_000);
 
   hideFor(25_000);
 
@@ -215,6 +236,7 @@ test("a page hidden when the connection starts counts as hidden from then", () =
   page.document.visibilityState = "hidden";
   const close = connect(recordingHandlers());
   latest().open();
+  latest().heartbeat(25_000);
   vi.advanceTimersByTime(25_001);
 
   page.document.changeVisibility("visible");
@@ -226,10 +248,146 @@ test("a page hidden when the connection starts counts as hidden from then", () =
 test("once closed, the connection opens no stream on going online or becoming visible", () => {
   const close = connect(recordingHandlers());
   latest().open();
+  latest().heartbeat(25_000);
 
   close();
   goOnline();
   hideFor(25_001);
+
+  expect(sources).toHaveLength(1);
+});
+
+test("the interval of reopening after being hidden is the one the stream announced last", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+  latest().heartbeat(1000);
+
+  hideFor(1001);
+
+  expect(sources).toHaveLength(2);
+  close();
+});
+
+test("before the stream announces its interval, becoming visible keeps it, however long the page was hidden", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+
+  hideFor(3_600_000);
+
+  expect(sources).toHaveLength(1);
+  close();
+});
+
+test("a heartbeat isn't told as an event: it's no binding's", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  latest().open();
+
+  latest().heartbeat(25_000);
+
+  expect(handlers.received).not.toHaveBeenCalled();
+  close();
+});
+
+test("a heartbeat starts the watchdog: two intervals of silence open a new stream, with a failure told in between", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  const first = latest();
+  first.open();
+
+  first.heartbeat(25_000);
+  vi.advanceTimersByTime(49_999);
+  expect(sources).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+
+  expect(first.closed).toBe(true);
+  expect(sources).toHaveLength(2);
+  expect(handlers.disconnected).toHaveBeenCalledOnce();
+  latest().open();
+  expect(handlers.connected).toHaveBeenCalledTimes(2);
+  close();
+});
+
+test("before the stream announces its interval, there's no watchdog", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+
+  vi.advanceTimersByTime(3_600_000);
+
+  expect(sources).toHaveLength(1);
+  close();
+});
+
+test("every message restarts the watchdog: a heartbeat, an event and an opening", () => {
+  const close = connect(recordingHandlers());
+  const first = latest();
+  first.open();
+  first.heartbeat(25_000);
+
+  vi.advanceTimersByTime(40_000);
+  first.heartbeat(25_000);
+  vi.advanceTimersByTime(40_000);
+  first.receive();
+  vi.advanceTimersByTime(40_000);
+  first.fail();
+  first.open();
+  vi.advanceTimersByTime(40_000);
+
+  expect(sources).toHaveLength(1);
+  vi.advanceTimersByTime(10_000);
+  expect(sources).toHaveLength(2);
+  close();
+});
+
+test("an expired watchdog opens one new stream, which restarts it once it opens", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  vi.advanceTimersByTime(50_000);
+  vi.advanceTimersByTime(3_600_000);
+  expect(sources).toHaveLength(2);
+
+  latest().open();
+  vi.advanceTimersByTime(50_000);
+  expect(sources).toHaveLength(3);
+  close();
+});
+
+test("the watchdog follows the interval the stream announced last", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  latest().heartbeat(1000);
+  vi.advanceTimersByTime(1999);
+  expect(sources).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+
+  expect(sources).toHaveLength(2);
+  close();
+});
+
+test("a failure stops the watchdog while EventSource reconnects on its own", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  latest().fail();
+  vi.advanceTimersByTime(3_600_000);
+
+  expect(sources).toHaveLength(1);
+  close();
+});
+
+test("closing the connection stops the watchdog", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  close();
+  vi.advanceTimersByTime(3_600_000);
 
   expect(sources).toHaveLength(1);
 });
