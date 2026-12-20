@@ -68,7 +68,7 @@ export function replaceCurrentSession(queryClient: QueryClient, next: NewSession
   } else {
     queryClient.getQueryCache().find({ queryKey: sessionKey, exact: true })?.reset();
   }
-  sessionReplacedListeners.tell(user !== undefined);
+  sessionReplacedListeners.emit(user !== undefined);
 }
 
 const sessionReplacedListeners = createListeners<boolean>();

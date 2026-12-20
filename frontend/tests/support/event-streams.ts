@@ -1,0 +1,75 @@
+// Watches the page's event streams (GET /api/events, ADR 0065) from inside
+// the page: every EventSource it opens, for a test that checks which of a
+// browser's pages holds the stream, and that none does once the user has
+// logged out. The page's EventSource is wrapped in an init script, before
+// the app opens one. A test can also have the page's fake backend drop
+// its streams, and read whose streams it has open (src/mock/start.ts).
+
+import { expect, type Page } from "@playwright/test";
+
+import { waitForListRequests } from "./overview";
+
+declare global {
+  interface Window {
+    // Set by watchEventStreams: every EventSource the page has opened.
+    eventStreams?: EventSource[];
+    fakeDropEventStreams?: () => void;
+    fakeEventStreamUsers?: () => readonly string[];
+  }
+}
+
+// Records each EventSource the page opens. Call it before page.goto.
+export async function watchEventStreams(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const opened: EventSource[] = [];
+    window.eventStreams = opened;
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class extends NativeEventSource {
+      constructor(...args: ConstructorParameters<typeof EventSource>) {
+        super(...args);
+        opened.push(this);
+      }
+    };
+  });
+}
+
+// How many of the page's event streams are open, receiving events.
+export function openStreams(page: Page): Promise<number> {
+  return page.evaluate(
+    () => window.eventStreams!.filter((stream) => stream.readyState === EventSource.OPEN).length,
+  );
+}
+
+// How many of the page's event streams aren't closed: open, or connecting,
+// as EventSource is while it reconnects. A stream the app closed, or that
+// the server refused, is closed.
+export function unclosedStreams(page: Page): Promise<number> {
+  return page.evaluate(
+    () => window.eventStreams!.filter((stream) => stream.readyState !== EventSource.CLOSED).length,
+  );
+}
+
+// Waits until the page holds the event stream, open, and the refetch of the
+// card list that each opening starts has settled (ADR 0065), for a test of
+// one page that counts the list's requests from then on. Call
+// watchEventStreams and watchListRequests before page.goto. The page that
+// holds the stream hears its own opening at once, so the refetch has
+// started by the time the stream shows as open.
+export async function waitForStreamOpening(page: Page): Promise<void> {
+  await expect.poll(() => openStreams(page), { message: "open event streams" }).toBe(1);
+  await waitForListRequests(page);
+}
+
+// Has the page's fake backend close its event streams, as a server that
+// drops its connections does, and refuse the next request for one with
+// 503 server_busy: the EventSource that reconnects then gives up, and the
+// page that holds the stream waits out its backoff.
+export async function dropStreams(page: Page): Promise<void> {
+  await page.evaluate(() => window.fakeDropEventStreams!());
+}
+
+// The ID of the user of each event stream the page's fake backend has open:
+// the streams of the page's EventSources, as the fake sees them.
+export async function fakeStreamUsers(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...window.fakeEventStreamUsers!()]);
+}

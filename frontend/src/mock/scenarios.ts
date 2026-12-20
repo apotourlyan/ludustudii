@@ -7,7 +7,7 @@ import { delay, http, HttpResponse, type RequestHandler } from "msw";
 import { apiBaseUrls } from "@/api/config";
 import { resetFakeStores } from "@/api/fake";
 import { requestIdHeader } from "@/api/fake/http";
-import { logInSampleUser, sampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { makeCards, sampleCards } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
@@ -41,6 +41,12 @@ export const scenarios = {
   // No cards.
   empty: () => {
     logInSampleUser();
+    return [];
+  },
+  // No cards, and a second user, not logged in, to log in as.
+  "second-user": () => {
+    logInSampleUser();
+    identityStore.seed([secondUser()]);
     return [];
   },
   // More cards than fit on one page.
@@ -78,6 +84,20 @@ export const scenarios = {
     cardStore.seed(logInSampleUser(), sampleCards());
     return failingHandlers([`${apiBaseUrls.lcards}/api/library/*`]);
   },
+  // The default scenario's cards, but the server is at its capacity for
+  // event streams: every request for the stream answers 503 server_busy, so
+  // the app works without it, and learns of a change elsewhere only when it
+  // asks the server (ADR 0065).
+  "stream-busy": () => {
+    cardStore.seed(logInSampleUser(), sampleCards());
+    return [refusedStreamHandler()];
+  },
+  // As stream-busy, but only the first request for the stream is refused:
+  // the stream opens when the app asks again, after its backoff.
+  "stream-busy-once": () => {
+    cardStore.seed(logInSampleUser(), sampleCards());
+    return [refusedStreamHandler({ times: 1 })];
+  },
   // The sample user exists, but nobody is logged in, with the default
   // scenario's cards.
   "logged-out": () => {
@@ -111,6 +131,20 @@ export function failingHandlers(paths: readonly string[] = apiPaths): RequestHan
       HttpResponse.json({ code: "unexpected_error" }, { status: 500, headers: requestIdHeader() }),
     ),
   );
+}
+
+// Answers every request for the event stream, or only the first `times`,
+// with 503 server_busy, as the backend does at its capacity for streams,
+// and lets the fake answer the rest. An EventSource gives up on a 503.
+function refusedStreamHandler({ times = Infinity }: { times?: number } = {}): RequestHandler {
+  let refused = 0;
+  return http.get(`${apiBaseUrls.events}/api/events`, () => {
+    if (refused >= times) {
+      return undefined;
+    }
+    refused += 1;
+    return HttpResponse.json({ code: "server_busy" }, { status: 503, headers: requestIdHeader() });
+  });
 }
 
 // Fails every API request as a network error while `isOnline` reports the

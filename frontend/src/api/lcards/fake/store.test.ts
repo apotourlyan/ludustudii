@@ -74,11 +74,12 @@ describe("create", () => {
 });
 
 describe("replace", () => {
-  test("changes the owner's card", () => {
+  test("changes the owner's card, and returns it as replaced", () => {
     const result = store.replace(OWNER, owned[0]!.id, { title: "Changed", description: "New." });
 
-    expect(result).toEqual({ outcome: "replaced" });
-    expect(store.get(OWNER, owned[0]!.id)).toMatchObject({ title: "Changed", description: "New." });
+    const replaced = store.get(OWNER, owned[0]!.id);
+    expect(replaced).toMatchObject({ title: "Changed", description: "New." });
+    expect(result).toEqual({ outcome: "replaced", card: replaced });
   });
 
   test("doesn't find another owner's card, and leaves it as it was", () => {

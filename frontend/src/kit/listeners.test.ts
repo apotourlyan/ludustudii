@@ -1,4 +1,4 @@
-// A set of listeners: each one hears every event told, in the order they
+// A set of listeners: each one hears every event emitted, in the order they
 // were added, until it unsubscribes, and one that throws stops neither the
 // others nor the caller; its error goes to reportError, which the browser
 // has and Node doesn't, so each test stubs it.
@@ -24,14 +24,14 @@ test("each listener hears each event, in the order they were added", () => {
   listeners.on((event) => heard.push(`first: ${event}`));
   listeners.on((event) => heard.push(`second: ${event}`));
 
-  listeners.tell("a");
-  listeners.tell("b");
+  listeners.emit("a");
+  listeners.emit("b");
 
   expect(heard).toEqual(["first: a", "second: a", "first: b", "second: b"]);
 });
 
-test("telling no listeners does nothing", () => {
-  expect(() => createListeners<string>().tell("a")).not.toThrow();
+test("emitting to no listeners does nothing", () => {
+  expect(() => createListeners<string>().emit("a")).not.toThrow();
 });
 
 test("after unsubscribing, a listener hears nothing, and the others still do", () => {
@@ -41,9 +41,9 @@ test("after unsubscribing, a listener hears nothing, and the others still do", (
   const unsubscribe = listeners.on((event) => first.push(event));
   listeners.on((event) => second.push(event));
 
-  listeners.tell("a");
+  listeners.emit("a");
   unsubscribe();
-  listeners.tell("b");
+  listeners.emit("b");
 
   expect(first).toEqual(["a"]);
   expect(second).toEqual(["a", "b"]);
@@ -58,7 +58,7 @@ test("a listener that throws stops neither the others nor the caller, and its er
   });
   listeners.on((event) => heard.push(event));
 
-  expect(() => listeners.tell("a")).not.toThrow();
+  expect(() => listeners.emit("a")).not.toThrow();
 
   expect(heard).toEqual(["a"]);
   expect(reported).toEqual([failure]);
@@ -70,7 +70,7 @@ test("two sets of listeners don't hear each other's events", () => {
   const heard: string[] = [];
   one.on((event) => heard.push(event));
 
-  other.tell("a");
+  other.emit("a");
 
   expect(heard).toEqual([]);
 });

@@ -252,7 +252,38 @@ the reference slice.
    ([ADR 0032](docs/adr/0032-stateful-fake-backend-with-msw.md)). This can
    follow step 1, so UI work can start before the server side exists.
    `make fe-typecheck` fails when a fake handler no longer matches
-   the spec; behavior mismatches need checking by hand.
+   the spec; behavior mismatches need checking by hand. A fake handler
+   that changes a resource a user owns publishes the stream event the
+   server would, to the events fake's store, once the change is stored,
+   as the card fake does; the client app writes the event into its cache
+   through the service's binding (see "Binding a service's events to the
+   stream").
+
+## Binding a service's events to the stream
+
+The client app's event stream knows no service: each service binds its
+events to it in one place
+([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)),
+as `lcards` does. A service's events take:
+
+- **its binding**, in `frontend/src/api/<svc>/`, exported from its index:
+  `defineStreamBinding<E>` over the service's own union of its events,
+  each a name and its data schema from `schema.gen.ts`, with its queries'
+  root key, every name of `E`, and the handler that writes each event into
+  the cache, by ID and idempotent, next to its mutations (`lcardsStream`
+  in `events.ts`);
+- **one entry** in the list of bindings, `streamBindings` in
+  `frontend/src/app/events/bindings.ts`;
+- **the handler's unit tests**, beside it, through the binding
+  (`events.test.ts`).
+
+Nothing else changes: the stream listens to the bindings' names, the relay
+carries their events, every tab dispatches each event to its binding, each
+opening invalidates every binding's key, and the query client sets each
+key's stale time and refetch on focus while the stream is connected.
+Nothing in `frontend/src/api/` reads whether the stream is connected: a
+mutation invalidates what it changes either way, until it writes the
+server's answer into the cache (#185).
 
 ## Adding a client app page
 
@@ -304,10 +335,14 @@ Follow the card form (`src/modules/library/`) and the login form
 
 ADR 0042's split, rules in `model/` and a component as a state hook and a
 view, is for components. A process the app shell starts with no page of its
-own, such as the error reporter in `src/app/telemetry/`, groups its code by
-the steps of its work instead: one file per step, which reads as a unit,
-with its tests beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and
-`trail.ts`), rather than one small file per helper.
+own, such as the error reporter in `src/app/telemetry/` and the event
+stream in `src/app/events/`, groups its code by the steps of its work
+instead: one file per step, which reads as a unit, with its unit tests
+beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`;
+`relay.ts`, `connection.ts`, `backoff.ts` and `invalidate.ts`), rather
+than one small file per helper. A step that a unit test can't run alone
+is covered by an integration test instead: holding the event stream and
+handing it over between tabs by `tests/integration/event-stream.spec.ts`.
 
 ## Client app errors
 

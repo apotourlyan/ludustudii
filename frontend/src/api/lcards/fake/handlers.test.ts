@@ -1,8 +1,10 @@
 import { getResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
+import { EventStreamStore } from "../../events/fake/store";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "../../identity/fake/factories";
 import { IdentityStore } from "../../identity/fake/store";
+import type { CardEvent } from "../events";
 import { makeCard } from "./factories";
 import { lcardsHandlers } from "./handlers";
 import { CardStore } from "./store";
@@ -11,10 +13,20 @@ const BASE_URL = "http://lcards.test";
 
 let identity: IdentityStore;
 let store: CardStore;
+// What the handlers published to the events store, with the user's ID:
+// card events, which the handlers type as they publish them.
+let published: { userId: string; event: CardEvent }[];
+let events: EventStreamStore;
 
 beforeEach(() => {
   identity = new IdentityStore();
   store = new CardStore();
+  published = [];
+  events = new EventStreamStore();
+  events.publish = (userId, event) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the card handlers publish only CardEvents, which they check as they do
+    published.push({ userId, event: event as CardEvent });
+  };
 });
 
 // The handlers' answer to a request to path, as JSON, or null without a
@@ -29,7 +41,7 @@ async function send(
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const response = await getResponse(lcardsHandlers(BASE_URL, store, identity), request);
+  const response = await getResponse(lcardsHandlers(BASE_URL, store, identity, events), request);
   if (!response) {
     throw new Error(`no handler for ${method} ${path}`);
   }
@@ -73,4 +85,66 @@ test("a logged-in user sees only their own cards", async () => {
     status: 404,
     body: { code: "not_found" },
   });
+});
+
+test("creating a card publishes card.created to its owner, with the card as GET returns it", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+  await send("POST", "/api/library/cards", CONTENT);
+
+  expect(published).toEqual([
+    { userId: user.id, event: { name: "card.created", data: expect.objectContaining(CONTENT) } },
+  ]);
+  const data = published[0]?.event.data;
+  expect(await send("GET", `/api/library/cards/${data?.id}`)).toEqual({ status: 200, body: data });
+});
+
+test("a create that fails publishes nothing", async () => {
+  identity.seed([sampleUser()]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+  await send("POST", "/api/library/cards", { title: "", description: "" });
+
+  expect(published).toEqual([]);
+});
+
+test("updating a card publishes card.updated to its owner, with the card as GET returns it", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const card = makeCard();
+  store.seed(user.id, [card]);
+
+  await send("PUT", `/api/library/cards/${card.id}`, CONTENT);
+
+  const { body } = await send("GET", `/api/library/cards/${card.id}`);
+  expect(published).toEqual([{ userId: user.id, event: { name: "card.updated", data: body } }]);
+});
+
+test("deleting a card publishes card.deleted to its owner, with its ID", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const card = makeCard();
+  store.seed(user.id, [card]);
+
+  await send("DELETE", `/api/library/cards/${card.id}`);
+
+  expect(published).toEqual([
+    { userId: user.id, event: { name: "card.deleted", data: { id: card.id } } },
+  ]);
+});
+
+test.each([
+  ["PUT", CONTENT],
+  ["DELETE", undefined],
+])("a %s of a card that isn't there publishes nothing", async (method, body) => {
+  identity.seed([sampleUser()]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+
+  expect((await send(method, `/api/library/cards/${ID}`, body)).status).toBe(404);
+
+  expect(published).toEqual([]);
 });

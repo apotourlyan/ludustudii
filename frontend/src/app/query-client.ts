@@ -1,9 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 
+import { QUERY_STALE_TIME_MS } from "@/api/config";
 import { ApiError } from "@/api/http";
 
-// How long fetched data counts as fresh before a read refetches it.
-const QUERY_STALE_TIME_MS = 30_000;
+import { streamBindings } from "./events/bindings";
+import { streamQueryDefaults } from "./events/status";
+
 // Retries after the first failure, for failures that a retry can fix.
 const QUERY_MAX_RETRIES = 2;
 
@@ -16,9 +18,11 @@ const isRetryable = (error: unknown) =>
 // requests while the browser reports being offline, which leaves a loading
 // page up until the connection returns. 'always' sends them anyway, so
 // going offline fails like any other network failure: retried as above,
-// then reported. Tests make one per test (ADR 0043).
+// then reported. The queries the event stream keeps current, under each
+// binding's key, follow the stream's stale time and refetch on focus
+// instead (ADR 0065). Tests make one per test (ADR 0043).
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         networkMode: "always",
@@ -30,6 +34,10 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  for (const binding of streamBindings) {
+    queryClient.setQueryDefaults(binding.queryKey, streamQueryDefaults);
+  }
+  return queryClient;
 }
 
 // The app's one query client (ADR 0030), passed to the router's context.

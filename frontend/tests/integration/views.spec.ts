@@ -115,14 +115,16 @@ test("the navigation marks the overview as the current page in either view", asy
 // The view is display state: the router doesn't run the overview's loader
 // for a navigation that only changes the search params, unless it goes to
 // the same URL (README, "Display state"). The list's staleTime
-// (QUERY_STALE_TIME_MS in src/app/query-client.ts) is 30 seconds; past it,
-// a loader that ran would refetch the list.
+// (QUERY_STALE_TIME_MS in src/api/config.ts) is 30 seconds; past it,
+// a loader that ran would refetch the list. While the event stream is
+// connected, the list never goes stale (ADR 0065), so the server refuses
+// the stream here (the stream-busy scenario).
 test("switching views doesn't reload the list, and entering the overview does", async ({
   page,
 }) => {
   await watchListRequests(page);
   await page.clock.install();
-  await page.goto("/library/cards");
+  await page.goto("/library/cards?scenario=stream-busy");
   await expect(cardItems(page)).toHaveCount(8);
   await failListRequests(page);
   const before = await listRequestCount(page);
@@ -130,10 +132,10 @@ test("switching views doesn't reload the list, and entering the overview does", 
 
   const { list, grid } = viewButtons(page);
   await grid.click();
-  await expect(page).toHaveURL(/\?view=grid$/);
+  await expect(page).toHaveURL(/[?&]view=grid$/);
   await expect(cardItems(page)).toHaveCount(8);
   await list.click();
-  await expect(page).toHaveURL(/\?view=list$/);
+  await expect(page).toHaveURL(/[?&]view=list$/);
   await expect(cardItems(page)).toHaveCount(8);
 
   expect(await listRequestCount(page), "list requests while switching views").toBe(before);

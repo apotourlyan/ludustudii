@@ -933,7 +933,7 @@ the module's `model/`
 frontend/
 ├── src/
 │   ├── main.tsx            # bootstrap: starts the mock mode's fake backend, if any, then renders the app
-│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, the routes' check for the current user, and in telemetry/ the error reporter
+│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, the routes' check for the current user, in telemetry/ the error reporter, and in events/ the event stream's process
 │   ├── routes/             # TanStack Router's file routes: path, params, a loader calling the page's load function, and the page
 │   │   ├── _authenticated.tsx # the pathless layout route that requires a logged-in user
 │   │   ├── _authenticated/ # every page that needs a user, by module: library/
@@ -951,10 +951,11 @@ frontend/
 │   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
+│   │   ├── events/         # the event stream: opening it, and how a service binds its events to it
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
-│   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners (ADR 0061)
+│   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners, lead and createTabRelay (ADR 0061)
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
 │   └── styles/             # Tailwind theme and the ejected shadcn CSS
@@ -1044,10 +1045,13 @@ offset, so the first render already shows the items there. The overview
 loads the cards a page at a time, 100, the most the API serves at once:
 the first page, then the next whenever the rendered rows reach the last
 one loaded, following the page's `next_cursor`. Until the last page
-arrives, the items' `aria-setsize` is `-1`, an unknown size. A change to a
-card refetches every page loaded, and Back finds them all in the cache, so
-it returns to a card on a later page too. A later page that fails to load
-stays silent, like a refetch, and is tried again when the window scrolls.
+arrives, the items' `aria-setsize` is `-1`, an unknown size. A change to
+a card made here refetches every page loaded; one made elsewhere updates
+them in place while the event stream is connected, and shows on their
+next refetch while it isn't ([The event stream](#the-event-stream)). Back
+finds the pages in the cache, so it returns to a card on a later page
+too. A later page that fails to load stays silent, like a refetch, and is
+tried again when the window scrolls.
 
 The overview marks the cards created or updated in the last 5 minutes, so
 cards just added or edited, here or in another tab or device, are found at
@@ -1073,7 +1077,10 @@ theme's `--recent-new` and `--recent-updated` (`src/styles/global.css`),
 each at least 3:1 against a card in both themes. The marks are only on
 the overview, which keeps its newest-first order.
 
-Both card URLs show `LearningCardNotFoundPage` for an ID that names no card.
+Both card URLs show `LearningCardNotFoundPage` for an ID that names no card,
+and a card's page and its edit page show it in place once the card is
+deleted elsewhere. The edit page drops any unsaved input then: the card is
+the user's own, and no save can succeed.
 Creating a card and saving an edit end on the card's page; Cancel goes to
 the card's page from its editor, and to the list from the new card's form.
 Deleting a card on its page ends on the list; deleting one in the list
@@ -1392,6 +1399,120 @@ session's absolute end.
   layer's `useSuspenseQuery` rule, since a 401 must not throw to the
   error page.
 
+#### The event stream
+
+[ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)
+decides how the client app keeps the cards it shows current over the
+server's event stream ([Event stream](#event-stream) is the server's side),
+so a change made in one tab or device shows in the others without a
+reload.
+
+- **Where its parts live**: the generic parts in `src/kit/`: `lead`
+  (`leadership.ts`), one holder at a time of a Web Lock, and
+  `createTabRelay` (`tab-relay.ts`), messages to every tab over a
+  `BroadcastChannel`, the sender's own listeners included. The stream
+  itself in `src/api/events/`, which knows no service: `openEventStream`
+  opens `GET /api/events` with an `EventSource` at
+  `apiBaseUrls.events` and parses the events of the names
+  it's given, ignoring any other, and `defineStreamBinding` (`binding.ts`)
+  is how a service binds its events to it: its queries' root key, its
+  events' names, and the handler that writes them into the cache. The cards'
+  binding, `lcardsStream`, and what a card event does to the cache, in
+  `src/api/lcards/` (`events.ts`). The process in `src/app/events/`,
+  one file per step: `use-event-stream.ts` starts it from the root layout,
+  `bindings.ts` lists the bindings, `relay.ts` names the tabs' messages,
+  `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
+  `backoff.ts` says how long to wait, `follow.ts` is what every tab does
+  with each message, dispatching each event to the binding of its name,
+  `invalidate.ts` invalidates a binding's key, and `status.ts` holds whether
+  the tab is connected, which nothing outside the process reads but the
+  query defaults it gives `src/app/query-client.ts` for each binding's key.
+- **The tabs share one stream**: every tab with a user logged in asks for
+  the `ludustudii:events` lock, and only its holder opens the stream, so a
+  browser holds one, well within the server's limit per user. The holder
+  relays each event, `connected` at each opening and `disconnected` at
+  each failure on the `ludustudii:events` channel, to every tab, itself
+  included, and answers a tab that starts and requests its status.
+  When the holder closes, crashes or logs out, the next tab waiting takes
+  over: it tells the tabs they're disconnected, since the last holder may
+  have gone without a word, then opens a stream of its own. A logged-out
+  tab takes no part, and a change of user starts the tab's part again.
+- **Connected or not**: each `connected` invalidates every binding's key
+  once in every tab (`invalidateKey`), since a change made before the stream
+  opened never arrives as an event; a fetch already under way, which may
+  have read the data before, is invalidated again once it ends. While the
+  tab is connected, the queries under a binding's key go stale only after 5
+  minutes, and don't refetch on focus: one that goes stale refetches only
+  when it's read again, mounted or navigated back to, not while it stays
+  on screen. Otherwise, before the first opening, after a failure and
+  while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
+  (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
+  client's defaults for each binding's key, as functions that read the
+  status, so a service's queries carry no rule of the stream's. A create, an
+  edit or a delete invalidates what it changed, connected or not, until the
+  mutations write the server's answer into the cache (#185): its own event
+  reaches the tab too, and the event and the refetch are both idempotent. A
+  404 on an edit or a delete refetches the card's queries, since the card
+  has gone.
+- **A service's events** take its binding in `src/api/<service>/`, its
+  queries' root key, its events' names and their handler, one entry in
+  `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
+  tests; nothing else changes (AGENTS.md, "Binding a service's events to the
+  stream").
+- **Events are written by the card's ID**, so each is safe to apply twice:
+  `card.created` puts the card at the top of the first page of each list
+  loaded that lacks it, `card.updated` replaces it wherever a list has it
+  and sets its detail if one is loaded, and `card.deleted` removes it from
+  every list and invalidates its detail, so its open page shows
+  `LearningCardNotFoundPage`; a delete of the card in progress in the same
+  tab removes the detail itself instead. An event that changes nothing
+  leaves the query's state alone, and a list that isn't loaded stays
+  unloaded. A query whose data an event changes while it's fetching is
+  invalidated once its fetch ends (`follow.ts`): the fetch would write over
+  the event, as `fetchNextPage` does, building its pages from the data it
+  started with. An event whose data isn't JSON is a bug, which
+  `reportError` reports naming the event, never its data.
+- **Opening again**: `EventSource` reconnects on its own after a network
+  failure, waiting the `retry: 3000` the server sends. It gives up on an
+  answer that isn't a `200` event stream, such as `401`, `429
+  too_many_streams` or `503 server_busy`, and then the holder opens a new
+  one after 30 seconds, doubling after each failure in a row up to 5
+  minutes, and back to 30 seconds once one opens. `EventSource` can't see
+  the server's heartbeat comments, so a connection that died without an
+  error, as when the computer sleeps, looks open: while connected, the
+  holder closes the stream and opens a new one when the browser goes
+  online, and when the page becomes visible after being hidden longer than
+  the 25-second heartbeat interval, telling the tabs they're disconnected
+  in between. The holder is often a hidden tab, which stays hidden while
+  the user works in another: a stream that died while the computer slept
+  is then caught only when the browser goes online, or, once #202 adds
+  it, by a heartbeat watchdog. The stream's failures are the browser's
+  reconnections, not the app's errors, so nothing reports them. In
+  `make dev`, Vite's `/api` proxy passes the stream on as it comes and
+  keeps it open past Node's 5-minute request timeout, so the stream needs
+  no proxy setting of its own.
+- **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
+  handler, behind an openapi-msw handler that answers `401
+  unauthenticated` when nobody is logged in. The card fake publishes each
+  change to its store, which sends it to its user's open streams;
+  `resetFakeStores` closes them. In the mock mode,
+  `window.fakeDropEventStreams` closes them too, and has the fake refuse
+  the next request with `503 server_busy`, for a test of a stream that
+  fails after it opened. Node has no `EventSource`, so the fake
+  serves no stream in Node tests. In the mock mode, the pages' fakes share
+  their changes ([Running without the backend](#running-without-the-backend)).
+- **Tests**: unit tests beside the steps that have them, `relay.ts`,
+  `connection.ts`, `backoff.ts`, `follow.ts` and `invalidate.ts`, beside
+  each binding's handler (`src/api/lcards/events.ts`), and beside
+  `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
+  handing it over between tabs (`lead.ts`) are covered by integration
+  tests with two pages of one context, as two tabs
+  (`tests/integration/event-stream.spec.ts`), and what being connected
+  changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
+  for a stream the server refuses; and an end-to-end test with two browser
+  contexts as one user, against the real stream
+  (`tests/e2e/event-stream.spec.ts`).
+
 #### Error reports
 
 [ADR 0057](docs/adr/0057-client-app-error-reports.md) decides which of the
@@ -1456,13 +1577,13 @@ The server's side is [Client error reports](#client-error-reports).
 - **The trail**: each report carries the last 30 things that happened
   before it in the app load, oldest first. The lower layers offer
   listeners and never import the reporter: `apiResponses`
-  (`src/api/http.ts`) tells each response's method, path template
+  (`src/api/http.ts`) emits each response's method, path template
   (openapi-fetch's `schemaPath`), status, or none for a network failure,
   and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
   error toast's message; and `sessionReplacements` (`src/api/identity/`)
   each reset of the cache for a new session, with whether a user follows.
   Each is a `Subscribable` (`src/kit/listeners.ts`), which the reporter
-  listens to with `.on(...)`; only the code that owns the event tells it.
+  listens to with `.on(...)`; only the code that owns the event emits it.
   Navigations come from the router's `onResolved`, by route pattern and
   params, a splat's as `_splat` only; `useWatchSession` records a session
   that ended, and another tab's login.
@@ -1951,7 +2072,7 @@ disabled states and errors from given props. The pages still import
 | Widget | `src/modules/<module>/widgets/`, created with the first one: data the page shouldn't wait for, with its own query, loading and failure | A relative path by a page, or `@/modules/<module>` by `src/app/` |
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
-| Shell process | A process the app shell starts with no page of its own, such as the session watcher, the error reporter and later the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
+| Shell process | A process the app shell starts with no page of its own, such as the session watcher, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
@@ -2132,17 +2253,17 @@ Playwright's `context.setOffline`), the fake fails every API request as a
 network error; MSW's worker answers requests from inside the page, so it
 would otherwise keep answering them.
 
-Every scenario has one user, `user@example.com` with the password
+Every scenario has the sample user, `user@example.com` with the password
 `correct horse battery staple`, and all but `logged-out` start logged in as
-them. The fake can't set the backend's HttpOnly session cookie, so its identity
-store simply remembers the current session, in the page's memory, like the
-cards: who it is for, when it started and its ID, from which
-`GET /api/sessions/current` and login's response compute its `expires_at` and
-`ends_at` as the backend does. The cards are scoped to who is logged in, as the
-backend's are: the card fake reads the user from the identity fake's store,
-answers `401 unauthenticated` when nobody is logged in, and shows a user only
-their own cards. A scenario's cards are the sample user's, so a user registered
-in the mock mode starts with none.
+them; `second-user` also has a second user to log in as. The fake can't set the
+backend's HttpOnly session cookie, so its identity store simply remembers the
+current session, in the page's memory, like the cards: who it is for, when it
+started and its ID, from which `GET /api/sessions/current` and login's response
+compute its `expires_at` and `ends_at` as the backend does. The cards are scoped
+to who is logged in, as the backend's are: the card fake reads the user from the
+identity fake's store, answers `401 unauthenticated` when nobody is logged in,
+and shows a user only their own cards. A scenario's cards are the sample user's,
+so a user registered in the mock mode starts with none.
 
 Query parameters on the URL the app loads with choose the data:
 
@@ -2151,9 +2272,12 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=default` | About eight cards with varied markdown (also when omitted) |
 | `scenario=empty` | No cards |
 | `scenario=many` | 150 cards, more than one page |
+| `scenario=second-user` | No cards, and a second user, `other@example.com` with the password `another horse battery staple`, not logged in, to log in as |
 | `scenario=failing` | Every API request answers `500 unexpected_error` |
 | `scenario=failing-cards` | The default scenario's cards, but every learning cards request answers `500 unexpected_error`; the rest of the API, error reports included, works |
 | `scenario=logged-out` | The default scenario's cards, with nobody logged in |
+| `scenario=stream-busy` | The default scenario's cards, but the event stream answers `503 server_busy`, as at the server's capacity, so the app works as disconnected and asks again after each backoff |
+| `scenario=stream-busy-once` | As `stream-busy`, but only the first request for the stream is refused, so the stream opens after the first backoff, 30 seconds |
 | `scenario=session-ending` | The default scenario's cards, in a session that started 29 days and 12 hours ago, so it ends in 12 hours and the session-ending alert shows at once. Its ID is the same on every load, so a dismissal survives a reload |
 | `delay=<ms>` | Adds that many milliseconds to every API response, for example `?scenario=many&delay=2000` |
 
@@ -2162,14 +2286,21 @@ inside the app, and reloading the page starts over from the parameters in
 the address bar. In-app links drop them, so a reload after navigating starts
 the default scenario. Seeded cards get new IDs on every load, so a card's
 URL, such as its editor, shows "doesn't exist" after a reload. Each tab
-runs its own fake, so a change made in one tab is invisible to another.
-That holds for the session too: a login or a logout in one tab still
-reaches the others on the session channel
-([Logging in and out](#logging-in-and-out)), but a tab that follows it asks
-its own fake, which hasn't changed. After another tab's logout, it finds
-its fake still logged in, and the login page sends it back. Tabs following
-each other are tested end to end only (`tests/e2e/session-broadcast.spec.ts`),
-never in the integration tests. To
+runs its own fake, and the fakes share the changes to cards, as one
+server's would: each page's fake sends the events of the changes it makes
+to the other pages' fakes, over a `BroadcastChannel`, and each applies them
+to its own cards and sends them on its own streams
+(`shareFakeChangesWithOtherPages` in `src/api/fake.ts`, which
+`src/mock/start.ts` turns on). A card created in one tab shows in the
+others and opens, changes and deletes there; a card a page's scenario
+seeded stays that page's. The pages agree on whose cards they are because
+every scenario's sample user has the same ID. The session isn't shared: a
+login or a logout in one tab still reaches the others on the session
+channel ([Logging in and out](#logging-in-and-out)), but a tab that follows
+it asks its own fake, which hasn't changed. After another tab's logout, it
+finds its fake still logged in, and the login page sends it back. Tabs
+following each other's session are tested end to end only
+(`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
 see the last write win, open a card's editor, change the card from the
 browser console, then save: the form's values replace the change.
 

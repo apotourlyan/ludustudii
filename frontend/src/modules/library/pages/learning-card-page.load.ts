@@ -18,14 +18,19 @@ export async function loadLearningCardPage(
     await queryClient.query(lcardQueries.detail(cardId));
   } catch (error) {
     // A missing card can't be retried into existence, so it isn't an error.
-    // For this GET, a 400 can only mean a malformed card ID in the path.
-    if (
-      error instanceof ApiError &&
-      error.failure.kind === "http" &&
-      (error.failure.status === 400 || error.failure.status === 404)
-    ) {
+    if (isMissingCard(error)) {
       throw notFound();
     }
     throw error;
   }
+}
+
+// Whether the card's GET failed because there's no such card: a 404, or a
+// 400, which for this GET can only mean a malformed card ID in the path.
+export function isMissingCard(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.failure.kind === "http" &&
+    (error.failure.status === 400 || error.failure.status === 404)
+  );
 }

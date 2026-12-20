@@ -86,27 +86,46 @@ export async function expectCardAt(
 
 declare global {
   interface Window {
-    // Set by watchListRequests.
-    listRequestsWatch?: { count: number; fail: boolean };
+    // Set by watchListRequests: how many list requests the page has made,
+    // how many of them haven't settled yet, and whether they fail.
+    listRequestsWatch?: { count: number; pending: number; fail: boolean };
   }
 }
 
 // Counts the requests for the list of cards (GET /api/library/cards) from
-// inside the page, and fails them as a network failure would once
-// failListRequests is called (see support/fetch.ts). Call it before page.goto.
+// inside the page, and those not settled yet, and fails them as a network
+// failure would once failListRequests is called (see support/fetch.ts). It
+// answers them itself, with what the fake backend answers, so an
+// interceptor added after it doesn't see them. Call it before page.goto.
 export async function watchListRequests(page: Page): Promise<void> {
   await interceptFetch(page);
   await page.addInitScript(() => {
-    const state = { count: 0, fail: false };
+    const state = { count: 0, pending: 0, fail: false };
     window.listRequestsWatch = state;
-    window.fetchInterceptors!.push(({ url, method }) => {
+    window.fetchInterceptors!.push(({ url, method, pass }) => {
       if (method !== "GET" || url.pathname !== "/api/library/cards") {
         return undefined;
       }
       state.count += 1;
-      return state.fail ? Promise.reject(new TypeError("Failed to fetch")) : undefined;
+      if (state.fail) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      state.pending += 1;
+      return pass().finally(() => {
+        state.pending -= 1;
+      });
     });
   });
+}
+
+// Waits until every list request the page has made has settled; see
+// watchListRequests.
+export async function waitForListRequests(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.listRequestsWatch!.pending), {
+      message: "list requests not settled",
+    })
+    .toBe(0);
 }
 
 // Fails every later list request; see watchListRequests.
@@ -119,4 +138,10 @@ export async function failListRequests(page: Page): Promise<void> {
 // How many list requests the page has made; see watchListRequests.
 export async function listRequestCount(page: Page): Promise<number> {
   return page.evaluate(() => window.listRequestsWatch!.count);
+}
+
+// The window regains focus, as TanStack Query hears it: the document
+// becomes visible again.
+export async function refocusWindow(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 }

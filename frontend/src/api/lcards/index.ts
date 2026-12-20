@@ -8,4 +8,7 @@ export type {
 } from "./requests";
 // lcardKeys is for other services' mutations that invalidate learning cards.
 export { lcardKeys, lcardQueries } from "./queries";
+// The cards' binding to the event stream, for the app shell's stream
+// process (ADR 0065).
+export { lcardsStream } from "./events";
 export { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";

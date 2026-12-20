@@ -48,6 +48,6 @@ export function notifyError(message: string): CloseToast {
     },
   });
   openErrors.set(message, id);
-  notificationListeners.tell(message);
+  notificationListeners.emit(message);
   return () => toast.close(id);
 }

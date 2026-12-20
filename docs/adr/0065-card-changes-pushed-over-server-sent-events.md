@@ -3,11 +3,12 @@
 - Status: In progress
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
-- Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (card
-  mutations stop invalidating while the stream is connected) and
+- Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the
+  stream's events write into the cache, and the stream sets the stale time
+  and the refetch on focus of the queries it keeps current) and
   [0060](0060-middleware-before-routing-and-per-route.md) (background
   routes, which require a session without extending it)
-- Work: #173, #187, #192
+- Work: #173, #187, #192, #202
 
 ## Context
 
@@ -131,17 +132,34 @@ own database, and they don't import each other
   closing of the stream, to every tab over a `BroadcastChannel`. When it
   closes, another tab gets the lock. The lock and relay are generic, in
   `src/kit/`; the app shell starts them, in `src/app/`.
-- **Every tab writes each event into its cache**, in the service's folder in
-  `src/api/<service>/`, next to its mutations
-  ([0030](0030-server-state-owned-by-tanstack-query.md)). Writes are
-  idempotent and by ID: a created card goes at the top of every loaded
-  list's first page unless it's there, an updated one replaces it where it
-  appears and sets its detail, and a deleted one leaves the lists and
-  invalidates its detail.
-- **While the stream is connected, card mutations leave the cache to the
-  events**, the tab that made the change included, and card queries don't
-  go stale or refetch on focus. While it isn't, they behave as before.
-- **Each opening of the stream invalidates the card queries once**, the
+- **Each service binds its events to the stream in one place.** Its
+  client, in `src/api/<service>/`, declares one binding: its queries' root
+  key, its events' names, and the handler that writes them into the cache,
+  next to its mutations
+  ([0030](0030-server-state-owned-by-tanstack-query.md)). The stream knows
+  no service: it listens to the names it's given. The app shell's stream
+  process holds the list of bindings, and is the only code that knows
+  whether the stream is connected.
+- **Every tab writes each event into its cache**, through the binding of
+  its name. Writes are idempotent and by ID: a created card goes at the top
+  of every loaded list's first page unless it's there, an updated one
+  replaces it where it appears and sets its detail, and a deleted one
+  leaves the lists and invalidates its detail.
+- **While the stream is connected, the queries under a binding's key**
+  don't refetch on focus, and go stale only after 5 minutes. One that goes
+  stale refetches only when it's read again, mounted or navigated back to,
+  not while it stays on screen: after a connection died without an error,
+  a list shown again refetches once its data is older than 5 minutes, but
+  a page that stays open isn't refetched. While the stream isn't
+  connected, the app's defaults apply. The process sets both as the query
+  client's defaults for each binding's key, as functions that read whether
+  the stream is connected, so the queries already on screen follow a
+  change of status.
+- **Mutations invalidate what they change, connected or not**, until they
+  write the server's answer into the cache (#185). The tab that made the
+  change gets its event too; the event and the refetch are both
+  idempotent, so whichever comes second changes nothing.
+- **Each opening of the stream invalidates every binding's key once**, the
   first included, since a change made before it opened never arrives.
   #174 replaces this with a replay.
 - **The stream follows the user**
@@ -156,6 +174,15 @@ own database, and they don't import each other
   stream refused at capacity or during an outage comes back on its own, and
   a 401 needs no handling of its own: the tabs' next request gets one too,
   and the session-end watcher logs out, which closes the stream.
+- **A connection that may have died silently is reopened.** `EventSource`
+  can't see the server's heartbeat comments, so a connection dropped
+  without an error, as when a laptop sleeps or a network changes, never
+  fails. While connected, the leader closes the stream and opens it again
+  when the browser goes `online`, and when the page becomes visible after
+  being hidden longer than the heartbeat interval. The leader is often a
+  hidden tab, which stays hidden while the user works in another: a
+  stream that died while the computer slept is then caught only on
+  `online`, or, once #202 adds it, by a heartbeat watchdog.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
@@ -200,17 +227,22 @@ own database, and they don't import each other
 ## Consequences
 
 - Card changes appear in every tab and device within moments, and the lists
-  refetch only when the stream opens.
-- The tab that made a change shows it once its event arrives, a moment
-  after the response. Optimistic updates are a follow-up.
-- A refetch that started before a change was committed and finishes after
-  its event overwrites the event with older data, until the next change or
-  opening of the stream.
+  refetch when the stream opens, after the tab's own changes, and otherwise
+  only when one is shown more than 5 minutes after its last fetch.
+- The tab that made a change shows it once its event or its refetch
+  arrives, a moment after the response. Optimistic updates are a follow-up
+  (#185).
+- A fetch under way when an event lands and changes its query's data
+  would write over the event: a refetch that read the server before the
+  change, and `fetchNextPage`, which builds its pages from the data it
+  started with. Once that fetch ends, the query is marked stale: on screen
+  it refetches then, and otherwise when it's next read.
 - A tab leaves a session the server ended without waiting for a request.
 - A new service that publishes adds its events to its contract and its
   stream events to the spec, the events service subscribes to its events
-  and maps them to the stream events, and the client writes them in the
-  service's client folder; the stream, the broker and the relay don't
+  and maps them to the stream events, and the client declares the
+  service's binding in its client folder and adds it to the stream
+  process's list of bindings; the stream, the broker and the relay don't
   change.
 - More than one instance needs the bus first.
 - The API tests need a stream helper next to `testkit.Do`, which checks the

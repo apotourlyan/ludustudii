@@ -75,7 +75,7 @@ const responseListeners = createListeners<ApiResponseEvent>();
 
 // Calls the listener with each response of a client from createApiClient,
 // and each of its requests that fail on the network, until the returned
-// function is called. An aborted request has no response, and isn't told.
+// function is called. An aborted request has no response, and emits nothing.
 // The listener runs inside the request; one that throws doesn't fail it.
 // The error reporter listens, for its trail (ADR 0057).
 export const apiResponses: Subscribable<ApiResponseEvent> = responseListeners;
@@ -96,7 +96,7 @@ export function createApiClient<Paths extends {}>(
   const client = createClient<Paths>({ baseUrl });
   // Middleware runs onResponse and onError last to first. bodyFailures is
   // registered first, so its onResponse runs after responseEvents has
-  // told of the response; responseEvents next, so its onError runs after
+  // emitted the response; responseEvents next, so its onError runs after
   // networkFailures has made a network failure an ApiError.
   client.use(bodyFailures);
   if (observed) {
@@ -106,11 +106,11 @@ export function createApiClient<Paths extends {}>(
   return client;
 }
 
-// Tells apiResponses' listeners of each response, and of each network
-// failure, by the path template openapi-fetch matched (schemaPath).
+// Emits each response, and each network failure, to apiResponses'
+// listeners, by the path template openapi-fetch matched (schemaPath).
 const responseEvents: Middleware = {
   onResponse({ request, response, schemaPath }) {
-    responseListeners.tell({
+    responseListeners.emit({
       method: request.method,
       path: schemaPath,
       status: response.status,
@@ -120,7 +120,7 @@ const responseEvents: Middleware = {
   },
   onError({ request, error, schemaPath }) {
     if (error instanceof ApiError && error.failure.kind === "network") {
-      responseListeners.tell({
+      responseListeners.emit({
         method: request.method,
         path: schemaPath,
         status: undefined,
