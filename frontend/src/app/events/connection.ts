@@ -35,7 +35,11 @@ export interface ConnectionHandlers {
 // While connected, the connection closes the stream and opens a new one
 // when the browser goes online, and when the page becomes visible after
 // being hidden longer than the heartbeat interval, and tells a failure in
-// between, as the new stream may miss what the old one did.
+// between, as the new stream may miss what the old one did. The holder is
+// often a hidden tab, which stays hidden while the user works in another:
+// a stream that died while the computer slept is then caught only when
+// the browser goes online, or, once #202 adds it, by a heartbeat
+// watchdog.
 export function connect(handlers: ConnectionHandlers): () => void {
   const backoff = createBackoff();
   let connected = false;

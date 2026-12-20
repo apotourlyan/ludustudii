@@ -9,8 +9,11 @@ import { QUERY_STALE_TIME_MS } from "@/api/config";
 let connected = false;
 
 // How long the data of a binding's queries stays fresh while the stream
-// is connected: 5 minutes, a backstop for a connection that died without
-// an error, which the tab holding the stream can't always tell.
+// is connected: 5 minutes. A query that goes stale refetches only when
+// it's read again, mounted or navigated back to, since it doesn't refetch
+// on focus while connected: after a connection died without an error, a
+// list shown again refetches once its data is older than this, but a page
+// that stays open isn't refetched.
 const CONNECTED_STALE_TIME_MS = 5 * 60_000;
 
 // Records whether the stream is connected, as the tab that holds it says.

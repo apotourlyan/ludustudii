@@ -1442,8 +1442,9 @@ reload.
   opened never arrives as an event; a fetch already under way, which may
   have read the data before, is invalidated again once it ends. While the
   tab is connected, the queries under a binding's key go stale only after 5
-  minutes, a backstop for a connection that died without an error, and don't
-  refetch on focus. Otherwise, before the first opening, after a failure and
+  minutes, and don't refetch on focus: one that goes stale refetches only
+  when it's read again, mounted or navigated back to, not while it stays
+  on screen. Otherwise, before the first opening, after a failure and
   while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
   (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
   client's defaults for each binding's key, as functions that read the
@@ -1482,11 +1483,14 @@ reload.
   holder closes the stream and opens a new one when the browser goes
   online, and when the page becomes visible after being hidden longer than
   the 25-second heartbeat interval, telling the tabs they're disconnected
-  in between. The stream's failures are the browser's reconnections, not
-  the app's errors, so nothing reports them. In `make dev`, Vite's `/api`
-  proxy passes the stream on as it comes and keeps it open past Node's
-  5-minute request timeout, so the stream needs no proxy setting of its
-  own.
+  in between. The holder is often a hidden tab, which stays hidden while
+  the user works in another: a stream that died while the computer slept
+  is then caught only when the browser goes online, or, once #202 adds
+  it, by a heartbeat watchdog. The stream's failures are the browser's
+  reconnections, not the app's errors, so nothing reports them. In
+  `make dev`, Vite's `/api` proxy passes the stream on as it comes and
+  keeps it open past Node's 5-minute request timeout, so the stream needs
+  no proxy setting of its own.
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
