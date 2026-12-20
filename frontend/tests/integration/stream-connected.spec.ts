@@ -1,10 +1,10 @@
 // What the event stream changes about a page's requests (ADR 0065),
-// against the fake backend: while the stream is connected, a card's
-// change reaches the cache as its event, so creating, editing and deleting
-// a card fetch no list page, and the list goes stale only after 5 minutes,
-// and doesn't refetch when the window regains focus. While it isn't, as
-// when the server refuses it (the stream-busy scenario), they refetch as
-// before.
+// against the fake backend: while the stream is connected, the list goes
+// stale only after 5 minutes, and doesn't refetch when the window regains
+// focus. While it isn't, as when the server refuses it (the stream-busy
+// scenario), it goes stale after 30 seconds and refetches on focus.
+// Creating, editing and deleting a card refetch the list either way, until
+// the mutations write the server's answer into the cache (#185).
 //
 // The requests are counted from inside the page (watchListRequests), from
 // once the stream's opening has refetched the list.
@@ -22,6 +22,7 @@ import {
   cardItem,
   cardItems,
   listRequestCount,
+  refocusWindow,
   waitForListRequests,
   watchListRequests,
 } from "../support/overview";
@@ -62,35 +63,10 @@ async function deleteFromList(page: Page, title: string): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-// The window regains focus, as TanStack Query hears it: the document
-// becomes visible again.
-async function refocusWindow(page: Page): Promise<void> {
-  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-}
-
-test("with the stream connected, creating, editing and deleting a card fetch no list page", async ({
-  page,
-}) => {
-  await openOverview(page, "empty");
-  await waitForStreamOpening(page);
-  const listRequests = await listRequestCount(page);
-
-  await createCardThroughUi(page, "Krebs cycle");
-  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
-  await renameCard(page, "Krebs cycle", "Citric acid cycle");
-  await expect(cardItem(page, "Citric acid cycle")).toBeVisible();
-  await deleteFromList(page, "Citric acid cycle");
-  await expect(cardItems(page)).toHaveCount(0);
-
-  expect(await listRequestCount(page)).toBe(listRequests);
-});
-
-test("with the stream refused, creating, editing and deleting a card each refetch the list", async ({
-  page,
-}) => {
-  await openOverviewWithoutStream(page);
+// Creates, renames and deletes a card on the overview, and expects each
+// change to refetch the list.
+async function expectEachChangeRefetches(page: Page): Promise<void> {
   let listRequests = await listRequestCount(page);
-
   for (const change of [
     () => createCardThroughUi(page, "Krebs cycle"),
     () => renameCard(page, "Krebs cycle", "Citric acid cycle"),
@@ -102,6 +78,26 @@ test("with the stream refused, creating, editing and deleting a card each refetc
     listRequests = await listRequestCount(page);
   }
   await expect(cardItem(page, "Citric acid cycle")).toHaveCount(0);
+}
+
+test("with the stream connected, creating, editing and deleting a card each refetch the list", async ({
+  page,
+}) => {
+  await openOverview(page, "empty");
+  await waitForStreamOpening(page);
+
+  await expectEachChangeRefetches(page);
+
+  await expect(cardItems(page)).toHaveCount(0);
+});
+
+test("with the stream refused, creating, editing and deleting a card each refetch the list", async ({
+  page,
+}) => {
+  await openOverviewWithoutStream(page);
+
+  await expectEachChangeRefetches(page);
+
   await expect(cardItems(page)).toHaveCount(8);
 });
 
@@ -112,13 +108,14 @@ test("a page that opens while another holds the stream knows it's connected", as
   await openOverview(leader, "empty");
   await expect.poll(() => openStreams(leader)).toBe(1);
   const page = await context.newPage();
+  await page.clock.install();
   await openOverview(page, "empty");
   await waitForListRequests(page);
   const listRequests = await listRequestCount(page);
+  await page.clock.fastForward("00:31");
 
-  await createCardThroughUi(page, "Krebs cycle");
+  await refocusWindow(page);
 
-  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
   expect(await listRequestCount(page)).toBe(listRequests);
   expect(await unclosedStreams(page)).toBe(0);
 });

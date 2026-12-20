@@ -139,3 +139,9 @@ export async function failListRequests(page: Page): Promise<void> {
 export async function listRequestCount(page: Page): Promise<number> {
   return page.evaluate(() => window.listRequestsWatch!.count);
 }
+
+// The window regains focus, as TanStack Query hears it: the document
+// becomes visible again.
+export async function refocusWindow(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+}

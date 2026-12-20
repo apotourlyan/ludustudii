@@ -26,6 +26,7 @@ import {
   cardItem,
   cardItems,
   listRequestCount,
+  refocusWindow,
   waitForListRequests,
   watchListRequests,
 } from "../support/overview";
@@ -232,11 +233,14 @@ test("a change of user closes the first user's stream, and opens one for the new
 
 // The stream fails after it opened: the fake drops it, and refuses the
 // request with which EventSource reconnects, so EventSource gives it up.
-// The other page hears that it's disconnected, so a change there refetches
-// its list.
+// The other page hears that it's disconnected, so its list goes stale
+// after the app's 30 seconds, and refetches when the window regains focus.
+// The clock is set past them without running the timers, so the backoff
+// doesn't open the stream again first.
 test("a stream that fails after it opened leaves the other page disconnected", async ({
   context,
 }) => {
+  await context.clock.install();
   const { leader, follower } = await openTwoOverviews(context);
   await waitForListRequests(follower);
   const listRequests = await listRequestCount(follower);
@@ -245,16 +249,18 @@ test("a stream that fails after it opened leaves the other page disconnected", a
   // EventSource reconnects after the server's 3-second retry, and the
   // fake refuses it.
   await expect.poll(() => unclosedStreams(leader), { timeout: 10_000 }).toBe(0);
-  await createCardThroughUi(follower, "Krebs cycle");
+  const now = await follower.evaluate(() => Date.now());
+  await context.clock.setSystemTime(now + 31_000);
+  await refocusWindow(follower);
 
-  await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
   await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
 });
 
 // The server refuses the first stream with 503 (the stream-busy-once
-// scenario), and EventSource gives it up. The pages work as disconnected,
-// so a change refetches the list, until the page that holds the stream
-// opens it again, 30 seconds later, on the page's clock.
+// scenario), and EventSource gives it up. The pages work as disconnected
+// until the page that holds the stream opens it again, 30 seconds later,
+// on the page's clock: the opening refetches the list, and from then on,
+// the list doesn't refetch when the window regains focus.
 test("a stream the server refused opens again after the backoff", async ({ context }) => {
   await context.clock.install();
   const leader = await openOverview(context, "/library/cards?scenario=stream-busy-once");
@@ -264,16 +270,13 @@ test("a stream the server refused opens again after the backoff", async ({ conte
   await waitForListRequests(follower);
   let listRequests = await listRequestCount(follower);
 
-  await createCardThroughUi(follower, "Krebs cycle");
-  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
-
   await context.clock.fastForward("00:30");
   await expect.poll(() => openStreams(leader)).toBe(1);
   // The opening refetches the follower's list once.
-  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests + 1);
+  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
   await waitForListRequests(follower);
   listRequests = await listRequestCount(follower);
-  await createCardThroughUi(follower, "Glycolysis");
-  await expect(cardItem(follower, "Glycolysis")).toBeVisible();
+  await context.clock.fastForward("00:31");
+  await refocusWindow(follower);
   expect(await listRequestCount(follower)).toBe(listRequests);
 });
