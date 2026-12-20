@@ -82,7 +82,15 @@ export function connect(handlers: ConnectionHandlers): () => void {
     close = open();
   }
 
-  function visibilityChanged(): void {
+  // The browser went online: the network may have changed under a stream
+  // that looks open.
+  function handleOnline(): void {
+    reopen();
+  }
+
+  // Notes when the page is hidden, and reopens the stream when it becomes
+  // visible after being hidden longer than the heartbeat interval.
+  function handleVisibilityChange(): void {
     if (document.visibilityState === "hidden") {
       hiddenSince ??= Date.now();
       return;
@@ -94,11 +102,11 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
   }
 
-  window.addEventListener("online", reopen);
-  document.addEventListener("visibilitychange", visibilityChanged);
+  window.addEventListener("online", handleOnline);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   return () => {
-    window.removeEventListener("online", reopen);
-    document.removeEventListener("visibilitychange", visibilityChanged);
+    window.removeEventListener("online", handleOnline);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
     backoff.cancel();
     close();
   };
