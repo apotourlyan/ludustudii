@@ -1410,8 +1410,8 @@ reload.
 - **Where its parts live**: the generic parts in `src/kit/`: `lead`
   (`leadership.ts`), one holder at a time of a Web Lock, which a tab without
   Web Locks holds alone, and `createTabRelay` (`tab-relay.ts`), messages to
-  every tab over a `BroadcastChannel`, the sender's own listeners included,
-  or to those alone without one. The stream itself in `src/api/events/`,
+  every tab over a `BroadcastChannel`, the sender's own listeners
+  included. The stream itself in `src/api/events/`,
   which knows no service: `openEventStream` opens `GET /api/events` with an
   `EventSource` at `apiBaseUrls.events` and parses the events of the names
   it's given, ignoring any other, and `defineStreamBinding` (`binding.ts`)

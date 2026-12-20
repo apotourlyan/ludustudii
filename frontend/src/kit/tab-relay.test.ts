@@ -4,7 +4,7 @@
 // browsers do. Each test's channels get a name of their own, so no test
 // hears another's.
 
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { createTabRelay, type TabRelay } from "./tab-relay";
 
@@ -15,10 +15,6 @@ interface Note {
 function isNote(data: unknown): data is Note {
   return typeof data === "object" && data !== null && "text" in data;
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 // A relay of notes by `name`, closed when the test finishes.
 function relay(name: string): TabRelay<Note> {
@@ -121,14 +117,4 @@ test("a closed relay sends nothing", async () => {
 
   await expect.poll(() => other).toEqual([{ text: "b" }]);
   expect(heard).toEqual([]);
-});
-
-test("without BroadcastChannel, the tab still hears its own messages", () => {
-  vi.stubGlobal("BroadcastChannel", undefined);
-  const tab = relay(crypto.randomUUID());
-  const heard = listen(tab);
-
-  tab.send({ text: "a" });
-
-  expect(heard).toEqual([{ text: "a" }]);
 });

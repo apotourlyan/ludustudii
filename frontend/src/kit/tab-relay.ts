@@ -4,10 +4,6 @@
 // A channel doesn't receive its own messages, so the relay delivers what it
 // sends to its own listeners itself, and a tab hears its own messages as
 // the other tabs do. Every other tab hears them over the channel.
-//
-// It's best effort, as the session channel is: without BroadcastChannel,
-// in an older browser or a test environment that lacks it, nothing crosses
-// to the other tabs, and the tab hears only its own messages.
 
 import { createListeners } from "./listeners";
 
@@ -33,8 +29,8 @@ export function createTabRelay<M>(
 ): TabRelay<M> {
   const listeners = createListeners<M>();
   let closed = false;
-  const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(name);
-  channel?.addEventListener("message", (event: MessageEvent<unknown>) => {
+  const channel = new BroadcastChannel(name);
+  channel.addEventListener("message", (event: MessageEvent<unknown>) => {
     if (isMessage(event.data)) {
       listeners.emit(event.data);
     }
@@ -47,12 +43,12 @@ export function createTabRelay<M>(
       }
       listeners.emit(message);
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel's postMessage takes no target origin; the rule is for window.postMessage
-      channel?.postMessage(message);
+      channel.postMessage(message);
     },
     on: (listener) => listeners.on(listener),
     close() {
       closed = true;
-      channel?.close();
+      channel.close();
     },
   };
 }
