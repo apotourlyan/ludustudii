@@ -95,18 +95,25 @@ export interface paths {
          *     user's streams ends. Neither sends Retry-After.
          *
          *     The stream starts with the reconnection delay, retry: 3000 (in
-         *     milliseconds), and sends a comment after 25 seconds without an event,
-         *     so proxies don't drop it as idle. It ends when the client leaves, when
-         *     the client falls 64 events behind, when its session is deleted, and
-         *     when the server shuts down; an EventSource then reconnects. A stream
-         *     opened while the server shuts down answers 200 too, with the
-         *     reconnection delay, and ends at once: an EventSource gives up for good
-         *     on any other status, and this way reconnects, to another instance.
+         *     milliseconds), then a heartbeat event, and sends the heartbeat again
+         *     after each 25 seconds without an event, so proxies don't drop it as
+         *     idle, and a client can tell a quiet stream from a dead one. It ends
+         *     when the client leaves, when the client falls 64 events behind, when
+         *     its session is deleted, and when the server shuts down; an EventSource
+         *     then reconnects. A stream opened while the server shuts down answers
+         *     200 too, with the reconnection delay and the heartbeat, and ends at
+         *     once: an EventSource gives up for good on any other status, and this
+         *     way reconnects, to another instance.
          *
          *     Each event has an id: line, an ID that's opaque to the client, an
          *     event: line with its name, and one data: line with its data as JSON,
-         *     whose schema is the component named after the event:
+         *     whose schema is the component named after the event. The heartbeat
+         *     alone has no id: line, so the last event ID an EventSource keeps is a
+         *     change's:
          *
+         *     - heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in
+         *       milliseconds), once the stream opens and after each silence of that
+         *       interval.
          *     - card.created: CardCreatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's created.
          *     - card.updated: CardUpdatedEvent, the card as
@@ -615,6 +622,20 @@ export interface components {
             code: "invalid_uuid7" | "invalid_cursor" | "required" | "min_length" | "max_length" | "invalid_format" | "invalid_characters" | "taken" | "untrimmed" | "not_normalized" | "invalid_integer" | "out_of_range";
             /** @example title */
             field: string;
+        };
+        /**
+         * @description The data of a heartbeat event: the interval the stream sends it at. The
+         *     stream sends one once it opens, and again whenever it has been silent
+         *     for the interval, so a client that hears nothing, no heartbeat and no
+         *     event, for longer may take the stream for dead.
+         */
+        HeartbeatEvent: {
+            /**
+             * Format: int64
+             * @description The interval, in milliseconds.
+             * @example 25000
+             */
+            interval_ms: number;
         };
         LearningCard: {
             /**
@@ -1465,11 +1486,15 @@ export interface operations {
                     /**
                      * @example retry: 3000
                      *
+                     *     event: heartbeat
+                     *     data: {"interval_ms":25000}
+                     *
                      *     id: 019a0000-0000-7000-8000-0000000000aa
                      *     event: card.created
                      *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
                      *
-                     *     : heartbeat
+                     *     event: heartbeat
+                     *     data: {"interval_ms":25000}
                      */
                     "text/event-stream": string;
                 };

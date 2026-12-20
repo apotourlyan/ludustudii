@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
+	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -67,12 +69,24 @@ func head(t *testing.T, srv *httptest.Server, u apitest.User) int {
 	}).StatusCode
 }
 
-// open opens u's event stream on srv.
-func open(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
+// openRaw opens u's event stream on srv, and returns it from its first
+// event.
+func openRaw(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
 	t.Helper()
 	return testkit.OpenStream(t, srv, testkit.DoOpts{
 		Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie},
 	})
+}
+
+// open opens u's event stream on srv, and reads the heartbeat it starts
+// with, so the stream's next event is a change's.
+func open(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
+	t.Helper()
+	s := openRaw(t, srv, u)
+	if e := s.Next(t); e.Name != "heartbeat" {
+		t.Fatalf("first event: got %s %s, want the heartbeat", e.Name, e.Data)
+	}
+	return s
 }
 
 // createCard creates a card titled title as u, and returns its ID.
@@ -145,6 +159,22 @@ func TestStream_Headers(t *testing.T) {
 	if got := resp.Header.Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("HEAD Content-Type: got %q, want text/event-stream", got)
 	}
+}
+
+// A stream starts with a heartbeat, without an ID, which carries the
+// server's interval, so the client keeps no copy of it.
+func TestStream_StartsWithAHeartbeat(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u := apitest.NewUser(t, srv)
+
+	e := openRaw(t, srv, u).Next(t)
+
+	if e.ID != "" {
+		t.Errorf("heartbeat ID: got %q, want none", e.ID)
+	}
+	want := `{"interval_ms":` + strconv.FormatInt(domain.HeartbeatInterval.Milliseconds(), 10) + `}`
+	assertEvent(t, e, "heartbeat", []byte(want))
 }
 
 func TestStream_Unauthenticated(t *testing.T) {

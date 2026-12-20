@@ -146,24 +146,21 @@ func TestEncodeJSON_RefusesALineBreakInTheName(t *testing.T) {
 	}
 }
 
-func TestWriteComment(t *testing.T) {
+// The heartbeat is an event named heartbeat, without an ID, whose data is
+// its interval in whole milliseconds.
+func TestWriteHeartbeat(t *testing.T) {
 	t.Parallel()
 
-	var b strings.Builder
-	if err := WriteComment(&b, "heartbeat"); err != nil {
-		t.Fatal(err)
-	}
-	if want := ": heartbeat\n\n"; b.String() != want {
-		t.Errorf("got %q, want %q", b.String(), want)
-	}
-
-	for _, text := range []string{"a\nb", "a\rb"} {
+	for interval, want := range map[time.Duration]string{
+		25 * time.Second:        "event: heartbeat\ndata: {\"interval_ms\":25000}\n\n",
+		1500 * time.Microsecond: "event: heartbeat\ndata: {\"interval_ms\":1}\n\n",
+	} {
 		var b strings.Builder
-		if err := WriteComment(&b, text); !errors.Is(err, ErrLineBreak) {
-			t.Errorf("%q: got %v, want ErrLineBreak", text, err)
+		if err := WriteHeartbeat(&b, interval); err != nil {
+			t.Fatal(err)
 		}
-		if b.Len() != 0 {
-			t.Errorf("%q: wrote %q, want nothing", text, b.String())
+		if b.String() != want {
+			t.Errorf("%v: got %q, want %q", interval, b.String(), want)
 		}
 	}
 }

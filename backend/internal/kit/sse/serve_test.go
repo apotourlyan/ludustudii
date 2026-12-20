@@ -67,6 +67,20 @@ func (s *stream) next(t *testing.T) string {
 	}
 }
 
+// heartbeat is the heartbeat of testOptions.
+const heartbeat = "event: heartbeat\ndata: {\"interval_ms\":3600000}\n\n"
+
+// started reads what every stream starts with: the retry field, then the
+// heartbeat.
+func (s *stream) started(t *testing.T) {
+	t.Helper()
+	for _, want := range []string{"retry: 3000\n\n", heartbeat} {
+		if got := s.next(t); got != want {
+			t.Fatalf("start: got %q, want %q", got, want)
+		}
+	}
+}
+
 // returned waits for Serve to return, and returns its error.
 func (s *stream) returned(t *testing.T) error {
 	t.Helper()
@@ -80,7 +94,8 @@ func (s *stream) returned(t *testing.T) error {
 }
 
 // A stream answers 200 as text/event-stream, unbuffered by proxies, and
-// starts with the reconnection delay.
+// starts with the reconnection delay, then the heartbeat, which carries
+// its interval.
 func TestServe_Start(t *testing.T) {
 	t.Parallel()
 	res, s := open(t, http.MethodGet, make(chan []byte), testOptions)
@@ -93,9 +108,7 @@ func TestServe_Start(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
 	}
-	if got := s.next(t); got != "retry: 3000\n\n" {
-		t.Errorf("first message: got %q, want the retry field", got)
-	}
+	s.started(t)
 }
 
 // A HEAD gets the stream's headers, and ends after the retry field, which
@@ -118,7 +131,7 @@ func TestServe_Events(t *testing.T) {
 	events := make(chan []byte)
 	res, s := open(t, http.MethodGet, events, testOptions)
 	defer func() { _ = res.Body.Close() }()
-	s.next(t)
+	s.started(t)
 	for _, event := range []string{"id: 1\nevent: card.created\ndata: {}\n\n", "id: 2\nevent: card.deleted\ndata: {}\n\n"} {
 		events <- []byte(event)
 		if got := s.next(t); got != event {
@@ -127,18 +140,25 @@ func TestServe_Events(t *testing.T) {
 	}
 }
 
-// A stream silent for the heartbeat interval writes a comment, and keeps
-// doing so.
+// A stream writes the heartbeat once it opens, right after the retry
+// field, then again whenever it has been silent for the heartbeat
+// interval.
 func TestServe_Heartbeat(t *testing.T) {
 	t.Parallel()
 	opts := testOptions
 	opts.Heartbeat = 10 * time.Millisecond
 	res, s := open(t, http.MethodGet, make(chan []byte), opts)
 	defer func() { _ = res.Body.Close() }()
-	s.next(t)
+	const want = "event: heartbeat\ndata: {\"interval_ms\":10}\n\n"
+	if got := s.next(t); got != "retry: 3000\n\n" {
+		t.Fatalf("got %q, want the retry field", got)
+	}
+	if got := s.next(t); got != want {
+		t.Fatalf("after the retry field: got %q, want %q", got, want)
+	}
 	for range 2 {
-		if got := s.next(t); got != ": heartbeat\n\n" {
-			t.Fatalf("got %q, want a heartbeat comment", got)
+		if got := s.next(t); got != want {
+			t.Fatalf("after a silence: got %q, want %q", got, want)
 		}
 	}
 }
@@ -152,7 +172,7 @@ func TestServe_Endings(t *testing.T) {
 		t.Parallel()
 		res, s := open(t, http.MethodGet, make(chan []byte), testOptions)
 		defer func() { _ = res.Body.Close() }()
-		s.next(t)
+		s.started(t)
 		s.cancel()
 		if err := s.returned(t); err != nil {
 			t.Fatalf("got %v, want nil", err)
@@ -164,7 +184,7 @@ func TestServe_Endings(t *testing.T) {
 		events := make(chan []byte)
 		res, s := open(t, http.MethodGet, events, testOptions)
 		defer func() { _ = res.Body.Close() }()
-		s.next(t)
+		s.started(t)
 		close(events)
 		if err := s.returned(t); err != nil {
 			t.Fatalf("got %v, want nil", err)
@@ -227,8 +247,8 @@ func TestServe_WritePastDeadline(t *testing.T) {
 	}
 }
 
-// Reconnect answers 200 as text/event-stream with the reconnection delay,
-// then ends the body, and returns nil.
+// Reconnect answers 200 as text/event-stream with the reconnection delay
+// and the heartbeat, then ends the body, and returns nil.
 func TestReconnect(t *testing.T) {
 	t.Parallel()
 	done := make(chan error, 1)
@@ -255,7 +275,7 @@ func TestReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the body to its end: %v", err)
 	}
-	if got, want := string(body), "retry: 3000\n\n"; got != want {
+	if got, want := string(body), "retry: 3000\n\n"+heartbeat; got != want {
 		t.Errorf("body: got %q, want %q", got, want)
 	}
 	if err := (&stream{done: done}).returned(t); err != nil {

@@ -1,9 +1,10 @@
 // Package sse writes server-sent events, the text/event-stream format a
 // browser's EventSource reads, and serves them over HTTP. Its writers write
-// an event, a comment and the reconnection delay to any io.Writer, so an
-// event can be encoded once, with EncodeJSON, and sent to many streams.
-// Serve streams such events as an HTTP response, paced by its Options, and
-// Reconnect answers one that ends at once, so EventSource reconnects.
+// an event, the heartbeat and the reconnection delay to any io.Writer, so
+// an event can be encoded once, with EncodeJSON, and sent to many streams.
+// Serve streams such events as an HTTP response, paced by its Options, with
+// a heartbeat when it opens and after each silence, and Reconnect answers
+// one that ends at once, so EventSource reconnects.
 package sse
 
 import (
@@ -81,15 +82,19 @@ func EncodeJSON(name string, data any) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// WriteComment writes text to w as a comment, which EventSource ignores,
-// such as a heartbeat that keeps an idle stream from being dropped. It
-// refuses, writing nothing, text that contains a line break.
-func WriteComment(w io.Writer, text string) error {
-	if hasLineBreak(text) {
-		return fmt.Errorf("comment: %w", ErrLineBreak)
-	}
-	_, err := io.WriteString(w, ": "+text+"\n\n")
-	return err
+// HeartbeatEventName is the name of the heartbeat, the event that shows a
+// stream is alive (WriteHeartbeat).
+const HeartbeatEventName = "heartbeat"
+
+// WriteHeartbeat writes the heartbeat to w: an event named HeartbeatEventName
+// whose data is the interval it's sent at, in whole milliseconds, as
+// {"interval_ms":N}. It has no ID, so it leaves the stream's last event ID
+// alone. A client that hears nothing from a stream for longer than the
+// interval may take it for dead, which a comment can't show: EventSource
+// never passes one to the page.
+func WriteHeartbeat(w io.Writer, interval time.Duration) error {
+	data := `{"interval_ms":` + strconv.FormatInt(interval.Milliseconds(), 10) + `}`
+	return WriteEvent(w, Event{Name: HeartbeatEventName, Data: []byte(data)})
 }
 
 // WriteRetry writes the retry: field to w: how long EventSource waits

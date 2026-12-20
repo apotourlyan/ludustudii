@@ -80,14 +80,20 @@ func TestValidateEvent(t *testing.T) {
 	if err := validateEvent(Event{ID: "1", Name: "card.created", Data: []byte(card)}); err != nil {
 		t.Errorf("valid card.created: %v", err)
 	}
+	const heartbeat = `{"interval_ms":25000}`
+	if err := validateEvent(Event{Name: "heartbeat", Data: []byte(heartbeat)}); err != nil {
+		t.Errorf("valid heartbeat: %v", err)
+	}
 
 	for name, e := range map[string]Event{
-		"no ID":         {Name: "card.created", Data: []byte(card)},
-		"no name":       {ID: "1", Data: []byte(card)},
-		"no schema":     {ID: "1", Name: "card.archived", Data: []byte(card)},
-		"not JSON":      {ID: "1", Name: "card.created", Data: []byte(`{"id":`)},
-		"missing field": {ID: "1", Name: "card.created", Data: []byte(`{"id":"019a0000-0000-7000-8000-000000000001"}`)},
-		"unknown field": {ID: "1", Name: "card.created", Data: []byte(strings.Replace(card, `{"id"`, `{"owner_id":"x","id"`, 1))},
+		"no ID":             {Name: "card.created", Data: []byte(card)},
+		"heartbeat with ID": {ID: "1", Name: "heartbeat", Data: []byte(heartbeat)},
+		"no interval":       {Name: "heartbeat", Data: []byte(`{}`)},
+		"no name":           {ID: "1", Data: []byte(card)},
+		"no schema":         {ID: "1", Name: "card.archived", Data: []byte(card)},
+		"not JSON":          {ID: "1", Name: "card.created", Data: []byte(`{"id":`)},
+		"missing field":     {ID: "1", Name: "card.created", Data: []byte(`{"id":"019a0000-0000-7000-8000-000000000001"}`)},
+		"unknown field":     {ID: "1", Name: "card.created", Data: []byte(strings.Replace(card, `{"id"`, `{"owner_id":"x","id"`, 1))},
 	} {
 		if err := validateEvent(e); err == nil {
 			t.Errorf("%s: got no error", name)

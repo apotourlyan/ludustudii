@@ -2,7 +2,10 @@
 // streams open to the fake, each with the ID of the user whose stream it is.
 // The other fakes publish their changes here, as the backend's services
 // publish to the events service, and each event goes to the streams of the
-// user whose resource changed, and to no other user's (ADR 0055).
+// user whose resource changed, and to no other user's (ADR 0055). Each
+// stream sends the heartbeat as the backend's does: once it opens, and
+// again whenever it has been silent for the heartbeat interval, which a
+// test can set (setHeartbeatInterval).
 //
 // In the mock mode, each page runs a fake backend of its own, but one
 // browser's tabs share one server. A page's store can share what it
@@ -12,6 +15,7 @@
 
 import type { PathParams, ServerSentEventResolverExtras } from "msw";
 
+import type { components } from "../../schema.gen";
 import type { StreamEvent } from "../stream";
 
 // The events a stream sends, by name, as MSW's sse handler types them. The
@@ -25,6 +29,18 @@ export interface FakeEventMap {
 // An open stream, as MSW's sse handler gives it.
 export type FakeStreamClient = ServerSentEventResolverExtras<FakeEventMap, PathParams>["client"];
 
+// The heartbeat interval streams start with, the backend's (the events
+// service's HeartbeatInterval).
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
+// An open stream: its user's ID, the interval of its heartbeat, and the
+// timer of its next heartbeat.
+interface OpenStream {
+  userId: string;
+  heartbeatIntervalMs: number;
+  heartbeat?: ReturnType<typeof setTimeout>;
+}
+
 // An event as it crosses to another page's fake: the event, and the ID of
 // the user whose resource changed.
 interface Published {
@@ -35,18 +51,28 @@ interface Published {
 const OTHER_PAGES_CHANNEL_NAME = "ludustudii:fake-events";
 
 export class EventStreamStore {
-  // Each open stream, with its user's ID.
-  readonly #streams = new Map<FakeStreamClient, string>();
+  // Each open stream.
+  readonly #streams = new Map<FakeStreamClient, OpenStream>();
+  // The heartbeat interval of the streams opened from now on.
+  #heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS;
   // The ID the next event sent gets, opaque to the client as the backend's.
   #nextEventId = 1;
   // Whether to refuse the next request for the stream.
   #refusesNext = false;
   #otherPages: BroadcastChannel | undefined;
 
-  // Closes every open stream, and refuses no request.
+  // Closes every open stream, refuses no request, and sets the heartbeat
+  // interval back to the backend's.
   reset(): void {
     this.#closeAll();
     this.#refusesNext = false;
+    this.#heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS;
+  }
+
+  // Sets the heartbeat interval of the streams opened from now on, in
+  // milliseconds, for a test that waits on it.
+  setHeartbeatInterval(ms: number): void {
+    this.#heartbeatIntervalMs = ms;
   }
 
   // Closes every open stream, as a server that drops its connections does,
@@ -65,21 +91,25 @@ export class EventStreamStore {
     return refuses;
   }
 
-  // Adds the user's stream, until it closes. MSW closes a stream's client
-  // when the page's EventSource leaves, which this store hears through the
-  // client's close, as it does when it closes one itself.
+  // Adds the user's stream, until it closes, and sends its first
+  // heartbeat. MSW closes a stream's client when the page's EventSource
+  // leaves, which this store hears through the client's close, as it does
+  // when it closes one itself.
   open(userId: string, client: FakeStreamClient): void {
-    this.#streams.set(client, userId);
+    const stream: OpenStream = { userId, heartbeatIntervalMs: this.#heartbeatIntervalMs };
+    this.#streams.set(client, stream);
     const close = client.close.bind(client);
     client.close = () => {
+      clearTimeout(stream.heartbeat);
       this.#streams.delete(client);
       close();
     };
+    this.#sendHeartbeat(client, stream);
   }
 
   // The ID of each open stream's user, one per stream.
   openStreamUsers(): string[] {
-    return [...this.#streams.values()];
+    return [...this.#streams.values()].map((stream) => stream.userId);
   }
 
   // Sends the event to the user's open streams, and to the other pages'
@@ -112,11 +142,34 @@ export class EventStreamStore {
 
   #send(userId: string, { name, data }: StreamEvent): void {
     const id = String(this.#nextEventId++);
-    for (const [client, streamUserId] of this.#streams) {
-      if (streamUserId === userId) {
-        client.send({ id, event: name, data });
+    for (const [client, stream] of this.#streams) {
+      if (stream.userId === userId) {
+        this.#sendTo(client, stream, { id, event: name, data });
       }
     }
+  }
+
+  // Sends the stream's heartbeat, which has no ID, as the backend's.
+  #sendHeartbeat(client: FakeStreamClient, stream: OpenStream): void {
+    const data: components["schemas"]["HeartbeatEvent"] = {
+      interval_ms: stream.heartbeatIntervalMs,
+    };
+    this.#sendTo(client, stream, { event: "heartbeat", data });
+  }
+
+  // Sends the message to the stream, and sends its heartbeat once it has
+  // been silent for its interval from then.
+  #sendTo(
+    client: FakeStreamClient,
+    stream: OpenStream,
+    message: Parameters<FakeStreamClient["send"]>[0],
+  ): void {
+    client.send(message);
+    clearTimeout(stream.heartbeat);
+    stream.heartbeat = setTimeout(
+      () => this.#sendHeartbeat(client, stream),
+      stream.heartbeatIntervalMs,
+    );
   }
 }
 

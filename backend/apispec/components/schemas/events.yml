@@ -21,3 +21,19 @@ CardDeletedEvent:
   properties:
     id:
       $ref: './lcard.yml#/CardId'
+HeartbeatEvent:
+  description: |
+    The data of a heartbeat event: the interval the stream sends it at. The
+    stream sends one once it opens, and again whenever it has been silent
+    for the interval, so a client that hears nothing, no heartbeat and no
+    event, for longer may take the stream for dead.
+  type: object
+  additionalProperties: false
+  required: [interval_ms]
+  properties:
+    interval_ms:
+      type: integer
+      format: int64
+      minimum: 1
+      description: The interval, in milliseconds.
+      example: 25000

@@ -185,6 +185,8 @@ components:
       $ref: './components/schemas/events.yml#/CardUpdatedEvent'
     CardDeletedEvent:
       $ref: './components/schemas/events.yml#/CardDeletedEvent'
+    HeartbeatEvent:
+      $ref: './components/schemas/events.yml#/HeartbeatEvent'
     ErrorResponse:
       $ref: './components/schemas/errors.yml#/ErrorResponse'
     FieldError:
