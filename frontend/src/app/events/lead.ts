@@ -10,7 +10,7 @@ const LOCK_NAME = "ludustudii:events";
 // function gives it up (ADR 0065). One tab at a time holds it
 // (src/kit/leadership.ts); when that tab gives it up, closes or crashes,
 // the next tab waiting takes over. The holder opens the stream, which
-// reopens after a backoff when EventSource gives it up (connection.ts), and
+// reopens after a backoff when the server refuses it (connection.ts), and
 // relays each event, each opening and each failure to every tab, itself
 // included, and answers a tab that asks whether it's connected. Giving up
 // closes the stream and tells every tab it's disconnected before the

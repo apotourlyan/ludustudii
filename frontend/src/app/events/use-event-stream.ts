@@ -23,9 +23,10 @@ import { setStreamConnected } from "./status";
 //
 // The root layout runs it, the one component inside the query client that
 // stays mounted for the whole app, as it runs the session watcher. The
-// effect's cleanup gives up the stream, which tells the other tabs it's
-// disconnected when this tab held it, and then closes the relay; under React's
-// strict mode, it starts, stops and starts again, which leaves one of each.
+// effect's cleanup stops leading, which tells the other tabs it's
+// disconnected when this tab held the stream, and then closes the relay;
+// under React's strict mode, it starts, stops and starts again, which
+// leaves one of each.
 export function useEventStream(userId: string | undefined): void {
   const queryClient = useQueryClient();
 
@@ -36,9 +37,9 @@ export function useEventStream(userId: string | undefined): void {
     const relay = createEventRelay(streamEventNames);
     const stopFollowing = relay.on((message) => followRelay(queryClient, message));
     relay.send({ kind: "status-asked" });
-    const giveUpStream = leadEventStream(relay);
+    const stopLeading = leadEventStream(relay);
     return () => {
-      giveUpStream();
+      stopLeading();
       stopFollowing();
       relay.close();
       setStreamConnected(false);
