@@ -64,11 +64,12 @@ export function lead(name: string, task: LeadingTask): () => void {
       return;
     }
     done = true;
-    // Withdraws the request if it still waits; once the lock is granted,
-    // aborting does nothing, and releasing ends the callback, which frees
-    // the lock for the next tab once the task has stopped.
+    // Withdraws the request if it still waits in the queue; once the lock
+    // is granted, it does nothing.
     withdraw.abort();
     stopTask(stop);
+    // Ends the callback if it holds the lock, which frees the lock for the
+    // next tab, now that the task has stopped; otherwise it does nothing.
     release();
   };
 }
