@@ -232,10 +232,11 @@ own database, and they don't import each other
 - The tab that made a change shows it once its event or its refetch
   arrives, a moment after the response. Optimistic updates are a follow-up
   (#185).
-- A fetch under way when an event lands and changes its query's data is
-  refetched once it ends, since it would write over the event: a refetch
-  that read the server before the change, and `fetchNextPage`, which
-  builds its pages from the data it started with.
+- A fetch under way when an event lands and changes its query's data
+  would write over the event: a refetch that read the server before the
+  change, and `fetchNextPage`, which builds its pages from the data it
+  started with. Once that fetch ends, the query is marked stale: on screen
+  it refetches then, and otherwise when it's next read.
 - A tab leaves a session the server ended without waiting for a request.
 - A new service that publishes adds its events to its contract and its
   stream events to the spec, the events service subscribes to its events
