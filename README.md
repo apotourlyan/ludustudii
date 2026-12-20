@@ -1432,7 +1432,7 @@ reload.
   browser holds one, well within the server's limit per user. The holder
   relays each event, `connected` at each opening and `disconnected` at
   each failure on the `ludustudii:events` channel, to every tab, itself
-  included, and answers a tab that starts and asks whether it's connected.
+  included, and answers a tab that starts and requests its status.
   When the holder closes, crashes or logs out, the next tab waiting takes
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out

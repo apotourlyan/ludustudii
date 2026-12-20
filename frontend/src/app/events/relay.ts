@@ -1,7 +1,7 @@
 // What the tabs tell each other of the event stream, over a tab relay
 // (src/kit/tab-relay.ts), the sender included (ADR 0065). The tab that
-// holds the stream tells what happens to it, and answers a tab that asks
-// whether it's connected; every tab does the same with what it's told
+// holds the stream tells what happens to it, and answers a tab that
+// requests its status; every tab does the same with what it's told
 // (follow.ts), so the tab that holds the stream behaves as the others do.
 
 import type { StreamEvent } from "@/api/events";
@@ -17,8 +17,8 @@ export type EventRelayMessage =
   // The stream failed or closed, or a tab took it over and hasn't opened
   // it yet.
   | { kind: "disconnected" }
-  // A tab that starts asks whether the stream is connected ...
-  | { kind: "status-asked" }
+  // A tab that starts requests whether the stream is connected ...
+  | { kind: "status-requested" }
   // ... and the tab that holds the stream answers.
   | { kind: "status"; connected: boolean };
 
@@ -53,7 +53,7 @@ export function isEventRelayMessage(
       );
     case "connected":
     case "disconnected":
-    case "status-asked":
+    case "status-requested":
       return true;
     case "status":
       return typeof data.connected === "boolean";

@@ -11,8 +11,9 @@ import { setStreamConnected } from "./status";
 // tabs (ADR 0065), while a user is logged in: one tab holds the stream and
 // relays what it hears to every tab, and every tab writes each event into
 // its cache, and knows whether the stream is connected. A tab that starts
-// asks the tab that holds the stream, if any, so it knows at once. userId
-// is the logged-in user's ID, or undefined while nobody is.
+// requests the status from the tab that holds the stream, if any, so it
+// knows at once. userId is the logged-in user's ID, or undefined while
+// nobody is.
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
 // and stops when the user logs out. A change of user, which every tab

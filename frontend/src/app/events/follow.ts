@@ -10,11 +10,12 @@ import { setStreamConnected } from "./status";
 // Follows the event stream through the tab relay, until the returned
 // function stops it (ADR 0065): every tab does, the one that holds the
 // stream included (lead.ts). It handles each message the relay carries,
-// and asks the tab that holds the stream, if any, whether it's connected,
-// so a tab that starts knows at once; the holder answers.
+// and requests the status from the tab that holds the stream, if any, so a
+// tab that starts knows at once whether it's connected; the holder
+// answers.
 export function followEventStream(relay: EventRelay, queryClient: QueryClient): () => void {
   const stopFollowing = relay.on((message) => handleRelayMessage(queryClient, message));
-  relay.send({ kind: "status-asked" });
+  relay.send({ kind: "status-requested" });
   return stopFollowing;
 }
 
@@ -25,12 +26,12 @@ export function followEventStream(relay: EventRelay, queryClient: QueryClient): 
 // - each opening of the stream makes the tab connected, and invalidates
 //   every binding's key, once: a change made before it opened never
 //   arrives as an event;
-// - a failure makes it disconnected, and an answer to a tab's question
-//   tells it which, without invalidating: the tab that asked has just
-//   loaded what it shows.
+// - a failure makes it disconnected, and the answer to a tab's status
+//   request tells it which, without invalidating: the tab that requested
+//   it has just loaded what it shows.
 // The bindings' queries follow whether the tab is connected, through their
-// query defaults (status.ts). A question is for the tab that holds the
-// stream (lead.ts) to answer.
+// query defaults (status.ts). A status request is for the tab that holds
+// the stream (lead.ts) to answer.
 function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {
     case "event":
@@ -48,7 +49,7 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
     case "status":
       setStreamConnected(message.connected);
       return;
-    case "status-asked":
+    case "status-requested":
       return;
     default:
       // Compile time only: the relay drops any other message.

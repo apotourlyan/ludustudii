@@ -15,7 +15,7 @@ test.each([
   ["an event", { kind: "event", event: { name: "card.created", data: makeCard() } }],
   ["an opening", { kind: "connected" }],
   ["a failure", { kind: "disconnected" }],
-  ["a question", { kind: "status-asked" }],
+  ["a status request", { kind: "status-requested" }],
   ["an answer", { kind: "status", connected: true }],
 ])("%s is a message", (_, message) => {
   expect(isEventRelayMessage(message, NAMES)).toBe(true);

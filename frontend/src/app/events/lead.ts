@@ -12,7 +12,7 @@ const LOCK_NAME = "ludustudii:events";
 // the next tab waiting takes over. The holder opens the stream, which
 // reopens after a backoff when the server refuses it (connection.ts), and
 // relays each event, each opening and each failure to every tab, itself
-// included, and answers a tab that asks whether it's connected. Giving up
+// included, and answers a tab that requests its status. Giving up
 // closes the stream and tells every tab it's disconnected before the
 // function returns, so the relay can be closed right after.
 export function leadEventStream(relay: EventRelay): () => void {
@@ -26,7 +26,7 @@ function holdStream(relay: EventRelay): () => void {
   // told nobody: until this one opens it, the tabs work as disconnected.
   relay.send({ kind: "disconnected" });
   const stopAnswering = relay.on((message) => {
-    if (message.kind === "status-asked") {
+    if (message.kind === "status-requested") {
       relay.send({ kind: "status", connected });
     }
   });
