@@ -26,8 +26,8 @@ export function createTabRelay<M>(
   name: string,
   isMessage: (data: unknown) => data is M,
 ): TabRelay<M> {
-  const listeners = createListeners<M>();
   let closed = false;
+  const listeners = createListeners<M>();
   const channel = new BroadcastChannel(name);
   channel.addEventListener("message", (event: MessageEvent<unknown>) => {
     if (isMessage(event.data)) {
