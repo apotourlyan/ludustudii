@@ -41,7 +41,8 @@ export function connect(handlers: ConnectionHandlers): () => void {
   let connected = false;
   // When the page was hidden, while it is.
   let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
-  let close = open();
+  // Closes the stream open now; each new stream replaces it.
+  let closeStream = openStream();
 
   // Tells a failure, once after each opening.
   function disconnect(): void {
@@ -51,7 +52,8 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
   }
 
-  function open(): () => void {
+  // Opens a stream, and returns the function that closes it.
+  function openStream(): () => void {
     return openEventStream(streamEventNames, {
       opened: () => {
         backoff.reset();
@@ -62,9 +64,9 @@ export function connect(handlers: ConnectionHandlers): () => void {
       failed: () => disconnect(),
       refused: () => {
         disconnect();
-        close();
+        closeStream();
         backoff.after(() => {
-          close = open();
+          closeStream = openStream();
         });
       },
     });
@@ -72,20 +74,20 @@ export function connect(handlers: ConnectionHandlers): () => void {
 
   // Closes the stream and opens a new one, if it's connected: otherwise
   // EventSource reconnects on its own, or the backoff is under way.
-  function reopen(): void {
+  function reopenStream(): void {
     if (!connected) {
       return;
     }
     connected = false;
     handlers.disconnected();
-    close();
-    close = open();
+    closeStream();
+    closeStream = openStream();
   }
 
   // The browser went online: the network may have changed under a stream
   // that looks open.
   function handleOnline(): void {
-    reopen();
+    reopenStream();
   }
 
   // Notes when the page is hidden, and reopens the stream when it becomes
@@ -98,7 +100,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
     const hiddenFor = hiddenSince === undefined ? 0 : Date.now() - hiddenSince;
     hiddenSince = undefined;
     if (hiddenFor > HEARTBEAT_INTERVAL_MS) {
-      reopen();
+      reopenStream();
     }
   }
 
@@ -108,6 +110,6 @@ export function connect(handlers: ConnectionHandlers): () => void {
     window.removeEventListener("online", handleOnline);
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     backoff.cancel();
-    close();
+    closeStream();
   };
 }
