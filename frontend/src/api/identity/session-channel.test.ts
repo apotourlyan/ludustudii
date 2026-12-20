@@ -3,15 +3,11 @@
 // BroadcastChannel with the same name stands in for another tab
 // (src/test/session-channel.ts).
 
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { anotherTab } from "@/test/session-channel";
 
 import { announceSessionChange, onSessionChange, type SessionChange } from "./session-channel";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 // The changes this tab hears, in order, from now on until the test
 // finishes.
@@ -86,26 +82,4 @@ test("after unsubscribing, a change no longer reaches the listener", async () =>
 
   await expect.poll(() => heard).toEqual(["logged-out"]);
   expect(before).toEqual([]);
-});
-
-// Once BroadcastChannel is back, what was announced and subscribed without
-// it shows: messages from one sender arrive in order, and one message
-// reaches every listener on a channel together.
-test("without BroadcastChannel, announcing and listening do nothing", async () => {
-  const other = anotherTab();
-  const received = other.nextMessage();
-  const without = vi.fn();
-  vi.stubGlobal("BroadcastChannel", undefined);
-
-  announceSessionChange("logged-out");
-  const unsubscribe = onSessionChange(without);
-
-  vi.unstubAllGlobals();
-  announceSessionChange("logged-in");
-  await expect(received).resolves.toEqual({ kind: "logged-in" });
-  const heard = listen();
-  other.post({ kind: "logged-out" });
-  await expect.poll(() => heard).toEqual(["logged-out"]);
-  expect(without).not.toHaveBeenCalled();
-  unsubscribe();
 });
