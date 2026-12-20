@@ -738,9 +738,15 @@ so a change made in one tab or device shows in the others.
   when asking fails, the error, closing its subscription either way.
   Otherwise it clears the server's write deadline, which would end it, and
   answers `200` as `text/event-stream` with
-  `X-Accel-Buffering: no`. It starts with `retry: 3000`, then writes each
-  event as it arrives, and a `: heartbeat` comment after 25 seconds
-  without one, so proxies don't drop it as idle. Each write gets 10
+  `X-Accel-Buffering: no`. It starts with `retry: 3000` and the
+  heartbeat, then writes each event as it arrives, and the heartbeat again
+  after 25 seconds without one. The heartbeat (`sse.WriteHeartbeat`) is an
+  event named `heartbeat`, without an `id:`, so the client's last event ID
+  stays a change's, whose data is its interval, `{"interval_ms":25000}`
+  (`HeartbeatEvent` in the spec), from `domain.HeartbeatInterval`: proxies
+  don't drop the stream as idle, and the client, which takes the interval
+  from it and keeps no copy, can tell a quiet stream from a dead one (see
+  [The event stream](#the-event-stream)). Each write gets 10
   seconds of its own from when it starts, unrelated to the server's
   `APP_WRITE_TIMEOUT`: a write waits only once the connection's send
   buffer is full, which a live client never lets a small event do. Each
@@ -1476,20 +1482,26 @@ reload.
   answer that isn't a `200` event stream, such as `401`, `429
   too_many_streams` or `503 server_busy`, and then the holder opens a new
   one after 30 seconds, doubling after each failure in a row up to 5
-  minutes, and back to 30 seconds once one opens. `EventSource` can't see
-  the server's heartbeat comments, so a connection that died without an
-  error, as when the computer sleeps, looks open: while connected, the
-  holder closes the stream and opens a new one when the browser goes
-  online, and when the page becomes visible after being hidden longer than
-  the 25-second heartbeat interval, telling the tabs they're disconnected
-  in between. The holder is often a hidden tab, which stays hidden while
-  the user works in another: a stream that died while the computer slept
-  is then caught only when the browser goes online, or, once #202 adds
-  it, by a heartbeat watchdog. The stream's failures are the browser's
-  reconnections, not the app's errors, so nothing reports them. In
-  `make dev`, Vite's `/api` proxy passes the stream on as it comes and
-  keeps it open past Node's 5-minute request timeout, so the stream needs
-  no proxy setting of its own.
+  minutes, and back to 30 seconds once one opens. A connection that died
+  without an error, as when the computer sleeps, looks open to
+  `EventSource`, so the holder watches the server's heartbeat:
+  `openEventStream` hands each one's interval to its `heartbeat` handler,
+  and never to a binding, the relay or the cache, and reports a malformed
+  one as it does an event that isn't JSON. The connection keeps the
+  interval the stream announced last, so the client has no constant of its
+  own, and each opening, event and heartbeat restarts a watchdog of two
+  intervals, 50 seconds with the server's 25; a failure, a close and a
+  reopening stop it. When it fires, the holder closes the stream and opens
+  a new one, telling the tabs they're disconnected in between, as it does
+  while connected when the browser goes online, and when the page becomes
+  visible after being hidden longer than the interval, since a browser may
+  run a hidden tab's timers late. The watchdog runs in a hidden holder
+  too, while the user works in another tab. Before the first heartbeat,
+  there's no watchdog and no reopening after being hidden. The stream's
+  failures are the browser's reconnections, not the app's errors, so
+  nothing reports them. In `make dev`, Vite's `/api` proxy passes the
+  stream on as it comes and keeps it open past Node's 5-minute request
+  timeout, so the stream needs no proxy setting of its own.
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
@@ -1497,7 +1509,11 @@ reload.
   `resetFakeStores` closes them. In the mock mode,
   `window.fakeDropEventStreams` closes them too, and has the fake refuse
   the next request with `503 server_busy`, for a test of a stream that
-  fails after it opened. Node has no `EventSource`, so the fake
+  fails after it opened. Each stream sends the heartbeat as the server's
+  does, at the server's 25 seconds, or at the interval of the `heartbeat`
+  URL parameter, and `window.fakeSilenceEventStreams` has the open streams
+  send nothing more while they stay open, for a test of a stream that died
+  without an error. Node has no `EventSource`, so the fake
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
@@ -1506,7 +1522,9 @@ reload.
   `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
   handing it over between tabs (`lead.ts`) are covered by integration
   tests with two pages of one context, as two tabs
-  (`tests/integration/event-stream.spec.ts`), and what being connected
+  (`tests/integration/event-stream.spec.ts`), which also has the fake
+  silence a stream, with the holder's page in front or hidden behind the
+  other, and checks that it's reopened, and what being connected
   changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
   for a stream the server refuses; and an end-to-end test with two browser
   contexts as one user, against the real stream
@@ -2279,6 +2297,7 @@ Query parameters on the URL the app loads with choose the data:
 | `scenario=stream-busy-once` | As `stream-busy`, but only the first request for the stream is refused, so the stream opens after the first backoff, 30 seconds |
 | `scenario=session-ending` | The default scenario's cards, in a session that started 29 days and 12 hours ago, so it ends in 12 hours and the session-ending alert shows at once. Its ID is the same on every load, so a dismissal survives a reload |
 | `delay=<ms>` | Adds that many milliseconds to every API response, for example `?scenario=many&delay=2000` |
+| `heartbeat=<ms>` | Has the event stream's heartbeat announce and use that interval instead of the server's 25 seconds, so the app takes a stream silent for twice as long for dead, for example `?heartbeat=1000` |
 
 The fake's state lives in the page's memory: changes survive navigation
 inside the app, and reloading the page starts over from the parameters in
