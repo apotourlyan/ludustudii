@@ -16,7 +16,8 @@ export type LeadingTask = () => () => void;
 // returned function is called. That function gives up the lead: it stops
 // the task at once if it runs, before the next tab can lead, or keeps it
 // from starting if it hasn't yet, withdrawing the request if it's still
-// waiting, and does nothing the second time.
+// waiting, and does nothing the second time. Called by the task while it
+// starts, it stops the task once its start returns.
 // Since the task stops before the function returns, it can still use what
 // its caller closes next, such as a channel to the other tabs.
 //
@@ -40,6 +41,13 @@ export function lead(name: string, task: LeadingTask): () => void {
         return;
       }
       stop = task();
+      // Given up while the task started, as a task that gives up its own
+      // lead does: the give-up found nothing to stop, so the task stops
+      // now, and returning frees the lock.
+      if (done) {
+        stopTask(stop);
+        return;
+      }
       // The lock is held until the callback's promise settles.
       await released;
     })
@@ -60,11 +68,17 @@ export function lead(name: string, task: LeadingTask): () => void {
     // aborting does nothing, and releasing ends the callback, which frees
     // the lock for the next tab once the task has stopped.
     withdraw.abort();
-    try {
-      stop?.();
-    } catch (error) {
-      reportError(error);
-    }
+    stopTask(stop);
     release();
   };
+}
+
+// Stops the task, if it runs, reporting what its stop throws: a stop that
+// fails still gives up the lead.
+function stopTask(stop: (() => void) | undefined): void {
+  try {
+    stop?.();
+  } catch (error) {
+    reportError(error);
+  }
 }

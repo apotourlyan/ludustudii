@@ -70,6 +70,22 @@ test("a holder that gives up while it waits never leads", async () => {
   await expect.poll(() => log).toEqual(["first starts", "first stops", "third starts"]);
 });
 
+test("a task that gives up its lead while it starts is stopped, and the next holder leads", async () => {
+  const name = crypto.randomUUID();
+  const log: string[] = [];
+  const giveUp = lead(name, () => {
+    log.push("first starts");
+    giveUp();
+    return () => {
+      log.push("first stops");
+    };
+  });
+
+  holder(name, log, "second");
+
+  await expect.poll(() => log).toEqual(["first starts", "first stops", "second starts"]);
+});
+
 test("giving up stops the task before it returns", async () => {
   const log: string[] = [];
   const giveUp = holder(crypto.randomUUID(), log, "first");
