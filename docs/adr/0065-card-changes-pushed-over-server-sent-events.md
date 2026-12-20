@@ -146,11 +146,15 @@ own database, and they don't import each other
   replaces it where it appears and sets its detail, and a deleted one
   leaves the lists and invalidates its detail.
 - **While the stream is connected, the queries under a binding's key**
-  don't refetch on focus, and go stale only after 5 minutes, as a backstop
-  for a connection that died without an error. While it isn't, the app's
-  defaults apply. The process sets both as the query client's defaults for
-  each binding's key, as functions that read whether the stream is
-  connected, so the queries already on screen follow a change of status.
+  don't refetch on focus, and go stale only after 5 minutes. One that goes
+  stale refetches only when it's read again, mounted or navigated back to,
+  not while it stays on screen: after a connection died without an error,
+  a list shown again refetches once its data is older than 5 minutes, but
+  a page that stays open isn't refetched. While the stream isn't
+  connected, the app's defaults apply. The process sets both as the query
+  client's defaults for each binding's key, as functions that read whether
+  the stream is connected, so the queries already on screen follow a
+  change of status.
 - **Mutations invalidate what they change, connected or not**, until they
   write the server's answer into the cache (#185). The tab that made the
   change gets its event too; the event and the refetch are both
@@ -175,7 +179,10 @@ own database, and they don't import each other
   without an error, as when a laptop sleeps or a network changes, never
   fails. While connected, the leader closes the stream and opens it again
   when the browser goes `online`, and when the page becomes visible after
-  being hidden longer than the heartbeat interval.
+  being hidden longer than the heartbeat interval. The leader is often a
+  hidden tab, which stays hidden while the user works in another: a
+  stream that died while the computer slept is then caught only on
+  `online`, or, once #202 adds it, by a heartbeat watchdog.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
