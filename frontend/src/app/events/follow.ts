@@ -20,36 +20,26 @@ export function followEventStream(relay: EventRelay, queryClient: QueryClient): 
 }
 
 // What every tab does with each message the relay carries (relay.ts), the
-// tab that holds the stream included (ADR 0065):
-// - an event is written into the cache by the binding of its name, which
-//   its service's client declares (bindings.ts, ADR 0030);
-// - each opening of the stream makes the tab connected, and invalidates
-//   every binding's key, once: a change made before it opened never
-//   arrives as an event;
-// - a failure makes it disconnected, and the answer to a tab's status
-//   request tells it which, without invalidating: the tab that requested
-//   it has just loaded what it shows.
-// The bindings' queries follow whether the tab is connected, through their
-// query defaults (status.ts). A status request is for the tab that holds
-// the stream (lead.ts) to answer.
+// tab that holds the stream included. The bindings' queries follow whether
+// the tab is connected, through their query defaults (status.ts).
 function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {
     case "event":
       handleStreamEvent(queryClient, message.event);
       return;
     case "connected":
-      setStreamConnected(true);
-      for (const binding of streamBindings) {
-        invalidateKey(queryClient, binding.queryKey);
-      }
+      handleConnected(queryClient);
       return;
     case "disconnected":
-      setStreamConnected(false);
+      handleDisconnected();
       return;
     case "status":
-      setStreamConnected(message.connected);
+      handleStatus(message.connected);
       return;
     case "status-requested":
+      // A request is the holder's to answer (lead.ts), which hears it on a
+      // listener of its own; following it changes nothing, since the tab
+      // that sent it learns its status from the answer.
       return;
     default:
       // Compile time only: the relay drops any other message.
@@ -61,6 +51,28 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
 const bindingsByName = new Map(
   streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
 );
+
+// Each opening of the stream makes the tab connected, and invalidates every
+// binding's key, once: a change made before it opened never arrives as an
+// event.
+function handleConnected(queryClient: QueryClient): void {
+  setStreamConnected(true);
+  for (const binding of streamBindings) {
+    invalidateKey(queryClient, binding.queryKey);
+  }
+}
+
+// A failure makes the tab disconnected.
+function handleDisconnected(): void {
+  setStreamConnected(false);
+}
+
+// The holder's answer to a request tells the tab whether it's connected,
+// without invalidating: the tab that requested it has just loaded what it
+// shows.
+function handleStatus(connected: boolean): void {
+  setStreamConnected(connected);
+}
 
 // Writes the event into the cache through the binding of its name. The
 // relay carries only events of a binding's names, with the data the server
