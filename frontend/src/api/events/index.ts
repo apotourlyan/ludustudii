@@ -6,4 +6,3 @@ export type { StreamBinding } from "./binding";
 export { defineStreamBinding } from "./binding";
 export type { StreamEvent } from "./stream";
 export { openEventStream } from "./stream";
-export { isStreamConnected, setStreamConnected } from "./status";

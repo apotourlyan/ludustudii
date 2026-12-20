@@ -1,10 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { setStreamConnected, type StreamEvent } from "@/api/events";
+import type { StreamEvent } from "@/api/events";
 
 import { streamBindings } from "./bindings";
 import { invalidateKey } from "./invalidate";
 import type { EventRelayMessage } from "./relay";
+import { setStreamConnected } from "./status";
 
 // What every tab does with each message the relay carries (relay.ts), the
 // tab that holds the stream included (ADR 0065):
@@ -16,8 +17,8 @@ import type { EventRelayMessage } from "./relay";
 // - a failure makes it disconnected, and an answer to a tab's question
 //   tells it which, without invalidating: the tab that asked has just
 //   loaded what it shows.
-// The queries and mutations read whether the tab is connected
-// (src/api/events/status.ts). A question is for the tab that holds the
+// The bindings' queries follow whether the tab is connected, through their
+// query defaults (status.ts). A question is for the tab that holds the
 // stream (lead.ts) to answer.
 export function followRelay(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {

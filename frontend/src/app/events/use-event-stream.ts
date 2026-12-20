@@ -2,12 +2,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { setStreamConnected } from "@/api/events";
-
 import { streamEventNames } from "./bindings";
 import { followRelay } from "./follow";
 import { leadEventStream } from "./lead";
 import { createEventRelay } from "./relay";
+import { setStreamConnected } from "./status";
 
 // Keeps the cache current from the event stream, shared by the browser's
 // tabs (ADR 0065), while a user is logged in: one tab holds the stream and
