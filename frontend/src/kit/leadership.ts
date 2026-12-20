@@ -60,10 +60,8 @@ export function lead(name: string, task: LeadingTask): () => void {
     // aborting does nothing, and releasing ends the callback, which frees
     // the lock for the next tab once the task has stopped.
     withdraw.abort();
-    const stopping = stop;
-    stop = undefined;
     try {
-      stopping?.();
+      stop?.();
     } catch (error) {
       reportError(error);
     }
