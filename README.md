@@ -1466,8 +1466,11 @@ reload.
   `LearningCardNotFoundPage`; a delete of the card in progress in the same
   tab removes the detail itself instead. An event that changes nothing
   leaves the query's state alone, and a list that isn't loaded stays
-  unloaded. An event whose data isn't JSON is a bug, which `reportError`
-  reports naming the event, never its data.
+  unloaded. A query whose data an event changes while it's fetching is
+  invalidated once its fetch ends (`follow.ts`): the fetch would write over
+  the event, as `fetchNextPage` does, building its pages from the data it
+  started with. An event whose data isn't JSON is a bug, which
+  `reportError` reports naming the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
   failure, waiting the `retry: 3000` the server sends. It gives up on an
   answer that isn't a `200` event stream, such as `401`, `429
@@ -1495,11 +1498,11 @@ reload.
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts`, `backoff.ts` and `invalidate.ts`, beside each binding's
-  handler (`src/api/lcards/events.ts`), and beside `src/kit/`'s
-  `leadership.ts` and `tab-relay.ts`. Holding the stream and handing it
-  over between tabs (`lead.ts`) are covered by integration tests with two
-  pages of one context, as two tabs
+  `connection.ts`, `backoff.ts`, `follow.ts` and `invalidate.ts`, beside
+  each binding's handler (`src/api/lcards/events.ts`), and beside
+  `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
+  handing it over between tabs (`lead.ts`) are covered by integration
+  tests with two pages of one context, as two tabs
   (`tests/integration/event-stream.spec.ts`), and what being connected
   changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
   for a stream the server refuses; and an end-to-end test with two browser

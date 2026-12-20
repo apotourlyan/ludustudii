@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { StreamEvent } from "@/api/events";
 
 import { streamBindings } from "./bindings";
-import { invalidateKey } from "./invalidate";
+import { invalidateKey, invalidateWhenFetched } from "./invalidate";
 import type { EventRelay, EventRelayMessage } from "./relay";
 import { setStreamConnected } from "./status";
 
@@ -78,8 +78,26 @@ function handleStatus(connected: boolean): void {
 // relay carries only events of a binding's names, with the data the server
 // sent (relay.ts), so the event is one of its binding's service's: the
 // binding's type, which the list holds as never (bindings.ts).
+//
+// A fetch under way when the event lands would store data without it: a
+// refetch may have read the server before the change, and an infinite
+// query's fetchNextPage builds its pages from the data it started with.
+// So each query under the binding's key that is fetching, and whose data
+// the event changed, is marked stale once its fetch ends.
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);
+  if (binding === undefined) {
+    return;
+  }
+  const underWay = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: binding.queryKey, fetchStatus: "fetching" })
+    .map((query) => ({ query, data: query.state.data }));
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
-  binding?.handle(queryClient, event as never);
+  binding.handle(queryClient, event as never);
+  for (const { query, data } of underWay) {
+    if (query.state.data !== data) {
+      invalidateWhenFetched(queryClient, query);
+    }
+  }
 }
