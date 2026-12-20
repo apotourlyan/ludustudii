@@ -951,7 +951,7 @@ frontend/
 │   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
-│   │   ├── events/         # the event stream: opening it, its events, and whether the tab is connected
+│   │   ├── events/         # the event stream: opening it, and how a service binds its events to it
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
@@ -1045,13 +1045,13 @@ offset, so the first render already shows the items there. The overview
 loads the cards a page at a time, 100, the most the API serves at once:
 the first page, then the next whenever the rendered rows reach the last
 one loaded, following the page's `next_cursor`. Until the last page
-arrives, the items' `aria-setsize` is `-1`, an unknown size. While the
-event stream is connected, a change to a card, here or elsewhere, updates
-the pages loaded in place; while it isn't, it refetches every page loaded
-([The event stream](#the-event-stream)). Back finds the pages in the
-cache, so it returns to a card on a later page too. A later page that
-fails to load stays silent, like a refetch, and is tried again when the
-window scrolls.
+arrives, the items' `aria-setsize` is `-1`, an unknown size. A change to
+a card made here refetches every page loaded; one made elsewhere updates
+them in place while the event stream is connected, and shows on their
+next refetch while it isn't ([The event stream](#the-event-stream)). Back
+finds the pages in the cache, so it returns to a card on a later page
+too. A later page that fails to load stays silent, like a refetch, and is
+tried again when the window scrolls.
 
 The overview marks the cards created or updated in the last 5 minutes, so
 cards just added or edited, here or in another tab or device, are found at
@@ -1408,20 +1408,25 @@ so a change made in one tab or device shows in the others without a
 reload.
 
 - **Where its parts live**: the generic parts in `src/kit/`: `lead`
-  (`leadership.ts`), one holder at a time of a Web Lock, which a tab
-  without Web Locks holds alone, and `createTabRelay` (`tab-relay.ts`),
-  messages to every tab over a `BroadcastChannel`, the sender's own
-  listeners included, or to those alone without one. The stream itself in
-  `src/api/events/`: `openEventStream` opens `GET /api/events` with an
-  `EventSource` at `apiBaseUrls.events` and parses the events it knows by
-  their names, ignoring any other, and `status.ts` holds whether the tab
-  is connected. What a card event does to the cache, and the card queries'
-  and mutations' rules, in `src/api/lcards/` (`card-events.ts`). The
-  process in `src/app/events/`, one file per step: `use-event-stream.ts`
-  starts it from the root layout, `relay.ts` names the tabs' messages,
+  (`leadership.ts`), one holder at a time of a Web Lock, which a tab without
+  Web Locks holds alone, and `createTabRelay` (`tab-relay.ts`), messages to
+  every tab over a `BroadcastChannel`, the sender's own listeners included,
+  or to those alone without one. The stream itself in `src/api/events/`,
+  which knows no service: `openEventStream` opens `GET /api/events` with an
+  `EventSource` at `apiBaseUrls.events` and parses the events of the names
+  it's given, ignoring any other, and `defineStreamBinding` (`binding.ts`)
+  is how a service binds its events to it: its queries' root key, its
+  events' names, and the handler that writes them into the cache. The cards'
+  binding, `lcardsStream`, and what a card event does to the cache, in
+  `src/api/lcards/` (`card-events.ts`). The process in `src/app/events/`,
+  one file per step: `use-event-stream.ts` starts it from the root layout,
+  `bindings.ts` lists the bindings, `relay.ts` names the tabs' messages,
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
-  `backoff.ts` says how long to wait, and `follow.ts` is what every tab
-  does with each message.
+  `backoff.ts` says how long to wait, `follow.ts` is what every tab does
+  with each message, dispatching each event to the binding of its name,
+  `invalidate.ts` invalidates a binding's key, and `status.ts` holds whether
+  the tab is connected, which nothing outside the process reads but the
+  query defaults it gives `src/app/query-client.ts` for each binding's key.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
@@ -1432,19 +1437,27 @@ reload.
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part, and a change of user starts the tab's part again.
-- **Connected or not**: each `connected` invalidates the card queries once
-  in every tab (`invalidateCards`), since a change made before the stream
+- **Connected or not**: each `connected` invalidates every binding's key
+  once in every tab (`invalidateKey`), since a change made before the stream
   opened never arrives as an event; a fetch already under way, which may
-  have read the cards before, is invalidated again once it ends. While the
-  tab is connected, the card queries go stale only after 5 minutes, a
-  backstop for a connection that died without an error, and don't refetch
-  on focus, and a create, an edit or a delete invalidates nothing, since its
-  own event brings the change, to every tab; a 404 on an edit or a delete
-  still refetches the card's queries, since the card may have gone while
-  the tab wasn't connected. Otherwise, before the first opening, after a
-  failure and while the stream is refused, they go stale after
-  `QUERY_STALE_TIME_MS` (`src/api/config.ts`, 30 seconds), refetch on
-  focus, and a mutation invalidates what it changed.
+  have read the data before, is invalidated again once it ends. While the
+  tab is connected, the queries under a binding's key go stale only after 5
+  minutes, a backstop for a connection that died without an error, and don't
+  refetch on focus. Otherwise, before the first opening, after a failure and
+  while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
+  (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
+  client's defaults for each binding's key, as functions that read the
+  status, so a service's queries carry no rule of the stream's. A create, an
+  edit or a delete invalidates what it changed, connected or not, until the
+  mutations write the server's answer into the cache (#185): its own event
+  reaches the tab too, and the event and the refetch are both idempotent. A
+  404 on an edit or a delete refetches the card's queries, since the card
+  has gone.
+- **A service's events** take its binding in `src/api/<service>/`, its
+  queries' root key, its events' names and their handler, one entry in
+  `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
+  tests; nothing else changes (AGENTS.md, "Binding a service's events to the
+  stream").
 - **Events are written by the card's ID**, so each is safe to apply twice:
   `card.created` puts the card at the top of the first page of each list
   loaded that lacks it, `card.updated` replaces it wherever a list has it
@@ -1482,7 +1495,8 @@ reload.
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts` and `backoff.ts`, and beside `src/kit/`'s
+  `connection.ts`, `backoff.ts` and `invalidate.ts`, beside each binding's
+  handler (`card-events.ts`), and beside `src/kit/`'s
   `leadership.ts` and `tab-relay.ts`. Holding the stream and handing it
   over between tabs (`lead.ts`) are covered by integration tests with two
   pages of one context, as two tabs
