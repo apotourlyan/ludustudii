@@ -16,8 +16,8 @@ export interface StreamEvent {
 
 const EVENTS_PATH = "/api/events" satisfies keyof paths;
 
-// The name of the stream's heartbeat, which the server sends once the
-// stream opens and again after each silence of its interval.
+// The name of the stream's heartbeat, which the server sends as the first
+// message of every stream and again after each silence of its interval.
 const HEARTBEAT_EVENT = "heartbeat";
 
 // What happens to an open stream.
