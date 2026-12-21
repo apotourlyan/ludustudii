@@ -14,9 +14,11 @@ import { setStreamConnected } from "./status";
 // requests the status from the tab that holds the stream, if any, so it
 // knows at once. userId is the logged-in user's ID, or undefined while
 // nobody is. When the server says the stream's session ended, the tab that
-// holds the stream calls sessionEnded, the latest given, which leaves the
-// session as on a 401 (useWatchSession); it doesn't restart the stream when
-// it changes.
+// holds the stream calls handleSessionEnded, the latest given, which leaves
+// the session as on a 401 (useWatchSession); it doesn't restart the stream
+// when it changes. The callback keeps its caller's name, the root layout's,
+// until the Effect Event that calls it takes the stream's, sessionEnded, as
+// the events code names the callbacks it reports events to.
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
 // and stops when the user logs out. A change of user, which every tab
@@ -30,9 +32,9 @@ import { setStreamConnected } from "./status";
 // disconnected when this tab held the stream, and then closes the relay;
 // under React's strict mode, it starts, stops and starts again, which
 // leaves one of each.
-export function useEventStream(userId: string | undefined, sessionEnded: () => void): void {
+export function useEventStream(userId: string | undefined, handleSessionEnded: () => void): void {
   const queryClient = useQueryClient();
-  const latestSessionEnded = useEffectEvent(sessionEnded);
+  const sessionEnded = useEffectEvent(handleSessionEnded);
 
   useEffect(() => {
     if (userId === undefined) {
@@ -40,7 +42,7 @@ export function useEventStream(userId: string | undefined, sessionEnded: () => v
     }
     const relay = createEventRelay();
     const stopFollowing = followEventStream(relay, queryClient);
-    const stopLeading = leadEventStream(relay, () => latestSessionEnded());
+    const stopLeading = leadEventStream(relay, () => sessionEnded());
     return () => {
       stopLeading();
       stopFollowing();
