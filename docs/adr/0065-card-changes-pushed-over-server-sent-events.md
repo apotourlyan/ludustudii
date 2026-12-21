@@ -5,7 +5,9 @@
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the
   stream's events write into the cache, and the stream sets the stale time
-  and the refetch on focus of the queries it keeps current) and
+  and the refetch on focus of the queries it keeps current),
+  [0054](0054-client-app-authentication.md) (a tab learns that its session
+  ended from the stream too, not only from a request's 401) and
   [0060](0060-middleware-before-routing-and-per-route.md) (background
   routes, which require a session without extending it)
 - Work: #173, #187, #192, #202
@@ -117,14 +119,26 @@ own database, and they don't import each other
   service's `Close`, which closes the broker, with
   `http.Server.RegisterOnShutdown`. `internal/app/server` knows no surface.
 - **A stream ends with its session**, and says so first in a
-  `session.ended` event. Identity publishes `SessionDeleted` for a session
-  that logout deletes or a login replaces, which the events service
-  subscribes to. A stream subscribes first, then asks identity whether its
-  session is active, and ends with 401 when it isn't. A stream also sets a
-  timer for its session's expiry; when it fires, the events service asks
-  identity for the session's expiry, through the dispatcher too, and either
-  sets the timer again or ends the stream. The broker's subscriptions carry
-  the session, so only that session's streams end.
+  `session.ended` event, whose data is empty, when nothing took the
+  session's place. Identity publishes `SessionDeleted` for every session it
+  deletes, whatever the reason: a logout, a login or registration that
+  replaced it, or the cleanup job's deletion of the expired ones. The
+  events service subscribes to it: each stream of a session that ended
+  gets `session.ended`, then closes. A replaced session's streams close
+  without it: the browser that held the session holds its replacement, and
+  its `EventSource` reconnects with it. The broker's subscriptions carry
+  the session, so only that session's streams end. A stream closed for any
+  other reason, the server shutting down or a full buffer, sends nothing,
+  and its client reconnects.
+- **A stream knows when its session expires.** It subscribes first, then
+  asks identity whether its session is active, through the dispatcher, and
+  ends with 401 when it isn't. The answer carries the session's
+  `expires_at`, the earlier of its idle limit and its absolute end, and the
+  stream sets a timer for it. When the timer fires, it asks again: a
+  session used meanwhile has a later expiry, and the timer is set again for
+  it; otherwise the session's streams end as a deleted session's do, with
+  `session.ended`. The timer stops with the request, so nothing outlives
+  it.
 - **Streams are limited for the whole server and per user.** The server's
   limit is checked first: one stream over it gets 503 with an error code of
   its own, and one over the user's limit gets 429 with another. Neither
@@ -172,8 +186,11 @@ own database, and they don't import each other
   ([0054](0054-client-app-authentication.md)): it opens once a user is
   logged in, closes on logout, and reopens on a change of user, whichever
   tab it happens in. The leader treats `session.ended` like its own 401:
-  it goes to the login page and announces the logout on the session
-  channel, which the other tabs follow. When `EventSource` gives up, which it
+  it closes its stream at once, so it doesn't reconnect into a 401, goes
+  to the login page saying the session ended, and announces the logout on
+  the session channel, which the other tabs follow. Like the heartbeat,
+  `session.ended` stays in the leader: it isn't a binding's event, and the
+  relay doesn't carry it. When `EventSource` gives up, which it
   does alike on a 401, a 429 or a 503, the tabs work as if disconnected, and
   the leader opens a new one after a backoff: 30 s, doubling after each
   failure up to a few minutes, and back to 30 s once a stream opens. A
@@ -238,6 +255,12 @@ own database, and they don't import each other
   until #174, and a session's expiry would still go unnoticed until then.
 - **Letting the stream extend the session.** An idle session would never
   expire while a tab is open.
+- **`session.ended` for a replaced session too.** The leader would take it
+  for the end of the browser's session, and leave the session that
+  replaced it, as right after a renewal.
+- **A timer in the client, from the session's `expires_at`.** Each use
+  moves the idle expiry, which only the server sees
+  ([0054](0054-client-app-authentication.md)).
 
 ## Consequences
 
