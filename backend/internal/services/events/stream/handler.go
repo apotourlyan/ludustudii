@@ -23,32 +23,32 @@ type broker interface {
 
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
-	broker          broker
-	opts            sse.Options
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
-	sessionEnded    []byte
-	log             *slog.Logger
+	broker              broker
+	opts                sse.Options
+	isSessionActive     func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	sessionEndedEncoded []byte
+	log                 *slog.Logger
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
 // asking identity with isSessionActive whether a stream's session is
 // active, and when it expires, and ending an expired session's streams with
-// sessionEnded, session.ended as the streams send it. It logs to log what
-// its expiry timer can't return.
+// sessionEndedEncoded, session.ended as EncodeJSON returns it. It logs to
+// log what its expiry timer can't return.
 func NewHandler(
 	log *slog.Logger,
 	b broker,
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
-	sessionEnded []byte,
+	sessionEndedEncoded []byte,
 	opts sse.Options,
 ) *Handler {
 	return &Handler{
-		broker:          b,
-		opts:            opts,
-		isSessionActive: isSessionActive,
-		sessionEnded:    sessionEnded,
-		log:             log,
+		broker:              b,
+		opts:                opts,
+		isSessionActive:     isSessionActive,
+		sessionEndedEncoded: sessionEndedEncoded,
+		log:                 log,
 	}
 }
 

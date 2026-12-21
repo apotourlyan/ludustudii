@@ -39,10 +39,10 @@ type Config struct {
 type Service struct {
 	log    *slog.Logger
 	broker *pubsub.Broker
-	// sessionEnded is session.ended as the streams send it, encoded once:
-	// its data never varies.
-	sessionEnded    []byte
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	// sessionEndedEncoded is session.ended as EncodeJSON returns it, and
+	// the streams send it, encoded once: its data never varies.
+	sessionEndedEncoded []byte
+	isSessionActive     func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
 // New builds the service, which logs to log what its streams can't return,
@@ -70,15 +70,15 @@ func New(log *slog.Logger, asker *dispatch.Asker, cfg Config) (*Service, error) 
 	if err != nil {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
-	sessionEnded, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
+	sessionEndedEncoded, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
 	if err != nil {
 		return nil, fmt.Errorf("events: encode session.ended: %w", err)
 	}
 	return &Service{
-		log:             log,
-		broker:          broker,
-		sessionEnded:    sessionEnded,
-		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
+		log:                 log,
+		broker:              broker,
+		sessionEndedEncoded: sessionEndedEncoded,
+		isSessionActive:     asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
 	}, nil
 }
 

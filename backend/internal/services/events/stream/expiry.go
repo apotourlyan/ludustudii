@@ -66,7 +66,7 @@ func (h *Handler) watch(ctx context.Context, sub *pubsub.Subscription, session a
 			return
 		}
 		if !answer.IsActive {
-			h.broker.EndGroup(session.UserID, session.ID, h.sessionEnded)
+			h.broker.EndGroup(session.UserID, session.ID, h.sessionEndedEncoded)
 			return
 		}
 		timer.Reset(time.Until(answer.ExpiresAt))

@@ -15,15 +15,16 @@ type groupCloser interface {
 
 // Handler handles identity's contract.SessionDeleted.
 type Handler struct {
-	broker groupCloser
-	ended  []byte
+	broker              groupCloser
+	sessionEndedEncoded []byte
 }
 
 // NewHandler returns a Handler that closes the streams of b, whose
 // subscriptions are keyed by user and grouped by session, ending those of a
-// session that ended with ended, session.ended as the streams send it.
-func NewHandler(b groupCloser, ended []byte) *Handler {
-	return &Handler{broker: b, ended: ended}
+// session that ended with sessionEndedEncoded, session.ended as EncodeJSON
+// returns it.
+func NewHandler(b groupCloser, sessionEndedEncoded []byte) *Handler {
+	return &Handler{broker: b, sessionEndedEncoded: sessionEndedEncoded}
 }
 
 // Handle ends the streams of e's session, and no other session's: identity
@@ -42,6 +43,6 @@ func (h *Handler) Handle(_ context.Context, e contract.SessionDeleted) error {
 		h.broker.CloseGroup(e.UserID, e.SessionID)
 		return nil
 	}
-	h.broker.EndGroup(e.UserID, e.SessionID, h.ended)
+	h.broker.EndGroup(e.UserID, e.SessionID, h.sessionEndedEncoded)
 	return nil
 }

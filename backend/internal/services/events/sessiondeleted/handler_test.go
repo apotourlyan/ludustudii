@@ -44,18 +44,18 @@ func newBroker(t *testing.T) *pubsub.Broker {
 	return b
 }
 
-// ended is session.ended as the tests' handlers send it.
-var ended = []byte("id: ended\nevent: session.ended\ndata: {}\n\n")
+// sessionEndedEncoded is session.ended as the tests' handlers send it.
+var sessionEndedEncoded = []byte("id: ended\nevent: session.ended\ndata: {}\n\n")
 
-// assertEnded fails the test unless sub got ended as its last event, and
-// closed.
+// assertEnded fails the test unless sub got sessionEndedEncoded as its last
+// event, and closed.
 func assertEnded(t *testing.T, sub *pubsub.Subscription) {
 	t.Helper()
 	events, open := drain(sub)
 	if open {
 		t.Error("a stream of the ended session is open")
 	}
-	if want := []string{string(ended)}; !slices.Equal(events, want) {
+	if want := []string{string(sessionEndedEncoded)}; !slices.Equal(events, want) {
 		t.Errorf("events: got %q, want %q", events, want)
 	}
 }
@@ -68,7 +68,7 @@ func TestHandler_Handle(t *testing.T) {
 	b := newBroker(t)
 	deleted, alsoDeleted := subscribe(t, b, "user", "deleted"), subscribe(t, b, "user", "deleted")
 	other, othersUser := subscribe(t, b, "user", "other"), subscribe(t, b, "other", "deleted")
-	h := NewHandler(b, ended)
+	h := NewHandler(b, sessionEndedEncoded)
 
 	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"}); err != nil {
 		t.Fatalf("got %v, want nil", err)
@@ -94,7 +94,7 @@ func TestHandler_Handle_Replaced(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t)
 	replaced, other := subscribe(t, b, "user", "replaced"), subscribe(t, b, "user", "other")
-	h := NewHandler(b, ended)
+	h := NewHandler(b, sessionEndedEncoded)
 
 	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "replaced", Replaced: true}); err != nil {
 		t.Fatalf("got %v, want nil", err)

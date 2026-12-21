@@ -27,8 +27,8 @@ import (
 // when it's due. The stream's heartbeat is longer than any test runs.
 var bubbleOptions = sse.Options{Retry: 3 * time.Second, Heartbeat: 1000 * time.Hour, WriteTimeout: time.Minute}
 
-// sessionEnded is session.ended as the tests' handlers send it.
-const sessionEnded = "id: ended\nevent: session.ended\ndata: {}\n\n"
+// sessionEndedEncoded is session.ended as the tests' handlers send it.
+const sessionEndedEncoded = "id: ended\nevent: session.ended\ndata: {}\n\n"
 
 // streamWriter is a ResponseWriter that records what a stream writes, and
 // takes its write deadlines and flushes, as a connection does; an
@@ -155,7 +155,7 @@ func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordin
 	t.Helper()
 	b := newBroker(t, 4, perUser)
 	var logs bytes.Buffer
-	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, []byte(sessionEnded), bubbleOptions)
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, []byte(sessionEndedEncoded), bubbleOptions)
 	return h, b, &logs
 }
 
@@ -209,11 +209,11 @@ func TestHandler_Handle_ExpiredSession(t *testing.T) {
 		if !s.ended(t) {
 			t.Fatal("the stream is open after its session expired")
 		}
-		if got := s.w.String(); !strings.HasSuffix(got, sessionEnded) {
+		if got := s.w.String(); !strings.HasSuffix(got, sessionEndedEncoded) {
 			t.Errorf("body: got %q, want it to end with session.ended", got)
 		}
 		events, open := drain(other)
-		if open || len(events) != 1 || !strings.HasSuffix(events[0], sessionEnded) {
+		if open || len(events) != 1 || !strings.HasSuffix(events[0], sessionEndedEncoded) {
 			t.Errorf("the session's other stream: got %q, open %v, want session.ended, then its end", events, open)
 		}
 		if got, want := a.askedAfter(start), []time.Duration{0, time.Hour}; !slices.Equal(got, want) {
