@@ -71,10 +71,12 @@ type stubAsker struct {
 }
 
 // answer is one of a stubAsker's answers: the session's expiry, this long
-// from when it's asked, and active when it's positive, or a failure.
+// from when it's asked, and active when it's positive, or a failure. before,
+// unless nil, runs as it's asked, before it answers.
 type answer struct {
 	expiresIn time.Duration
 	err       error
+	before    func()
 }
 
 func (a *stubAsker) ask(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
@@ -90,6 +92,9 @@ func (a *stubAsker) ask(_ context.Context, q contract.IsSessionActive) (contract
 		return contract.IsSessionActiveAnswer{}, errors.New("no more answers")
 	}
 	next := a.answers[len(a.asked)-1]
+	if next.before != nil {
+		next.before()
+	}
 	if next.err != nil {
 		return contract.IsSessionActiveAnswer{}, next.err
 	}
@@ -251,15 +256,25 @@ func TestHandler_Handle_SessionUsedMeanwhile(t *testing.T) {
 }
 
 // A failure to answer at the session's expiry is logged, and ends this
-// stream alone, without session.ended: the session may still be active.
-// Its EventSource reconnects, and asks again as it opens.
+// stream alone, by closing its subscription, without session.ended: the
+// session may still be active. The stream first writes what its
+// subscription holds, here events published as the answer failed: the
+// stream's relay takes the first at once, and the others wait in the
+// subscription's buffer. The session's other streams stay open. Its
+// EventSource reconnects, and asks again as it opens.
 func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
+		changes := []string{"event: test\ndata: 1\n\n", "event: test\ndata: 2\n\n", "event: test\ndata: 3\n\n"}
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {err: errBroken}}}
 		// With the other stream, the user is at its limit until this one's
 		// subscription closes (assertClosed).
 		h, b, logs := bubbleHandler(t, a, 2)
+		a.answers[1].before = func() {
+			for _, c := range changes {
+				b.Publish(userID, []byte(c))
+			}
+		}
 		other := subscribeSession(t, b)
 		s := openInBubble(t, h)
 
@@ -269,11 +284,15 @@ func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 		if !s.ended(t) {
 			t.Fatal("the stream is open after a failed answer")
 		}
-		if strings.Contains(s.w.String(), "session.ended") {
+		body := s.w.String()
+		if !strings.HasSuffix(body, strings.Join(changes, "")) {
+			t.Errorf("body: got %q, want it to end with the events its subscription held", body)
+		}
+		if strings.Contains(body, "session.ended") {
 			t.Error("a failed answer sent session.ended")
 		}
-		if events, open := drain(other); !open || len(events) != 0 {
-			t.Errorf("the session's other stream: got %q, open %v, want it open without events", events, open)
+		if events, open := drain(other); !open || !slices.Equal(events, changes) {
+			t.Errorf("the session's other stream: got %q, open %v, want the events, and it open", events, open)
 		}
 		if got := logs.String(); !strings.Contains(got, "level=ERROR") || !strings.Contains(got, errBroken.Error()) {
 			t.Errorf("logs: got %q, want the failure at error", got)
