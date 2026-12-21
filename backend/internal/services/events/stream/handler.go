@@ -36,9 +36,10 @@ type Handler struct {
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
 // asking identity with isSessionActive whether a stream's session is
-// active, and when it expires. It logs to slog's default logger, as package
-// sse does.
+// active, and when it expires. It logs to log what its expiry timer can't
+// return.
 func NewHandler(
+	log *slog.Logger,
 	b broker,
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
 	opts sse.Options,
@@ -47,7 +48,7 @@ func NewHandler(
 		broker:          b,
 		opts:            opts,
 		isSessionActive: isSessionActive,
-		log:             slog.Default(),
+		log:             log,
 	}
 }
 

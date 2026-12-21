@@ -17,6 +17,7 @@ package events
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
@@ -35,18 +36,22 @@ type Config struct {
 
 // Service holds the dependencies of the event stream.
 type Service struct {
+	log             *slog.Logger
 	broker          *pubsub.Broker
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
-// New builds the service from cfg, with a broker whose subscriptions, the
-// streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits, asking identity through asker whether a stream's session is
-// active, and when it expires, a question it binds once. It reports a
-// stream limit, the server's or a user's, that isn't positive, joined when
-// both are. It panics when asker is nil: that's a wiring error, not
-// configuration.
-func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
+// New builds the service, which logs to log what its streams can't return,
+// from cfg, with a broker whose subscriptions, the streams, each buffer
+// domain.StreamBuffer events, within cfg's stream limits, asking identity
+// through asker whether a stream's session is active, and when it expires,
+// a question it binds once. It reports a stream limit, the server's or a
+// user's, that isn't positive, joined when both are. It panics when log or
+// asker is nil: that's a wiring error, not configuration.
+func New(log *slog.Logger, asker *dispatch.Asker, cfg Config) (*Service, error) {
+	if log == nil {
+		panic("events.New: log is nil")
+	}
 	if asker == nil {
 		panic("events.New: asker is nil")
 	}
@@ -59,6 +64,7 @@ func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
 	return &Service{
+		log:             log,
 		broker:          broker,
 		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
 	}, nil

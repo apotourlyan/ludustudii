@@ -148,9 +148,8 @@ func (s *bubbleStream) ended(t *testing.T) bool {
 func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordingBroker, *bytes.Buffer) {
 	t.Helper()
 	b := newBroker(t, 4, perUser)
-	h := NewHandler(b, a.ask, bubbleOptions)
 	var logs bytes.Buffer
-	h.log = slog.New(slog.NewTextHandler(&logs, nil))
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, bubbleOptions)
 	return h, b, &logs
 }
 

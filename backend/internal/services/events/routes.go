@@ -19,7 +19,7 @@ import (
 // request without a session with 401 unauthenticated, and skips its Active
 // middleware, which would extend the session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	h := stream.NewHandler(s.broker, s.isSessionActive, sse.Options{
+	h := stream.NewHandler(s.log, s.broker, s.isSessionActive, sse.Options{
 		Retry:        domain.RetryDelay,
 		Heartbeat:    domain.HeartbeatInterval,
 		WriteTimeout: domain.WriteTimeout,

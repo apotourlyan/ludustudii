@@ -91,12 +91,12 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 	return s
 }
 
-// Events returns the events service built from cfg, asking through asker,
-// which is closed when the test ends, so no stream outlives it. It fails
-// the test if the service can't be built.
+// Events returns the events service built from cfg, asking through asker
+// and logging nowhere, which is closed when the test ends, so no stream
+// outlives it. It fails the test if the service can't be built.
 func Events(t *testing.T, asker *dispatch.Asker, cfg events.Config) *events.Service {
 	t.Helper()
-	s, err := events.New(asker, cfg)
+	s, err := events.New(slog.New(slog.DiscardHandler), asker, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
