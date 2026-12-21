@@ -1429,11 +1429,12 @@ reload.
   one file per step: `use-event-stream.ts` starts it from the root layout,
   `bindings.ts` lists the bindings, `relay.ts` names the tabs' messages,
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
-  `backoff.ts` says how long to wait, `follow.ts` is what every tab does
-  with each message, dispatching each event to the binding of its name,
-  `invalidate.ts` invalidates a binding's key, and `status.ts` holds whether
-  the tab is connected, which nothing outside the process reads but the
-  query defaults it gives `src/app/query-client.ts` for each binding's key.
+  `backoff.ts` says how long to wait, `watchdog.ts` watches the stream for
+  silence, `follow.ts` is what every tab does with each message,
+  dispatching each event to the binding of its name, `invalidate.ts`
+  invalidates a binding's key, and `status.ts` holds whether the tab is
+  connected, which nothing outside the process reads but the query
+  defaults it gives `src/app/query-client.ts` for each binding's key.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
@@ -1489,9 +1490,10 @@ reload.
   `EventSource`, so the holder watches the server's heartbeat:
   `openEventStream` hands each one's interval to its `heartbeat` handler,
   and never to a binding, the relay or the cache, and reports a malformed
-  one as it does an event that isn't JSON. The connection keeps the interval
-  the stream announced last, so the client has no constant of its own, and
-  runs a watchdog of two intervals, 50 seconds with the server's 25 seconds.
+  one as it does an event that isn't JSON. The connection runs a watchdog
+  (`watchdog.ts`), which keeps the interval the stream announced last, so
+  the client has no constant of its own, and fires after two intervals of
+  silence, 50 seconds with the server's 25 seconds.
   The heartbeat is the first message of every stream, the one `EventSource`
   opens when it reconnects on its own included, and the client relies on it:
   the watchdog starts with a stream's first heartbeat, not with its opening,
@@ -1522,8 +1524,9 @@ reload.
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts`, `backoff.ts`, `follow.ts` and `invalidate.ts`, beside
-  each binding's handler (`src/api/lcards/events.ts`), and beside
+  `connection.ts`, `backoff.ts`, `watchdog.ts`, `follow.ts` and
+  `invalidate.ts`, beside each binding's handler
+  (`src/api/lcards/events.ts`), and beside
   `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
   handing it over between tabs (`lead.ts`) are covered by integration
   tests with two pages of one context, as two tabs
