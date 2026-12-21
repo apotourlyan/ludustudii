@@ -48,7 +48,11 @@ func (h *Handler) Handle(ctx context.Context) error {
 		return err
 	}
 	for _, d := range deleted {
-		h.events.Publish(ctx, contract.SessionDeleted{UserID: d.UserID, SessionID: d.SessionID})
+		h.events.Publish(ctx, toEvent(d))
 	}
 	return nil
+}
+
+func toEvent(data deletedSession) contract.SessionDeleted {
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
 }
