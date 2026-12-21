@@ -11,9 +11,9 @@ import (
 //go:embed delete_expired_sessions.sql
 var deleteExpiredSessionsSQL string
 
-// deletedSession is a session DeleteExpiredSessions deleted: its user's ID
-// and its own.
-type deletedSession struct {
+// deleteExpiredSessionsResult is a session DeleteExpiredSessions deleted:
+// its user's ID and its own.
+type deleteExpiredSessionsResult struct {
 	UserID    string
 	SessionID string
 }
@@ -32,15 +32,15 @@ func NewStore(db *sql.DB) *Store {
 // now, as authentication treats a session expiring at now as expired, and
 // returns those it deleted. A session another run deleted first isn't
 // among them, and deleting none isn't an error.
-func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deletedSession, error) {
+func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deleteExpiredSessionsResult, error) {
 	rows, err := s.db.QueryContext(ctx, deleteExpiredSessionsSQL, now)
 	if err != nil {
 		return nil, fmt.Errorf("delete expired sessions: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var deleted []deletedSession
+	var deleted []deleteExpiredSessionsResult
 	for rows.Next() {
-		var d deletedSession
+		var d deleteExpiredSessionsResult
 		if err := rows.Scan(&d.UserID, &d.SessionID); err != nil {
 			return nil, fmt.Errorf("delete expired sessions: scan: %w", err)
 		}

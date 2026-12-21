@@ -16,10 +16,10 @@ import (
 var now = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 
 type mockStore struct {
-	deleteFn func(ctx context.Context, now time.Time) ([]deletedSession, error)
+	deleteFn func(ctx context.Context, now time.Time) ([]deleteExpiredSessionsResult, error)
 }
 
-func (m *mockStore) DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deletedSession, error) {
+func (m *mockStore) DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deleteExpiredSessionsResult, error) {
 	return m.deleteFn(ctx, now)
 }
 
@@ -37,7 +37,7 @@ func (p *recordingPublisher) Publish(ctx context.Context, event dispatch.Keyed) 
 
 // testHandler returns a Handler on a fixed clock whose store deletes with
 // deleteFn, and the publisher it publishes to.
-func testHandler(deleteFn func(context.Context, time.Time) ([]deletedSession, error)) (*Handler, *recordingPublisher) {
+func testHandler(deleteFn func(context.Context, time.Time) ([]deleteExpiredSessionsResult, error)) (*Handler, *recordingPublisher) {
 	p := &recordingPublisher{}
 	h := NewHandler(&mockStore{deleteFn: deleteFn}, p)
 	h.now = func() time.Time { return now }
@@ -52,7 +52,7 @@ func TestHandler_Handle(t *testing.T) {
 
 	ctx := t.Context()
 	calls := 0
-	h, p := testHandler(func(gotCtx context.Context, gotNow time.Time) ([]deletedSession, error) {
+	h, p := testHandler(func(gotCtx context.Context, gotNow time.Time) ([]deleteExpiredSessionsResult, error) {
 		calls++
 		if gotCtx != ctx {
 			t.Error("DeleteExpiredSessions: got another context than the job's")
@@ -60,7 +60,7 @@ func TestHandler_Handle(t *testing.T) {
 		if !gotNow.Equal(now) {
 			t.Errorf("DeleteExpiredSessions: got now %v, want %v", gotNow, now)
 		}
-		return []deletedSession{{"user", "first"}, {"user", "second"}, {"other", "third"}}, nil
+		return []deleteExpiredSessionsResult{{"user", "first"}, {"user", "second"}, {"other", "third"}}, nil
 	})
 
 	if err := h.Handle(ctx); err != nil {
@@ -88,7 +88,7 @@ func TestHandler_Handle(t *testing.T) {
 func TestHandler_Handle_NothingDeleted(t *testing.T) {
 	t.Parallel()
 
-	h, p := testHandler(func(context.Context, time.Time) ([]deletedSession, error) { return nil, nil })
+	h, p := testHandler(func(context.Context, time.Time) ([]deleteExpiredSessionsResult, error) { return nil, nil })
 
 	if err := h.Handle(t.Context()); err != nil {
 		t.Fatalf("handle: %v", err)
@@ -103,8 +103,8 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	t.Parallel()
 
 	storeErr := errors.New("connection refused")
-	h, p := testHandler(func(context.Context, time.Time) ([]deletedSession, error) {
-		return []deletedSession{{"user", "session"}}, storeErr
+	h, p := testHandler(func(context.Context, time.Time) ([]deleteExpiredSessionsResult, error) {
+		return []deleteExpiredSessionsResult{{"user", "session"}}, storeErr
 	})
 
 	if err := h.Handle(t.Context()); !errors.Is(err, storeErr) {
@@ -120,7 +120,7 @@ func TestNewHandler_SystemClock(t *testing.T) {
 	t.Parallel()
 
 	var got time.Time
-	h := NewHandler(&mockStore{deleteFn: func(_ context.Context, now time.Time) ([]deletedSession, error) {
+	h := NewHandler(&mockStore{deleteFn: func(_ context.Context, now time.Time) ([]deleteExpiredSessionsResult, error) {
 		got = now
 		return nil, nil
 	}}, &recordingPublisher{})

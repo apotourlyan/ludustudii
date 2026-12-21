@@ -12,7 +12,7 @@ import (
 )
 
 type store interface {
-	DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deletedSession, error)
+	DeleteExpiredSessions(ctx context.Context, now time.Time) ([]deleteExpiredSessionsResult, error)
 }
 
 type publisher interface {
@@ -53,6 +53,6 @@ func (h *Handler) Handle(ctx context.Context) error {
 	return nil
 }
 
-func toEvent(data deletedSession) contract.SessionDeleted {
+func toEvent(data deleteExpiredSessionsResult) contract.SessionDeleted {
 	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
 }

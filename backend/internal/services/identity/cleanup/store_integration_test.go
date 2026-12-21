@@ -72,16 +72,16 @@ func remaining(t *testing.T, db *sql.DB, tokens ...string) []string {
 
 // sessionsOf returns the deleted sessions of user uid with these tokens'
 // IDs, sorted by session ID.
-func sessionsOf(uid string, ids map[string]string, tokens ...string) []deletedSession {
-	var sessions []deletedSession
+func sessionsOf(uid string, ids map[string]string, tokens ...string) []deleteExpiredSessionsResult {
+	var sessions []deleteExpiredSessionsResult
 	for _, tok := range tokens {
-		sessions = append(sessions, deletedSession{UserID: uid, SessionID: ids[tok]})
+		sessions = append(sessions, deleteExpiredSessionsResult{UserID: uid, SessionID: ids[tok]})
 	}
 	slices.SortFunc(sessions, compareSessions)
 	return sessions
 }
 
-func compareSessions(a, b deletedSession) int {
+func compareSessions(a, b deleteExpiredSessionsResult) int {
 	return strings.Compare(a.SessionID, b.SessionID)
 }
 
@@ -142,7 +142,7 @@ func TestStore_DeleteExpiredSessions_Concurrent(t *testing.T) {
 	uid, ids := insertSessions(t, db, expiresAt)
 	store := NewStore(db)
 
-	results := make([][]deletedSession, 2)
+	results := make([][]deleteExpiredSessionsResult, 2)
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i := range results {
