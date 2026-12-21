@@ -245,15 +245,15 @@ to `identity.New` with the dispatcher, which identity publishes its events to;
 `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
 `lcards.New` needs only the database and the dispatcher. It maps the `EVENTS_`
-variables to an `events.Config` and passes it to `events.New` with the
-dispatcher, which the events service asks through; `events.New` builds the
-`pubsub.Broker` its streams read from, with the stream's buffer and limits (see
-[Event stream](#event-stream)). It registers the services on the dispatcher and
-checks it (see [How services interact](#how-services-interact)). It maps the
-`TELEMETRY_` variables, with the logger, to a `telemetry.Config` and passes it
-to `telemetry.New`, which builds the limiters of client error reports. The
-server it builds calls the events service's `Close` when it shuts down
-(`http.Server.RegisterOnShutdown`), which ends every open stream. The API
+variables to an `events.Config` and passes it to `events.New` with the logger
+and the dispatcher, which the events service asks through; `events.New` builds
+the `pubsub.Broker` its streams read from, with the stream's buffer and limits
+(see [Event stream](#event-stream)). It registers the services on the
+dispatcher and checks it (see [How services interact](#how-services-interact)).
+It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
+and passes it to `telemetry.New`, which builds the limiters of client error
+reports. The server it builds calls the events service's `Close` when it shuts
+down (`http.Server.RegisterOnShutdown`), which ends every open stream. The API
 surface takes the built services and only calls their `RegisterRoutes`, so
 neither it nor the composition root reaches into a service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
