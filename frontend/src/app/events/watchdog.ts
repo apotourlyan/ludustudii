@@ -4,7 +4,7 @@
 // means, is its user's (connection.ts).
 
 // How many intervals the countdown lasts.
-const SILENT_INTERVALS = 2;
+const COUNTDOWN_INTERVALS = 2;
 
 export interface Watchdog {
   // Keeps the interval, in milliseconds, and starts the countdown, over
@@ -34,7 +34,7 @@ export function createWatchdog(expired: () => void): Watchdog {
   function restart(): void {
     stop();
     if (intervalMs !== undefined) {
-      timer = setTimeout(expired, SILENT_INTERVALS * intervalMs);
+      timer = setTimeout(expired, COUNTDOWN_INTERVALS * intervalMs);
     }
   }
 
