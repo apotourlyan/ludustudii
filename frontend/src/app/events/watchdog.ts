@@ -1,35 +1,27 @@
-// Watches the event stream for silence, for the tab that holds it (ADR
-// 0065). A connection can die without an error, as when the computer
-// sleeps or the network changes: EventSource keeps waiting on a stream
-// that will never send again. The server sends a heartbeat as the first
-// message of every stream and after each silence of its interval, which
-// the heartbeat carries, so the client keeps no copy of it. The watchdog
-// keeps the interval announced last, and starts with a stream's first
-// heartbeat, not with its opening: a stream that falls silent for two
-// intervals, no heartbeat and no event, is taken for dead.
+// A countdown that runs out unless it's started over in time: it lasts a
+// number of intervals, of the length it was last started with, and calls
+// its callback once when it runs out. What starts it, and what running out
+// means, is its user's (connection.ts).
 
-// How many heartbeat intervals the stream may stay silent before the
-// watchdog fires: more than one, so a heartbeat that comes a little late
-// isn't taken for a failure.
+// How many intervals the countdown lasts.
 const SILENT_INTERVALS = 2;
 
 export interface Watchdog {
-  // A heartbeat arrived: keeps its interval, in milliseconds, and starts
-  // the countdown, over again if it's running.
+  // Keeps the interval, in milliseconds, and starts the countdown, over
+  // again if it's running.
   start(intervalMs: number): void;
-  // An event arrived: starts the countdown over, with the interval it has.
-  // Before the first heartbeat, it does nothing.
+  // Starts the countdown over, with the interval it has. Before the first
+  // start, it does nothing.
   restart(): void;
-  // The stream failed or closed: stops the countdown, keeping the
-  // interval.
+  // Stops the countdown, keeping the interval.
   stop(): void;
-  // The interval announced last, in milliseconds, or undefined before the
-  // first heartbeat.
+  // The interval of the last start, in milliseconds, or undefined before
+  // the first.
   interval(): number | undefined;
 }
 
 // A watchdog that calls expired once the countdown runs out: two
-// intervals without a heartbeat or an event.
+// intervals without a start or a restart.
 export function createWatchdog(expired: () => void): Watchdog {
   let intervalMs: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;

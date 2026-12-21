@@ -1,7 +1,7 @@
-// The event stream's watchdog: a heartbeat arms it with its interval, a
-// heartbeat or an event starts its countdown over, and it fires once after
-// two intervals of silence, unless stopped. Vitest's fake timers stand in
-// for the clock.
+// The watchdog's countdown: start arms it with its interval, a restart or
+// another start starts it over, and it runs out once, two intervals after
+// the last of them, unless stopped. Vitest's fake timers stand in for the
+// clock.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -15,7 +15,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("start arms it: it fires after two intervals of silence", () => {
+test("start arms it: it runs out two intervals later", () => {
   const expired = vi.fn();
   const watchdog = createWatchdog(expired);
 
@@ -27,7 +27,7 @@ test("start arms it: it fires after two intervals of silence", () => {
   expect(expired).toHaveBeenCalledOnce();
 });
 
-test("it fires once, however long the silence lasts", () => {
+test("it runs out once, however long nothing starts it over", () => {
   const expired = vi.fn();
   const watchdog = createWatchdog(expired);
 

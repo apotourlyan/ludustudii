@@ -24,11 +24,18 @@ export interface ConnectionHandlers {
 // may fail every few seconds while it reconnects. Its failures are the
 // browser's reconnections, not the app's errors, so nothing reports them.
 //
-// A connection can also die without an error, which the watchdog catches
-// (watchdog.ts): each heartbeat starts it, each event starts it over, and a
-// failure or a close stops it. When it fires, the connection closes the
-// stream and opens a new one, telling a failure in between, as the new
-// stream may miss what the old one did. It does the same while connected
+// A connection can also die without an error, as when the computer sleeps
+// or the network changes: EventSource keeps waiting on a stream that will
+// never send again. The server sends a heartbeat as the first message of
+// every stream and after each silence of its interval, which the heartbeat
+// carries, so the client keeps no copy of it. The connection watches for
+// silence with a countdown (watchdog.ts) of two heartbeat intervals, more
+// than one so a heartbeat that comes a little late isn't taken for a
+// failure: each heartbeat starts it with its interval, each event starts
+// it over, a failure or a close stops it, and an opening doesn't touch it.
+// When it runs out, the stream is taken for dead: the connection closes
+// it and opens a new one, telling a failure in between, as the new stream
+// may miss what the old one did. It does the same while connected
 // when the browser goes online, and when the page becomes visible after
 // being hidden longer than the heartbeat interval the stream announced
 // last: a browser may run a hidden tab's timers late, as after the
