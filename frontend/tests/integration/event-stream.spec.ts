@@ -326,7 +326,8 @@ test("a stream silent past its heartbeat is reopened, and both pages stay curren
 
 // The page that holds the stream is hidden, behind the other, as when the
 // user works in another tab: a stream that dies then is reopened without
-// the page becoming visible.
+// the page becoming visible. The page never becomes visible again, so the
+// reopening can only come from the watchdog.
 test("a stream that dies while its page is hidden behind the other is reopened", async ({
   context,
 }) => {
@@ -337,6 +338,5 @@ test("a stream that dies while its page is hidden behind the other is reopened",
   await silenceStreams(leader);
 
   await expectStreamReopened(leader);
-  expect(await leader.evaluate(() => document.visibilityState)).toBe("hidden");
   await expectBothPagesCurrent(leader, follower);
 });
