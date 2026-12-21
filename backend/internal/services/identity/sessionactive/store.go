@@ -4,19 +4,19 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"time"
 )
 
-//go:embed is_session_active.sql
-var isSessionActiveSQL string
+//go:embed session_expiry.sql
+var sessionExpirySQL string
 
-// isActiveParams is what IsActive looks up: the session ID of the user
-// UserID, unexpired at Now.
-type isActiveParams struct {
+// expiresAtParams is what ExpiresAt looks up: the session ID of the user
+// UserID.
+type expiresAtParams struct {
 	UserID string
 	ID     string
-	Now    time.Time
 }
 
 // Store finds sessions in the database.
@@ -29,12 +29,17 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// IsActive reports whether p.UserID has a session p.ID that expires after
-// p.Now. Another user's session is not active, like a missing one.
-func (s *Store) IsActive(ctx context.Context, p isActiveParams) (bool, error) {
-	var active bool
-	if err := s.db.QueryRowContext(ctx, isSessionActiveSQL, p.ID, p.UserID, p.Now).Scan(&active); err != nil {
-		return false, fmt.Errorf("is session active: %w", err)
+// ExpiresAt returns when p.UserID's session p.ID expires, expired or not,
+// and the zero time when the user has no such session: another user's
+// session is not found, like a missing one.
+func (s *Store) ExpiresAt(ctx context.Context, p expiresAtParams) (time.Time, error) {
+	var expiresAt time.Time
+	err := s.db.QueryRowContext(ctx, sessionExpirySQL, p.ID, p.UserID).Scan(&expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
 	}
-	return active, nil
+	if err != nil {
+		return time.Time{}, fmt.Errorf("find session expiry: %w", err)
+	}
+	return expiresAt, nil
 }
