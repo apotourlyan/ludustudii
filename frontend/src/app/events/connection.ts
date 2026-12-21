@@ -4,12 +4,13 @@ import { createBackoff } from "./backoff";
 import { streamEventNames } from "./bindings";
 import { createWatchdog } from "./watchdog";
 
-// What happens to the connection: it opened, an event arrived, or it
-// failed after having been open.
+// What happens to the connection: it opened, an event arrived, it failed
+// after having been open, or its session ended.
 export interface ConnectionHandlers {
   connected(): void;
   received(event: StreamEvent): void;
   disconnected(): void;
+  sessionEnded(): void;
 }
 
 // The event stream's connection, for the tab that holds it (lead.ts), open
@@ -41,6 +42,11 @@ export interface ConnectionHandlers {
 // last: a browser may run a hidden tab's timers late, as after the
 // computer slept, and the holder is often a hidden tab. Before the first
 // heartbeat, there's no reopening after being hidden.
+//
+// When the server says the stream's session ended (session.ended), the
+// connection closes the stream at once, tells a failure, then the session's
+// end, and opens no stream again: EventSource would reconnect into a 401,
+// and the tab leaves the session, which stops the connection.
 export function connect(handlers: ConnectionHandlers): () => void {
   const backoff = createBackoff();
   let connected = false;
@@ -84,6 +90,13 @@ export function connect(handlers: ConnectionHandlers): () => void {
         backoff.after(() => {
           closeStream = openStream();
         });
+      },
+      // Closing the stream stops the watchdog, and leaves it disconnected,
+      // so neither going online nor becoming visible reopens it.
+      sessionEnded: () => {
+        disconnect();
+        closeStream();
+        handlers.sessionEnded();
       },
     });
     return () => {

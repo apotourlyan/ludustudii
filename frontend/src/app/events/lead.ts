@@ -15,12 +15,18 @@ const LOCK_NAME = "ludustudii:events";
 // included, and answers a tab that requests its status. Giving up
 // closes the stream and tells every tab it's disconnected before the
 // function returns, so the relay can be closed right after.
-export function leadEventStream(relay: EventRelay): () => void {
-  return lead(LOCK_NAME, () => holdStream(relay));
+//
+// When the server says the stream's session ended, the holder closes its
+// stream at once and calls sessionEnded, in its own tab: the relay doesn't
+// carry it. The tab leaves the session as on its own 401, and tells the
+// other tabs on the session channel, which they follow.
+export function leadEventStream(relay: EventRelay, sessionEnded: () => void): () => void {
+  return lead(LOCK_NAME, () => holdStream(relay, sessionEnded));
 }
 
-// Holds the stream until the returned function closes it.
-function holdStream(relay: EventRelay): () => void {
+// Holds the stream until the returned function closes it, calling
+// sessionEnded when the stream's session ends.
+function holdStream(relay: EventRelay, sessionEnded: () => void): () => void {
   let connected = false;
   // A tab that held the stream may have closed while it was connected, and
   // told nobody: until this one opens it, the tabs work as disconnected.
@@ -36,6 +42,7 @@ function holdStream(relay: EventRelay): () => void {
       connected = false;
       relay.send({ kind: "disconnected" });
     },
+    sessionEnded,
   });
   return () => {
     close();

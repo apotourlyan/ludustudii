@@ -58,16 +58,17 @@ test("a failed login leaves the current user logged in", () => {
   expect(store.currentUser()).toMatchObject({ email: SAMPLE_EMAIL });
 });
 
-test("a logout makes nobody current", () => {
+test("a logout makes nobody current, and returns who was", () => {
   store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const user = store.currentUser();
 
-  store.logOut();
+  expect(store.logOut()).toEqual(user);
 
   expect(store.currentUser()).toBeUndefined();
 });
 
-test("a logout with nobody logged in is fine", () => {
-  store.logOut();
+test("a logout with nobody logged in is fine, and returns nobody", () => {
+  expect(store.logOut()).toBeUndefined();
 
   expect(store.currentUser()).toBeUndefined();
 });

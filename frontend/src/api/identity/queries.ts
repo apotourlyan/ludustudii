@@ -8,6 +8,8 @@ export const identityKeys = {
   all: ["identity"] as const,
   currentUser: () => [...identityKeys.all, "current-user"] as const,
   currentSession: () => [...identityKeys.all, "current-session"] as const,
+  // The logout mutation's key, for isLoggingOut.
+  logout: () => [...identityKeys.all, "logout"] as const,
 };
 
 export const identityQueries = {

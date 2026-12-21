@@ -2,7 +2,7 @@ import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstac
 
 import { createListeners, type Subscribable } from "@/kit/listeners";
 
-import { identityQueries } from "./queries";
+import { identityKeys, identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
 import { announceSessionChange } from "./session-channel";
 
@@ -120,10 +120,21 @@ export function useLogOut() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: identityKeys.logout(),
     mutationFn: logOut,
     onSuccess: () => {
       replaceCurrentSession(queryClient, undefined);
       announceSessionChange("logged-out");
     },
   });
+}
+
+// Whether this tab is logging out: its logout has been sent and hasn't
+// finished. The server may end the session's event stream, and the other
+// tabs may announce the logout, before the logout's response arrives, and
+// the logout's own success then resets the cache and leads on, so the
+// session watcher leaves it to the logout (useWatchSession, in
+// src/app/session/use-watch-session.ts).
+export function isLoggingOut(queryClient: QueryClient): boolean {
+  return queryClient.isMutating({ mutationKey: identityKeys.logout() }) > 0;
 }

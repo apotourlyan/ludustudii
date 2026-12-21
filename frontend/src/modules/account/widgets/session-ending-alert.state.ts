@@ -51,8 +51,8 @@ export type SessionEndingAlertState =
 // a minute of the window opening, and after the computer sleeps. Neither a
 // timer of its own nor a refetch: every request extends the session's idle
 // timeout, so asking the server would keep an idle tab's session alive.
-// At ends_at the alert goes, and the next request's 401 leads to the login
-// page.
+// At ends_at the alert goes, and the event stream's session.ended, or, while
+// the stream is down, the next request's 401, leads to the login page.
 //
 // A dismissal is kept by the session's ID in localStorage, so a reload or
 // another tab doesn't bring the alert back, and a new session, which has

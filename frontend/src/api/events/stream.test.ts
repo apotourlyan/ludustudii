@@ -1,11 +1,12 @@
 // Reading an event from the stream: its data is JSON, and data that isn't
 // fails with an error that names the event, never its data, which holds
 // what the user typed (ADR 0062). A heartbeat carries its interval, and one
-// that doesn't fails the same way.
+// that doesn't fails the same way, as does a session.ended whose data isn't
+// an object.
 
 import { expect, test } from "vitest";
 
-import { parseHeartbeat, parseStreamEvent } from "./stream";
+import { parseHeartbeat, parseSessionEnded, parseStreamEvent } from "./stream";
 
 test("an event's data is read as JSON", () => {
   expect(parseStreamEvent("card.created", '{"id":"019a0000-0000-7000-8000-000000000001"}')).toEqual(
@@ -49,4 +50,17 @@ test.each([
   ["isn't an object", "25000", "event stream: a heartbeat event carries no interval"],
 ])("a heartbeat whose data %s fails, naming the event", (_, data, message) => {
   expect(() => parseHeartbeat(data)).toThrow(new Error(message));
+});
+
+test("a session.ended's data is an empty object", () => {
+  expect(() => parseSessionEnded("{}")).not.toThrow();
+});
+
+test.each([
+  ["isn't JSON", "{", "event stream: the data of a session.ended event isn't JSON"],
+  ["is null", "null", "event stream: a session.ended event's data isn't an object"],
+  ["is an array", "[]", "event stream: a session.ended event's data isn't an object"],
+  ["is a string", '"ended"', "event stream: a session.ended event's data isn't an object"],
+])("a session.ended whose data %s fails, naming the event", (_, data, message) => {
+  expect(() => parseSessionEnded(data)).toThrow(new Error(message));
 });

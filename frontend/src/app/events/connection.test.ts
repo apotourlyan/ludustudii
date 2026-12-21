@@ -6,6 +6,7 @@
 // opened again: one the watchdog finds silent (watchdog.ts, whose timing
 // its own tests cover: here, each trigger's wiring), and one open when the
 // browser went online or the page was hidden longer than the interval. A
+// stream whose session ended is closed, and none opens again. A
 // fake EventSource, which the test opens, fails and sends heartbeats and
 // events through, stands in for the browser's, event targets for the
 // window and the document, and Vitest's fake timers for the clock.
@@ -56,6 +57,12 @@ class FakeEventSource extends EventTarget {
     this.dispatchEvent(new MessageEvent(name, { data: "{}" }));
   }
 
+  // Sends session.ended: the stream's session ended, and the server ends
+  // the stream after it.
+  endSession(): void {
+    this.dispatchEvent(new MessageEvent("session.ended", { data: "{}" }));
+  }
+
   // Fails while EventSource reconnects on its own, or, with refused, after
   // the server refused the stream with an answer that isn't a 200 event
   // stream, when EventSource closes it.
@@ -99,6 +106,7 @@ function recordingHandlers() {
     connected: vi.fn(),
     received: vi.fn(),
     disconnected: vi.fn(),
+    sessionEnded: vi.fn(),
   } satisfies ConnectionHandlers;
 }
 
@@ -151,6 +159,38 @@ test("a stream the server refused is closed, and a new one opens after 30 second
   vi.advanceTimersByTime(1);
   expect(sources).toHaveLength(2);
   expect(latest().closed).toBe(false);
+  close();
+});
+
+test("a stream whose session ended is closed at once, with a failure told, then the session's end", () => {
+  const handlers = recordingHandlers();
+  const close = connect(handlers);
+  const first = latest();
+  first.open();
+  first.heartbeat(25_000);
+
+  first.endSession();
+
+  expect(first.closed).toBe(true);
+  expect(handlers.disconnected).toHaveBeenCalledOnce();
+  expect(handlers.sessionEnded).toHaveBeenCalledOnce();
+  expect(handlers.disconnected.mock.invocationCallOrder[0]).toBeLessThan(
+    handlers.sessionEnded.mock.invocationCallOrder[0] ?? 0,
+  );
+  close();
+});
+
+test("after its session ended, no stream opens again: not after a while, online or visible", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+  latest().endSession();
+
+  vi.advanceTimersByTime(3_600_000);
+  goOnline();
+  hideFor(60_000);
+
+  expect(sources).toHaveLength(1);
   close();
 });
 

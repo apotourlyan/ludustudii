@@ -6,6 +6,8 @@
 // stream sends the heartbeat as the backend's does: once it opens, and
 // again whenever it has been silent for the heartbeat interval, which a
 // test can set (setHeartbeatInterval), until a test silences it (silence).
+// The identity fake ends a session's streams (endSession) when its session
+// ends with nothing in its place, as the backend does.
 //
 // In the mock mode, each page runs a fake backend of its own, but one
 // browser's tabs share one server. A page's store can share what it
@@ -117,6 +119,23 @@ export class EventStreamStore {
       close();
     };
     this.#sendHeartbeat(client, stream);
+  }
+
+  // Ends the user's open streams, as the backend ends those of a session
+  // that ended with nothing in its place, logged out or expired: each
+  // sends session.ended, then closes. The page's fake has one session, so
+  // the user's streams on this page are that session's; the fakes of other
+  // pages keep sessions, and streams, of their own, and aren't told.
+  endSession(userId: string): void {
+    const ended: components["schemas"]["SessionEndedEvent"] = {};
+    const id = String(this.#nextEventId++);
+    // Closing a client deletes it, which a Map's iteration allows.
+    for (const [client, stream] of this.#streams) {
+      if (stream.userId === userId) {
+        this.#sendTo(client, stream, { id, event: "session.ended", data: ended });
+        client.close();
+      }
+    }
   }
 
   // The ID of each open stream's user, one per stream.

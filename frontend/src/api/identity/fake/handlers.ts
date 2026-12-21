@@ -2,13 +2,15 @@
 // typed against the generated spec types, that map requests to the store
 // and its outcomes to responses. They implement only what the client app's
 // flows depend on; a test that needs any other response, such as a 429,
-// overrides a handler.
+// overrides a handler. A logout ends the session's event streams, with
+// session.ended, through the events fake, as the backend does.
 //
 // Operations: POST /api/users, GET /api/users/current, POST /api/sessions,
 // GET /api/sessions/current and DELETE /api/sessions/current.
 
 import { createOpenApiHttp } from "openapi-msw";
 
+import { eventStreamStore, type EventStreamStore } from "../../events/fake/store";
 import { requestIdHeader, validationError, type FieldError } from "../../fake/http";
 import type { paths } from "../../schema.gen";
 import { identityStore, type IdentityStore } from "./store";
@@ -19,8 +21,13 @@ const PASSWORD_MIN_LENGTH = 15;
 const PASSWORD_MAX_LENGTH = 128;
 
 // The handlers for the identity service at baseUrl
-// (apiBaseUrls.identity), answering from the store.
-export function identityHandlers(baseUrl: string, store: IdentityStore = identityStore) {
+// (apiBaseUrls.identity), answering from the store, and ending the event
+// streams of a session that a logout ends.
+export function identityHandlers(
+  baseUrl: string,
+  store: IdentityStore = identityStore,
+  events: EventStreamStore = eventStreamStore,
+) {
   const http = createOpenApiHttp<paths>({ baseUrl });
 
   return [
@@ -86,9 +93,13 @@ export function identityHandlers(baseUrl: string, store: IdentityStore = identit
       return response(200).json(session, { headers });
     }),
 
-    // Answers 204 whether or not anyone is logged in, as the backend does.
+    // Answers 204 whether or not anyone is logged in, as the backend does,
+    // once the logged-out session's streams have ended.
     http.delete("/api/sessions/current", ({ response }) => {
-      store.logOut();
+      const user = store.logOut();
+      if (user !== undefined) {
+        events.endSession(user.id);
+      }
       return response(204).empty({ headers: requestIdHeader() });
     }),
   ];

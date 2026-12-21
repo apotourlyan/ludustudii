@@ -1,12 +1,13 @@
 // oxlint-disable-next-line no-restricted-imports -- the hook reads no data: it subscribes to the query client's caches and resets them, which only the client gives access to
 import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
 import {
   announceSessionChange,
   identityQueries,
+  isLoggingOut,
   onSessionChange,
   replaceCurrentSession,
 } from "@/api/identity";
@@ -17,10 +18,11 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // 0054), from either of two sources, and follows:
 // - the server: the session ended, at its idle or absolute timeout, or on
 //   a logout in another tab, and the tab learns it from the next request
-//   that answers 401 unauthenticated. This is the one place that reacts:
-//   no call site reports that failure itself (ADR 0041). It resets the
-//   cache as a logout does, leads to the login page, and tells the app's
-//   other tabs.
+//   that answers 401 unauthenticated, or, in the tab that holds the event
+//   stream, from the stream's session.ended (ADR 0065), which calls the
+//   function this hook returns. This is the one place that reacts: no call
+//   site reports that failure itself (ADR 0041). It resets the cache as a
+//   logout does, leads to the login page, and tells the app's other tabs.
 // - another tab, which announces its login or logout on the session
 //   channel (session-channel.ts in src/api/identity/). All tabs share the
 //   session cookie, so a login or a logout in one is one in every tab, and
@@ -42,7 +44,14 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // - the current user query has a user. Only a session that existed can
 //   end, which tells "it ended" from "there was none". It also makes the
 //   hook act once: the first 401 resets the user, so the ones that
-//   follow, from several queries failing together, find no user.
+//   follow, from several queries failing together, or the stream's
+//   session.ended, find no user;
+// - the tab isn't logging out (isLoggingOut). Its own logout ends the
+//   session on the server, which may say so, on the stream or in another
+//   tab's announcement, before the logout answers, and the logout's own
+//   success then resets the cache and leads on.
+// The same last two hold for the stream's session.ended, and for another
+// tab's logout.
 //
 // Each change goes in the error reporter's trail (ADR 0057), after the
 // reset that empties it: a session that ended, or another tab's login.
@@ -52,7 +61,8 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // announces; following another tab's announcement doesn't, and calls
 // replaceCurrentSession and the router directly rather than the mutation
 // hooks, which announce: each follower would announce back, and every tab
-// would follow every other's echo.
+// would follow every other's echo. The stream's session.ended is this
+// tab's own finding too, so it announces.
 //
 // The root layout runs it, the one component inside both the router and
 // the query client that stays mounted for the whole app. It subscribes to
@@ -61,25 +71,32 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // createQueryClient builds it, and each test makes its own (ADR 0043).
 // The effect's cleanup unsubscribes from the caches and the channel; under
 // React's strict mode, it subscribes, unsubscribes and subscribes again,
-// which leaves one subscription to each.
-export function useWatchSession(): void {
+// which leaves one subscription to each. The function it returns keeps its
+// identity while the query client, the router and the error reporter do.
+export function useWatchSession(): () => void {
   const queryClient = useQueryClient();
   const router = useRouter();
   const recordSession = useRecordSession();
 
+  // The server ended the session: this tab leads to the login page, and
+  // tells the others.
+  const sessionEnded = useCallback(() => {
+    if (!canLeave(queryClient)) {
+      return;
+    }
+    sendToLogin(queryClient, router, recordSession);
+    // The session ended for every tab, since they share it: the others
+    // are told, so they leave the user's pages together with this one.
+    announceSessionChange("logged-out");
+  }, [queryClient, router, recordSession]);
+
   useEffect(() => {
-    const currentUserKey = identityQueries.currentUser().queryKey;
-    const currentUserHash = hashKey(currentUserKey);
-    const hasUser = () => queryClient.getQueryData(currentUserKey) !== undefined;
+    const currentUserHash = hashKey(identityQueries.currentUser().queryKey);
 
     function failed(error: unknown, queryHash?: string) {
-      if (!isUnauthenticated(error) || queryHash === currentUserHash || !hasUser()) {
-        return;
+      if (isUnauthenticated(error) && queryHash !== currentUserHash) {
+        sessionEnded();
       }
-      sendToLogin(queryClient, router, recordSession);
-      // The session ended for every tab, since they share it: the others
-      // are told, so they leave the user's pages together with this one.
-      announceSessionChange("logged-out");
     }
 
     const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
@@ -103,7 +120,7 @@ export function useWatchSession(): void {
           void router.invalidate();
           return;
         case "logged-out":
-          if (hasUser()) {
+          if (canLeave(queryClient)) {
             sendToLogin(queryClient, router, recordSession);
           }
           return;
@@ -118,7 +135,16 @@ export function useWatchSession(): void {
       unsubscribeMutations();
       unsubscribeTabs();
     };
-  }, [queryClient, router, recordSession]);
+  }, [queryClient, router, recordSession, sessionEnded]);
+
+  return sessionEnded;
+}
+
+// Whether the tab has a session to leave: a user is cached, and the tab
+// isn't logging out, which leaves it on its own.
+function canLeave(queryClient: QueryClient): boolean {
+  const hasUser = queryClient.getQueryData(identityQueries.currentUser().queryKey) !== undefined;
+  return hasUser && !isLoggingOut(queryClient);
 }
 
 // Resets the cache as a logout does, then leads to the login page, which
