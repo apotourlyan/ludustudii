@@ -1,6 +1,6 @@
 # 0065. Card changes pushed over server-sent events
 
-- Status: In progress
+- Status: Accepted
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the
