@@ -79,15 +79,13 @@ export function useWatchSession(): () => void {
   const recordSession = useRecordSession();
 
   // The server ended the session: this tab leads to the login page, and
-  // tells the others.
+  // tells the others when it left.
   const sessionEnded = useCallback(() => {
-    if (!canLeave(queryClient)) {
-      return;
+    if (tryLeaveEndedSession(queryClient, router, recordSession)) {
+      // The session ended for every tab, since they share it: the others
+      // are told, so they leave the user's pages together with this one.
+      announceSessionChange("logged-out");
     }
-    sendToLogin(queryClient, router, recordSession);
-    // The session ended for every tab, since they share it: the others
-    // are told, so they leave the user's pages together with this one.
-    announceSessionChange("logged-out");
   }, [queryClient, router, recordSession]);
 
   useEffect(() => {
@@ -120,9 +118,7 @@ export function useWatchSession(): () => void {
           void router.invalidate();
           return;
         case "logged-out":
-          if (canLeave(queryClient)) {
-            sendToLogin(queryClient, router, recordSession);
-          }
+          tryLeaveEndedSession(queryClient, router, recordSession);
           return;
         default:
           // Compile time only: onSessionChange drops any other message.
@@ -140,11 +136,25 @@ export function useWatchSession(): () => void {
   return sessionEnded;
 }
 
-// Whether the tab has a session to leave: a user is cached, and the tab
-// isn't logging out, which leaves it on its own.
-function canLeave(queryClient: QueryClient): boolean {
-  const hasUser = queryClient.getQueryData(identityQueries.currentUser().queryKey) !== undefined;
-  return hasUser && !isLoggingOut(queryClient);
+// Leaves a session the server ended, and returns whether it left: it
+// resets the cache and leads to the login page (sendToLogin), unless the
+// tab has no session of its own to leave.
+function tryLeaveEndedSession(
+  queryClient: QueryClient,
+  router: AnyRouter,
+  recordSession: ReturnType<typeof useRecordSession>,
+): boolean {
+  // The server may say the session ended before this tab's own logout
+  // answers, and the logout's success leads on, once.
+  if (isLoggingOut(queryClient)) {
+    return false;
+  }
+  // No user is cached: the tab already left, or had no session to end.
+  if (queryClient.getQueryData(identityQueries.currentUser().queryKey) === undefined) {
+    return false;
+  }
+  sendToLogin(queryClient, router, recordSession);
+  return true;
 }
 
 // Resets the cache as a logout does, then leads to the login page, which

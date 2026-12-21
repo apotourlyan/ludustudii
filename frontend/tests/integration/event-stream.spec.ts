@@ -204,6 +204,33 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
 });
 
+// The server ends the session as the logout asks, and says so on the
+// stream the page holds, before the logout answers: the page leaves it to
+// the logout, whose success leads to the login page once, without saying
+// the session ended.
+test("a session.ended during the page's own logout leads to the login page once, as the logout does", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  await expect.poll(() => openStreams(page)).toBe(1);
+  // Each URL the page goes to from here, the router's own navigations
+  // included.
+  const visited: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      const url = new URL(frame.url());
+      visited.push(url.pathname + url.search);
+    }
+  });
+
+  await page.getByRole("navigation").getByRole("button", { name: "Log out" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect.poll(() => unclosedStreams(page)).toBe(0);
+  expect(visited).toEqual(["/account/login"]);
+  await expect(page.getByRole("alert").filter({ hasText: "Your session ended" })).toHaveCount(0);
+});
+
 // The page is on the login page that says the session ended, with the
 // overview it was on as its redirect.
 async function expectSessionEnded(page: Page): Promise<void> {
