@@ -29,7 +29,9 @@ get:
     user's streams ends. Neither sends Retry-After.
 
     The stream starts with the reconnection delay, retry: 3000 (in
-    milliseconds), then a heartbeat event, and sends the heartbeat again
+    milliseconds), then a heartbeat event, its first message, before any
+    other event, on every stream, the one an EventSource opens when it
+    reconnects on its own included, and sends the heartbeat again
     after each 25 seconds without an event, so proxies don't drop it as
     idle, and a client can tell a quiet stream from a dead one. It ends
     when the client leaves, when the client falls 64 events behind, when
@@ -46,8 +48,9 @@ get:
     change's:
 
     - heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in
-      milliseconds), once the stream opens and after each silence of that
-      interval.
+      milliseconds): first, before any other event, on every stream, and
+      after each silence of that interval. A client may start watching for
+      silence with a stream's first heartbeat.
     - card.created: CardCreatedEvent, the card as
       GET /api/library/cards/{id} returns it, once it's created.
     - card.updated: CardUpdatedEvent, the card as

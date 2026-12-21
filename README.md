@@ -739,8 +739,10 @@ so a change made in one tab or device shows in the others.
   Otherwise it clears the server's write deadline, which would end it, and
   answers `200` as `text/event-stream` with
   `X-Accel-Buffering: no`. It starts with `retry: 3000` and the
-  heartbeat, then writes each event as it arrives, and the heartbeat again
-  after 25 seconds without one. The heartbeat (`sse.WriteHeartbeat`) is an
+  heartbeat, the first message of every stream, before any event, the one
+  an `EventSource` opens when it reconnects on its own included, then
+  writes each event as it arrives, and the heartbeat again after 25
+  seconds without one. The heartbeat (`sse.WriteHeartbeat`) is an
   event named `heartbeat`, without an `id:`, so the client's last event ID
   stays a change's, whose data is its interval, `{"interval_ms":25000}`
   (`HeartbeatEvent` in the spec), from `domain.HeartbeatInterval`: proxies
@@ -1487,21 +1489,24 @@ reload.
   `EventSource`, so the holder watches the server's heartbeat:
   `openEventStream` hands each one's interval to its `heartbeat` handler,
   and never to a binding, the relay or the cache, and reports a malformed
-  one as it does an event that isn't JSON. The connection keeps the
-  interval the stream announced last, so the client has no constant of its
-  own, and each opening, event and heartbeat restarts a watchdog of two
-  intervals, 50 seconds with the server's 25; a failure, a close and a
-  reopening stop it. When it fires, the holder closes the stream and opens
-  a new one, telling the tabs they're disconnected in between, as it does
+  one as it does an event that isn't JSON. The connection keeps the interval
+  the stream announced last, so the client has no constant of its own, and
+  runs a watchdog of two intervals, 50 seconds with the server's 25 seconds.
+  The heartbeat is the first message of every stream, the one `EventSource`
+  opens when it reconnects on its own included, and the client relies on it:
+  the watchdog starts with a stream's first heartbeat, not with its opening,
+  and each event and heartbeat starts it over; a failure, a close and a
+  reopening stop it. When it fires, the holder closes the stream and opens a
+  new one, telling the tabs they're disconnected in between, as it does
   while connected when the browser goes online, and when the page becomes
   visible after being hidden longer than the interval, since a browser may
-  run a hidden tab's timers late. The watchdog runs in a hidden holder
-  too, while the user works in another tab. Before the first heartbeat,
-  there's no watchdog and no reopening after being hidden. The stream's
-  failures are the browser's reconnections, not the app's errors, so
-  nothing reports them. In `make dev`, Vite's `/api` proxy passes the
-  stream on as it comes and keeps it open past Node's 5-minute request
-  timeout, so the stream needs no proxy setting of its own.
+  run a hidden tab's timers late. The watchdog runs in a hidden holder too,
+  while the user works in another tab. Before the first heartbeat, there's
+  no watchdog and no reopening after being hidden. The stream's failures are
+  the browser's reconnections, not the app's errors, so nothing reports
+  them. In `make dev`, Vite's `/api` proxy passes the stream on as it comes
+  and keeps it open past Node's 5-minute request timeout, so the stream
+  needs no proxy setting of its own.
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each

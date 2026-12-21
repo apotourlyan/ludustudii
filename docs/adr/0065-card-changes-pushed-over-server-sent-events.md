@@ -72,11 +72,13 @@ own database, and they don't import each other
   proxies not to buffer it.
 - **A heartbeat shows the stream is alive.** It's an event named
   `heartbeat`, without an ID, so `Last-Event-ID` still names the last
-  change, whose data carries the interval it's sent at. The stream sends
-  one once it opens, and again whenever it has been silent for that
-  interval, often enough that proxies don't drop it as idle. The interval
-  is the server's alone: the client takes it from the heartbeat, so a
-  change of the server's changes the client's watchdog too.
+  change, whose data carries the interval it's sent at. It's the first
+  message of every stream, before any event, each stream `EventSource`
+  opens when it reconnects on its own included, and the stream sends it
+  again whenever it has been silent for that interval, often enough that
+  proxies don't drop it as idle. The interval is the server's alone: the
+  client takes it from the heartbeat, so a change of the server's changes
+  the client's watchdog too.
 - **Events carry what changed**, so a tab applies one without a request:
   `card.created` and `card.updated` carry the card as its GET returns it,
   `card.deleted` its ID.
@@ -180,16 +182,17 @@ own database, and they don't import each other
   and the session-end watcher logs out, which closes the stream.
 - **A connection that died silently is reopened.** A connection dropped
   without an error, as when a laptop sleeps or a network changes, never
-  fails. The leader treats no message, heartbeat or event, within two of
-  the intervals the stream announced as a failure: it tells the tabs
-  they're disconnected, closes the stream and opens a new one, as it does
-  when the browser goes `online`. The watchdog runs in a hidden tab too,
-  which the leader often is, while the user works in another. A page that
-  becomes visible after being hidden longer than the interval reopens the
-  stream at once, since a browser may run a hidden tab's timers late.
-  Before the first heartbeat, neither applies. The heartbeat stays in the
-  leader: it isn't a binding's event, the relay doesn't carry it, and
-  nothing writes it into the cache.
+  fails. The leader treats no message, heartbeat or event, within two of the
+  intervals the stream announced as a failure: it tells the tabs they're
+  disconnected, closes the stream and opens a new one, as it does when the
+  browser goes `online`. The watchdog starts with a stream's first
+  heartbeat, which the leader relies on coming first, not with its opening.
+  It runs in a hidden tab too, which the leader often is, while the user
+  works in another. A page that becomes visible after being hidden longer
+  than the interval reopens the stream at once, since a browser may run a
+  hidden tab's timers late. Before the first heartbeat, neither applies. The
+  heartbeat stays in the leader: it isn't a binding's event, the relay
+  doesn't carry it, and nothing writes it into the cache.
 - **Development and tests stream too**: the Vite proxy passes the stream
   through unbuffered, and `src/api/events/fake/` serves it with MSW, fed by
   the card fake's handlers.
