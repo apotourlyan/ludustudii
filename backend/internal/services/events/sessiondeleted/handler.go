@@ -10,21 +10,20 @@ import (
 
 type groupCloser interface {
 	CloseGroup(key, group string)
-	EndGroup(key, group string, final []byte)
 }
 
 // Handler handles identity's contract.SessionDeleted.
 type Handler struct {
-	broker              groupCloser
-	sessionEndedEncoded []byte
+	broker     groupCloser
+	endSession func(userID, sessionID string)
 }
 
-// NewHandler returns a Handler that closes the streams of b, whose
-// subscriptions are keyed by user and grouped by session, ending those of a
-// session that ended with sessionEndedEncoded, session.ended as EncodeJSON
-// returns it.
-func NewHandler(b groupCloser, sessionEndedEncoded []byte) *Handler {
-	return &Handler{broker: b, sessionEndedEncoded: sessionEndedEncoded}
+// NewHandler returns a Handler that closes a replaced session's streams in
+// b, whose subscriptions are keyed by user and grouped by session, and ends
+// those of a session that ended with endSession, which sends each of them
+// session.ended as its last event.
+func NewHandler(b groupCloser, endSession func(userID, sessionID string)) *Handler {
+	return &Handler{broker: b, endSession: endSession}
 }
 
 // Handle ends the streams of e's session, and no other session's: identity
@@ -36,13 +35,13 @@ func NewHandler(b groupCloser, sessionEndedEncoded []byte) *Handler {
 // new one, with which its EventSource reconnects. A session without streams
 // has none to end.
 //
-// It never fails. It's idempotent: closing a session's streams again closes
-// nothing, since the first time removed them from the broker.
+// It never fails. It's idempotent: ending or closing a session's streams
+// again finds none, since the first time removed them from the broker.
 func (h *Handler) Handle(_ context.Context, e contract.SessionDeleted) error {
 	if e.Replaced {
 		h.broker.CloseGroup(e.UserID, e.SessionID)
 		return nil
 	}
-	h.broker.EndGroup(e.UserID, e.SessionID, h.sessionEndedEncoded)
+	h.endSession(e.UserID, e.SessionID)
 	return nil
 }

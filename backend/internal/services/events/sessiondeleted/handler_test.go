@@ -44,65 +44,58 @@ func newBroker(t *testing.T) *pubsub.Broker {
 	return b
 }
 
-// sessionEndedEncoded is session.ended as the tests' handlers send it.
-var sessionEndedEncoded = []byte("id: ended\nevent: session.ended\ndata: {}\n\n")
+// ends records the sessions an endSession it stands in for was asked to
+// end, as "userID/sessionID".
+type ends struct{ sessions []string }
 
-// assertEnded fails the test unless sub got sessionEndedEncoded as its last
-// event, and closed.
-func assertEnded(t *testing.T, sub *pubsub.Subscription) {
-	t.Helper()
-	events, open := drain(sub)
-	if open {
-		t.Error("a stream of the ended session is open")
-	}
-	if want := []string{string(sessionEndedEncoded)}; !slices.Equal(events, want) {
-		t.Errorf("events: got %q, want %q", events, want)
-	}
+func (e *ends) endSession(userID, sessionID string) {
+	e.sessions = append(e.sessions, userID+"/"+sessionID)
 }
 
-// A session that ended, by a logout or the cleanup job, sends
-// session.ended to its streams, then closes them, and no other session's,
-// the same user's included. Handling the event again closes nothing more.
+// A session that ended, by a logout or the cleanup job, has its streams
+// ended with endSession, given the session's IDs, and the broker closes
+// none of the user's streams itself: the user's other session's stay open.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t)
-	deleted, alsoDeleted := subscribe(t, b, "user", "deleted"), subscribe(t, b, "user", "deleted")
-	other, othersUser := subscribe(t, b, "user", "other"), subscribe(t, b, "other", "deleted")
-	h := NewHandler(b, sessionEndedEncoded)
+	other := subscribe(t, b, "user", "other")
+	var e ends
+	h := NewHandler(b, e.endSession)
 
 	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"}); err != nil {
 		t.Fatalf("got %v, want nil", err)
 	}
-	assertEnded(t, deleted)
-	assertEnded(t, alsoDeleted)
-
-	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"}); err != nil {
-		t.Fatalf("again: got %v, want nil", err)
+	if want := []string{"user/deleted"}; !slices.Equal(e.sessions, want) {
+		t.Errorf("ended sessions: got %q, want %q", e.sessions, want)
 	}
-	for name, sub := range map[string]*pubsub.Subscription{
-		"the user's other session's": other, "another user's, of a session with the same ID,": othersUser,
-	} {
-		if events, open := drain(sub); !open || len(events) != 0 {
-			t.Errorf("%s stream: got %q, open %v, want it open without events", name, events, open)
-		}
+	if events, open := drain(other); !open || len(events) != 0 {
+		t.Errorf("the user's other session's stream: got %q, open %v, want it open without events", events, open)
 	}
 }
 
 // A session that a login or a registration replaced closes its streams
-// without session.ended: its client reconnects with the new session.
+// without session.ended, and doesn't end the session: its client
+// reconnects with the new session. Handling the event again closes nothing
+// more, and the user's other session keeps its stream.
 func TestHandler_Handle_Replaced(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t)
 	replaced, other := subscribe(t, b, "user", "replaced"), subscribe(t, b, "user", "other")
-	h := NewHandler(b, sessionEndedEncoded)
+	var e ends
+	h := NewHandler(b, e.endSession)
 
-	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "replaced", Replaced: true}); err != nil {
-		t.Fatalf("got %v, want nil", err)
+	for range 2 {
+		if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "replaced", Replaced: true}); err != nil {
+			t.Fatalf("got %v, want nil", err)
+		}
 	}
 	if events, open := drain(replaced); open || len(events) != 0 {
 		t.Errorf("replaced session's stream: got %q, open %v, want it closed without events", events, open)
 	}
 	if events, open := drain(other); !open || len(events) != 0 {
 		t.Errorf("the user's other session's stream: got %q, open %v, want it open without events", events, open)
+	}
+	if len(e.sessions) != 0 {
+		t.Errorf("ended sessions: got %q, want none", e.sessions)
 	}
 }

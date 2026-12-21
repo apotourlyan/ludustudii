@@ -27,8 +27,30 @@ import (
 // when it's due. The stream's heartbeat is longer than any test runs.
 var bubbleOptions = sse.Options{Retry: 3 * time.Second, Heartbeat: 1000 * time.Hour, WriteTimeout: time.Minute}
 
-// sessionEndedEncoded is session.ended as the tests' handlers send it.
-const sessionEndedEncoded = "id: ended\nevent: session.ended\ndata: {}\n\n"
+// sessionEnds stands in for the endSession a Handler gets: it records each
+// session it's asked to end, as "userID/sessionID", and closes the
+// session's subscriptions on its broker, as the real one does after
+// session.ended, so the session's streams end.
+type sessionEnds struct {
+	broker *recordingBroker
+
+	mu       sync.Mutex
+	sessions []string
+}
+
+func (e *sessionEnds) endSession(userID, sessionID string) {
+	e.mu.Lock()
+	e.sessions = append(e.sessions, userID+"/"+sessionID)
+	e.mu.Unlock()
+	e.broker.CloseGroup(userID, sessionID)
+}
+
+// ended returns the sessions it was asked to end.
+func (e *sessionEnds) ended() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.sessions)
+}
 
 // streamWriter is a ResponseWriter that records what a stream writes, and
 // takes its write deadlines and flushes, as a connection does; an
@@ -150,14 +172,19 @@ func (s *bubbleStream) ended(t *testing.T) bool {
 }
 
 // bubbleHandler returns a Handler in the bubble on a new broker that allows
-// perUser streams per user, asking a, and logging to the returned buffer.
-func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordingBroker, *bytes.Buffer) {
+// perUser streams per user, asking a, logging to the returned buffer, and
+// ending sessions through the returned sessionEnds.
+func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordingBroker, *bytes.Buffer, *sessionEnds) {
 	t.Helper()
 	b := newBroker(t, 4, perUser)
 	var logs bytes.Buffer
-	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, []byte(sessionEndedEncoded), bubbleOptions)
-	return h, b, &logs
+	ends := &sessionEnds{broker: b}
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, ends.endSession, bubbleOptions)
+	return h, b, &logs, ends
 }
+
+// theSession is the test's session, as sessionEnds records it.
+const theSession = userID + "/" + sessionID
 
 // subscribeSession subscribes to b in the test's session, as another of
 // its streams.
@@ -186,14 +213,14 @@ func drain(sub *pubsub.Subscription) (events []string, open bool) {
 	}
 }
 
-// A session that has expired when the timer for its expiry fires ends its
-// streams, this one and the session's others, with session.ended as their
-// last event, and Handle returns nil.
+// A session that has expired when the timer for its expiry fires has its
+// streams ended, this one and the session's others, with endSession, given
+// the session's IDs, once, and Handle returns nil.
 func TestHandler_Handle_ExpiredSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {expiresIn: -time.Second}}}
-		h, b, _ := bubbleHandler(t, a, 2)
+		h, b, _, ends := bubbleHandler(t, a, 2)
 		other := subscribeSession(t, b)
 		start := time.Now()
 		s := openInBubble(t, h)
@@ -209,12 +236,11 @@ func TestHandler_Handle_ExpiredSession(t *testing.T) {
 		if !s.ended(t) {
 			t.Fatal("the stream is open after its session expired")
 		}
-		if got := s.w.String(); !strings.HasSuffix(got, sessionEndedEncoded) {
-			t.Errorf("body: got %q, want it to end with session.ended", got)
+		if got, want := ends.ended(), []string{theSession}; !slices.Equal(got, want) {
+			t.Errorf("ended sessions: got %q, want %q", got, want)
 		}
-		events, open := drain(other)
-		if open || len(events) != 1 || !strings.HasSuffix(events[0], sessionEndedEncoded) {
-			t.Errorf("the session's other stream: got %q, open %v, want session.ended, then its end", events, open)
+		if events, open := drain(other); open || len(events) != 0 {
+			t.Errorf("the session's other stream: got %q, open %v, want it ended", events, open)
 		}
 		if got, want := a.askedAfter(start), []time.Duration{0, time.Hour}; !slices.Equal(got, want) {
 			t.Errorf("asked after: got %v, want %v", got, want)
@@ -228,7 +254,7 @@ func TestHandler_Handle_SessionUsedMeanwhile(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {expiresIn: 2 * time.Hour}, {expiresIn: -time.Second}}}
-		h, b, _ := bubbleHandler(t, a, 2)
+		h, b, _, ends := bubbleHandler(t, a, 2)
 		other := subscribeSession(t, b)
 		start := time.Now()
 		s := openInBubble(t, h)
@@ -241,14 +267,17 @@ func TestHandler_Handle_SessionUsedMeanwhile(t *testing.T) {
 		if events, open := drain(other); !open || len(events) != 0 {
 			t.Errorf("the session's other stream: got %q, open %v, want it open without events", events, open)
 		}
-		if strings.Contains(s.w.String(), "session.ended") {
-			t.Error("the stream of a session used meanwhile sent session.ended")
+		if got := ends.ended(); len(got) != 0 {
+			t.Errorf("a session used meanwhile ended: got %q", got)
 		}
 
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if !s.ended(t) {
 			t.Fatal("the stream is open after the session's later expiry")
+		}
+		if got, want := ends.ended(), []string{theSession}; !slices.Equal(got, want) {
+			t.Errorf("ended sessions: got %q, want %q", got, want)
 		}
 		if got, want := a.askedAfter(start), []time.Duration{0, time.Hour, 3 * time.Hour}; !slices.Equal(got, want) {
 			t.Errorf("asked after: got %v, want %v", got, want)
@@ -257,12 +286,13 @@ func TestHandler_Handle_SessionUsedMeanwhile(t *testing.T) {
 }
 
 // A failure to answer at the session's expiry is logged, and ends this
-// stream alone, by closing its subscription, without session.ended: the
-// session may still be active. The stream first writes what its
-// subscription holds, here events published as the answer failed: the
-// stream's relay takes the first at once, and the others wait in the
-// subscription's buffer. The session's other streams stay open. Its
-// EventSource reconnects, and asks again as it opens.
+// stream alone, by closing its subscription, without ending the session
+// (endSession) or sending session.ended: the session may still be active.
+// The stream first writes what its subscription holds, here events
+// published as the answer failed: the stream's relay takes the first at
+// once, and the others wait in the subscription's buffer. The session's
+// other streams stay open. Its EventSource reconnects, and asks again as it
+// opens.
 func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -270,7 +300,7 @@ func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {err: errBroken}}}
 		// With the other stream, the user is at its limit until this one's
 		// subscription closes (assertClosed).
-		h, b, logs := bubbleHandler(t, a, 2)
+		h, b, logs, ends := bubbleHandler(t, a, 2)
 		a.answers[1].before = func() {
 			for _, c := range changes {
 				b.Publish(userID, []byte(c))
@@ -289,8 +319,8 @@ func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 		if !strings.HasSuffix(body, strings.Join(changes, "")) {
 			t.Errorf("body: got %q, want it to end with the events its subscription held", body)
 		}
-		if strings.Contains(body, "session.ended") {
-			t.Error("a failed answer sent session.ended")
+		if got := ends.ended(); len(got) != 0 {
+			t.Errorf("a failed answer ended the session: got %q", got)
 		}
 		if events, open := drain(other); !open || !slices.Equal(events, changes) {
 			t.Errorf("the session's other stream: got %q, open %v, want the events, and it open", events, open)
@@ -308,7 +338,7 @@ func TestHandler_Handle_RequestEndStopsTheTimer(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}}}
-		h, b, _ := bubbleHandler(t, a, 1)
+		h, b, _, ends := bubbleHandler(t, a, 1)
 		start := time.Now()
 		s := openInBubble(t, h)
 
@@ -323,6 +353,9 @@ func TestHandler_Handle_RequestEndStopsTheTimer(t *testing.T) {
 		synctest.Wait()
 		if got, want := a.askedAfter(start), []time.Duration{0}; !slices.Equal(got, want) {
 			t.Errorf("asked after: got %v, want %v: the timer outlived the request", got, want)
+		}
+		if got := ends.ended(); len(got) != 0 {
+			t.Errorf("ended sessions: got %q, want none", got)
 		}
 		assertClosed(t, b)
 	})

@@ -29,9 +29,9 @@ func (h *Handler) watchExpiry(ctx context.Context, sub *pubsub.Subscription, ses
 // sets a timer for expiresAt, and asks identity again when it fires, with
 // ctx: a session used meanwhile has a later expiry, for which it sets the
 // timer again. A session that has expired ends its streams as its deletion
-// does, with session.ended as their last event, not this stream's alone.
-// The session's other streams watch its expiry too, and the first to find
-// it expired ends them all.
+// does, with session.ended as their last event (endSession), not this
+// stream's alone. The session's other streams watch its expiry too, and the
+// first to find it expired ends them all.
 //
 // A failed answer is logged, and ends this stream alone, by closing sub,
 // without session.ended: the session may still be active, and identity
@@ -66,7 +66,7 @@ func (h *Handler) watch(ctx context.Context, sub *pubsub.Subscription, session a
 			return
 		}
 		if !answer.IsActive {
-			h.broker.EndGroup(session.UserID, session.ID, h.sessionEndedEncoded)
+			h.endSession(session.UserID, session.ID)
 			return
 		}
 		timer.Reset(time.Until(answer.ExpiresAt))
