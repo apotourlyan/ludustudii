@@ -11,7 +11,8 @@ func TestParseStream(t *testing.T) {
 	t.Parallel()
 
 	body := "retry: 3000\n\n" +
-		": heartbeat\n\n" +
+		"event: heartbeat\ndata: {\"interval_ms\":25000}\n\n" + // No ID.
+		": a comment\n\n" +
 		"id: 1\nevent: card.created\ndata: {\"a\":1}\n\n" +
 		"id: 2\nevent: card.deleted\ndata: {}\n\n" +
 		"id: 3\nevent: unfinished\ndata: {}\n" // No blank line: never dispatched.
@@ -22,7 +23,11 @@ func TestParseStream(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []Event{{"1", "card.created", []byte(`{"a":1}`)}, {"2", "card.deleted", []byte("{}")}}
+	want := []Event{
+		{"", "heartbeat", []byte(`{"interval_ms":25000}`)},
+		{"1", "card.created", []byte(`{"a":1}`)},
+		{"2", "card.deleted", []byte("{}")},
+	}
 	if len(got) != len(want) {
 		t.Fatalf("events: got %+v, want %+v", got, want)
 	}
