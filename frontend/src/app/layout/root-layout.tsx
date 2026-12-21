@@ -27,10 +27,10 @@ import { NavigationProgress } from "./navigation-progress";
 // stream that the browser's tabs share (ADR 0065), whose holder tells the
 // session watcher when the server ends the session.
 export function RootLayout() {
-  const sessionEnded = useWatchSession();
+  const handleSessionEnded = useWatchSession();
   useReportFailedRequests();
   const visitor = useVisitor();
-  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined, sessionEnded);
+  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined, handleSessionEnded);
 
   return (
     <React.Fragment>
