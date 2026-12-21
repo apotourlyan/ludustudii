@@ -8,9 +8,10 @@ package contract
 
 import "time"
 
-// SessionDeleted is published once identity has deleted a session for a
-// request: the one a logout ends, or the one a login or a registration
-// replaces. The expired sessions its cleanup job deletes aren't published.
+// SessionDeleted is published once identity has deleted a session, for
+// every session it deletes, whatever the reason: the one a logout ends, the
+// one a login or a registration replaces, and each expired one its cleanup
+// job deletes.
 type SessionDeleted struct {
 	// UserID is the ID of the user whose session it was.
 	UserID string
