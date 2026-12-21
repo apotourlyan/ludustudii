@@ -4,10 +4,7 @@ package sessiondeleted
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/apotourlyan/ludustudii/internal/kit/sse"
-	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
@@ -19,12 +16,14 @@ type groupCloser interface {
 // Handler handles identity's contract.SessionDeleted.
 type Handler struct {
 	broker groupCloser
+	ended  []byte
 }
 
 // NewHandler returns a Handler that closes the streams of b, whose
-// subscriptions are keyed by user and grouped by session.
-func NewHandler(b groupCloser) *Handler {
-	return &Handler{broker: b}
+// subscriptions are keyed by user and grouped by session, ending those of a
+// session that ended with ended, session.ended as the streams send it.
+func NewHandler(b groupCloser, ended []byte) *Handler {
+	return &Handler{broker: b, ended: ended}
 }
 
 // Handle ends the streams of e's session, and no other session's: identity
@@ -36,20 +35,13 @@ func NewHandler(b groupCloser) *Handler {
 // new one, with which its EventSource reconnects. A session without streams
 // has none to end.
 //
-// It returns an error only when it can't encode session.ended, having
-// closed the streams without it; the dispatcher logs it. It's idempotent:
-// closing a session's streams again closes nothing, since the first time
-// removed them from the broker.
+// It never fails. It's idempotent: closing a session's streams again closes
+// nothing, since the first time removed them from the broker.
 func (h *Handler) Handle(_ context.Context, e contract.SessionDeleted) error {
 	if e.Replaced {
 		h.broker.CloseGroup(e.UserID, e.SessionID)
 		return nil
 	}
-	ended, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
-	if err != nil {
-		h.broker.CloseGroup(e.UserID, e.SessionID)
-		return fmt.Errorf("end session's streams: %w", err)
-	}
-	h.broker.EndGroup(e.UserID, e.SessionID, ended)
+	h.broker.EndGroup(e.UserID, e.SessionID, h.ended)
 	return nil
 }

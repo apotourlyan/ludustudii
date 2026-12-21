@@ -14,7 +14,7 @@ import (
 //	lcards    CardUpdated     send card.updated to the owner (cardchanges)
 //	lcards    CardDeleted     send card.deleted to the owner (cardchanges)
 func (s *Service) Subscribes() []dispatch.Subscription {
-	sd := sessiondeleted.NewHandler(s.broker)
+	sd := sessiondeleted.NewHandler(s.broker, s.sessionEnded)
 	cc := cardchanges.NewHandler(s.broker)
 
 	return []dispatch.Subscription{

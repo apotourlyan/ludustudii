@@ -18,7 +18,6 @@ import (
 
 type broker interface {
 	Subscribe(key, group string) (*pubsub.Subscription, error)
-	CloseGroup(key, group string)
 	EndGroup(key, group string, final []byte)
 }
 
@@ -27,24 +26,28 @@ type Handler struct {
 	broker          broker
 	opts            sse.Options
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	sessionEnded    []byte
 	log             *slog.Logger
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
 // asking identity with isSessionActive whether a stream's session is
-// active, and when it expires. It logs to log what its expiry timer can't
-// return.
+// active, and when it expires, and ending an expired session's streams with
+// sessionEnded, session.ended as the streams send it. It logs to log what
+// its expiry timer can't return.
 func NewHandler(
 	log *slog.Logger,
 	b broker,
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
+	sessionEnded []byte,
 	opts sse.Options,
 ) *Handler {
 	return &Handler{
 		broker:          b,
 		opts:            opts,
 		isSessionActive: isSessionActive,
+		sessionEnded:    sessionEnded,
 		log:             log,
 	}
 }

@@ -3,7 +3,7 @@
 package sessiondeleted
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
@@ -44,23 +44,19 @@ func newBroker(t *testing.T) *pubsub.Broker {
 	return b
 }
 
-// assertEnded fails the test unless sub got session.ended as its last
-// event, with an ID and empty data, and closed.
+// ended is session.ended as the tests' handlers send it.
+var ended = []byte("id: ended\nevent: session.ended\ndata: {}\n\n")
+
+// assertEnded fails the test unless sub got ended as its last event, and
+// closed.
 func assertEnded(t *testing.T, sub *pubsub.Subscription) {
 	t.Helper()
 	events, open := drain(sub)
 	if open {
 		t.Error("a stream of the ended session is open")
 	}
-	if len(events) != 1 {
-		t.Fatalf("events: got %q, want session.ended alone", events)
-	}
-	id, rest, _ := strings.Cut(events[0], "\n")
-	if !strings.HasPrefix(id, "id: ") || len(id) == len("id: ") {
-		t.Errorf("session.ended: got %q, want an ID first", events[0])
-	}
-	if want := "event: session.ended\ndata: {}\n\n"; rest != want {
-		t.Errorf("session.ended: got %q, want %q after its ID", rest, want)
+	if want := []string{string(ended)}; !slices.Equal(events, want) {
+		t.Errorf("events: got %q, want %q", events, want)
 	}
 }
 
@@ -72,7 +68,7 @@ func TestHandler_Handle(t *testing.T) {
 	b := newBroker(t)
 	deleted, alsoDeleted := subscribe(t, b, "user", "deleted"), subscribe(t, b, "user", "deleted")
 	other, othersUser := subscribe(t, b, "user", "other"), subscribe(t, b, "other", "deleted")
-	h := NewHandler(b)
+	h := NewHandler(b, ended)
 
 	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"}); err != nil {
 		t.Fatalf("got %v, want nil", err)
@@ -98,7 +94,7 @@ func TestHandler_Handle_Replaced(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t)
 	replaced, other := subscribe(t, b, "user", "replaced"), subscribe(t, b, "user", "other")
-	h := NewHandler(b)
+	h := NewHandler(b, ended)
 
 	if err := h.Handle(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "replaced", Replaced: true}); err != nil {
 		t.Fatalf("got %v, want nil", err)

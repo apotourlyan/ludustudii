@@ -192,7 +192,8 @@ func checkedDispatcher(t *testing.T, s *Service) *dispatch.Dispatcher {
 }
 
 // A deleted session ends that session's subscriptions, after
-// session.ended, and not another session's of the same user.
+// session.ended, as New encoded it: an ID, then empty data. Another
+// session's of the same user stay open.
 func TestService_Subscribes_SessionDeleted(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -203,8 +204,12 @@ func TestService_Subscribes_SessionDeleted(t *testing.T) {
 
 	select {
 	case e := <-deleted.Events():
-		if !strings.Contains(string(e), "\nevent: session.ended\n") {
-			t.Errorf("the deleted session's subscription: got %q, want session.ended", e)
+		id, rest, _ := strings.Cut(string(e), "\n")
+		if !strings.HasPrefix(id, "id: ") || len(id) == len("id: ") {
+			t.Errorf("session.ended: got %q, want an ID first", e)
+		}
+		if want := "event: session.ended\ndata: {}\n\n"; rest != want {
+			t.Errorf("session.ended: got %q, want %q after its ID", rest, want)
 		}
 	default:
 		t.Error("the deleted session's subscription got no session.ended")

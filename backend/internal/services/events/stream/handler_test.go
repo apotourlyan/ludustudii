@@ -72,7 +72,7 @@ func (b *recordingBroker) tries() int {
 // newHandler returns a Handler on b, with the test's options, that asks
 // whether a stream's session is active with isSessionActive.
 func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
-	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, testOptions)
+	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, []byte(sessionEnded), testOptions)
 }
 
 // active answers that every session is active, expiring in an hour.
