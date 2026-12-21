@@ -12,7 +12,8 @@ import (
 )
 
 type groupCloser interface {
-	CloseGroup(key, group string, final []byte)
+	CloseGroup(key, group string)
+	EndGroup(key, group string, final []byte)
 }
 
 // Handler handles identity's contract.SessionDeleted.
@@ -41,14 +42,14 @@ func NewHandler(b groupCloser) *Handler {
 // removed them from the broker.
 func (h *Handler) Handle(_ context.Context, e contract.SessionDeleted) error {
 	if e.Replaced {
-		h.broker.CloseGroup(e.UserID, e.SessionID, nil)
+		h.broker.CloseGroup(e.UserID, e.SessionID)
 		return nil
 	}
 	ended, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
 	if err != nil {
-		h.broker.CloseGroup(e.UserID, e.SessionID, nil)
+		h.broker.CloseGroup(e.UserID, e.SessionID)
 		return fmt.Errorf("end session's streams: %w", err)
 	}
-	h.broker.CloseGroup(e.UserID, e.SessionID, ended)
+	h.broker.EndGroup(e.UserID, e.SessionID, ended)
 	return nil
 }

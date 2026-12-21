@@ -221,7 +221,7 @@ func TestBroker_Subscribe_TotalLimit(t *testing.T) {
 	}
 
 	assertTotal("at the limit after a full buffer")
-	b.CloseGroup("c", "", nil)
+	b.CloseGroup("c", "")
 	if _, err := subscribeTo("e"); err != nil {
 		t.Fatalf("after CloseGroup: %v", err)
 	}
@@ -258,13 +258,13 @@ func TestBroker_CloseGroup(t *testing.T) {
 	}
 	s1, s2 := subscribeTo("a", "1"), subscribeTo("a", "1")
 	b.Publish("a", []byte("x"))
-	b.CloseGroup("a", "1", nil)
+	b.CloseGroup("a", "1")
 	assertReceived(t, s1, []string{"x"}, false)
 	assertReceived(t, s2, []string{"x"}, false)
 
 	other, otherKey := subscribeTo("a", "2"), subscribeTo("b", "1")
-	b.CloseGroup("a", "1", nil)
-	b.CloseGroup("a", "3", []byte("final"))
+	b.CloseGroup("a", "1")
+	b.EndGroup("a", "3", []byte("final"))
 	b.Publish("a", []byte("y"))
 	b.Publish("b", []byte("z"))
 	assertReceived(t, other, []string{"y"}, true)
@@ -272,10 +272,10 @@ func TestBroker_CloseGroup(t *testing.T) {
 	subscribeTo("a", "1") // The closed group's places are free.
 }
 
-// CloseGroup's final event is the last each of the group's subscriptions
+// EndGroup's final event is the last each of the group's subscriptions
 // receives, after those it holds, and a full buffer still has a place for
 // it. The other subscriptions of the key don't receive it.
-func TestBroker_CloseGroup_Final(t *testing.T) {
+func TestBroker_EndGroup(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, Options{Buffer: 2, Total: 100, PerKey: 100})
 	subscribeTo := func(group string) *Subscription {
@@ -292,14 +292,32 @@ func TestBroker_CloseGroup_Final(t *testing.T) {
 	assertReceived(t, drained, []string{"x", "y"}, true)
 	assertReceived(t, other, []string{"x", "y"}, true)
 
-	b.CloseGroup("a", "1", []byte("final"))
+	b.EndGroup("a", "1", []byte("final"))
 
 	assertReceived(t, full, []string{"x", "y", "final"}, false)
 	assertReceived(t, drained, []string{"final"}, false)
 	assertReceived(t, other, nil, true)
 }
 
-// The place kept for CloseGroup's final event isn't Publish's: a full
+// EndGroup without a final event is a caller's mistake: it panics, and
+// closes nothing.
+func TestBroker_EndGroup_NilFinal(t *testing.T) {
+	t.Parallel()
+	b := buffered(t, 1)
+	s := subscribe(t, b, "a")
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("EndGroup with a nil final event didn't panic")
+			}
+		}()
+		b.EndGroup("a", "", nil)
+	}()
+	b.Publish("a", []byte("1"))
+	assertReceived(t, s, []string{"1"}, true)
+}
+
+// The place kept for EndGroup's final event isn't Publish's: a full
 // buffer still closes its subscription, which then gets no final event.
 func TestBroker_FullBufferLeavesNoPlaceForFinal(t *testing.T) {
 	t.Parallel()
@@ -308,14 +326,14 @@ func TestBroker_FullBufferLeavesNoPlaceForFinal(t *testing.T) {
 	b.Publish("a", []byte("1"))
 	b.Publish("a", []byte("2")) // s holds 1: it's full, and closed.
 
-	b.CloseGroup("a", "", []byte("final"))
+	b.EndGroup("a", "", []byte("final"))
 
 	assertReceived(t, s, []string{"1"}, false)
 }
 
 // Close ends every subscription, after the events each holds, without a
-// final event, and refuses new ones. Publishing, closing a group or a
-// subscription after it does nothing.
+// final event, and refuses new ones. Publishing, closing or ending a group,
+// or closing a subscription after it does nothing.
 func TestBroker_Close(t *testing.T) {
 	t.Parallel()
 	b := buffered(t, 4)
@@ -330,14 +348,15 @@ func TestBroker_Close(t *testing.T) {
 		t.Errorf("Subscribe after Close: got %v, want ErrClosed", err)
 	}
 	b.Publish("a", []byte("2"))
-	b.CloseGroup("a", "", []byte("final"))
+	b.CloseGroup("a", "")
+	b.EndGroup("a", "", []byte("final"))
 	a.Close()
 	b.Close()
 }
 
-// Subscribing, publishing and closing, a group or the broker, from many
-// goroutines at once is safe (run with -race), and closes each
-// subscription once.
+// Subscribing, publishing, closing or ending a group, and closing the
+// broker, from many goroutines at once is safe (run with -race), and closes
+// each subscription once.
 func TestBroker_Concurrent(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, Options{Buffer: 1, Total: 6, PerKey: 4})
@@ -354,7 +373,8 @@ func TestBroker_Concurrent(t *testing.T) {
 			s.Close()
 		})
 	}
-	wg.Go(func() { b.CloseGroup("a", "", []byte("final")) })
+	wg.Go(func() { b.CloseGroup("a", "") })
+	wg.Go(func() { b.EndGroup("a", "", []byte("final")) })
 	wg.Go(b.Close)
 	wg.Wait()
 }

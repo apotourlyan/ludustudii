@@ -1,9 +1,10 @@
 // Package pubsub fans out encoded events, in memory, to the subscriptions of a
 // key, such as a user's ID. Each subscription also belongs to a group within
 // its key, such as one of the user's sessions, so a group's subscriptions can
-// be closed alone, after a last event of its own. It knows nothing of what the
-// events are or who sends them, and runs no goroutines of its own: Publish
-// delivers in the caller's goroutine, and never waits for a subscriber.
+// be closed alone, or ended after a last event of its own. It knows nothing of
+// what the events are or who sends them, and runs no goroutines of its own:
+// Publish delivers in the caller's goroutine, and never waits for a
+// subscriber.
 package pubsub
 
 import (
@@ -26,7 +27,7 @@ var (
 // Options are what a broker is built with, fixed for its life.
 type Options struct {
 	// Buffer is how many events each subscription holds before it's
-	// closed. Each also holds a place for the last event CloseGroup gives
+	// closed. Each also holds a place for the last event EndGroup gives
 	// it, besides these.
 	Buffer int
 	// Total is how many subscriptions may be open over every key.
@@ -95,7 +96,7 @@ func (b *Broker) Subscribe(key, group string) (*Subscription, error) {
 	if len(b.subs[key]) >= b.opts.PerKey {
 		return nil, ErrKeyLimit
 	}
-	// One more than the buffer: the last place is for CloseGroup's final
+	// One more than the buffer: the last place is for EndGroup's final
 	// event, which Publish never takes.
 	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.opts.Buffer+1)}
 	if b.subs[key] == nil {
@@ -126,13 +127,29 @@ func (b *Broker) Publish(key string, event []byte) {
 	}
 }
 
-// CloseGroup closes the subscriptions of key in group, and leaves key's
-// others open. Unless final is nil, each of them receives final as its last
-// event first, after those it already holds: it has a place for it, even
-// with a full buffer. Every subscription gets the same slice, as Publish's
-// do. A group without subscriptions, or a closed broker, has nothing to
-// close.
-func (b *Broker) CloseGroup(key, group string, final []byte) {
+// CloseGroup closes the subscriptions of key in group, after the events
+// each already holds, and leaves key's others open. A group without
+// subscriptions, or a closed broker, has nothing to close.
+func (b *Broker) CloseGroup(key, group string) {
+	b.closeGroup(key, group, nil)
+}
+
+// EndGroup closes the subscriptions of key in group as CloseGroup does,
+// but each first receives final as its last event, behind those it already
+// holds: it has a place for it, even with a full buffer. Every subscription
+// gets the same slice, as Publish's do. final must not be nil: a nil final
+// is a caller's mistake and panics, and CloseGroup is for closing without a
+// last event.
+func (b *Broker) EndGroup(key, group string, final []byte) {
+	if final == nil {
+		panic("pubsub: EndGroup needs a final event")
+	}
+	b.closeGroup(key, group, final)
+}
+
+// closeGroup closes the subscriptions of key in group, each after final
+// unless it's nil, under b.mu.
+func (b *Broker) closeGroup(key, group string, final []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for s := range b.subs[key] {
@@ -162,9 +179,9 @@ func (b *Broker) Close() {
 
 // Events returns the channel the subscription's events arrive on. It's
 // closed when the subscription is: by Close, by a Publish that found its
-// buffer full, by CloseGroup, or by the broker's Close. Events published
-// before then are still received first, and CloseGroup's final event
-// last.
+// buffer full, by CloseGroup or EndGroup, or by the broker's Close. Events
+// published before then are still received first, and EndGroup's final
+// event last.
 func (s *Subscription) Events() <-chan []byte {
 	return s.events
 }

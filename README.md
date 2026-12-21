@@ -784,7 +784,7 @@ so a change made in one tab or device shows in the others.
   session ended with nothing in its place: logged out, expired, or
   deleted by the cleanup job. It has an `id:` and empty data, `{}`
   (`SessionEndedEvent` in the spec), and tells the client to leave the
-  session rather than reconnect into a `401`. `pubsub.Broker.CloseGroup`
+  session rather than reconnect into a `401`. `pubsub.Broker.EndGroup`
   gives each of the group's subscriptions a final event before it closes
   them, and every subscription keeps a place for it beyond its buffer, so
   a stream that fell behind still gets it. A replaced session's streams,

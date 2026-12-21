@@ -21,7 +21,8 @@ import (
 
 type broker interface {
 	Subscribe(key, group string) (*pubsub.Subscription, error)
-	CloseGroup(key, group string, final []byte)
+	CloseGroup(key, group string)
+	EndGroup(key, group string, final []byte)
 }
 
 // Handler serves the GET /api/events endpoint.
@@ -174,7 +175,8 @@ func (h *Handler) endSession(ctx context.Context, session authn.Session) {
 	ended, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
 	if err != nil {
 		h.log.ErrorContext(ctx, "Failed to encode session.ended", "error", err)
-		ended = nil
+		h.broker.CloseGroup(session.UserID, session.ID)
+		return
 	}
-	h.broker.CloseGroup(session.UserID, session.ID, ended)
+	h.broker.EndGroup(session.UserID, session.ID, ended)
 }
