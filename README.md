@@ -1258,10 +1258,11 @@ session's absolute end.
   session-ending alert, goes with the user. The reset runs before the
   button calls back, so the login route finds nobody logged in.
 - **A session that ends** while the app is open, at its idle or absolute
-  timeout or on a logout in another tab, surfaces in the tab that holds
-  the event stream as its `session.ended`
-  ([The event stream](#the-event-stream)), and, while the stream is down,
-  as the next request's `401 unauthenticated`. One hook reacts to both:
+  timeout or on a logout in another tab, surfaces in every tab as the
+  event stream's `session.ended`, which the tab that holds the stream
+  relays ([The event stream](#the-event-stream)), and, while the stream
+  is down, as the next request's `401 unauthenticated`. One hook reacts to
+  both:
   - **What counts**: `useWatchSession`
     (`src/app/session/use-watch-session.ts`), which the root layout runs,
     as the one component inside both the router and the query client that
@@ -1276,8 +1277,9 @@ session's absolute end.
     user query has a user. The current user query's 401 means nobody is
     logged in, which the routes and the navigation handle, and a user in
     the cache is what tells a session that ended from one that never
-    was. The hook returns the function that takes the same path, which
-    the stream's holder calls on `session.ended`, with a user cached too.
+    was. The hook returns the function that takes the same path without
+    announcing (below), which every tab calls on the relayed
+    `session.ended`, with a user cached too.
     Neither counts while the tab's own logout is under way
     (`isLoggingOut`, by the logout mutation's key): the server ends the
     session as the logout asks, and may say so, on the stream or through
@@ -1324,9 +1326,11 @@ session's absolute end.
   - **Who announces**: `useLogIn` and `useRegister` announce `logged-in`
     in their `onSuccess`, after the reset, a renewal from the
     session-ending alert included; `useLogOut` announces `logged-out`, and
-    so does `useWatchSession` on a 401 or the stream's `session.ended`,
-    after its reset, so every tab leaves together when a session times
-    out.
+    so does `useWatchSession` on a 401, after its reset, so every tab
+    leaves together when a session times out. The stream's
+    `session.ended` reaches every tab through the event relay, and each
+    leaves on its own, so it announces nothing: the channel carries a
+    user's logout and login in one tab, and a tab's own 401.
   - **Who follows**: `useWatchSession` too, which hears the other tabs'
     announcements in the same effect as the 401s. On `logged-out`, a tab
     that shows a user does what it does on a 401, with the same local
@@ -1340,9 +1344,9 @@ session's absolute end.
     another account, and the session-ending alert reads the new session.
   - **Followers never announce**: they call `replaceCurrentSession` and the
     router directly, not the mutation hooks, which announce, and only a
-    401 or the stream's `session.ended`, the tab's own findings, announces
-    `logged-out`. Otherwise each follower would announce back, and the
-    tabs would follow each other's echoes.
+    401, the tab's own finding, announces `logged-out`. Otherwise each
+    follower would announce back, and the tabs would follow each other's
+    echoes.
   - **A missed announcement**: a tab that misses another's logout still
     learns of it from its next request's 401, which `useWatchSession`
     handles.
@@ -1477,9 +1481,10 @@ reload.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
-  relays each event, `connected` at each opening and `disconnected` at
-  each failure on the `ludustudii:events` channel, to every tab, itself
-  included, and answers a tab that starts and requests its status.
+  relays each event, `connected` at each opening, `disconnected` at each
+  failure and `session-ended` when the stream's session ended on the
+  `ludustudii:events` channel, to every tab, itself included, and answers
+  a tab that starts and requests its status.
   When the holder closes, crashes or logs out, the next tab waiting takes
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
@@ -1549,14 +1554,15 @@ reload.
   and keeps it open past Node's 5-minute request timeout, so the stream
   needs no proxy setting of its own.
 - **A session that ended**: `openEventStream` hands `session.ended` to its
-  `sessionEnded` handler, like the heartbeat never to a binding, the relay
-  or the cache, and reports one whose data isn't an object. The holder
-  closes its stream at once, so `EventSource` doesn't reconnect into a
-  `401`, tells the tabs they're disconnected, opens no stream again, and
-  calls the function the root layout gives `useEventStream`, the session
-  watcher's: it leads to the login page saying the session ended, and
-  announces `logged-out` on the session channel, which the other tabs
-  follow (see [Logging in and out](#logging-in-and-out)).
+  `sessionEnded` handler, never to a binding or the cache, and reports one
+  whose data isn't an object. It's a fact about the stream, like its
+  status: the holder closes its stream at once, so `EventSource` doesn't
+  reconnect into a `401`, tells the tabs they're disconnected, opens no
+  stream again, and relays `session-ended`. Every tab, the holder
+  included, follows it by calling the function the root layout gives
+  `useEventStream`, the session watcher's: it leads to the login page
+  saying the session ended, and announces nothing on the session channel
+  (see [Logging in and out](#logging-in-and-out)).
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
