@@ -776,7 +776,7 @@ func TestHandler_DeletesCarriedSession(t *testing.T) {
 	if err := h.Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
-	published := fmt.Sprintf("publish %+v", contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID})
+	published := fmt.Sprintf("publish %+v", contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID, Replaced: true})
 	want := []string{"update hash", "delete session", published, "create session"}
 	if strings.Join(steps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("steps:\n got %q\nwant %q", steps, want)

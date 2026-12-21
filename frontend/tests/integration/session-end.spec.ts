@@ -1,28 +1,35 @@
 // A session that ends while the app is open, against the fake backend
-// (ADR 0054): the next request that answers 401 unauthenticated leads to
-// the login page, which says the session ended, with where the user was
-// as its redirect, and no call site reports the failure itself.
+// (ADR 0054): with the event stream down, the next request that answers
+// 401 unauthenticated leads to the login page, which says the session
+// ended, with where the user was as its redirect, and no call site reports
+// the failure itself. An open stream tells the page first, with
+// session.ended (ADR 0065), which event-stream.spec.ts covers.
 //
 // A test ends the session the way the server would see it: a logout from
 // inside the page, which the fake answers and which logs its user out, so
-// the next card request answers a real 401. A 401 faked for the card
-// requests alone would leave the fake logged in, and the login route would
-// send the user straight back. A reload reruns the scenario, which logs
-// the sample user in again, so a test moves around in the app after
-// ending the session instead of calling page.goto.
+// the next card request answers a real 401. The fake drops the page's
+// stream first, so the logout's session.ended reaches no stream. A 401
+// faked for the card requests alone would leave the fake logged in, and
+// the login route would send the user straight back. A reload reruns the
+// scenario, which logs the sample user in again, so a test moves around in
+// the app after ending the session instead of calling page.goto.
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { cardIdOf, deleteCard } from "../support/cards";
-import { waitForStreamOpening, watchEventStreams } from "../support/event-streams";
+import { dropStreams, waitForStreamOpening, watchEventStreams } from "../support/event-streams";
 import { logInThroughUi } from "../support/login";
 import { cardAt, watchListRequests } from "../support/overview";
 import { recordApiRequests } from "../support/requests";
 import { toasts } from "../support/toasts";
 
 // Ends the session from inside the page, as a logout in another tab or a
-// timeout would, while the page still shows the user logged in.
+// timeout would, while the page still shows the user logged in and its
+// event stream is down: the fake drops the stream, and refuses the request
+// with which EventSource reconnects, after which the page waits out its
+// backoff, longer than any test here.
 async function endSession(page: Page): Promise<void> {
+  await dropStreams(page);
   const status = await page.evaluate(async () => {
     const response = await fetch("/api/sessions/current", { method: "DELETE" });
     return response.status;

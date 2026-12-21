@@ -84,8 +84,8 @@ func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, ev
 // token, the store deletes that token's session, whoever it belongs to, so a
 // token planted before the registration is worthless after it. Once all of
 // this is stored, it publishes the session the store deleted as a
-// contract.SessionDeleted, which ends the session's event streams (ADR
-// 0065); a subscriber can't fail the registration (ADR 0066). Only then
+// contract.SessionDeleted, replaced, which ends the session's event streams
+// (ADR 0065); a subscriber can't fail the registration (ADR 0066). Only then
 // does it set the session cookie carrying the new token, and respond 201
 // with the user in the body and the current user's URL in the Location
 // header. An oversized body (413) or an unsupported
@@ -165,5 +165,5 @@ func toResp(data createResult) response {
 }
 
 func toEvent(data deleteSessionResult) contract.SessionDeleted {
-	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID, Replaced: true}
 }

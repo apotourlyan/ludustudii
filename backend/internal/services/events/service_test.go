@@ -24,13 +24,17 @@ func validConfig() Config {
 
 // noAsker returns an Asker on a dispatcher that's never checked, for the
 // tests that don't ask: asking through it panics.
+func noLog() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
 func noAsker() *dispatch.Asker {
-	return dispatch.New(slog.New(slog.DiscardHandler)).Asker()
+	return dispatch.New(noLog()).Asker()
 }
 
 func newService(t *testing.T) *Service {
 	t.Helper()
-	s, err := New(noAsker(), validConfig())
+	s, err := New(noLog(), noAsker(), validConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +72,18 @@ func assertClosed(t *testing.T, sub *pubsub.Subscription, name string) {
 	}
 }
 
+// A nil logger is a wiring error, so New panics rather than report it.
+func TestNew_NilLog(t *testing.T) {
+	t.Parallel()
+	defer func() {
+		if got, want := recover(), "events.New: log is nil"; got != want {
+			t.Errorf("panic: got %v, want %q", got, want)
+		}
+	}()
+	_, _ = New(nil, noAsker(), validConfig())
+	t.Error("New returned with a nil logger")
+}
+
 // A nil asker is a wiring error, so New panics rather than report it.
 func TestNew_NilAsker(t *testing.T) {
 	t.Parallel()
@@ -76,7 +92,7 @@ func TestNew_NilAsker(t *testing.T) {
 			t.Errorf("panic: got %v, want %q", got, want)
 		}
 	}()
-	_, _ = New(nil, validConfig())
+	_, _ = New(noLog(), nil, validConfig())
 	t.Error("New returned with a nil asker")
 }
 
@@ -93,7 +109,7 @@ func TestService_Asks(t *testing.T) {
 func TestNew(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
-	if _, err := New(noAsker(), cfg); err != nil {
+	if _, err := New(noLog(), noAsker(), cfg); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -102,7 +118,7 @@ func TestNew(t *testing.T) {
 func TestNew_Errors(t *testing.T) {
 	t.Parallel()
 	cfg := Config{StreamLimit: 0, StreamLimitPerUser: 0}
-	s, err := New(noAsker(), cfg)
+	s, err := New(noLog(), noAsker(), cfg)
 	if err == nil {
 		t.Fatal("got no error")
 	}
@@ -121,7 +137,7 @@ func TestNew_StreamLimits(t *testing.T) {
 	t.Parallel()
 	cfg := validConfig()
 	cfg.StreamLimit, cfg.StreamLimitPerUser = 2, 1
-	s, err := New(noAsker(), cfg)
+	s, err := New(noLog(), noAsker(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,8 +191,9 @@ func checkedDispatcher(t *testing.T, s *Service) *dispatch.Dispatcher {
 	return d
 }
 
-// A deleted session ends that session's subscriptions, and not another
-// session's of the same user.
+// A deleted session ends that session's subscriptions, after
+// session.ended, as New encoded it: an ID, then empty data. Another
+// session's of the same user stay open.
 func TestService_Subscribes_SessionDeleted(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -185,6 +202,18 @@ func TestService_Subscribes_SessionDeleted(t *testing.T) {
 
 	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
 
+	select {
+	case e := <-deleted.Events():
+		id, rest, _ := strings.Cut(string(e), "\n")
+		if !strings.HasPrefix(id, "id: ") || len(id) == len("id: ") {
+			t.Errorf("session.ended: got %q, want an ID first", e)
+		}
+		if want := "event: session.ended\ndata: {}\n\n"; rest != want {
+			t.Errorf("session.ended: got %q, want %q after its ID", rest, want)
+		}
+	default:
+		t.Error("the deleted session's subscription got no session.ended")
+	}
 	assertClosed(t, deleted, "the deleted session's subscription")
 	assertOpen(t, other, "another session's subscription")
 }

@@ -34,6 +34,17 @@ export function resetFakeStores(): void {
   eventStreamStore.reset();
 }
 
+// Expires the fake's session now, as the backend ends a session that
+// reached its idle or absolute timeout unused: nobody is logged in, and the
+// session's event streams get session.ended, then close. For the mock
+// mode's tests; the fake doesn't time sessions out on its own.
+export function expireFakeSession(): void {
+  const user = identityStore.logOut();
+  if (user !== undefined) {
+    eventStreamStore.endSession(user.id);
+  }
+}
+
 // From now on, shares the changes this page's fake makes with the fakes of
 // the browser's other pages, for the mock mode, where each page runs a fake
 // of its own. A browser's tabs share one server, and one of them holds the

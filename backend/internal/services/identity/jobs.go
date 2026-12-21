@@ -13,7 +13,7 @@ import (
 // The interval is domain.SessionCleanupInterval. app.Run passes the jobs to
 // the jobs runner, which runs them for the server's lifetime.
 func (s *Service) PeriodicJobs() []jobs.Periodic {
-	c := cleanup.NewHandler(cleanup.NewStore(s.db))
+	c := cleanup.NewHandler(cleanup.NewStore(s.db), s.events)
 
 	return []jobs.Periodic{
 		{

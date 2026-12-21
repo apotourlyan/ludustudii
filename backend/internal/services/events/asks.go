@@ -8,7 +8,7 @@ import (
 // Asks returns the questions the service asks, which app.Run registers on
 // the dispatcher (ADR 0066), each with whose it is:
 //
-//	identity  IsSessionActive  whether a stream's session is active (stream)
+//	identity  IsSessionActive  a stream's session's activity and expiry (stream)
 func (s *Service) Asks() []dispatch.Question {
 	return []dispatch.Question{
 		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer](),

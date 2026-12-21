@@ -8,7 +8,7 @@ import (
 // Answers returns the questions the service answers, all from its own
 // contract, which app.Run registers on the dispatcher (ADR 0066):
 //
-//	IsSessionActive  whether a user's session exists, unexpired (sessionactive)
+//	IsSessionActive  whether a session is active, and its expiry (sessionactive)
 func (s *Service) Answers() []dispatch.Answer {
 	sa := sessionactive.NewHandler(sessionactive.NewStore(s.db))
 

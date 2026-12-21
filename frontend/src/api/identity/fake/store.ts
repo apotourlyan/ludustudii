@@ -104,9 +104,12 @@ export class IdentityStore {
   }
 
   // Logs out whoever is logged in, or nobody, as the backend's logout
-  // succeeds without a session.
-  logOut(): void {
+  // succeeds without a session, and returns the user who was, if any. A
+  // session that expires ends the same way.
+  logOut(): User | undefined {
+    const user = this.currentUser();
     this.#session = undefined;
+    return user;
   }
 
   // The logged-in user, or undefined when nobody is.

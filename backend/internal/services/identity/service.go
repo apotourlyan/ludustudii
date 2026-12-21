@@ -57,10 +57,10 @@ type Service struct {
 // policy, and the limiters (ADR 0048): of login attempts per client IP,
 // which applies cfg.LoginIPLimit, of failed logins per account, which
 // applies cfg.LoginAccountLimit, and of registrations per client IP, which
-// applies cfg.RegisterIPLimit. The endpoints publish each session they
-// delete to events, as a contract.SessionDeleted. It reports each part that
-// can't be built, joined when several fail. It panics when events is nil:
-// that's a wiring error, not configuration.
+// applies cfg.RegisterIPLimit. The endpoints and the cleanup job publish
+// each session they delete to events, as a contract.SessionDeleted. It
+// reports each part that can't be built, joined when several fail. It
+// panics when events is nil: that's a wiring error, not configuration.
 func New(db *sql.DB, events dispatch.Publisher, cfg Config) (*Service, error) {
 	if events == nil {
 		panic("identity.New: events is nil")

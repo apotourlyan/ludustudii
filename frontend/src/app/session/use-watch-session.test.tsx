@@ -1,9 +1,12 @@
 // What the hook that watches the session does, against the fake backend
 // (ADR 0043), for each of its two sources (ADR 0054):
-// - a 401 unauthenticated from any request but the current user's own,
-//   while a user is cached, resets the cache and navigates once to the
-//   login page, with where the user was as its redirect, and tells the
-//   app's other tabs once; anything else does nothing.
+// - a 401 unauthenticated from any request but the current user's own, or
+//   the event stream's session.ended, which calls the function the hook
+//   returns (ADR 0065), while a user is cached, resets the cache and
+//   navigates once to the login page, with where the user was as its
+//   redirect. A 401 tells the app's other tabs once; session.ended, which
+//   every tab hears, tells none. Anything else does nothing, and so does
+//   either while the tab logs out, which its logout handles.
 // - another tab's logout leads a tab that shows a user to the login page,
 //   and another tab's login has the router check the new session; the tab
 //   never announces either back. A second channel stands in for the other
@@ -17,6 +20,7 @@ import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 
 import { currentUserOrNone, identityQueries, onSessionChange } from "@/api/identity";
+import { useLogOut } from "@/api/identity";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
@@ -36,14 +40,17 @@ const START = "/library/cards?view=grid";
 
 // Renders the hook in a router at `url`, after the route check, if any,
 // and counts the router's navigations and the tab's announcements from
-// then on. Its result is a card's delete mutation, for a test of a
-// mutation's 401.
+// then on. Its result is the function the hook returns, which the event
+// stream calls on session.ended, a card's delete mutation, for a test of a
+// mutation's 401, and the logout mutation, for a test of a logout under
+// way.
 async function renderWatching(url = START, beforeLoad?: RouteCheck) {
   const rendered = await renderHookWithProviders(
-    () => {
-      useWatchSession();
-      return useDeleteLearningCard();
-    },
+    () => ({
+      sessionEnded: useWatchSession(),
+      deletion: useDeleteLearningCard(),
+      logOut: useLogOut(),
+    }),
     { url, beforeLoad },
   );
   return {
@@ -82,22 +89,25 @@ function fetchFailing(queryClient: QueryClient) {
 
 // The router went, once, to the login page that says the session ended,
 // with START as its redirect, the cache holds nothing of the user's, and
-// the other tabs were told, once.
-async function expectSentToLogIn({
-  router,
-  queryClient,
-  navigations,
-  announced,
-}: {
-  router: AnyRouter;
-  queryClient: QueryClient;
-  navigations: () => number;
-  announced: () => unknown[];
-}) {
+// the other tabs were told as `announcements` says: once, by default.
+async function expectSentToLogIn(
+  {
+    router,
+    queryClient,
+    navigations,
+    announced,
+  }: {
+    router: AnyRouter;
+    queryClient: QueryClient;
+    navigations: () => number;
+    announced: () => unknown[];
+  },
+  announcements: unknown[] = [{ kind: "logged-out" }],
+) {
   await expect.poll(() => router.state.location.pathname).toBe("/account/login");
   expect(router.state.location.search).toEqual({ redirect: START, reason: "session-ended" });
   expect(navigations()).toBe(1);
-  expect(announced()).toEqual([{ kind: "logged-out" }]);
+  expect(announced()).toEqual(announcements);
   expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
   expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
 }
@@ -137,7 +147,7 @@ test("a mutation that fails with 401 resets the cache and leads to the login pag
   const card = await loggedIn(queryClient);
   identityStore.logOut();
 
-  await act(() => result.current.mutateAsync({ id: card.id }).catch(() => {}));
+  await act(() => result.current.deletion.mutateAsync({ id: card.id }).catch(() => {}));
 
   await expectSentToLogIn(watching);
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
@@ -224,6 +234,78 @@ test("after the hook unmounts, a 401 does nothing", async () => {
   expect(queryClient.getQueryState(lcardKeys.lists())?.status).toBe("error");
   expectStayed(watching);
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});
+
+// The event stream's session.ended, which the hook's function stands for.
+// Every tab hears it, so none tells the others.
+
+test("the stream's session.ended resets the cache and leads to the login page, without telling the other tabs", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient, result } = watching;
+  await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await act(() => result.current.sessionEnded());
+
+  await expectSentToLogIn(watching, []);
+});
+
+test("a second session.ended, or a 401 after it, leads to the login page once, without telling the other tabs", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient, result } = watching;
+  await loggedIn(queryClient);
+  identityStore.logOut();
+
+  await act(() => result.current.sessionEnded());
+  await act(() => result.current.sessionEnded());
+  await fetchFailing(queryClient);
+
+  await expectSentToLogIn(watching, []);
+});
+
+test("the stream's session.ended with no user cached does nothing", async () => {
+  const watching = await renderWatching();
+  const { act, result } = watching;
+
+  await act(() => result.current.sessionEnded());
+
+  expectStayed(watching);
+});
+
+// The server ends the session as the logout asks, and may say so on the
+// stream, or through another tab, before the logout answers: the logout's
+// own success resets the cache and announces, once.
+test("while the tab logs out, the stream's session.ended and another tab's logout leave it to the logout", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient, result, router, navigations, announced } = watching;
+  await loggedIn(queryClient);
+  const answer = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      identityStore.logOut();
+      await answer.promise;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const loggingOut = result.current.logOut.mutateAsync();
+  await expect.poll(() => queryClient.isMutating()).toBe(1);
+
+  await act(() => result.current.sessionEnded());
+  const done = received();
+  anotherTab().post({ kind: "logged-out" });
+  await done;
+
+  expect(navigations()).toBe(0);
+  expect(router.state.location.href).toBe(START);
+  expect(announced()).toEqual([]);
+  expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+
+  answer.resolve();
+  await act(() => loggingOut);
+
+  expect(announced()).toEqual([{ kind: "logged-out" }]);
+  expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
+  expect(navigations()).toBe(0);
 });
 
 // Another tab's announcement.

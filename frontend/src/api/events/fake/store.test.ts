@@ -3,8 +3,9 @@
 // ID, its name and its data; each stream sends the heartbeat once it opens
 // and after each silence of its interval; a silenced stream sends nothing
 // more; a stream that closes hears nothing more, a reset closes every one,
-// and a drop closes them and refuses the next request. Recording clients
-// stand in for MSW's, and Vitest's fake timers for the clock.
+// and a drop closes them and refuses the next request; a session's end
+// sends session.ended to its user's streams, then closes them. Recording
+// clients stand in for MSW's, and Vitest's fake timers for the clock.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -96,6 +97,26 @@ test("a stream that closed hears nothing more", () => {
   store.publish(USER, { name: "card.created", data: makeCard() });
 
   expect(stream.sent).toEqual([]);
+});
+
+test("a session's end sends session.ended, with an ID, to its user's streams, then closes them, and not another user's", () => {
+  const store = new EventStreamStore();
+  const first = recordingClient();
+  const second = recordingClient();
+  const others = recordingClient();
+  store.open(USER, first.client);
+  store.open(USER, second.client);
+  store.open(OTHER_USER, others.client);
+
+  store.endSession(USER);
+
+  for (const stream of [first, second]) {
+    expect(stream.sent).toEqual([{ id: expect.any(String), event: "session.ended", data: {} }]);
+    expect(stream.state.closed).toBe(true);
+  }
+  expect(others.sent).toEqual([]);
+  expect(others.state.closed).toBe(false);
+  expect(store.openStreamUsers()).toEqual([OTHER_USER]);
 });
 
 test("a reset closes every open stream", () => {

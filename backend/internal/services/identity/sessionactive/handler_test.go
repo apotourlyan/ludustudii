@@ -16,55 +16,84 @@ const (
 	sessionID = "019a0000-0000-7000-8000-000000000002"
 )
 
-type storeFunc func(ctx context.Context, p isActiveParams) (bool, error)
+type storeFunc func(ctx context.Context, p expiresAtParams) (time.Time, error)
 
-func (f storeFunc) IsActive(ctx context.Context, p isActiveParams) (bool, error) {
+func (f storeFunc) ExpiresAt(ctx context.Context, p expiresAtParams) (time.Time, error) {
 	return f(ctx, p)
 }
 
-// The handler asks the store for the question's session of its user,
-// unexpired now, with the asker's context, and answers what the store
-// finds.
+// The handler asks the store for the question's session of its user, with
+// the asker's context, and answers its expiry, active when it's after now:
+// one expiring at now has expired, and a session the store doesn't find,
+// at the zero time, isn't active.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
-	for _, active := range []bool{true, false} {
-		var got isActiveParams
+	for _, tt := range []struct {
+		name      string
+		expiresAt time.Time
+		active    bool
+	}{
+		{"unexpired", now.Add(time.Microsecond), true},
+		{"expiring now", now, false},
+		{"expired", now.Add(-time.Hour), false},
+		{"not found", time.Time{}, false},
+	} {
+		var got expiresAtParams
 		h := &Handler{
-			store: storeFunc(func(ctx context.Context, p isActiveParams) (bool, error) {
+			store: storeFunc(func(ctx context.Context, p expiresAtParams) (time.Time, error) {
 				if ctx != t.Context() {
-					t.Error("store: got another context than the asker's")
+					t.Errorf("%s: store: got another context than the asker's", tt.name)
 				}
 				got = p
-				return active, nil
+				return tt.expiresAt, nil
 			}),
 			now: func() time.Time { return now },
 		}
 
 		answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", tt.name, err)
 		}
-		if want := (contract.IsSessionActiveAnswer{IsActive: active}); answer != want {
-			t.Errorf("answer: got %+v, want %+v", answer, want)
+		if want := (contract.IsSessionActiveAnswer{IsActive: tt.active, ExpiresAt: tt.expiresAt}); answer != want {
+			t.Errorf("%s: answer: got %+v, want %+v", tt.name, answer, want)
 		}
-		if want := (isActiveParams{UserID: userID, ID: sessionID, Now: now}); got != want {
-			t.Errorf("store params: got %+v, want %+v", got, want)
+		if want := (expiresAtParams{UserID: userID, ID: sessionID}); got != want {
+			t.Errorf("%s: store params: got %+v, want %+v", tt.name, got, want)
 		}
 	}
 }
 
-// A store error is returned as is, for the asker to handle.
+// A store error is returned as is, for the asker to handle, with an answer
+// that isn't active.
 func TestHandler_Handle_StoreError(t *testing.T) {
 	t.Parallel()
 	storeErr := errors.New("connection refused")
-	h := NewHandler(storeFunc(func(context.Context, isActiveParams) (bool, error) { return true, storeErr }))
+	h := NewHandler(storeFunc(func(context.Context, expiresAtParams) (time.Time, error) {
+		return time.Now().Add(time.Hour), storeErr
+	}))
 
 	answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
 	if !errors.Is(err, storeErr) {
 		t.Errorf("error: got %v, want %v", err, storeErr)
 	}
-	if answer.IsActive {
-		t.Error("a failed answer said active")
+	if answer != (contract.IsSessionActiveAnswer{}) {
+		t.Errorf("a failed answer: got %+v, want none", answer)
+	}
+}
+
+// NewHandler reads the system clock: a session that expires in an hour is
+// active.
+func TestNewHandler_SystemClock(t *testing.T) {
+	t.Parallel()
+	expiresAt := time.Now().Add(time.Hour)
+	h := NewHandler(storeFunc(func(context.Context, expiresAtParams) (time.Time, error) { return expiresAt, nil }))
+
+	answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !answer.IsActive {
+		t.Error("a session that expires in an hour isn't active")
 	}
 }

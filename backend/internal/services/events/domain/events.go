@@ -8,6 +8,9 @@ const (
 	CardCreatedEventName = "card.created"
 	CardUpdatedEventName = "card.updated"
 	CardDeletedEventName = "card.deleted"
+	// SessionEndedEventName is the last event of a session's streams when
+	// the session ended with nothing in its place.
+	SessionEndedEventName = "session.ended"
 )
 
 // CardCreatedEvent is the data of a card.created event: the created card,
@@ -37,3 +40,7 @@ type CardUpdatedEvent struct {
 type CardDeletedEvent struct {
 	ID string `json:"id"`
 }
+
+// SessionEndedEvent is the data of a session.ended event: none, an empty
+// object. It matches the spec's SessionEndedEvent schema.
+type SessionEndedEvent struct{}

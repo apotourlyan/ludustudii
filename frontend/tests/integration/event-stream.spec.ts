@@ -2,7 +2,8 @@
 // backend: two pages of one browser context stand in for two tabs. One page
 // at a time holds the stream, the first to ask, and relays its events to
 // the other; when it closes, the other takes the stream over; a logout ends
-// it.
+// it, and so does a session that expires, which leads both pages to the
+// login page.
 //
 // Each page runs a fake backend of its own, which the pages share their
 // changes with as through one server (src/api/fake.ts), but not their
@@ -16,6 +17,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
 import {
   dropStreams,
+  expireSession,
   fakeStreamUsers,
   hidePage,
   openStreams,
@@ -33,15 +35,19 @@ import {
   watchListRequests,
 } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
+import { recordApiRequests } from "../support/requests";
+import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
 
 const LIST_URL = "/library/cards?scenario=empty";
 
 // A page of the context showing the overview at `url`, the empty one by
-// default, whose event streams and list requests are watched.
+// default, whose event streams, list requests and session channel are
+// watched.
 async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Page> {
   const page = await context.newPage();
   await watchEventStreams(page);
   await watchListRequests(page);
+  await watchSessionChannel(page);
   await page.goto(url);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   return page;
@@ -199,6 +205,78 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
+  // The leader's logout announces it, and the follower's recorder hears
+  // it: the recorder hears the app's announcements, so the expiry test's
+  // empty check means something.
+  expect(await sessionChannelMessages(follower)).toEqual([{ kind: "logged-out" }]);
+});
+
+// The server ends the session as the logout asks, and says so on the
+// stream the page holds, before the logout answers: the page leaves it to
+// the logout, whose success leads to the login page once, without saying
+// the session ended.
+test("a session.ended during the page's own logout leads to the login page once, as the logout does", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  await expect.poll(() => openStreams(page)).toBe(1);
+  // Each URL the page goes to from here, the router's own navigations
+  // included.
+  const visited: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      const url = new URL(frame.url());
+      visited.push(url.pathname + url.search);
+    }
+  });
+
+  await page.getByRole("navigation").getByRole("button", { name: "Log out" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect.poll(() => unclosedStreams(page)).toBe(0);
+  expect(visited).toEqual(["/account/login"]);
+  await expect(page.getByRole("alert").filter({ hasText: "Your session ended" })).toHaveCount(0);
+});
+
+// The page is on the login page that says the session ended, with the
+// overview it was on as its redirect.
+async function expectSessionEnded(page: Page): Promise<void> {
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === "/account/login" &&
+      new URL(url.searchParams.get("redirect") ?? "", url).pathname === "/library/cards" &&
+      url.searchParams.get("reason") === "session-ended",
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect(page.getByRole("alert").filter({ hasText: "Your session ended" })).toBeVisible();
+}
+
+// The session expires, unused: the server sends session.ended on its
+// stream. The page that holds the stream closes it and relays the
+// session's end, and both pages lead to the login page at once, with
+// nothing on the session channel: neither asks for a card, so neither
+// learns it from a request's 401, and neither opens a stream again. The
+// pages' fakes don't share the session: the follower's expires first, as
+// the shared session cookie's would, so its own check after the reset
+// finds nobody logged in.
+test("a session that expires leads both pages to the login page, without a request of their own", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  const requests = [recordApiRequests(leader), recordApiRequests(follower)];
+  await expireSession(follower);
+
+  await expireSession(leader);
+
+  await expectSessionEnded(leader);
+  await expectSessionEnded(follower);
+  for (const pageRequests of requests) {
+    expect(pageRequests.filter((request) => request.includes("/api/library/"))).toEqual([]);
+  }
+  await expect.poll(() => unclosedStreams(leader)).toBe(0);
+  expect(await unclosedStreams(follower)).toBe(0);
+  expect(await sessionChannelMessages(leader)).toEqual([]);
+  expect(await sessionChannelMessages(follower)).toEqual([]);
 });
 
 // The follower logs in as the second user from the login page, as the

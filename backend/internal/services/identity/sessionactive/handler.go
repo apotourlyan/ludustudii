@@ -1,6 +1,6 @@
 // Package sessionactive answers other services whether a user's session is
-// active (ADR 0066), as the event stream asks once it has subscribed (ADR
-// 0065).
+// active, and when it expires (ADR 0066), as the event stream asks once it
+// has subscribed, and again at that expiry (ADR 0065).
 package sessionactive
 
 import (
@@ -11,7 +11,7 @@ import (
 )
 
 type store interface {
-	IsActive(ctx context.Context, p isActiveParams) (bool, error)
+	ExpiresAt(ctx context.Context, p expiresAtParams) (time.Time, error)
 }
 
 // Handler answers contract.IsSessionActive.
@@ -26,13 +26,15 @@ func NewHandler(s store) *Handler {
 	return &Handler{store: s, now: time.Now}
 }
 
-// Handle answers whether q.UserID has a session q.SessionID that hasn't
-// expired now, as authentication decides whether a session has expired. A
-// store error is returned, for the asker to handle.
+// Handle answers when q.UserID's session q.SessionID expires, and whether
+// it's active: whether that expiry is after now, as authentication decides
+// whether a session has expired. A session the user doesn't have is not
+// active, and expires at the zero time. A store error is returned, for the
+// asker to handle.
 func (h *Handler) Handle(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	active, err := h.store.IsActive(ctx, isActiveParams{UserID: q.UserID, ID: q.SessionID, Now: h.now()})
+	expiresAt, err := h.store.ExpiresAt(ctx, expiresAtParams{UserID: q.UserID, ID: q.SessionID})
 	if err != nil {
 		return contract.IsSessionActiveAnswer{}, err
 	}
-	return contract.IsSessionActiveAnswer{IsActive: active}, nil
+	return contract.IsSessionActiveAnswer{IsActive: expiresAt.After(h.now()), ExpiresAt: expiresAt}, nil
 }

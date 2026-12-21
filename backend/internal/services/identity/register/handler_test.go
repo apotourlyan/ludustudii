@@ -400,7 +400,7 @@ func TestHandler_CarriedSession(t *testing.T) {
 	if !bytes.Equal(got, carried.Hash) {
 		t.Errorf("carried hash: got %x, want the carried token's %x", got, carried.Hash)
 	}
-	if want := []any{contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID}}; !slices.Equal(published, want) {
+	if want := []any{contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID, Replaced: true}}; !slices.Equal(published, want) {
 		t.Errorf("published: got %v, want %v", published, want)
 	}
 	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Value == carried.Value {

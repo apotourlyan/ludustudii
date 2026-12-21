@@ -5,7 +5,7 @@
 import { network } from "virtual:msw";
 
 import { eventStreamStore } from "@/api/events/fake/store";
-import { fakeHandlers, shareFakeChangesWithOtherPages } from "@/api/fake";
+import { expireFakeSession, fakeHandlers, shareFakeChangesWithOtherPages } from "@/api/fake";
 import { clientErrorStore, type ClientErrorReport } from "@/api/telemetry/fake/store";
 
 import {
@@ -26,6 +26,10 @@ declare global {
     // refuses the next request for one with 503 server_busy, for the
     // integration tests of a stream that fails after it opened.
     fakeDropEventStreams?: () => void;
+    // Set in the mock mode: expires the page's fake's session now, which
+    // sends session.ended on its event streams, for the integration tests
+    // of a session that expires while the app is open.
+    fakeExpireSession?: () => void;
     // Set in the mock mode: the ID of the user of each of the page's
     // fake's open event streams, for the integration tests of a change of
     // user.
@@ -79,6 +83,7 @@ export async function startFakeBackend(): Promise<void> {
   window.fakeClientErrorReports = () => clientErrorStore.reports();
   window.fakeDropEventStreams = () => eventStreamStore.drop();
   window.fakeEventStreamUsers = () => eventStreamStore.openStreamUsers();
+  window.fakeExpireSession = expireFakeSession;
   window.fakeSilenceEventStreams = () => eventStreamStore.silence();
 
   console.info(

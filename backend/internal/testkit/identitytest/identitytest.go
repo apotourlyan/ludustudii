@@ -43,7 +43,15 @@ func Config() identity.Config {
 // service can't be built.
 func New(t *testing.T, db *sql.DB, events dispatch.Publisher) *identity.Service {
 	t.Helper()
-	s, err := identity.New(db, events, Config())
+	return NewWith(t, db, events, Config())
+}
+
+// NewWith returns the identity service on db, built from cfg, such as
+// Config's with a short session timeout, which publishes its events to the
+// publisher events. It fails the test if the service can't be built.
+func NewWith(t *testing.T, db *sql.DB, events dispatch.Publisher, cfg identity.Config) *identity.Service {
+	t.Helper()
+	s, err := identity.New(db, events, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

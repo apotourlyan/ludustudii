@@ -17,9 +17,11 @@ package events
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
+	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
@@ -35,17 +37,29 @@ type Config struct {
 
 // Service holds the dependencies of the event stream.
 type Service struct {
-	broker          *pubsub.Broker
+	log    *slog.Logger
+	broker *pubsub.Broker
+	// endSession ends a session's streams with session.ended as their last
+	// event, as a deletion and an expiry do.
+	endSession      func(userID, sessionID string)
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 }
 
-// New builds the service from cfg, with a broker whose subscriptions, the
-// streams, each buffer domain.StreamBuffer events, within cfg's stream
-// limits, asking identity through asker whether a stream's session is
-// active, a question it binds once. It reports a stream limit, the
-// server's or a user's, that isn't positive, joined when both are. It
-// panics when asker is nil: that's a wiring error, not configuration.
-func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
+// New builds the service, which logs to log what its streams can't return,
+// from cfg, with a broker whose subscriptions, the streams, each buffer
+// domain.StreamBuffer events, within cfg's stream limits, asking identity
+// through asker whether a stream's session is active, and when it expires,
+// a question it binds once. It encodes session.ended once, since its data
+// never varies, and keeps it to itself: the handlers that end a session's
+// streams get endSession, which ends them with it as their last event. It
+// reports a stream limit, the server's or a user's, that isn't positive,
+// joined when both are, and a failure to encode session.ended, either of
+// which fails the start. It panics when log or asker is nil: that's a
+// wiring error, not configuration.
+func New(log *slog.Logger, asker *dispatch.Asker, cfg Config) (*Service, error) {
+	if log == nil {
+		panic("events.New: log is nil")
+	}
 	if asker == nil {
 		panic("events.New: asker is nil")
 	}
@@ -57,8 +71,16 @@ func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("events: build broker: %w", err)
 	}
+	sessionEndedEncoded, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
+	if err != nil {
+		return nil, fmt.Errorf("events: encode session.ended: %w", err)
+	}
 	return &Service{
-		broker:          broker,
+		log:    log,
+		broker: broker,
+		endSession: func(userID, sessionID string) {
+			broker.EndGroup(userID, sessionID, sessionEndedEncoded)
+		},
 		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
 	}, nil
 }

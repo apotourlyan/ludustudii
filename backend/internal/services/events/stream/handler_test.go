@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -69,14 +70,15 @@ func (b *recordingBroker) tries() int {
 }
 
 // newHandler returns a Handler on b, with the test's options, that asks
-// whether a stream's session is active with isSessionActive.
-func newHandler(b subscriber, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
-	return NewHandler(b, isSessionActive, testOptions)
+// whether a stream's session is active with isSessionActive. Its streams'
+// sessions expire later than any of these tests runs, so it never ends one.
+func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
+	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, func(string, string) {}, testOptions)
 }
 
-// active answers that every session is active.
+// active answers that every session is active, expiring in an hour.
 func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	return contract.IsSessionActiveAnswer{IsActive: true}, nil
+	return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
 // notAsked returns a question that fails the test when it's asked.
@@ -279,7 +281,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 			t.Error("asked before subscribing")
 		}
 		asked <- q
-		return contract.IsSessionActiveAnswer{IsActive: true}, nil
+		return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, leave := get(t, srv)

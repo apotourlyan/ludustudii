@@ -19,6 +19,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 const path = "/api/events"
@@ -296,8 +297,16 @@ func assertOpen(t *testing.T, srv *httptest.Server, u apitest.User, s *testkit.S
 	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, u, id))
 }
 
-// A logout ends its session's streams, and not the streams of the user's
-// other sessions.
+// assertSessionEnded fails the test unless s's next event is
+// session.ended, with empty data, and the stream ends after it.
+func assertSessionEnded(t *testing.T, s *testkit.Stream) {
+	t.Helper()
+	assertEvent(t, s.Next(t), "session.ended", []byte(`{}`))
+	s.AssertEnds(t)
+}
+
+// A logout sends session.ended to its session's streams, then ends them,
+// and not the streams of the user's other sessions, which keep running.
 func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -310,14 +319,15 @@ func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
 	})
 	testkit.AssertStatus(t, resp, http.StatusNoContent)
 
-	ended.AssertEnds(t)
-	alsoEnded.AssertEnds(t)
+	assertSessionEnded(t, ended)
+	assertSessionEnded(t, alsoEnded)
 	assertOpen(t, srv, other, kept)
 }
 
 // A login or a registration that carries a session replaces it, and ends
-// its streams, whoever's session it was. The user's other sessions keep
-// theirs.
+// its streams, whoever's session it was, without session.ended: the client
+// holds the new session, and reconnects with it. The user's other sessions
+// keep theirs.
 func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
 	t.Parallel()
 
@@ -438,6 +448,38 @@ func TestStream_DoesNotExtendTheSession(t *testing.T) {
 	}
 	if got := lastSeen(); !got.After(lastSeenAt) {
 		t.Errorf("after a card request, last_seen_at: got %v, want it after %v", got, lastSeenAt)
+	}
+}
+
+// A stream whose session expires, unused, sends session.ended and ends,
+// once its session's expiry has passed, which identity answers when the
+// stream opens (ADR 0065): the stream doesn't extend the session, and
+// nothing else uses it.
+func TestStream_EndsWhenItsSessionExpires(t *testing.T) {
+	t.Parallel()
+	const idle = 2 * time.Second
+	db := testkit.NewDB(t)
+	d := newDispatcher()
+	cfg := identitytest.Config()
+	cfg.SessionIdleTimeout = idle
+	log := slog.New(slog.DiscardHandler)
+	onError := router.ErrorHandler(log)
+	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
+		Dispatcher: d, Identity: identitytest.NewWith(t, db, d, cfg),
+	})))
+	t.Cleanup(srv.Close)
+	// The session expires idle after the registration, which starts it.
+	registering := time.Now()
+	u := apitest.NewUser(t, srv)
+	s := open(t, srv, u)
+
+	assertSessionEnded(t, s)
+
+	if since := time.Since(registering); since < idle {
+		t.Errorf("ended %v after the registration, before the session's expiry", since)
+	}
+	if got := head(t, srv, u); got != http.StatusUnauthorized {
+		t.Errorf("HEAD after the session expired: got %d, want 401", got)
 	}
 }
 

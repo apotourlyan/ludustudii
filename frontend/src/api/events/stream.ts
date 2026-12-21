@@ -20,6 +20,10 @@ const EVENTS_PATH = "/api/events" satisfies keyof paths;
 // message of every stream and again after each silence of its interval.
 const HEARTBEAT_EVENT = "heartbeat";
 
+// The name of the event the server sends as the last of a stream whose
+// session ended with nothing in its place: logged out, or expired.
+const SESSION_ENDED_EVENT = "session.ended";
+
 // What happens to an open stream.
 export interface StreamHandlers {
   // The stream opened, the first time or again after EventSource
@@ -30,6 +34,9 @@ export interface StreamHandlers {
   // The heartbeat arrived, carrying the interval the server sends it at, in
   // milliseconds.
   heartbeat(intervalMs: number): void;
+  // The stream's session ended, with no session in its place: the server
+  // ends the stream after this, and EventSource would reconnect into a 401.
+  sessionEnded(): void;
   // The stream failed, and EventSource is reconnecting on its own, as it
   // does after a network failure.
   failed(): void;
@@ -41,16 +48,17 @@ export interface StreamHandlers {
 
 // Opens the stream, and calls the handlers with what happens to it until
 // the returned function closes it. The browser sends the session cookie.
-// It reads the events of the names given, and the heartbeat, which is no
-// service's: it goes to the heartbeat handler, never to received. An event
-// of any other name, such as one a newer server sends, is ignored:
-// EventSource delivers a named event only to the listeners of its name.
+// It reads the events of the names given, and the heartbeat and
+// session.ended, which are no service's: each goes to its own handler,
+// never to received. An event of any other name, such as one a newer
+// server sends, is ignored: EventSource delivers a named event only to the
+// listeners of its name.
 //
-// An event whose data isn't JSON, or a heartbeat that carries no interval,
-// is dropped, and an error naming the event goes to reportError, which
-// reports it as the window's uncaught error: the server and the client
-// disagree. The error carries no part of the data, which holds what the
-// user typed (ADR 0062).
+// An event whose data isn't JSON, a heartbeat that carries no interval, or
+// a session.ended whose data isn't an object, is dropped, and an error
+// naming the event goes to reportError, which reports it as the window's
+// uncaught error: the server and the client disagree. The error carries no
+// part of the data, which holds what the user typed (ADR 0062).
 export function openEventStream(names: readonly string[], handlers: StreamHandlers): () => void {
   const source = new EventSource(`${apiBaseUrls.events}${EVENTS_PATH}`);
   source.addEventListener("open", () => handlers.opened());
@@ -86,6 +94,15 @@ export function openEventStream(names: readonly string[], handlers: StreamHandle
     }
     handlers.heartbeat(intervalMs);
   });
+  source.addEventListener(SESSION_ENDED_EVENT, (message) => {
+    try {
+      parseSessionEnded(message.data);
+    } catch (error) {
+      reportError(error);
+      return;
+    }
+    handlers.sessionEnded();
+  });
   return () => source.close();
 }
 
@@ -113,6 +130,21 @@ export function parseHeartbeat(data: string): number {
     throw new Error("event stream: a heartbeat event carries no interval");
   }
   return heartbeat.interval_ms;
+}
+
+// Checks the data of a session.ended event, as the stream sends it: an
+// object, which carries nothing. Throws when the data isn't JSON, or isn't
+// an object, naming the event but not its data.
+export function parseSessionEnded(data: string): void {
+  const { data: ended } = parseStreamEvent(SESSION_ENDED_EVENT, data);
+  if (!isSessionEnded(ended)) {
+    throw new Error("event stream: a session.ended event's data isn't an object");
+  }
+}
+
+// Whether the data has the shape of a session.ended's: an object.
+function isSessionEnded(data: unknown): data is components["schemas"]["SessionEndedEvent"] {
+  return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 
 // Whether the data has the shape of a heartbeat's, its interval a number.

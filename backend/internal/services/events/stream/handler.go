@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
@@ -15,30 +16,38 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
-type subscriber interface {
+type broker interface {
 	Subscribe(key, group string) (*pubsub.Subscription, error)
 }
 
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
-	broker          subscriber
+	broker          broker
 	opts            sse.Options
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	endSession      func(userID, sessionID string)
+	log             *slog.Logger
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by opts,
 // asking identity with isSessionActive whether a stream's session is
-// active.
+// active, and when it expires, and ending an expired session's streams with
+// endSession, which sends each of them session.ended as its last event. It
+// logs to log what its expiry timer can't return.
 func NewHandler(
-	b subscriber,
+	log *slog.Logger,
+	b broker,
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
+	endSession func(userID, sessionID string),
 	opts sse.Options,
 ) *Handler {
 	return &Handler{
 		broker:          b,
 		opts:            opts,
 		isSessionActive: isSessionActive,
+		endSession:      endSession,
+		log:             log,
 	}
 }
 
@@ -46,8 +55,9 @@ func NewHandler(
 // authn.CurrentSession reports, each as its publisher encoded it, through
 // sse.Serve with the handler's options. The stream ends when the client
 // leaves, the subscription closes (the stream fell behind, its session was
-// deleted, or the server is shutting down) or a write fails. It subscribes in
-// the session's group, so the session's deletion ends its streams alone.
+// deleted or expired, its expiry couldn't be checked, or the server is
+// shutting down) or a write fails. It subscribes in the session's group,
+// so the session's deletion ends its streams alone.
 //
 // It subscribes first. Once the broker is closed, as the server shuts down,
 // it answers with sse.Reconnect instead: 200, the reconnection delay, the
@@ -66,10 +76,14 @@ func NewHandler(
 // handler takes for the client leaving (ADR 0050). Otherwise it returns
 // what sse.Serve returns: the error when it can't clear the server's write
 // deadline, before anything is written, and nil once the response is
-// committed, however the stream ends (ADR 0050). It always closes its
-// subscription, so nothing outlives the request. The API rejects anonymous
-// requests before Handle runs; the handler still checks CurrentSession's ok
-// as a safeguard, and returns 401 unauthenticated without one.
+// committed, however the stream ends (ADR 0050). While it streams, it
+// watches the session's expiry, from the answer (watchExpiry, in
+// expiry.go), which ends the stream only by closing subscriptions, so the
+// stream writes what its subscription holds first. It always stops
+// watching, and then closes its subscription, before it returns, so nothing
+// outlives the request. The API rejects anonymous requests before Handle
+// runs; the handler still checks CurrentSession's ok as a safeguard, and
+// returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	session, ok := authn.CurrentSession(r.Context())
 	if !ok {
@@ -100,6 +114,9 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if !answer.IsActive {
 		return httpkit.ErrUnauthenticated
 	}
+
+	stopWatching := h.watchExpiry(r.Context(), sub, session, answer.ExpiresAt)
+	defer stopWatching()
 
 	return sse.Serve(w, r, sub.Events(), h.opts)
 }

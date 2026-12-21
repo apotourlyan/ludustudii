@@ -24,12 +24,13 @@ import { NavigationProgress } from "./navigation-progress";
 // queries and mutations that fail with a server error or a contract
 // mismatch (ADR 0057), or with an error of their own code (ADR 0064).
 // While a user is logged in, it keeps the cache current from the event
-// stream that the browser's tabs share (ADR 0065).
+// stream that the browser's tabs share (ADR 0065), whose holder tells every
+// tab's session watcher when the server ends the session.
 export function RootLayout() {
-  useWatchSession();
+  const handleSessionEnded = useWatchSession();
   useReportFailedRequests();
   const visitor = useVisitor();
-  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined);
+  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined, handleSessionEnded);
 
   return (
     <React.Fragment>

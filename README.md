@@ -245,15 +245,15 @@ to `identity.New` with the dispatcher, which identity publishes its events to;
 `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
 `lcards.New` needs only the database and the dispatcher. It maps the `EVENTS_`
-variables to an `events.Config` and passes it to `events.New` with the
-dispatcher, which the events service asks through; `events.New` builds the
-`pubsub.Broker` its streams read from, with the stream's buffer and limits (see
-[Event stream](#event-stream)). It registers the services on the dispatcher and
-checks it (see [How services interact](#how-services-interact)). It maps the
-`TELEMETRY_` variables, with the logger, to a `telemetry.Config` and passes it
-to `telemetry.New`, which builds the limiters of client error reports. The
-server it builds calls the events service's `Close` when it shuts down
-(`http.Server.RegisterOnShutdown`), which ends every open stream. The API
+variables to an `events.Config` and passes it to `events.New` with the logger
+and the dispatcher, which the events service asks through; `events.New` builds
+the `pubsub.Broker` its streams read from, with the stream's buffer and limits
+(see [Event stream](#event-stream)). It registers the services on the
+dispatcher and checks it (see [How services interact](#how-services-interact)).
+It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
+and passes it to `telemetry.New`, which builds the limiters of client error
+reports. The server it builds calls the events service's `Close` when it shuts
+down (`http.Server.RegisterOnShutdown`), which ends every open stream. The API
 surface takes the built services and only calls their `RegisterRoutes`, so
 neither it nor the composition root reaches into a service's internals.
 `newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
@@ -584,9 +584,9 @@ Routing). The public routes are `POST /api/users` (register),
   the session the request's cookie carries, whether or not that session is
   still valid, so it also ends one that authentication already treated as
   expired; a cookie whose session doesn't exist isn't an error. A session
-  it deletes has its event streams ended (see
-  [Event stream](#event-stream)). It then expires the session cookie and
-  answers `204`, with or without a session.
+  it deletes has its event streams ended, each with `session.ended` first
+  (see [Event stream](#event-stream)). It then expires the session cookie
+  and answers `204`, with or without a session.
   The deletion comes first: a failed delete answers `500` without touching
   the cookie, so the client keeps the token and can retry, rather than
   losing it while the session stays valid on the server.
@@ -594,7 +594,8 @@ Routing). The public routes are `POST /api/users` (register),
   carried**, at registration and at login alike, so the new session replaces it:
   a token planted before the request is worthless after it ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
-  and its event streams end.
+  and its event streams end without `session.ended`: the browser holds the
+  new session, and its `EventSource` reconnects with it.
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
@@ -644,9 +645,13 @@ Routing). The public routes are `POST /api/users` (register),
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
   jobs), which deletes every session whose `expires_at` is at or before
-  now. Authentication already rejects them, so the cleanup only keeps the
-  table small. The interval is the constant `domain.SessionCleanupInterval`,
-  not configuration.
+  now, and publishes each one it deleted as `SessionDeleted`, as logout
+  does, which ends the streams that their expiry timer hasn't ended yet
+  (see [Event stream](#event-stream)). Authentication already rejects
+  them. The delete returns the rows it removed (`RETURNING`), and a run
+  publishes only those, so a second run, or two at once, publishes no
+  session twice. The interval is the constant
+  `domain.SessionCleanupInterval`, not configuration.
 - **A route that requires a session rejects a request without one**: the
   API's `Protected` middleware runs `authn.Require` through
   `httpkit.Before`, which fails with `401 unauthenticated`, without
@@ -734,8 +739,9 @@ so a change made in one tab or device shows in the others.
   `CardCreatedEvent`), and `events/domain` holds its data's type.
 - **The stream** (`stream.Handler`) subscribes to its user's events, in
   its session's group, then asks identity whether its session is active
-  (`IsSessionActive`): when it isn't, it answers `401 unauthenticated`, and
-  when asking fails, the error, closing its subscription either way.
+  (`IsSessionActive`, whose answer also carries the session's
+  `ExpiresAt`): when it isn't, it answers `401 unauthenticated`, and when
+  asking fails, the error, closing its subscription either way.
   Otherwise it clears the server's write deadline, which would end it, and
   answers `200` as `text/event-stream` with
   `X-Accel-Buffering: no`. It starts with `retry: 3000` and the
@@ -744,7 +750,7 @@ so a change made in one tab or device shows in the others.
   writes each event as it arrives, and the heartbeat again after 25
   seconds without one. The heartbeat (`sse.WriteHeartbeat`) is an
   event named `heartbeat`, without an `id:`, so the client's last event ID
-  stays a change's, whose data is its interval, `{"interval_ms":25000}`
+  is never a heartbeat's, whose data is its interval, `{"interval_ms":25000}`
   (`HeartbeatEvent` in the spec), from `domain.HeartbeatInterval`: proxies
   don't drop the stream as idle, and the client, which takes the interval
   from it and keeps no copy, can tell a quiet stream from a dead one (see
@@ -755,16 +761,39 @@ so a change made in one tab or device shows in the others.
   is flushed. A `HEAD` ends after the first flush. Last-Event-ID is
   ignored and nothing is replayed: a client reloads what it shows each
   time the stream opens.
+- **A stream watches its session's expiry**: once open, the handler sets
+  a timer for the session's `ExpiresAt`, the earlier of its idle limit
+  and its absolute end, and asks identity again when it fires. A session
+  used meanwhile has a later expiry, and the timer is set for it; one that
+  wasn't has expired, and the handler ends the session's streams, all of
+  them, with `session.ended`, as its deletion does. A failed answer is
+  logged at `ERROR` and ends this stream alone, without `session.ended`,
+  since the session may still be active: its `EventSource` reconnects, and
+  the new stream asks again as it opens. The timer stops when the request
+  ends, and the handler waits for it before it returns.
 - **A stream ends** when its client leaves, when it falls behind (its
   subscription's 64-event buffer fills: `Publish` never waits for a
   subscriber, and closes the full subscription instead), when its session
-  is deleted by a logout or replaced by a login or registration (identity
-  publishes each as `SessionDeleted`, which the events service subscribes
-  to, closing that session's subscriptions and no other's), when a write
+  expires (above), when its session is deleted, by a logout, a login or
+  registration that replaces it, or the cleanup job (identity publishes
+  each as `SessionDeleted`, which the events service subscribes to,
+  closing that session's subscriptions and no other's), when a write
   fails, and when the server shuts down (the broker closes). Once the
-  response is committed, the handler returns nil whichever way it ends. A
-  session that expires, and one the cleanup job deletes, keeps its streams
-  until they end otherwise (#187).
+  response is committed, the handler returns nil whichever way it ends.
+- **`session.ended`** is the last event of a session's streams when the
+  session ended with nothing in its place: logged out, expired, or
+  deleted by the cleanup job. It has an `id:` and empty data, `{}`
+  (`SessionEndedEvent` in the spec), and tells the client to leave the
+  session rather than reconnect into a `401`. Its data never varies, so
+  `events.New` encodes it once, as the server starts, and fails the start
+  when it can't: every `session.ended` of a run has the same `id:`, which
+  no client hands back, since a stream that gets it doesn't reconnect.
+  `pubsub.Broker.EndGroup`
+  gives each of the group's subscriptions a final event before it closes
+  them, and every subscription keeps a place for it beyond its buffer, so
+  a stream that fell behind still gets it. A replaced session's streams,
+  and a stream that ends for any other reason, send nothing first, and
+  their `EventSource` reconnects.
 - **Streams are limited for the whole server and per user.** The server's
   limit, `EVENTS_STREAM_LIMIT`, 2000 by default, is a capacity limit: the
   per-user one alone doesn't bound the streams a server holds, since it
@@ -1229,8 +1258,11 @@ session's absolute end.
   session-ending alert, goes with the user. The reset runs before the
   button calls back, so the login route finds nobody logged in.
 - **A session that ends** while the app is open, at its idle or absolute
-  timeout or on a logout in another tab, surfaces as the next request's
-  `401 unauthenticated`. One hook reacts to it:
+  timeout or on a logout in another tab, surfaces in every tab as the
+  event stream's `session.ended`, which the tab that holds the stream
+  relays ([The event stream](#the-event-stream)), and, while the stream
+  is down, as the next request's `401 unauthenticated`. One hook reacts to
+  both:
   - **What counts**: `useWatchSession`
     (`src/app/session/use-watch-session.ts`), which the root layout runs,
     as the one component inside both the router and the query client that
@@ -1245,7 +1277,14 @@ session's absolute end.
     user query has a user. The current user query's 401 means nobody is
     logged in, which the routes and the navigation handle, and a user in
     the cache is what tells a session that ended from one that never
-    was.
+    was. The hook returns the function that takes the same path without
+    announcing (below), which every tab calls on the relayed
+    `session.ended`, with a user cached too.
+    Neither counts while the tab's own logout is under way
+    (`isLoggingOut`, by the logout mutation's key): the server ends the
+    session as the logout asks, and may say so, on the stream or through
+    another tab, before the logout answers, whose success then resets the
+    cache and leads on.
   - **The reset, then the navigation**: the hook resets the cache
     with `replaceCurrentSession(queryClient, undefined)`, as a logout does,
     so the login route's check finds nobody logged in. The 401s that
@@ -1288,7 +1327,10 @@ session's absolute end.
     in their `onSuccess`, after the reset, a renewal from the
     session-ending alert included; `useLogOut` announces `logged-out`, and
     so does `useWatchSession` on a 401, after its reset, so every tab
-    leaves together when a session times out.
+    leaves together when a session times out. The stream's
+    `session.ended` reaches every tab through the event relay, and each
+    leaves on its own, so it announces nothing: the channel carries a
+    user's logout and login in one tab, and a tab's own 401.
   - **Who follows**: `useWatchSession` too, which hears the other tabs'
     announcements in the same effect as the 401s. On `logged-out`, a tab
     that shows a user does what it does on a 401, with the same local
@@ -1333,8 +1375,9 @@ session's absolute end.
     refetch of the session to notice the time: reading the session
     extends its idle timeout, as every request that needs it does, so
     polling would keep an idle tab's session alive. At `ends_at` itself
-    the alert goes, and nothing else happens: the next request's 401 leads
-    to the login page.
+    the alert goes, and nothing else happens: the stream's `session.ended`,
+    or, while the stream is down, the next request's 401, leads to the
+    login page.
   - **Dismissing** keeps the session's `id` in `localStorage`, under one
     key, so a reload or another tab doesn't bring the alert back, and a
     new session, which has another `id`, shows its own. A browser that
@@ -1438,9 +1481,10 @@ reload.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
-  relays each event, `connected` at each opening and `disconnected` at
-  each failure on the `ludustudii:events` channel, to every tab, itself
-  included, and answers a tab that starts and requests its status.
+  relays each event, `connected` at each opening, `disconnected` at each
+  failure and `session-ended` when the stream's session ended on the
+  `ludustudii:events` channel, to every tab, itself included, and answers
+  a tab that starts and requests its status.
   When the holder closes, crashes or logs out, the next tab waiting takes
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
@@ -1509,11 +1553,24 @@ reload.
   them. In `make dev`, Vite's `/api` proxy passes the stream on as it comes
   and keeps it open past Node's 5-minute request timeout, so the stream
   needs no proxy setting of its own.
+- **A session that ended**: `openEventStream` hands `session.ended` to its
+  `sessionEnded` handler, never to a binding or the cache, and reports one
+  whose data isn't an object. It's a fact about the stream, like its
+  status: the holder closes its stream at once, so `EventSource` doesn't
+  reconnect into a `401`, tells the tabs they're disconnected, opens no
+  stream again, and relays `session-ended`. Every tab, the holder
+  included, follows it by calling the function the root layout gives
+  `useEventStream`, the session watcher's: it leads to the login page
+  saying the session ended, and announces nothing on the session channel
+  (see [Logging in and out](#logging-in-and-out)).
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
   change to its store, which sends it to its user's open streams;
-  `resetFakeStores` closes them. In the mock mode,
+  `resetFakeStores` closes them. The identity fake's logout ends its
+  user's streams with `session.ended` (`endSession`), and so does
+  `window.fakeExpireSession` in the mock mode, which logs the fake out as
+  an expiry does, for a test of a session that expires. In the mock mode,
   `window.fakeDropEventStreams` closes them too, and has the fake refuse
   the next request with `503 server_busy`, for a test of a stream that
   fails after it opened. Each stream sends the heartbeat as the server's

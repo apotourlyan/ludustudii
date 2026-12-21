@@ -371,10 +371,10 @@ each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
   `identity`'s `New(db *sql.DB, events dispatch.Publisher,
   cfg Config) (*Service, error)`,
   `telemetry`'s `New(log *slog.Logger, cfg Config) (*Service, error)` and
-  `events`' `New(asker *dispatch.Asker, cfg Config) (*Service, error)`. A
-  nil dependency is a wiring mistake and panics, even in a `New` that
-  returns an error; a `Config` value that can't be used is reported as an
-  error.
+  `events`' `New(log *slog.Logger, asker *dispatch.Asker,
+  cfg Config) (*Service, error)`. A nil dependency is a wiring mistake
+  and panics, even in a `New` that returns an error; a `Config` value that
+  can't be used is reported as an error.
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 

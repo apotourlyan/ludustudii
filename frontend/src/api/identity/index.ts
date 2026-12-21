@@ -5,6 +5,7 @@ export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from
 export { identityQueries } from "./queries";
 export { currentUserOrNone } from "./current-user";
 export {
+  isLoggingOut,
   replaceCurrentSession,
   sessionReplacements,
   useLogIn,
