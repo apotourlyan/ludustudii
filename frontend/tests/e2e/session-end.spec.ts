@@ -1,10 +1,13 @@
 // A session that ends while the app is open, against the real backend
-// (ADR 0054): the next card request answers 401 unauthenticated, and the
-// app leads to the login page, which says the session ended, and back to
-// the card once logged in. Ending a session would log out every later
-// test of the worker, so the test logs in through the UI as a
-// freshAccount of its own, without the worker's saved session
-// (tests/support/accounts.ts).
+// (ADR 0054), with the event stream down: the next card request answers
+// 401 unauthenticated, and the app leads to the login page, which says the
+// session ended, and back to the card once logged in. An open stream tells
+// the page first, with session.ended (ADR 0065), which event-stream.spec.ts
+// covers, so the test refuses every request for the stream, and the page
+// learns that its session ended only from the card request's 401. Ending a
+// session would log out every later test of the worker, so the test logs
+// in through the UI as a freshAccount of its own, without the worker's
+// saved session (tests/support/accounts.ts).
 
 import { randomUUID } from "node:crypto";
 
@@ -19,6 +22,7 @@ test("a session that ends leads to the login page, and back to the card once log
   page,
   freshAccount,
 }) => {
+  await page.route("**/api/events", (route) => route.abort());
   await page.goto("/account/login");
   await logInThroughUi(page, freshAccount);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
