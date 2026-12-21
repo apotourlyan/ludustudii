@@ -205,6 +205,10 @@ test("logging out in one page closes the stream, and no page opens another", asy
   await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   await expect.poll(() => unclosedStreams(follower)).toBe(0);
+  // The leader's logout announces it, and the follower's recorder hears
+  // it: the recorder hears the app's announcements, so the expiry test's
+  // empty check means something.
+  expect(await sessionChannelMessages(follower)).toEqual([{ kind: "logged-out" }]);
 });
 
 // The server ends the session as the logout asks, and says so on the
