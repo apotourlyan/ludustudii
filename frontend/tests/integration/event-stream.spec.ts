@@ -36,15 +36,18 @@ import {
 } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 import { recordApiRequests } from "../support/requests";
+import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
 
 const LIST_URL = "/library/cards?scenario=empty";
 
 // A page of the context showing the overview at `url`, the empty one by
-// default, whose event streams and list requests are watched.
+// default, whose event streams, list requests and session channel are
+// watched.
 async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Page> {
   const page = await context.newPage();
   await watchEventStreams(page);
   await watchListRequests(page);
+  await watchSessionChannel(page);
   await page.goto(url);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   return page;
@@ -245,12 +248,13 @@ async function expectSessionEnded(page: Page): Promise<void> {
 }
 
 // The session expires, unused: the server sends session.ended on its
-// stream. The page that holds the stream closes it and leads to the login
-// page at once, and tells the other page on the session channel, which
-// follows: neither asks for a card, so neither learns it from a request's
-// 401, and neither opens a stream again. The pages' fakes don't share the
-// session: the follower's expires first, as the shared session cookie's
-// would, so its own check after the reset finds nobody logged in.
+// stream. The page that holds the stream closes it and relays the
+// session's end, and both pages lead to the login page at once, with
+// nothing on the session channel: neither asks for a card, so neither
+// learns it from a request's 401, and neither opens a stream again. The
+// pages' fakes don't share the session: the follower's expires first, as
+// the shared session cookie's would, so its own check after the reset
+// finds nobody logged in.
 test("a session that expires leads both pages to the login page, without a request of their own", async ({
   context,
 }) => {
@@ -267,6 +271,8 @@ test("a session that expires leads both pages to the login page, without a reque
   }
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   expect(await unclosedStreams(follower)).toBe(0);
+  expect(await sessionChannelMessages(leader)).toEqual([]);
+  expect(await sessionChannelMessages(follower)).toEqual([]);
 });
 
 // The follower logs in as the second user from the login page, as the

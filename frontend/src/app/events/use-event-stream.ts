@@ -14,11 +14,11 @@ import { setStreamConnected } from "./status";
 // requests the status from the tab that holds the stream, if any, so it
 // knows at once. userId is the logged-in user's ID, or undefined while
 // nobody is. When the server says the stream's session ended, the tab that
-// holds the stream calls handleSessionEnded, the latest given, which leaves
-// the session as on a 401 (useWatchSession); it doesn't restart the stream
-// when it changes. The callback keeps its caller's name, the root layout's,
-// until the Effect Event that calls it takes the stream's, sessionEnded, as
-// the events code names the callbacks it reports events to.
+// holds the stream relays it, and every tab calls handleSessionEnded, the
+// latest given, which leaves the session as on a 401 (useWatchSession); it
+// doesn't restart the stream when it changes. The callback keeps its
+// caller's name, the root layout's, until the Effect Event that calls it
+// takes the stream's, sessionEnded.
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
 // and stops when the user logs out. A change of user, which every tab
@@ -41,8 +41,8 @@ export function useEventStream(userId: string | undefined, handleSessionEnded: (
       return;
     }
     const relay = createEventRelay();
-    const stopFollowing = followEventStream(relay, queryClient);
-    const stopLeading = leadEventStream(relay, () => sessionEnded());
+    const stopFollowing = followEventStream(relay, queryClient, () => sessionEnded());
+    const stopLeading = leadEventStream(relay);
     return () => {
       stopLeading();
       stopFollowing();

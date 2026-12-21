@@ -4,9 +4,9 @@
 //   the event stream's session.ended, which calls the function the hook
 //   returns (ADR 0065), while a user is cached, resets the cache and
 //   navigates once to the login page, with where the user was as its
-//   redirect, and tells the app's other tabs once; anything else does
-//   nothing, and so does either while the tab logs out, which its logout
-//   handles.
+//   redirect. A 401 tells the app's other tabs once; session.ended, which
+//   every tab hears, tells none. Anything else does nothing, and so does
+//   either while the tab logs out, which its logout handles.
 // - another tab's logout leads a tab that shows a user to the login page,
 //   and another tab's login has the router check the new session; the tab
 //   never announces either back. A second channel stands in for the other
@@ -89,22 +89,25 @@ function fetchFailing(queryClient: QueryClient) {
 
 // The router went, once, to the login page that says the session ended,
 // with START as its redirect, the cache holds nothing of the user's, and
-// the other tabs were told, once.
-async function expectSentToLogIn({
-  router,
-  queryClient,
-  navigations,
-  announced,
-}: {
-  router: AnyRouter;
-  queryClient: QueryClient;
-  navigations: () => number;
-  announced: () => unknown[];
-}) {
+// the other tabs were told as `announcements` says: once, by default.
+async function expectSentToLogIn(
+  {
+    router,
+    queryClient,
+    navigations,
+    announced,
+  }: {
+    router: AnyRouter;
+    queryClient: QueryClient;
+    navigations: () => number;
+    announced: () => unknown[];
+  },
+  announcements: unknown[] = [{ kind: "logged-out" }],
+) {
   await expect.poll(() => router.state.location.pathname).toBe("/account/login");
   expect(router.state.location.search).toEqual({ redirect: START, reason: "session-ended" });
   expect(navigations()).toBe(1);
-  expect(announced()).toEqual([{ kind: "logged-out" }]);
+  expect(announced()).toEqual(announcements);
   expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
   expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
 }
@@ -234,8 +237,9 @@ test("after the hook unmounts, a 401 does nothing", async () => {
 });
 
 // The event stream's session.ended, which the hook's function stands for.
+// Every tab hears it, so none tells the others.
 
-test("the stream's session.ended resets the cache and leads to the login page", async () => {
+test("the stream's session.ended resets the cache and leads to the login page, without telling the other tabs", async () => {
   const watching = await renderWatching();
   const { act, queryClient, result } = watching;
   await loggedIn(queryClient);
@@ -243,10 +247,10 @@ test("the stream's session.ended resets the cache and leads to the login page", 
 
   await act(() => result.current.sessionEnded());
 
-  await expectSentToLogIn(watching);
+  await expectSentToLogIn(watching, []);
 });
 
-test("a second session.ended, or a 401 after it, leads to the login page once", async () => {
+test("a second session.ended, or a 401 after it, leads to the login page once, without telling the other tabs", async () => {
   const watching = await renderWatching();
   const { act, queryClient, result } = watching;
   await loggedIn(queryClient);
@@ -256,7 +260,7 @@ test("a second session.ended, or a 401 after it, leads to the login page once", 
   await act(() => result.current.sessionEnded());
   await fetchFailing(queryClient);
 
-  await expectSentToLogIn(watching);
+  await expectSentToLogIn(watching, []);
 });
 
 test("the stream's session.ended with no user cached does nothing", async () => {

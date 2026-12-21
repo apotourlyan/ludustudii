@@ -18,11 +18,12 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // 0054), from either of two sources, and follows:
 // - the server: the session ended, at its idle or absolute timeout, or on
 //   a logout in another tab, and the tab learns it from the next request
-//   that answers 401 unauthenticated, or, in the tab that holds the event
-//   stream, from the stream's session.ended (ADR 0065), which calls the
-//   function this hook returns. This is the one place that reacts: no call
-//   site reports that failure itself (ADR 0041). It resets the cache as a
-//   logout does, leads to the login page, and tells the app's other tabs.
+//   that answers 401 unauthenticated, or from the stream's session.ended,
+//   which the tab that holds the event stream relays to every tab (ADR
+//   0065), and which calls the function this hook returns. This is the one
+//   place that reacts: no call site reports that failure itself (ADR
+//   0041). It resets the cache as a logout does and leads to the login
+//   page, and on a 401 tells the app's other tabs.
 // - another tab, which announces its login or logout on the session
 //   channel (session-channel.ts in src/api/identity/). All tabs share the
 //   session cookie, so a login or a logout in one is one in every tab, and
@@ -61,8 +62,8 @@ import { useRecordSession } from "../telemetry/use-record-session";
 // announces; following another tab's announcement doesn't, and calls
 // replaceCurrentSession and the router directly rather than the mutation
 // hooks, which announce: each follower would announce back, and every tab
-// would follow every other's echo. The stream's session.ended is this
-// tab's own finding too, so it announces.
+// would follow every other's echo. The stream's session.ended reaches
+// every tab, and each leaves on its own, so it announces nothing.
 //
 // The root layout runs it, the one component inside both the router and
 // the query client that stays mounted for the whole app. It subscribes to
@@ -78,22 +79,25 @@ export function useWatchSession(): () => void {
   const router = useRouter();
   const recordSession = useRecordSession();
 
-  // The server ended the session: this tab leads to the login page, and
-  // tells the others when it left.
+  // The stream's session.ended, which every tab hears: this tab leaves,
+  // and tells no other.
   const sessionEnded = useCallback(() => {
-    if (tryLeaveEndedSession(queryClient, router, recordSession)) {
-      // The session ended for every tab, since they share it: the others
-      // are told, so they leave the user's pages together with this one.
-      announceSessionChange("logged-out");
-    }
+    tryLeaveEndedSession(queryClient, router, recordSession);
   }, [queryClient, router, recordSession]);
 
   useEffect(() => {
     const currentUserHash = hashKey(identityQueries.currentUser().queryKey);
 
+    // A 401 is this tab's own finding: when it left, the others are told,
+    // since they share the session, so they leave the user's pages
+    // together with this one.
     function failed(error: unknown, queryHash?: string) {
-      if (isUnauthenticated(error) && queryHash !== currentUserHash) {
-        sessionEnded();
+      if (
+        isUnauthenticated(error) &&
+        queryHash !== currentUserHash &&
+        tryLeaveEndedSession(queryClient, router, recordSession)
+      ) {
+        announceSessionChange("logged-out");
       }
     }
 
@@ -131,7 +135,7 @@ export function useWatchSession(): () => void {
       unsubscribeMutations();
       unsubscribeTabs();
     };
-  }, [queryClient, router, recordSession, sessionEnded]);
+  }, [queryClient, router, recordSession]);
 
   return sessionEnded;
 }

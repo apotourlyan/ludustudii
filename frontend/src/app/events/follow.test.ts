@@ -3,7 +3,8 @@
 // event, so the query is refetched once the fetch ends. The list is the
 // cards', fetched through a query function that reads a server of the
 // test's own, one card a page, newest first, and that holds a later
-// page's fetch when the test says.
+// page's fetch when the test says. And what it does with the end of the
+// stream's session: the tab leaves it, on that message alone.
 
 import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
@@ -14,6 +15,7 @@ import { createListeners } from "@/kit/listeners";
 
 import { followEventStream } from "./follow";
 import type { EventRelay, EventRelayMessage } from "./relay";
+import { setStreamConnected } from "./status";
 
 interface Page {
   items: LearningCard[];
@@ -77,6 +79,9 @@ let stop: (() => void) | undefined;
 afterEach(() => {
   stop?.();
   stop = undefined;
+  // An opening sets whether the stream is connected, which the module
+  // keeps.
+  setStreamConnected(false);
 });
 
 // A query client following the stream through the relay, and the card
@@ -84,7 +89,7 @@ afterEach(() => {
 function shownList(server: ReturnType<typeof cardServer>) {
   const queryClient = new QueryClient();
   const relay = tabRelay();
-  const stopFollowing = followEventStream(relay, queryClient);
+  const stopFollowing = followEventStream(relay, queryClient, () => undefined);
   const observer: ListObserver = new InfiniteQueryObserver(queryClient, {
     queryKey: lcardKeys.lists(),
     queryFn: server.queryFn,
@@ -164,4 +169,30 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
   expect(listedIds(observer)).toEqual([newer!.id, older!.id]);
   expect(server.count()).toBe(2);
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+});
+
+test("the session's end calls handleSessionEnded once", () => {
+  const relay = tabRelay();
+  const handleSessionEnded = vi.fn();
+  stop = followEventStream(relay, new QueryClient(), handleSessionEnded);
+
+  relay.send({ kind: "session-ended" });
+
+  expect(handleSessionEnded).toHaveBeenCalledOnce();
+});
+
+test.each<[string, EventRelayMessage]>([
+  ["an event", { kind: "event", event: { name: "card.deleted", data: { id: makeCard().id } } }],
+  ["an opening", { kind: "connected" }],
+  ["a failure", { kind: "disconnected" }],
+  ["a status request", { kind: "status-requested" }],
+  ["an answer", { kind: "status", connected: false }],
+])("%s doesn't call handleSessionEnded", (_, message) => {
+  const relay = tabRelay();
+  const handleSessionEnded = vi.fn();
+  stop = followEventStream(relay, new QueryClient(), handleSessionEnded);
+
+  relay.send(message);
+
+  expect(handleSessionEnded).not.toHaveBeenCalled();
 });

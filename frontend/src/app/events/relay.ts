@@ -17,6 +17,9 @@ export type EventRelayMessage =
   // The stream failed or closed, or a tab took it over and hasn't opened
   // it yet.
   | { kind: "disconnected" }
+  // The server said the stream's session ended, and the stream closed for
+  // good.
+  | { kind: "session-ended" }
   // A tab that starts requests whether the stream is connected ...
   | { kind: "status-requested" }
   // ... and the tab that holds the stream answers.
@@ -53,6 +56,7 @@ export function isEventRelayMessage(
       );
     case "connected":
     case "disconnected":
+    case "session-ended":
     case "status-requested":
       return true;
     case "status":
