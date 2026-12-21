@@ -30,12 +30,17 @@ declare global {
     // fake's open event streams, for the integration tests of a change of
     // user.
     fakeEventStreamUsers?: () => readonly string[];
+    // Set in the mock mode: has the page's fake's open event streams send
+    // nothing more, heartbeats included, while they stay open, for the
+    // integration tests of a stream that died without an error.
+    fakeSilenceEventStreams?: () => void;
   }
 }
 
-// Reads the scenario and the delay from the app's URL when it loads,
-// seeds the fake for that scenario and starts intercepting requests. The
-// state lives in memory, so reloading the page starts over.
+// Reads the scenario, the delay and the heartbeat interval from the app's
+// URL when it loads, seeds the fake for that scenario and starts
+// intercepting requests. The state lives in memory, so reloading the page
+// starts over.
 export async function startFakeBackend(): Promise<void> {
   const params = new URL(window.location.href).searchParams;
   const scenario = params.get("scenario") || "default";
@@ -45,6 +50,7 @@ export async function startFakeBackend(): Promise<void> {
     );
   }
   const delayMs = parseDelay(params.get("delay"));
+  const heartbeatIntervalMs = parseHeartbeatInterval(params.get("heartbeat"));
 
   network.configure({
     handlers: [
@@ -62,6 +68,10 @@ export async function startFakeBackend(): Promise<void> {
     // passes through.
     onUnhandledFrame: "bypass",
   });
+  // After the scenario, whose reset sets the backend's interval.
+  if (heartbeatIntervalMs !== undefined) {
+    eventStreamStore.setHeartbeatInterval(heartbeatIntervalMs);
+  }
   await network.enable();
   // The app's other tabs run fakes of their own; changes cross between
   // them as through one server.
@@ -69,6 +79,7 @@ export async function startFakeBackend(): Promise<void> {
   window.fakeClientErrorReports = () => clientErrorStore.reports();
   window.fakeDropEventStreams = () => eventStreamStore.drop();
   window.fakeEventStreamUsers = () => eventStreamStore.openStreamUsers();
+  window.fakeSilenceEventStreams = () => eventStreamStore.silence();
 
   console.info(
     `[fake backend] scenario "${scenario}"${delayMs > 0 ? `, ${delayMs} ms delay` : ""}`,
@@ -81,6 +92,18 @@ function parseDelay(value: string | null): number {
   }
   if (!/^[0-9]+$/.test(value)) {
     throw new Error(`fake backend: delay must be milliseconds, got "${value}"`);
+  }
+  return Number(value);
+}
+
+// The heartbeat interval of the fake's event streams, in milliseconds, for
+// a test that waits on it; none keeps the backend's.
+function parseHeartbeatInterval(value: string | null): number | undefined {
+  if (value === null || value === "") {
+    return undefined;
+  }
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error(`fake backend: heartbeat must be milliseconds, at least 1, got "${value}"`);
   }
   return Number(value);
 }

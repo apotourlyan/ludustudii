@@ -2,12 +2,7 @@ import { openEventStream, type StreamEvent } from "@/api/events";
 
 import { createBackoff } from "./backoff";
 import { streamEventNames } from "./bindings";
-
-// How long the server's stream stays silent before it sends a heartbeat
-// comment, the backend's (the events service's HeartbeatInterval). A page
-// hidden for longer, as a sleeping computer's, may have lost the stream
-// without an error.
-const HEARTBEAT_INTERVAL_MS = 25_000;
+import { createWatchdog } from "./watchdog";
 
 // What happens to the connection: it opened, an event arrived, or it
 // failed after having been open.
@@ -30,21 +25,28 @@ export interface ConnectionHandlers {
 // browser's reconnections, not the app's errors, so nothing reports them.
 //
 // A connection can also die without an error, as when the computer sleeps
-// or the network changes: EventSource can't see the server's heartbeat
-// comments, so it keeps waiting on a stream that will never send again.
-// While connected, the connection closes the stream and opens a new one
+// or the network changes: EventSource keeps waiting on a stream that will
+// never send again. The server sends a heartbeat as the first message of
+// every stream and after each silence of its interval, which the heartbeat
+// carries, so the client keeps no copy of it. The connection watches for
+// silence with a countdown (watchdog.ts) of two heartbeat intervals, more
+// than one so a heartbeat that comes a little late isn't taken for a
+// failure: each heartbeat starts it with its interval, each event starts
+// it over, a failure or a close stops it, and an opening doesn't touch it.
+// When it runs out, the stream is taken for dead: the connection closes
+// it and opens a new one, telling a failure in between, as the new stream
+// may miss what the old one did. It does the same while connected
 // when the browser goes online, and when the page becomes visible after
-// being hidden longer than the heartbeat interval, and tells a failure in
-// between, as the new stream may miss what the old one did. The holder is
-// often a hidden tab, which stays hidden while the user works in another:
-// a stream that died while the computer slept is then caught only when
-// the browser goes online, or, once #202 adds it, by a heartbeat
-// watchdog.
+// being hidden longer than the heartbeat interval the stream announced
+// last: a browser may run a hidden tab's timers late, as after the
+// computer slept, and the holder is often a hidden tab. Before the first
+// heartbeat, there's no reopening after being hidden.
 export function connect(handlers: ConnectionHandlers): () => void {
   const backoff = createBackoff();
   let connected = false;
   // When the page was hidden, while it is.
   let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
+  const watchdog = createWatchdog(reopenStream);
   // Closes the stream open now; each new stream replaces it.
   let closeStream = openStream();
 
@@ -56,16 +58,26 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
   }
 
-  // Opens a stream, and returns the function that closes it.
+  // Opens a stream, and returns the function that closes it, which also
+  // stops the watchdog.
   function openStream(): () => void {
-    return openEventStream(streamEventNames, {
+    const close = openEventStream(streamEventNames, {
       opened: () => {
         backoff.reset();
         connected = true;
         handlers.connected();
       },
-      received: (event) => handlers.received(event),
-      failed: () => disconnect(),
+      received: (event) => {
+        watchdog.restart();
+        handlers.received(event);
+      },
+      heartbeat: (intervalMs) => watchdog.start(intervalMs),
+      // EventSource reconnects on its own, and the heartbeat its new stream
+      // starts with starts the watchdog again.
+      failed: () => {
+        watchdog.stop();
+        disconnect();
+      },
       refused: () => {
         disconnect();
         closeStream();
@@ -74,10 +86,15 @@ export function connect(handlers: ConnectionHandlers): () => void {
         });
       },
     });
+    return () => {
+      watchdog.stop();
+      close();
+    };
   }
 
   // Closes the stream and opens a new one, if it's connected: otherwise
-  // EventSource reconnects on its own, or the backoff is under way.
+  // EventSource reconnects on its own, or the backoff is under way. The new
+  // stream's first heartbeat starts the watchdog again.
   function reopenStream(): void {
     if (!connected) {
       return;
@@ -94,7 +111,8 @@ export function connect(handlers: ConnectionHandlers): () => void {
   }
 
   // Notes when the page is hidden, and reopens the stream when it becomes
-  // visible after being hidden longer than the heartbeat interval.
+  // visible after being hidden longer than the heartbeat interval the
+  // stream announced last, if it has announced one.
   function handleVisibilityChange(): void {
     if (document.visibilityState === "hidden") {
       hiddenSince ??= Date.now();
@@ -102,7 +120,8 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
     const hiddenFor = hiddenSince === undefined ? 0 : Date.now() - hiddenSince;
     hiddenSince = undefined;
-    if (hiddenFor > HEARTBEAT_INTERVAL_MS) {
+    const intervalMs = watchdog.interval();
+    if (intervalMs !== undefined && hiddenFor > intervalMs) {
       reopenStream();
     }
   }

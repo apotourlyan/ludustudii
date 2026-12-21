@@ -3,7 +3,8 @@
 // browser's pages holds the stream, and that none does once the user has
 // logged out. The page's EventSource is wrapped in an init script, before
 // the app opens one. A test can also have the page's fake backend drop
-// its streams, and read whose streams it has open (src/mock/start.ts).
+// its streams or silence them, and read whose streams it has open
+// (src/mock/start.ts), and hide a page from the app.
 
 import { expect, type Page } from "@playwright/test";
 
@@ -15,6 +16,7 @@ declare global {
     eventStreams?: EventSource[];
     fakeDropEventStreams?: () => void;
     fakeEventStreamUsers?: () => readonly string[];
+    fakeSilenceEventStreams?: () => void;
   }
 }
 
@@ -72,4 +74,22 @@ export async function dropStreams(page: Page): Promise<void> {
 // the streams of the page's EventSources, as the fake sees them.
 export async function fakeStreamUsers(page: Page): Promise<string[]> {
   return page.evaluate(() => [...window.fakeEventStreamUsers!()]);
+}
+
+// Has the page's fake backend send nothing more on its open event streams,
+// heartbeats included, while they stay open, as a connection that died
+// without an error: the page's EventSource still shows them open.
+export async function silenceStreams(page: Page): Promise<void> {
+  await page.evaluate(() => window.fakeSilenceEventStreams!());
+}
+
+// Has the app see the page as hidden, as a tab behind another is: its
+// document says so, and tells it with a visibilitychange. A headless
+// browser shows every page as visible, in front or not.
+export async function hidePage(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 }

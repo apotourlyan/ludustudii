@@ -1,10 +1,12 @@
 // The fake's event streams: an event goes to the open streams of the user
 // whose resource changed, and to no other user's (ADR 0055), each with an
-// ID, its name and its data; a stream that closes hears nothing more, a
-// reset closes every one, and a drop closes them and refuses the next
-// request. Recording clients stand in for MSW's.
+// ID, its name and its data; each stream sends the heartbeat once it opens
+// and after each silence of its interval; a silenced stream sends nothing
+// more; a stream that closes hears nothing more, a reset closes every one,
+// and a drop closes them and refuses the next request. Recording clients
+// stand in for MSW's, and Vitest's fake timers for the clock.
 
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { makeCard } from "../../lcards/fake/factories";
 import { EventStreamStore, type FakeStreamClient } from "./store";
@@ -12,25 +14,40 @@ import { EventStreamStore, type FakeStreamClient } from "./store";
 const USER = "019a0000-0000-7000-8000-0000000000a1";
 const OTHER_USER = "019a0000-0000-7000-8000-0000000000a2";
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 // What the store sends a client.
 interface SentEvent {
-  id: string;
+  id?: string;
   event: string;
   data: unknown;
 }
 
-// A client that records what it's sent, and whether it's closed.
+// A client that records what it's sent, the heartbeats apart from the
+// other events, and whether it's closed.
 function recordingClient() {
   const sent: SentEvent[] = [];
+  const heartbeats: SentEvent[] = [];
   const state = { closed: false };
   const client = {
-    send: (message: SentEvent) => sent.push(message),
+    send: (message: SentEvent) => (message.event === "heartbeat" ? heartbeats : sent).push(message),
     close: () => {
       state.closed = true;
     },
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the store calls only send and close, which the recording client has
-  return { client: client as unknown as FakeStreamClient, sent, state };
+  return { client: client as unknown as FakeStreamClient, sent, heartbeats, state };
+}
+
+// The heartbeat of a stream whose interval is intervalMs.
+function heartbeat(intervalMs: number): SentEvent {
+  return { event: "heartbeat", data: { interval_ms: intervalMs } };
 }
 
 test("an event goes to each of its user's open streams, with an ID, its name and its data", () => {
@@ -125,4 +142,78 @@ test("each open stream's user is listed, once per stream", () => {
   closed.client.close();
 
   expect(store.openStreamUsers()).toEqual([USER, OTHER_USER]);
+});
+
+test("a stream sends the heartbeat, without an ID, once it opens, and after each silence of the backend's 25 seconds", () => {
+  const store = new EventStreamStore();
+  const stream = recordingClient();
+
+  store.open(USER, stream.client);
+  expect(stream.heartbeats).toEqual([heartbeat(25_000)]);
+  vi.advanceTimersByTime(24_999);
+  expect(stream.heartbeats).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(stream.heartbeats).toEqual([heartbeat(25_000), heartbeat(25_000)]);
+});
+
+test("an event restarts the silence before the next heartbeat", () => {
+  const store = new EventStreamStore();
+  const stream = recordingClient();
+  store.open(USER, stream.client);
+  vi.advanceTimersByTime(20_000);
+
+  store.publish(USER, { name: "card.created", data: makeCard() });
+  vi.advanceTimersByTime(24_999);
+
+  expect(stream.heartbeats).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(stream.heartbeats).toHaveLength(2);
+});
+
+test("the heartbeat interval a test sets applies to the streams opened from then, until a reset", () => {
+  const store = new EventStreamStore();
+  const before = recordingClient();
+  store.open(USER, before.client);
+
+  store.setHeartbeatInterval(1000);
+  const after = recordingClient();
+  store.open(USER, after.client);
+  vi.advanceTimersByTime(1000);
+
+  expect(after.heartbeats).toEqual([heartbeat(1000), heartbeat(1000)]);
+  expect(before.heartbeats).toEqual([heartbeat(25_000)]);
+  store.reset();
+  const reset = recordingClient();
+  store.open(USER, reset.client);
+  expect(reset.heartbeats).toEqual([heartbeat(25_000)]);
+});
+
+test("a stream that closed sends no more heartbeats", () => {
+  const store = new EventStreamStore();
+  const stream = recordingClient();
+  store.open(USER, stream.client);
+
+  stream.client.close();
+  vi.advanceTimersByTime(25_000);
+
+  expect(stream.heartbeats).toHaveLength(1);
+});
+
+test("a silenced stream stays open and sends nothing more, while a stream opened later sends as usual", () => {
+  const store = new EventStreamStore();
+  const silenced = recordingClient();
+  store.open(USER, silenced.client);
+
+  store.silence();
+  const later = recordingClient();
+  store.open(USER, later.client);
+  store.publish(USER, { name: "card.created", data: makeCard() });
+  vi.advanceTimersByTime(25_000);
+
+  expect(silenced.state.closed).toBe(false);
+  expect(silenced.sent).toEqual([]);
+  expect(silenced.heartbeats).toHaveLength(1);
+  expect(later.sent).toHaveLength(1);
+  expect(later.heartbeats).toHaveLength(2);
+  expect(store.openStreamUsers()).toEqual([USER, USER]);
 });

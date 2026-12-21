@@ -11,7 +11,8 @@ func TestParseStream(t *testing.T) {
 	t.Parallel()
 
 	body := "retry: 3000\n\n" +
-		": heartbeat\n\n" +
+		"event: heartbeat\ndata: {\"interval_ms\":25000}\n\n" + // No ID.
+		": a comment\n\n" +
 		"id: 1\nevent: card.created\ndata: {\"a\":1}\n\n" +
 		"id: 2\nevent: card.deleted\ndata: {}\n\n" +
 		"id: 3\nevent: unfinished\ndata: {}\n" // No blank line: never dispatched.
@@ -22,7 +23,11 @@ func TestParseStream(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []Event{{"1", "card.created", []byte(`{"a":1}`)}, {"2", "card.deleted", []byte("{}")}}
+	want := []Event{
+		{"", "heartbeat", []byte(`{"interval_ms":25000}`)},
+		{"1", "card.created", []byte(`{"a":1}`)},
+		{"2", "card.deleted", []byte("{}")},
+	}
 	if len(got) != len(want) {
 		t.Fatalf("events: got %+v, want %+v", got, want)
 	}
@@ -80,14 +85,20 @@ func TestValidateEvent(t *testing.T) {
 	if err := validateEvent(Event{ID: "1", Name: "card.created", Data: []byte(card)}); err != nil {
 		t.Errorf("valid card.created: %v", err)
 	}
+	const heartbeat = `{"interval_ms":25000}`
+	if err := validateEvent(Event{Name: "heartbeat", Data: []byte(heartbeat)}); err != nil {
+		t.Errorf("valid heartbeat: %v", err)
+	}
 
 	for name, e := range map[string]Event{
-		"no ID":         {Name: "card.created", Data: []byte(card)},
-		"no name":       {ID: "1", Data: []byte(card)},
-		"no schema":     {ID: "1", Name: "card.archived", Data: []byte(card)},
-		"not JSON":      {ID: "1", Name: "card.created", Data: []byte(`{"id":`)},
-		"missing field": {ID: "1", Name: "card.created", Data: []byte(`{"id":"019a0000-0000-7000-8000-000000000001"}`)},
-		"unknown field": {ID: "1", Name: "card.created", Data: []byte(strings.Replace(card, `{"id"`, `{"owner_id":"x","id"`, 1))},
+		"no ID":             {Name: "card.created", Data: []byte(card)},
+		"heartbeat with ID": {ID: "1", Name: "heartbeat", Data: []byte(heartbeat)},
+		"no interval":       {Name: "heartbeat", Data: []byte(`{}`)},
+		"no name":           {ID: "1", Data: []byte(card)},
+		"no schema":         {ID: "1", Name: "card.archived", Data: []byte(card)},
+		"not JSON":          {ID: "1", Name: "card.created", Data: []byte(`{"id":`)},
+		"missing field":     {ID: "1", Name: "card.created", Data: []byte(`{"id":"019a0000-0000-7000-8000-000000000001"}`)},
+		"unknown field":     {ID: "1", Name: "card.created", Data: []byte(strings.Replace(card, `{"id"`, `{"owner_id":"x","id"`, 1))},
 	} {
 		if err := validateEvent(e); err == nil {
 			t.Errorf("%s: got no error", name)

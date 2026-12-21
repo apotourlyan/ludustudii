@@ -28,12 +28,20 @@ import {
 } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 
+// A heartbeat interval past the clock's jumps of the tests below: a jump
+// fires the page's timers once, as waking from sleep does, so with the
+// server's 25 seconds, the stream's watchdog would take the jump for a
+// silence and reopen the stream, which refetches the list.
+const LONG_HEARTBEAT_MS = 600_000;
+
 // Opens the overview of the scenario, with its event streams and list
-// requests watched.
-async function openOverview(page: Page, scenario: string): Promise<void> {
+// requests watched, and the fake's heartbeat at heartbeatMs, or the
+// server's.
+async function openOverview(page: Page, scenario: string, heartbeatMs?: number): Promise<void> {
   await watchEventStreams(page);
   await watchListRequests(page);
-  await page.goto(`/library/cards?scenario=${scenario}`);
+  const heartbeat = heartbeatMs === undefined ? "" : `&heartbeat=${heartbeatMs}`;
+  await page.goto(`/library/cards?scenario=${scenario}${heartbeat}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
 }
 
@@ -124,7 +132,7 @@ test("with the stream connected, a list past its stale time doesn't refetch on f
   page,
 }) => {
   await page.clock.install();
-  await openOverview(page, "default");
+  await openOverview(page, "default", LONG_HEARTBEAT_MS);
   await waitForStreamOpening(page);
   const listRequests = await listRequestCount(page);
   await page.clock.fastForward("05:01");
@@ -135,12 +143,12 @@ test("with the stream connected, a list past its stale time doesn't refetch on f
 });
 
 // The stale time is a backstop for a stream that died without an error,
-// which looks connected.
+// which looks connected until the watchdog catches it.
 test("with the stream connected, a list shown again past its stale time refetches", async ({
   page,
 }) => {
   await page.clock.install();
-  await openOverview(page, "default");
+  await openOverview(page, "default", LONG_HEARTBEAT_MS);
   await waitForStreamOpening(page);
   const listRequests = await listRequestCount(page);
   await page.clock.fastForward("05:01");

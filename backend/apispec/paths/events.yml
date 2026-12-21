@@ -29,18 +29,28 @@ get:
     user's streams ends. Neither sends Retry-After.
 
     The stream starts with the reconnection delay, retry: 3000 (in
-    milliseconds), and sends a comment after 25 seconds without an event,
-    so proxies don't drop it as idle. It ends when the client leaves, when
-    the client falls 64 events behind, when its session is deleted, and
-    when the server shuts down; an EventSource then reconnects. A stream
-    opened while the server shuts down answers 200 too, with the
-    reconnection delay, and ends at once: an EventSource gives up for good
-    on any other status, and this way reconnects, to another instance.
+    milliseconds), then a heartbeat event, its first message, before any
+    other event, on every stream, the one an EventSource opens when it
+    reconnects on its own included, and sends the heartbeat again
+    after each 25 seconds without an event, so proxies don't drop it as
+    idle, and a client can tell a quiet stream from a dead one. It ends
+    when the client leaves, when the client falls 64 events behind, when
+    its session is deleted, and when the server shuts down; an EventSource
+    then reconnects. A stream opened while the server shuts down answers
+    200 too, with the reconnection delay and the heartbeat, and ends at
+    once: an EventSource gives up for good on any other status, and this
+    way reconnects, to another instance.
 
     Each event has an id: line, an ID that's opaque to the client, an
     event: line with its name, and one data: line with its data as JSON,
-    whose schema is the component named after the event:
+    whose schema is the component named after the event. The heartbeat
+    alone has no id: line, so the last event ID an EventSource keeps is a
+    change's:
 
+    - heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in
+      milliseconds): first, before any other event, on every stream, and
+      after each silence of that interval. A client may start watching for
+      silence with a stream's first heartbeat.
     - card.created: CardCreatedEvent, the card as
       GET /api/library/cards/{id} returns it, once it's created.
     - card.updated: CardUpdatedEvent, the card as
@@ -75,11 +85,15 @@ get:
           example: |
             retry: 3000
 
+            event: heartbeat
+            data: {"interval_ms":25000}
+
             id: 019a0000-0000-7000-8000-0000000000aa
             event: card.created
             data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
 
-            : heartbeat
+            event: heartbeat
+            data: {"interval_ms":25000}
 
     '401':
       $ref: '../components/responses/errors.yml#/Unauthenticated'

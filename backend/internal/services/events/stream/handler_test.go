@@ -208,9 +208,9 @@ func TestHandler_Handle_Limits(t *testing.T) {
 var errBroken = errors.New("broken")
 
 // A stream opened once the broker is closed, as the server shuts down, is
-// answered as an empty one: 200, the reconnection delay, then the end, so
-// an EventSource reconnects, to the next instance, rather than give up on
-// an error. Handle returns nil.
+// answered as an empty one: 200, the reconnection delay, the heartbeat,
+// then the end, so an EventSource reconnects, to the next instance, rather
+// than give up on an error. Handle returns nil.
 func TestHandler_Handle_BrokerClosed(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 4)
@@ -226,7 +226,8 @@ func TestHandler_Handle_BrokerClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the body to its end: %v", err)
 	}
-	if got, want := string(body), "retry: 3000\n\n"; got != want {
+	const heartbeat = "event: heartbeat\ndata: {\"interval_ms\":3600000}\n\n"
+	if got, want := string(body), "retry: 3000\n\n"+heartbeat; got != want {
 		t.Errorf("body: got %q, want %q", got, want)
 	}
 	if err := returned(t, errs); err != nil {

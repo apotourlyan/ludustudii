@@ -39,6 +39,7 @@ func TestNewServer_ShutdownEndsEventStreams(t *testing.T) {
 	stream := testkit.OpenStream(t, srv, testkit.DoOpts{
 		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},
 	})
+	stream.Next(t) // The heartbeat it starts with.
 
 	const timeout = 10 * time.Second
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)

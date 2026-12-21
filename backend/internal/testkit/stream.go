@@ -17,6 +17,8 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 )
 
 // streamWait bounds each wait for a stream, so a test that would hang
@@ -32,7 +34,8 @@ type Event struct {
 }
 
 // Stream is an event stream that OpenStream opened. Its events are read as
-// they come, and a test reads them with Next until it has what it needs.
+// they come, the heartbeats included, and a test reads them with Next
+// until it has what it needs.
 type Stream struct {
 	// Header holds the stream's response headers.
 	Header http.Header
@@ -230,12 +233,16 @@ func eventSchemaName(name string) string {
 	return b.String() + "Event"
 }
 
-// validateEvent returns an error unless e has an ID and a name, and its
-// data is one JSON value that conforms to the component schema named after
-// it in the OpenAPI specification.
+// validateEvent returns an error unless e has a name, an ID unless it's
+// the heartbeat, which has none, and data that is one JSON value that
+// conforms to the component schema named after it in the OpenAPI
+// specification.
 func validateEvent(e Event) error {
-	if e.ID == "" || e.Name == "" {
-		return fmt.Errorf("event %q (ID %q): want an ID and a name", e.Name, e.ID)
+	if e.Name == "" {
+		return fmt.Errorf("event with ID %q: want a name", e.ID)
+	}
+	if (e.ID == "") != (e.Name == sse.HeartbeatEventName) {
+		return fmt.Errorf("event %s (ID %q): want an ID on every event but the heartbeat", e.Name, e.ID)
 	}
 	spec, err := loadOpenAPI()
 	if err != nil {

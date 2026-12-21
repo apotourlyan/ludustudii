@@ -15,8 +15,10 @@ const (
 	// do: a write waits only once the connection's send buffer is full.
 	WriteTimeout = 10 * time.Second
 	// HeartbeatInterval is how long a stream stays silent before it sends
-	// a comment, so proxies, which commonly drop a connection idle for 30
-	// to 60 seconds, keep it open.
+	// its heartbeat, an event carrying this interval, so proxies, which
+	// commonly drop a connection idle for 30 to 60 seconds, keep it open,
+	// and the client, which takes the interval from it, can tell a quiet
+	// stream from a dead one.
 	HeartbeatInterval = 25 * time.Second
 	// RetryDelay is how long EventSource waits before it reconnects a
 	// stream that ended.

@@ -17,7 +17,9 @@ import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
 import {
   dropStreams,
   fakeStreamUsers,
+  hidePage,
   openStreams,
+  silenceStreams,
   unclosedStreams,
   watchEventStreams,
 } from "../support/event-streams";
@@ -279,4 +281,62 @@ test("a stream the server refused opens again after the backoff", async ({ conte
   await context.clock.fastForward("00:31");
   await refocusWindow(follower);
   expect(await listRequestCount(follower)).toBe(listRequests);
+});
+
+// The overview, empty, with the fake's streams announcing a heartbeat
+// interval of one second, so the watchdog of the page that holds the
+// stream fires after two seconds of silence.
+const SHORT_HEARTBEAT_URL = `${LIST_URL}&heartbeat=1000`;
+
+// The page that holds the stream takes it for dead once it has been silent
+// for two heartbeat intervals: it has closed its first stream, and holds a
+// second one, open.
+async function expectStreamReopened(leader: Page): Promise<void> {
+  await expect
+    .poll(() => leader.evaluate(() => window.eventStreams!.length), { timeout: 10_000 })
+    .toBe(2);
+  await expect
+    .poll(() => leader.evaluate(() => window.eventStreams![0]!.readyState === EventSource.CLOSED))
+    .toBe(true);
+  await expect.poll(() => openStreams(leader)).toBe(1);
+}
+
+// Each page shows a card the other created, which reaches it only over the
+// stream.
+async function expectBothPagesCurrent(leader: Page, follower: Page): Promise<void> {
+  await createCardThroughUi(follower, "Krebs cycle");
+  await expect(cardItem(leader, "Krebs cycle")).toBeVisible();
+  await createCardThroughUi(leader, "Glycolysis");
+  await expect(cardItem(follower, "Glycolysis")).toBeVisible();
+}
+
+// The fake's stream stays open but sends nothing more, as a connection that
+// died without an error, which EventSource can't tell from a quiet one.
+// The watchdog reopens it, and the pages get each other's changes again.
+test("a stream silent past its heartbeat is reopened, and both pages stay current", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context, SHORT_HEARTBEAT_URL);
+
+  await silenceStreams(leader);
+
+  await expectStreamReopened(leader);
+  await expectBothPagesCurrent(leader, follower);
+});
+
+// The page that holds the stream is hidden, behind the other, as when the
+// user works in another tab: a stream that dies then is reopened without
+// the page becoming visible. The page never becomes visible again, so the
+// reopening can only come from the watchdog.
+test("a stream that dies while its page is hidden behind the other is reopened", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context, SHORT_HEARTBEAT_URL);
+  await follower.bringToFront();
+  await hidePage(leader);
+
+  await silenceStreams(leader);
+
+  await expectStreamReopened(leader);
+  await expectBothPagesCurrent(leader, follower);
 });
