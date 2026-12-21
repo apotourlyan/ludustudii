@@ -83,13 +83,14 @@ export interface paths {
          *     the app, so a session left idle expires while its stream is open. The
          *     stream ends when its session is deleted: by a logout
          *     (DELETE /api/sessions/current), by a login or registration that
-         *     replaces it, or by the server's hourly deletion of expired sessions.
-         *     A session that ended with nothing in its place, by a logout or once
-         *     expired, sends session.ended as its streams' last event, and a client
-         *     then leaves the session; a replaced session's streams end without it,
-         *     and an EventSource reconnects with the new session. The user's other
-         *     sessions keep their streams. Until its deletion, an expired session's
-         *     stream stays open; an EventSource that reconnects then gets 401.
+         *     replaces it, or by the server's hourly deletion of expired sessions,
+         *     and when its session expires: a stream knows its session's expiry from
+         *     when it opens, and checks the session again then, ending once the
+         *     session hasn't been used meanwhile. A session that ended with nothing
+         *     in its place, by a logout or once expired, sends session.ended as its
+         *     streams' last event, and a client then leaves the session; a replaced
+         *     session's streams end without it, and an EventSource reconnects with
+         *     the new session. The user's other sessions keep their streams.
          *
          *     The server may have 2000 streams open at once by default, a capacity
          *     limit, checked first: one more answers 503 with code server_busy, until

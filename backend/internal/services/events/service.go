@@ -42,9 +42,10 @@ type Service struct {
 // New builds the service from cfg, with a broker whose subscriptions, the
 // streams, each buffer domain.StreamBuffer events, within cfg's stream
 // limits, asking identity through asker whether a stream's session is
-// active, a question it binds once. It reports a stream limit, the
-// server's or a user's, that isn't positive, joined when both are. It
-// panics when asker is nil: that's a wiring error, not configuration.
+// active, and when it expires, a question it binds once. It reports a
+// stream limit, the server's or a user's, that isn't positive, joined when
+// both are. It panics when asker is nil: that's a wiring error, not
+// configuration.
 func New(asker *dispatch.Asker, cfg Config) (*Service, error) {
 	if asker == nil {
 		panic("events.New: asker is nil")
