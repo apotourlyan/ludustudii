@@ -150,10 +150,11 @@ own database, and they don't import each other
 ### The client app
 
 - **One tab per browser holds the stream.** The tab that gets a Web Lock
-  opens the `EventSource` and relays each event, and each opening and
-  closing of the stream, to every tab over a `BroadcastChannel`. When it
-  closes, another tab gets the lock. The lock and relay are generic, in
-  `src/kit/`; the app shell starts them, in `src/app/`.
+  opens the `EventSource` and relays each event, each opening and closing
+  of the stream, and the end of its session, to every tab over a
+  `BroadcastChannel`. When it closes, another tab gets the lock. The lock
+  and relay are generic, in `src/kit/`; the app shell starts them, in
+  `src/app/`.
 - **Each service binds its events to the stream in one place.** Its
   client, in `src/api/<service>/`, declares one binding: its queries' root
   key, its events' names, and the handler that writes them into the cache,
@@ -185,13 +186,15 @@ own database, and they don't import each other
 - **The stream follows the user**
   ([0054](0054-client-app-authentication.md)): it opens once a user is
   logged in, closes on logout, and reopens on a change of user, whichever
-  tab it happens in. The leader treats `session.ended` like its own 401:
-  it closes its stream at once, so it doesn't reconnect into a 401, goes
-  to the login page saying the session ended, and announces the logout on
-  the session channel, which the other tabs follow. Like the heartbeat,
-  `session.ended` stays in the leader: it isn't a binding's event, and the
-  relay doesn't carry it. When `EventSource` gives up, which it
-  does alike on a 401, a 429 or a 503, the tabs work as if disconnected, and
+  tab it happens in. `session.ended` is a fact about the stream, like its
+  status: the leader closes its stream for good, so it doesn't reconnect
+  into a 401, and relays it, and every tab, the leader included, leaves
+  the session through the session watcher, as on its own 401, going to
+  the login page saying the session ended. This path announces nothing on
+  the session channel, which keeps carrying a user's logout and login in
+  one tab. It isn't a binding's event, and nothing writes it into the
+  cache. When `EventSource` gives up, which it does alike on a 401, a 429
+  or a 503, the tabs work as if disconnected, and
   the leader opens a new one after a backoff: 30 s, doubling after each
   failure up to a few minutes, and back to 30 s once a stream opens. A
   stream refused at capacity or during an outage comes back on its own, and
@@ -255,6 +258,10 @@ own database, and they don't import each other
   until #174, and a session's expiry would still go unnoticed until then.
 - **Letting the stream extend the session.** An idle session would never
   expire while a tab is open.
+- **The leader leaving on `session.ended` and announcing the logout** on
+  the session channel, for the other tabs to follow. The channel would
+  carry the server's findings too, not only a user's logout and login in
+  one tab.
 - **`session.ended` for a replaced session too.** The leader would take it
   for the end of the browser's session, and leave the session that
   replaced it, as right after a renewal.
