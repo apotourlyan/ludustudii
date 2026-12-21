@@ -296,8 +296,16 @@ func assertOpen(t *testing.T, srv *httptest.Server, u apitest.User, s *testkit.S
 	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, u, id))
 }
 
-// A logout ends its session's streams, and not the streams of the user's
-// other sessions.
+// assertSessionEnded fails the test unless s's next event is
+// session.ended, with empty data, and the stream ends after it.
+func assertSessionEnded(t *testing.T, s *testkit.Stream) {
+	t.Helper()
+	assertEvent(t, s.Next(t), "session.ended", []byte(`{}`))
+	s.AssertEnds(t)
+}
+
+// A logout sends session.ended to its session's streams, then ends them,
+// and not the streams of the user's other sessions, which keep running.
 func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -310,14 +318,15 @@ func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
 	})
 	testkit.AssertStatus(t, resp, http.StatusNoContent)
 
-	ended.AssertEnds(t)
-	alsoEnded.AssertEnds(t)
+	assertSessionEnded(t, ended)
+	assertSessionEnded(t, alsoEnded)
 	assertOpen(t, srv, other, kept)
 }
 
 // A login or a registration that carries a session replaces it, and ends
-// its streams, whoever's session it was. The user's other sessions keep
-// theirs.
+// its streams, whoever's session it was, without session.ended: the client
+// holds the new session, and reconnects with it. The user's other sessions
+// keep theirs.
 func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
 	t.Parallel()
 

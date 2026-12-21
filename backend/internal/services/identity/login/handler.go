@@ -125,9 +125,9 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, events publ
 // If the request carries a session cookie whose value is a token, it
 // deletes that token's session, whoever it belongs to, so a token planted
 // before the login is worthless after it, and publishes the session it
-// deleted as a contract.SessionDeleted, which ends the session's event
-// streams (ADR 0065), after the deletion; a subscriber can't fail the login
-// (ADR 0066). It then stores a new session,
+// deleted as a contract.SessionDeleted, replaced, which ends the session's
+// event streams (ADR 0065), after the deletion; a subscriber can't fail the
+// login (ADR 0066). It then stores a new session,
 // last used now, with the hash of a new token, sets the session cookie
 // carrying the token, and responds 201 with the session in the body and the
 // current session's URL in the Location header. Store, verification,
@@ -248,5 +248,5 @@ func toResp(u findUserResult, s createSessionResult, endsAt time.Time) response 
 }
 
 func toEvent(data deleteSessionResult) contract.SessionDeleted {
-	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID}
+	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID, Replaced: true}
 }

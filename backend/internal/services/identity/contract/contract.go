@@ -17,6 +17,10 @@ type SessionDeleted struct {
 	UserID string
 	// SessionID is the ID of the deleted session.
 	SessionID string
+	// Replaced is whether a login or a registration replaced the session:
+	// the client that held it holds a new one, in its place. A session that
+	// a logout ended, or that expired, wasn't replaced.
+	Replaced bool
 }
 
 // DispatchKey names it to kit/dispatch.

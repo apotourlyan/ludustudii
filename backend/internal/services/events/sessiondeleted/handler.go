@@ -4,12 +4,15 @@ package sessiondeleted
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/sse"
+	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 )
 
 type groupCloser interface {
-	CloseGroup(key, group string)
+	CloseGroup(key, group string, final []byte)
 }
 
 // Handler handles identity's contract.SessionDeleted.
@@ -24,12 +27,28 @@ func NewHandler(b groupCloser) *Handler {
 }
 
 // Handle ends the streams of e's session, and no other session's: identity
-// publishes e once it has deleted the session, for a logout or a login or
-// registration that replaced it (ADR 0065). A session without streams has
-// none to end. It never fails. It's idempotent: closing a session's
-// streams again closes nothing, since the first time removed them from the
-// broker.
+// publishes e for every session it deletes (ADR 0065). A session that ended
+// with nothing in its place, by a logout or by the cleanup job, sends
+// session.ended as each stream's last event, so its client leaves the
+// session rather than reconnect into a 401. A session that a login or a
+// registration replaced sends nothing: the client that held it holds the
+// new one, with which its EventSource reconnects. A session without streams
+// has none to end.
+//
+// It returns an error only when it can't encode session.ended, having
+// closed the streams without it; the dispatcher logs it. It's idempotent:
+// closing a session's streams again closes nothing, since the first time
+// removed them from the broker.
 func (h *Handler) Handle(_ context.Context, e contract.SessionDeleted) error {
-	h.broker.CloseGroup(e.UserID, e.SessionID)
+	if e.Replaced {
+		h.broker.CloseGroup(e.UserID, e.SessionID, nil)
+		return nil
+	}
+	ended, err := sse.EncodeJSON(domain.SessionEndedEventName, domain.SessionEndedEvent{})
+	if err != nil {
+		h.broker.CloseGroup(e.UserID, e.SessionID, nil)
+		return fmt.Errorf("end session's streams: %w", err)
+	}
+	h.broker.CloseGroup(e.UserID, e.SessionID, ended)
 	return nil
 }

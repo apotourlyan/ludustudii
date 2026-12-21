@@ -21,6 +21,15 @@ CardDeletedEvent:
   properties:
     id:
       $ref: './lcard.yml#/CardId'
+SessionEndedEvent:
+  description: |
+    The data of a session.ended event, none: the stream's session ended,
+    by a logout or once expired, with no session in its place. It's the
+    stream's last event; a client that gets it leaves the session, and
+    reconnecting would only get 401.
+  type: object
+  additionalProperties: false
+  properties: {}
 HeartbeatEvent:
   description: |
     The data of a heartbeat event: the interval the stream sends it at. The

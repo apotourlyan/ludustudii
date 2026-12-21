@@ -175,8 +175,8 @@ func checkedDispatcher(t *testing.T, s *Service) *dispatch.Dispatcher {
 	return d
 }
 
-// A deleted session ends that session's subscriptions, and not another
-// session's of the same user.
+// A deleted session ends that session's subscriptions, after
+// session.ended, and not another session's of the same user.
 func TestService_Subscribes_SessionDeleted(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -185,6 +185,14 @@ func TestService_Subscribes_SessionDeleted(t *testing.T) {
 
 	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
 
+	select {
+	case e := <-deleted.Events():
+		if !strings.Contains(string(e), "\nevent: session.ended\n") {
+			t.Errorf("the deleted session's subscription: got %q, want session.ended", e)
+		}
+	default:
+		t.Error("the deleted session's subscription got no session.ended")
+	}
 	assertClosed(t, deleted, "the deleted session's subscription")
 	assertOpen(t, other, "another session's subscription")
 }

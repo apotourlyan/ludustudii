@@ -82,10 +82,14 @@ export interface paths {
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
          *     stream ends when its session is deleted: by a logout
-         *     (DELETE /api/sessions/current), or by a login or registration that
-         *     replaces it. The user's other sessions keep their streams. The stream
-         *     isn't ended when its session expires; an EventSource that reconnects
-         *     then gets 401.
+         *     (DELETE /api/sessions/current), by a login or registration that
+         *     replaces it, or by the server's hourly deletion of expired sessions.
+         *     A session that ended with nothing in its place, by a logout or once
+         *     expired, sends session.ended as its streams' last event, and a client
+         *     then leaves the session; a replaced session's streams end without it,
+         *     and an EventSource reconnects with the new session. The user's other
+         *     sessions keep their streams. Until its deletion, an expired session's
+         *     stream stays open; an EventSource that reconnects then gets 401.
          *
          *     The server may have 2000 streams open at once by default, a capacity
          *     limit, checked first: one more answers 503 with code server_busy, until
@@ -102,16 +106,17 @@ export interface paths {
          *     idle, and a client can tell a quiet stream from a dead one. It ends
          *     when the client leaves, when the client falls 64 events behind, when
          *     its session is deleted, and when the server shuts down; an EventSource
-         *     then reconnects. A stream opened while the server shuts down answers
-         *     200 too, with the reconnection delay and the heartbeat, and ends at
-         *     once: an EventSource gives up for good on any other status, and this
-         *     way reconnects, to another instance.
+         *     then reconnects, unless the client closes it on session.ended. A stream
+         *     opened while the server shuts down answers 200 too, with the
+         *     reconnection delay and the heartbeat, and ends at once: an EventSource
+         *     gives up for good on any other status, and this way reconnects, to
+         *     another instance.
          *
          *     Each event has an id: line, an ID that's opaque to the client, an
          *     event: line with its name, and one data: line with its data as JSON,
          *     whose schema is the component named after the event. The heartbeat
-         *     alone has no id: line, so the last event ID an EventSource keeps is a
-         *     change's:
+         *     alone has no id: line, so the last event ID an EventSource keeps is
+         *     never a heartbeat's:
          *
          *     - heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in
          *       milliseconds): first, before any other event, on every stream, and
@@ -122,6 +127,9 @@ export interface paths {
          *     - card.updated: CardUpdatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's updated.
          *     - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+         *     - session.ended: SessionEndedEvent, empty: the last event of a stream
+         *       whose session ended with nothing in its place. A stream that ends
+         *       for any other reason sends nothing first.
          *
          *     A request that changes no card, such as one that answers 404, sends no
          *     event.
@@ -753,6 +761,13 @@ export interface components {
             id: components["schemas"]["SessionId"];
             user: components["schemas"]["User"];
         };
+        /**
+         * @description The data of a session.ended event, none: the stream's session ended,
+         *     by a logout or once expired, with no session in its place. It's the
+         *     stream's last event; a client that gets it leaves the session, and
+         *     reconnecting would only get 401.
+         */
+        SessionEndedEvent: Record<string, never>;
         /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant. It names

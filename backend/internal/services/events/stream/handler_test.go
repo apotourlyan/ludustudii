@@ -251,7 +251,7 @@ func TestHandler_Handle_SessionGroup(t *testing.T) {
 		t.Fatalf("subscriptions: got %q in %q, want %s in %s", keys, groups, userID, sessionID)
 	}
 
-	b.CloseGroup(userID, sessionID)
+	b.CloseGroup(userID, sessionID, nil)
 	if err := returned(t, errs); err != nil {
 		t.Fatalf("got %v, want nil", err)
 	}
