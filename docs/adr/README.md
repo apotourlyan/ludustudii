@@ -128,3 +128,4 @@ Records in force. Superseded records are kept as history in
 | [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | Query and mutation failures that aren't API errors are reported | Accepted | front-end, back-end, observability |
 | [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | Accepted | back-end, front-end, api, architecture |
 | [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) | Modules talk through contracts and a dispatcher | Accepted | back-end, architecture |
+| [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | Proposed | front-end, architecture, security |
