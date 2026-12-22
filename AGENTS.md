@@ -493,7 +493,11 @@ Surfaces and startup).
 - `env` checks a value's range beside its parse, with an error that names
   the variable, so `Load` reports every problem at once. A rule across
   variables goes in the step at the end of `Load` (`checkAcross`).
-- Reject a value that breaks something, not one that's unusual.
+- Reject a value nobody could mean, even if the code would cope with it:
+  a negative delay is a typo, and starting with it hides the mistake.
+  Accept one that's only unusual, such as a very high limit, or that has
+  a documented meaning, such as a 0 that turns something off. When it
+  isn't clear which one a value is, ask the maintainer.
 - A constructor in `kit/` or a service's `domain/` also checks its input
   and returns an error, as a guard, since any code can call it. Code in
   `infra/` or `app/` that only `app.Run` calls trusts the loaded value.
