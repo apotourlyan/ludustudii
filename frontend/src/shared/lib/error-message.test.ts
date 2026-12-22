@@ -55,7 +55,7 @@ describe("an HTTP failure", () => {
   );
 });
 
-// The session-end watcher reports it, by leading to the login page, so
+// The session's listener reports it, by leading to the login page, so
 // no call site has anything to say (ADR 0041, 0054).
 describe("a session that ended", () => {
   test("401 unauthenticated has no text, even when the module words a 401", () => {

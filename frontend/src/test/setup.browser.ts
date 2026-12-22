@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { configure } from "vitest-browser-react/pure";
 
 import { resetFakeStores } from "@/api/fake";
+import { sessionClient } from "@/session";
 
 import { fakeBackend } from "./fake-backend";
 import { goOnline } from "./online";
@@ -20,7 +21,7 @@ configure({ reactStrictMode: true });
 // Vitest runs the browser test files side by side, in pages of one origin,
 // where a BroadcastChannel reaches every channel of its name: one file's
 // login would reach another's listener for the app's tabs
-// (src/api/identity/session-channel.ts). Each file's channels get a name
+// (src/session/session-channel.ts). Each file's channels get a name
 // of their own, the app's with a suffix, so they reach only each other.
 // Assigned rather than stubbed, so vi.unstubAllGlobals keeps it.
 const NativeBroadcastChannel = globalThis.BroadcastChannel;
@@ -39,10 +40,12 @@ beforeAll(async () => {
 
 // What a test seeded or changed doesn't reach the next one. Each test
 // renders with its own query client (render.tsx), and vitest-browser-react
-// unmounts what the last one rendered.
+// unmounts what the last one rendered. The tab's one session client
+// outlives a test, so its state starts over (ADR 0067).
 afterEach(() => {
   fakeBackend.resetHandlers();
   resetFakeStores();
+  sessionClient.reset();
   goOnline();
 });
 

@@ -2,14 +2,18 @@
 // the fake backend (ADR 0043): the session changes, and the user may, so
 // nothing cached for the last one stays, and the current user and session are
 // the new ones at once, or nobody, which the server confirms (ADR 0054). Each
-// tells the app's other tabs once it succeeds (session-channel.ts).
+// tells the session client, whose listener clears the cache and which tells
+// the app's other tabs once it succeeds (ADR 0067); each test runs the
+// listener, as the root layout does in the app.
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { expect, onTestFinished, test } from "vitest";
 
+import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
+import { startSessionListener } from "@/test/session";
 import { watchAnnouncements } from "@/test/session-channel";
 
 import { requestIdHeader } from "../fake/http";
@@ -21,6 +25,14 @@ import { sessionReplacements, useLogIn, useLogOut, useRegister } from "./mutatio
 import { identityQueries } from "./queries";
 
 const currentSession = identityQueries.currentSession().queryKey;
+
+// Renders the hook with a new query client, as renderHookWithProviders
+// does, with the session's listener running on it.
+async function renderListening<Result>(hook: () => Result) {
+  const rendered = await renderHookWithProviders(hook);
+  startSessionListener(rendered.queryClient);
+  return rendered;
+}
 
 // Counts the requests for the current session from now on, and lets the
 // fake answer them.
@@ -37,7 +49,7 @@ function countSessionRequests(): () => number {
 
 test("a login empties the cache of the last user's data, and seeds the current user", async () => {
   identityStore.seed([sampleUser()]);
-  const { act, queryClient, result } = await renderHookWithProviders(() => useLogIn());
+  const { act, queryClient, result } = await renderListening(() => useLogIn());
   queryClient.setQueryData(lcardKeys.lists(), [{ title: "Another user's card" }]);
   queryClient.setQueryData(identityQueries.currentUser().queryKey, {
     id: "019a0000-0000-7000-8000-0000000000aa",
@@ -53,12 +65,13 @@ test("a login empties the cache of the last user's data, and seeds the current u
   });
   // The current user's and the current session's.
   expect(queryClient.getQueryCache().getAll()).toHaveLength(2);
+  expect(sessionClient.state()).toBe("logged-in");
 });
 
 test("a login seeds the current session with its response, without asking for it", async () => {
   identityStore.seed([sampleUser()]);
   const sessionRequests = countSessionRequests();
-  const { act, queryClient, result } = await renderHookWithProviders(() => useLogIn());
+  const { act, queryClient, result } = await renderListening(() => useLogIn());
 
   await act(() => result.current.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }));
 
@@ -72,7 +85,7 @@ test("a login seeds the current session with its response, without asking for it
 test("a login that renews the session shows its new end to an observer of the session", async () => {
   const DAY = 24 * 60 * 60 * 1000;
   logInSampleUser(identityStore, { sessionCreatedAt: Date.now() - 29 * DAY });
-  const { act, result } = await renderHookWithProviders(() => ({
+  const { act, result } = await renderListening(() => ({
     session: useQuery(identityQueries.currentSession()),
     logIn: useLogIn(),
   }));
@@ -92,7 +105,7 @@ test("a login that renews the session shows its new end to an observer of the se
 test("a login announces it to the other tabs, once", async () => {
   identityStore.seed([sampleUser()]);
   const announced = watchAnnouncements();
-  const { act, result } = await renderHookWithProviders(() => useLogIn());
+  const { act, result } = await renderListening(() => useLogIn());
 
   await act(() => result.current.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }));
 
@@ -102,7 +115,7 @@ test("a login announces it to the other tabs, once", async () => {
 test("a failed login leaves the cache alone, and announces nothing", async () => {
   identityStore.seed([sampleUser()]);
   const announced = watchAnnouncements();
-  const { act, queryClient, result } = await renderHookWithProviders(() => useLogIn());
+  const { act, queryClient, result } = await renderListening(() => useLogIn());
   queryClient.setQueryData(lcardKeys.lists(), []);
 
   await act(async () => {
@@ -120,7 +133,7 @@ test("a failed login leaves the cache alone, and announces nothing", async () =>
 // logged out, so its query holds a 401 when the login succeeds.
 test("a login shows the new user to an observer of the current user", async () => {
   identityStore.seed([sampleUser()]);
-  const { act, result } = await renderHookWithProviders(() => ({
+  const { act, result } = await renderListening(() => ({
     user: useQuery(identityQueries.currentUser()),
     logIn: useLogIn(),
   }));
@@ -143,7 +156,7 @@ const NEW_PASSWORD = "a long enough new password";
 
 test("a registration empties the cache of the last user's data, and makes the new user current", async () => {
   identityStore.seed([sampleUser()]);
-  const { act, queryClient, result } = await renderHookWithProviders(() => useRegister());
+  const { act, queryClient, result } = await renderListening(() => useRegister());
   queryClient.setQueryData(lcardKeys.lists(), [{ title: "Another user's card" }]);
   queryClient.setQueryData(identityQueries.currentUser().queryKey, {
     id: "019a0000-0000-7000-8000-0000000000aa",
@@ -159,12 +172,13 @@ test("a registration empties the cache of the last user's data, and makes the ne
   });
   expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
   expect(identityStore.currentUser()).toMatchObject({ email: NEW_EMAIL });
+  expect(sessionClient.state()).toBe("logged-in");
 });
 
 // The response is the user alone, so an observer of the session asks for
 // the new one.
 test("a registration has an observer of the current session ask for the new one", async () => {
-  const { act, result } = await renderHookWithProviders(() => ({
+  const { act, result } = await renderListening(() => ({
     session: useQuery(identityQueries.currentSession()),
     register: useRegister(),
   }));
@@ -180,7 +194,7 @@ test("a registration has an observer of the current session ask for the new one"
 
 test("a registration announces a login to the other tabs, once", async () => {
   const announced = watchAnnouncements();
-  const { act, result } = await renderHookWithProviders(() => useRegister());
+  const { act, result } = await renderListening(() => useRegister());
 
   await act(() => result.current.mutateAsync({ email: NEW_EMAIL, password: NEW_PASSWORD }));
 
@@ -190,7 +204,7 @@ test("a registration announces a login to the other tabs, once", async () => {
 test("a failed registration leaves the cache alone, and announces nothing", async () => {
   identityStore.seed([sampleUser()]);
   const announced = watchAnnouncements();
-  const { act, queryClient, result } = await renderHookWithProviders(() => useRegister());
+  const { act, queryClient, result } = await renderListening(() => useRegister());
   queryClient.setQueryData(lcardKeys.lists(), []);
 
   await act(async () => {
@@ -209,7 +223,7 @@ test("a failed registration leaves the cache alone, and announces nothing", asyn
 // open, logged out, so its query holds a 401 when the registration
 // succeeds.
 test("a registration shows the new user to an observer of the current user", async () => {
-  const { act, result } = await renderHookWithProviders(() => ({
+  const { act, result } = await renderListening(() => ({
     user: useQuery(identityQueries.currentUser()),
     register: useRegister(),
   }));
@@ -231,7 +245,7 @@ async function renderLoggedIn() {
   identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
   // What the observer saw, render by render.
   const seen: { data: unknown; isError: boolean }[] = [];
-  const rendered = await renderHookWithProviders(() => {
+  const rendered = await renderListening(() => {
     const user = useQuery(identityQueries.currentUser());
     seen.push({ data: user.data, isError: user.isError });
     return { user, logOut: useLogOut() };
@@ -251,6 +265,7 @@ test("a logout empties the cache, and leaves the current user a 401 with no data
   expect(queryClient.getQueryData(lcardKeys.lists())).toBeUndefined();
   expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  expect(sessionClient.state()).toBe("logged-out");
   const currentUser = identityQueries.currentUser().queryKey;
   await expect.poll(() => queryClient.getQueryState(currentUser)?.status).toBe("error");
   expect(queryClient.getQueryData(currentUser)).toBeUndefined();
@@ -277,7 +292,7 @@ test("a logout shows nobody to an observer of the current user, then the 401", a
 // so asking for the session again could only answer 401.
 test("a logout resets the current session, without asking for it again", async () => {
   logInSampleUser();
-  const { act, queryClient, result } = await renderHookWithProviders(() => ({
+  const { act, queryClient, result } = await renderListening(() => ({
     session: useQuery(identityQueries.currentSession()),
     logOut: useLogOut(),
   }));
@@ -321,6 +336,27 @@ test("a failed logout leaves the cache alone, and announces nothing", async () =
   expect(queryClient.getMutationCache().getAll()).toHaveLength(2);
   expect(result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
   expect(announced()).toEqual([]);
+  expect(sessionClient.state()).toBe("logged-in");
+});
+
+// The client knows the tab is logging out, so a session's end the server
+// reports before the logout answers changes nothing (ADR 0067).
+test("while the logout runs, the session client says the tab is logging out", async () => {
+  const { act, result } = await renderLoggedIn();
+  const answer = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      await answer.promise;
+      return undefined;
+    }),
+  );
+
+  const loggingOut = result.current.logOut.mutateAsync();
+
+  await expect.poll(() => sessionClient.state()).toBe("logging-out");
+  answer.resolve();
+  await act(() => loggingOut);
+  expect(sessionClient.state()).toBe("logged-out");
 });
 
 // The error reporter starts over there (ADR 0057).
@@ -328,7 +364,7 @@ test("each reset is heard, with whether a user follows", async () => {
   identityStore.seed([sampleUser()]);
   const heard: boolean[] = [];
   onTestFinished(sessionReplacements.on((userFollows) => heard.push(userFollows)));
-  const { act, result } = await renderHookWithProviders(() => ({
+  const { act, result } = await renderListening(() => ({
     logIn: useLogIn(),
     logOut: useLogOut(),
   }));

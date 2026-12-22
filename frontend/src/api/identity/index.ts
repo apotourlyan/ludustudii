@@ -5,11 +5,10 @@ export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from
 export { identityQueries } from "./queries";
 export { currentUserOrNone } from "./current-user";
 export {
-  isLoggingOut,
-  replaceCurrentSession,
+  clearSessionCache,
+  resetSessionCache,
   sessionReplacements,
   useLogIn,
   useLogOut,
   useRegister,
 } from "./mutations";
-export { announceSessionChange, onSessionChange } from "./session-channel";

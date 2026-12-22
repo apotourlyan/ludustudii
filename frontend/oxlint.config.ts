@@ -204,6 +204,47 @@ const apiImportsNoLayerAbove: RestrictedPattern = {
     "The layers import downwards only: src/api/ imports nothing from src/shared/, src/modules/, src/app/ or src/routes/ (ADR 0061).",
 };
 
+// ---- The tab's session (ADR 0067)
+
+// The session client's files, the session channel among them, by alias:
+// the layers above import it through its index, @/session. Relative paths
+// aren't checked: from src/app/, ../session/ is the shell's own folder.
+const sessionIndexOnly: RestrictedPattern = {
+  regex: "^@/session/",
+  message:
+    "Import the tab's session only through its index, @/session; the session channel is the client's alone (ADR 0067).",
+};
+
+const sessionImportsMessage =
+  "src/session/ sits between src/kit/ and src/api/: it imports only src/kit/ from src/, by alias, and its own files relatively (ADR 0067).";
+
+// Any import by alias but src/kit/'s, src/session/'s own index and files
+// included. A gitignore group, so that @/kit can be negated; no other
+// pattern in the src/session/ overrides matches it.
+const sessionImportsOnlyKit: RestrictedPattern = {
+  group: ["@/**", "!@/kit/**"],
+  message: sessionImportsMessage,
+};
+
+// The same for its tests, which may also use the helpers in src/test/.
+const sessionTestsImportOnlyKitAndTest: RestrictedPattern = {
+  group: ["@/**", "!@/kit/**", "!@/test/**"],
+  message: sessionImportsMessage,
+};
+
+// Any relative import that climbs. src/session/ has no folders, so a ..
+// always climbs out of it; a folder in it would need this rule to change.
+const sessionClimbsOut: RestrictedPattern = {
+  regex: "^(\\./)*\\.\\.(/|$)",
+  message: sessionImportsMessage,
+};
+
+const sharedKnowsNoSession: RestrictedPattern = {
+  regex: "^(@|\\.{1,2}(/\\.{1,2})*)/session(/|$)",
+  message:
+    "src/shared/ has no use for the tab's session: it imports nothing from src/session/ (ADR 0067).",
+};
+
 // ---- Feedback (ADR 0041)
 
 // Base UI's Toast, through its subpath or its main entry, and the shadcn
@@ -420,10 +461,12 @@ export default defineConfig({
     {
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
-      // notifyError (ADR 0041). A fake inside a service folder gets both
-      // messages. src/kit/, src/app/, src/mock/, src/shared/ and src/modules/
-      // set their own import rule below; the fetch rule still applies to
-      // src/kit/, src/app/, src/shared/ and src/modules/.
+      // notifyError (ADR 0041), and the tab's session through its index
+      // (ADR 0067). A fake inside a service folder gets both messages.
+      // src/kit/, src/session/, src/app/, src/mock/, src/shared/ and
+      // src/modules/ set their own import rule below; the fetch rule still
+      // applies to src/kit/, src/session/, src/app/, src/shared/ and
+      // src/modules/.
       files: ["src/**"],
       excludeFiles: ["src/api/**", "src/mock/**"],
       rules: {
@@ -433,6 +476,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           moduleIndexOnly,
           toastEntryOutsideShell,
@@ -455,6 +499,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
@@ -479,6 +524,40 @@ export default defineConfig({
       },
     },
     {
+      // src/session/ sits between src/kit/ and src/api/ (ADR 0067): it
+      // imports only src/kit/. The packages' boundaries above still apply.
+      // Comes after the overrides for src/ and its tests, so it applies to
+      // these files instead.
+      files: ["src/session/**"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          toastEntryOutsideShell,
+          sessionImportsOnlyKit,
+          sessionClimbsOut,
+          dotDotAfterFolder,
+        ),
+      },
+    },
+    {
+      // src/session/'s tests (ADR 0043), which may also use the helpers in
+      // src/test/.
+      files: ["src/session/**/*.test.ts", "src/session/**/*.test.tsx"],
+      rules: {
+        "no-restricted-imports": restrictImports(
+          phosphorMainEntry,
+          queryHooksOutsideApi,
+          openapiFetchOutsideApi,
+          toastEntryOutsideShell,
+          sessionTestsImportOnlyKitAndTest,
+          sessionClimbsOut,
+          dotDotAfterFolder,
+        ),
+      },
+    },
+    {
       // The shell mounts the toaster (ADR 0041); the boundaries above
       // still apply.
       files: ["src/app/**"],
@@ -488,6 +567,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           moduleIndexOnly,
           reporterContextOutsideTelemetry,
@@ -507,6 +587,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           moduleIndexOnly,
         ),
@@ -521,6 +602,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           moduleIndexOnly,
         ),
       },
@@ -536,6 +618,7 @@ export default defineConfig({
           phosphorMainEntry,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           moduleIndexOnly,
           reactInModel,
@@ -555,6 +638,7 @@ export default defineConfig({
           phosphorMainEntry,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           moduleIndexOnly,
           reactInModel,
           tanstackInModel,
@@ -577,6 +661,7 @@ export default defineConfig({
           fakesOnlyInMock,
           sharedApiOnlyHttp,
           sharedKnowsNoModule,
+          sharedKnowsNoSession,
           dotDotAfterFolder,
         ),
       },
@@ -592,6 +677,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -612,6 +698,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleAtRoot,
@@ -632,6 +719,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -652,6 +740,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleOneDown,
@@ -674,6 +763,7 @@ export default defineConfig({
           phosphorMainEntry,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -699,6 +789,7 @@ export default defineConfig({
           phosphorMainEntry,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleOneDown,
@@ -728,6 +819,7 @@ export default defineConfig({
           routeDataInComponents,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -752,6 +844,7 @@ export default defineConfig({
           routeDataInComponents,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleOneDown,
@@ -779,6 +872,7 @@ export default defineConfig({
           queryWritesInWidgets,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -799,6 +893,7 @@ export default defineConfig({
           queryWritesInWidgets,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleOneDown,
@@ -823,6 +918,7 @@ export default defineConfig({
           routeDataInComponents,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -846,6 +942,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnly,
+          sessionIndexOnly,
           fakesOnlyInMock,
           noOtherModules,
           noShellOrRoutes,
@@ -867,6 +964,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           noOtherModules,
           noShellOrRoutes,
           climbOutOfModuleDeeper,
@@ -888,6 +986,7 @@ export default defineConfig({
           queryHooksOutsideApi,
           openapiFetchOutsideApi,
           serviceIndexOnlyInMock,
+          sessionIndexOnly,
           moduleIndexOnly,
           toastEntryOutsideShell,
           toastOutsideShell,
@@ -913,6 +1012,7 @@ export default defineConfig({
           toastEntryOutsideShell,
           toastOutsideShell,
           apiImportsNoLayerAbove,
+          sessionIndexOnly,
           dotDotAfterFolder,
         ),
       },
@@ -929,6 +1029,7 @@ export default defineConfig({
           toastEntryOutsideShell,
           toastOutsideShell,
           apiImportsNoLayerAbove,
+          sessionIndexOnly,
           dotDotAfterFolder,
         ),
       },
@@ -945,6 +1046,7 @@ export default defineConfig({
           toastEntryOutsideShell,
           toastOutsideShell,
           apiImportsNoLayerAbove,
+          sessionIndexOnly,
           dotDotAfterFolder,
         ),
       },

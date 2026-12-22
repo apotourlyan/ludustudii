@@ -32,7 +32,7 @@ function plural(count: number, unit: string): string {
 // still word a 429 of its own.
 //
 // A session that ended, 401 unauthenticated, has no text: it is the one
-// failure no call site reports (ADR 0041, 0054). The session-end watcher
+// failure no call site reports (ADR 0041, 0054). The session's listener
 // reports it by leading to the login page, so there is nothing to say
 // where the failure happened. It is checked first, so no module's wording
 // can word it, and a call site that reports through this function, and

@@ -1,14 +1,14 @@
-// What the hook that watches the session does, against the fake backend
-// (ADR 0043), for each of its two sources (ADR 0054):
+// What the session's listener does, against the fake backend (ADR 0043),
+// with the session client it listens to (ADR 0067):
 // - a 401 unauthenticated from any request but the current user's own, or
-//   the event stream's session.ended, which calls the function the hook
-//   returns (ADR 0065), while a user is cached, resets the cache and
+//   the event stream's session.ended, which the stream reports to the
+//   client (ADR 0065), while the tab is logged in, resets the cache and
 //   navigates once to the login page, with where the user was as its
 //   redirect. A 401 tells the app's other tabs once; session.ended, which
 //   every tab hears, tells none. Anything else does nothing, and so does
 //   either while the tab logs out, which its logout handles.
-// - another tab's logout leads a tab that shows a user to the login page,
-//   and another tab's login has the router check the new session; the tab
+// - another tab's logout leads a logged-in tab to the login page, and
+//   another tab's login has the router check the new session; the tab
 //   never announces either back. A second channel stands in for the other
 //   tab (src/test/session-channel.ts). Each test's fake is the session
 //   both tabs share, as the server is: the test changes it as the other
@@ -19,38 +19,36 @@ import { type AnyRouter, redirect } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 
-import { currentUserOrNone, identityQueries, onSessionChange } from "@/api/identity";
-import { useLogOut } from "@/api/identity";
+import { currentUserOrNone, identityQueries, useLogOut } from "@/api/identity";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { sessionClient } from "@/session";
 import { redirectOrHome } from "@/shared/lib/safe-redirect";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders, type RouteCheck } from "@/test/render";
 import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
-import { useWatchSession } from "./use-watch-session";
+import { useFollowSession } from "./follow-session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 
 // Where the user is when the session changes, search params included.
 const START = "/library/cards?view=grid";
 
-// Renders the hook in a router at `url`, after the route check, if any,
+// Runs the listener in a router at `url`, after the route check, if any,
 // and counts the router's navigations and the tab's announcements from
-// then on. Its result is the function the hook returns, which the event
-// stream calls on session.ended, a card's delete mutation, for a test of a
+// then on. Its result is a card's delete mutation, for a test of a
 // mutation's 401, and the logout mutation, for a test of a logout under
 // way.
 async function renderWatching(url = START, beforeLoad?: RouteCheck) {
   const rendered = await renderHookWithProviders(
-    () => ({
-      sessionEnded: useWatchSession(),
-      deletion: useDeleteLearningCard(),
-      logOut: useLogOut(),
-    }),
+    () => {
+      useFollowSession();
+      return { deletion: useDeleteLearningCard(), logOut: useLogOut() };
+    },
     { url, beforeLoad },
   );
   return {
@@ -70,7 +68,8 @@ function countNavigations(router: AnyRouter): () => number {
 }
 
 // Logs the sample user in, with a card of theirs, and caches the user and
-// the list of cards, as the app has them on the overview.
+// the list of cards, as the app has them on the overview: the current user
+// query's answer has the session client logged in.
 async function loggedIn(queryClient: QueryClient) {
   const card = makeCard();
   cardStore.seed(logInSampleUser(), [card]);
@@ -184,8 +183,8 @@ test("the current user query's own 401 does nothing", async () => {
   expect(queryClient.getQueryData(lcardKeys.lists())).toBeDefined();
 });
 
-// Only a session that existed can end.
-test("a 401 with no user cached does nothing", async () => {
+// Only a session that existed can end: the tab hasn't heard of one.
+test("a 401 before the tab is logged in does nothing", async () => {
   const watching = await renderWatching();
   const { queryClient } = watching;
 
@@ -222,7 +221,7 @@ test.each([
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
 });
 
-test("after the hook unmounts, a 401 does nothing", async () => {
+test("after the listener stops, a 401 does nothing", async () => {
   const watching = await renderWatching();
   const { queryClient, unmount } = watching;
   await loggedIn(queryClient);
@@ -236,38 +235,38 @@ test("after the hook unmounts, a 401 does nothing", async () => {
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
 });
 
-// The event stream's session.ended, which the hook's function stands for.
-// Every tab hears it, so none tells the others.
+// The event stream's session.ended, which the stream reports to the
+// session client. Every tab hears it, so none tells the others.
 
 test("the stream's session.ended resets the cache and leads to the login page, without telling the other tabs", async () => {
   const watching = await renderWatching();
-  const { act, queryClient, result } = watching;
+  const { act, queryClient } = watching;
   await loggedIn(queryClient);
   identityStore.logOut();
 
-  await act(() => result.current.sessionEnded());
+  await act(() => sessionClient.ended("stream"));
 
   await expectSentToLogIn(watching, []);
 });
 
 test("a second session.ended, or a 401 after it, leads to the login page once, without telling the other tabs", async () => {
   const watching = await renderWatching();
-  const { act, queryClient, result } = watching;
+  const { act, queryClient } = watching;
   await loggedIn(queryClient);
   identityStore.logOut();
 
-  await act(() => result.current.sessionEnded());
-  await act(() => result.current.sessionEnded());
+  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("stream"));
   await fetchFailing(queryClient);
 
   await expectSentToLogIn(watching, []);
 });
 
-test("the stream's session.ended with no user cached does nothing", async () => {
+test("the stream's session.ended before the tab is logged in does nothing", async () => {
   const watching = await renderWatching();
-  const { act, result } = watching;
+  const { act } = watching;
 
-  await act(() => result.current.sessionEnded());
+  await act(() => sessionClient.ended("stream"));
 
   expectStayed(watching);
 });
@@ -290,11 +289,12 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
   const loggingOut = result.current.logOut.mutateAsync();
   await expect.poll(() => queryClient.isMutating()).toBe(1);
 
-  await act(() => result.current.sessionEnded());
+  await act(() => sessionClient.ended("stream"));
   const done = received();
   anotherTab().post({ kind: "logged-out" });
   await done;
 
+  expect(sessionClient.state()).toBe("logging-out");
   expect(navigations()).toBe(0);
   expect(router.state.location.href).toBe(START);
   expect(announced()).toEqual([]);
@@ -303,6 +303,7 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
   answer.resolve();
   await act(() => loggingOut);
 
+  expect(sessionClient.state()).toBe("logged-out");
   expect(announced()).toEqual([{ kind: "logged-out" }]);
   expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
   expect(navigations()).toBe(0);
@@ -311,19 +312,14 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
 // Another tab's announcement.
 
 // Resolves once the tab has received the next change another tab
-// announces. The hook subscribed first, and one message reaches every
-// listener on the tab's channel in turn, so by then the hook has followed
-// it.
-function received(): Promise<void> {
-  return new Promise((resolve) => {
-    const unsubscribe = onSessionChange(() => {
-      unsubscribe();
-      resolve();
-    });
-  });
+// announces. A message reaches a page's channels in the order they were
+// opened, and the tab's opened when the listener started, before this
+// one's, so by then the listener has followed it.
+async function received(): Promise<void> {
+  await anotherTab().nextMessage();
 }
 
-test("another tab's logout, with a user cached, resets the cache and leads to the login page", async () => {
+test("another tab's logout, while logged in, resets the cache and leads to the login page", async () => {
   const { queryClient, router, announced } = await renderWatching();
   await loggedIn(queryClient);
   identityStore.logOut();
@@ -338,7 +334,7 @@ test("another tab's logout, with a user cached, resets the cache and leads to th
 });
 
 // The tab has no user's pages to leave, and may be on the login page.
-test("another tab's logout, with no user cached, does nothing", async () => {
+test("another tab's logout, before the tab is logged in, does nothing", async () => {
   const { queryClient, router, announced } = await renderWatching();
   queryClient.setQueryData(lcardKeys.lists(), []);
   const done = received();
@@ -389,7 +385,7 @@ test("another tab's login sends the login page on to its redirect", async () => 
   expect(announced()).toEqual([]);
 });
 
-test("after the hook unmounts, another tab's logout does nothing", async () => {
+test("after the listener stops, another tab's logout does nothing", async () => {
   const watching = await renderWatching();
   const { queryClient, unmount } = watching;
   await loggedIn(queryClient);

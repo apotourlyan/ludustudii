@@ -1,8 +1,10 @@
 // Tells the app's other tabs when the session changes, and hears when one
-// of them does. All tabs share the session cookie, so a login or a logout
-// in one is a login or a logout in every one, but each tab learns of it
-// only from its own next request. A BroadcastChannel carries the news
-// between tabs of the same origin in the same browser, with no server.
+// of them does, for the session client alone (session-client.ts): the
+// index doesn't export the channel (ADR 0067). All tabs share the session
+// cookie, so a login or a logout in one is a login or a logout in every
+// one, but each tab learns of it only from its own next request. A
+// BroadcastChannel carries the news between tabs of the same origin in the
+// same browser, with no server.
 //
 // Only the kind of change crosses: no user, no session ID. A tab that hears
 // one asks the server for the rest, as it does on a reload. A tab that
@@ -11,7 +13,15 @@
 
 // A login or a registration, which renewing a session is too: a session
 // started. A logout, or a session that ended: none is left.
-export type SessionChange = "logged-in" | "logged-out";
+export type SessionAnnouncement = "logged-in" | "logged-out";
+
+// The channel as the session client uses it: announcing this tab's
+// changes, and listening to the other tabs', until the function listen
+// returns is called. A test gives the client one of its own.
+export interface SessionChannel {
+  announce(kind: SessionAnnouncement): void;
+  listen(listener: (kind: SessionAnnouncement) => void): () => void;
+}
 
 const CHANNEL_NAME = "ludustudii:session";
 
@@ -32,14 +42,14 @@ function tabChannel(): BroadcastChannel {
 // Tells the other tabs that the session changed in this one. The tab that
 // changes the session announces it, after resetting its own cache; a tab
 // that follows another's announcement never announces it again.
-export function announceSessionChange(kind: SessionChange): void {
+export function announceSessionChange(kind: SessionAnnouncement): void {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel's postMessage takes no target origin; the rule is for window.postMessage
   tabChannel().postMessage({ kind });
 }
 
 // Calls the listener with each change another tab announces, until the
 // returned function is called. A message of any other shape is ignored.
-export function onSessionChange(listener: (kind: SessionChange) => void): () => void {
+export function onSessionChange(listener: (kind: SessionAnnouncement) => void): () => void {
   const target = tabChannel();
   const received = (event: MessageEvent<unknown>) => {
     const kind = sessionChange(event.data);
@@ -53,9 +63,15 @@ export function onSessionChange(listener: (kind: SessionChange) => void): () => 
 
 // The kind of change a message announces, or undefined for any other
 // message.
-function sessionChange(data: unknown): SessionChange | undefined {
+function sessionChange(data: unknown): SessionAnnouncement | undefined {
   if (typeof data !== "object" || data === null || !("kind" in data)) {
     return undefined;
   }
   return data.kind === "logged-in" || data.kind === "logged-out" ? data.kind : undefined;
 }
+
+// The tab's channel, as the session client uses it.
+export const tabSessionChannel: SessionChannel = {
+  announce: announceSessionChange,
+  listen: onSessionChange,
+};

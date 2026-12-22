@@ -13,6 +13,7 @@ import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/f
 import { identityStore } from "@/api/identity/fake/store";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
+import { startSessionListener } from "@/test/session";
 
 import { useVisitor, type Visitor } from "./use-visitor";
 
@@ -53,8 +54,8 @@ function failCurrentUserRequests(): void {
 }
 
 // The hook, with whether the current user query is fetching and the
-// mutations that change the user, recording the kind the hook returned on
-// every render.
+// mutations that change the user, whose resets the session's listener
+// makes, recording the kind the hook returned on every render.
 async function renderUseVisitor({ holdFirstLoad = false, loggedIn = false } = {}) {
   identityStore.seed([sampleUser()]);
   if (loggedIn) {
@@ -75,6 +76,7 @@ async function renderUseVisitor({ holdFirstLoad = false, loggedIn = false } = {}
       logOut: useLogOut(),
     };
   });
+  startSessionListener(rendered.queryClient);
   return { ...rendered, ...requests, seen };
 }
 

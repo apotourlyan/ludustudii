@@ -74,7 +74,7 @@ test("a delete that fails closes the dialog and toasts its message, without onDe
   expect(button.result.current.open).toBe(false);
 });
 
-// errorMessage has nothing to say for it: the session-end watcher reports
+// errorMessage has nothing to say for it: the session's listener reports
 // it, by leading to the login page (ADR 0054).
 test("a delete that fails because the session ended closes the dialog without a toast", async () => {
   const button = await renderDelete(() =>

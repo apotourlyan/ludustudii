@@ -15,8 +15,8 @@ import { setStreamConnected } from "./status";
 // knows at once. userId is the logged-in user's ID, or undefined while
 // nobody is. When the server says the stream's session ended, the tab that
 // holds the stream relays it, and every tab calls handleSessionEnded, the
-// latest given, which leaves the session as on a 401 (useWatchSession); it
-// doesn't restart the stream when it changes. The callback keeps its
+// latest given, which reports the end to the session client (ADR 0067);
+// it doesn't restart the stream when it changes. The callback keeps its
 // caller's name, the root layout's, until the Effect Event that calls it
 // takes the stream's, sessionEnded.
 //

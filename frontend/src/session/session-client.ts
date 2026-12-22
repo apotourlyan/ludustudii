@@ -1,0 +1,167 @@
+// The tab's session, owned outside React (ADR 0067): one state, which
+// whatever learns something about the session reports to by name, and
+// which decides alone what follows. It never sees the user, who is server
+// state in the current user query (ADR 0054), and knows nothing of React,
+// TanStack Query or the router: one listener in src/app/session/ acts on
+// each change.
+
+import { createListeners, type Subscribable } from "@/kit/listeners";
+
+import {
+  tabSessionChannel,
+  type SessionAnnouncement,
+  type SessionChannel,
+} from "./session-channel";
+
+// Where the tab's session stands:
+// - unknown: the tab hasn't heard whether it has one, on the first load and
+//   after another tab's login, until the current user query answers;
+// - logged-in: the server said a user, or this tab logged in or
+//   registered;
+// - logging-out: this tab's logout has been sent and hasn't answered;
+// - logged-out: the server said nobody, this tab logged out, or the
+//   session ended.
+export type SessionState = "unknown" | "logged-in" | "logging-out" | "logged-out";
+
+// What said the session ended:
+// - unauthenticated: a request of this tab's answered 401 unauthenticated;
+// - stream: the event stream's session.ended, which reaches every tab
+//   (ADR 0065);
+// - other-tab: another tab announced its logout, or an end it found.
+export type SessionEndCause = "unauthenticated" | "stream" | "other-tab";
+
+// A change of the tab's session, by what happened, as the client's
+// listeners hear it.
+export type SessionChange =
+  // The server said a user, or nobody, to a tab that didn't know.
+  | { kind: "user-found" }
+  | { kind: "nobody-found" }
+  // This tab logged in or registered, a renewal included: a session
+  // started, maybe another user's.
+  | { kind: "logged-in" }
+  // This tab's logout was sent, and then succeeded or failed.
+  | { kind: "logout-started" }
+  | { kind: "logged-out" }
+  | { kind: "logout-failed" }
+  // The session ended without this tab's logout.
+  | { kind: "ended"; cause: SessionEndCause }
+  // Another tab logged in: the session is another, and maybe its user.
+  | { kind: "other-tab-logged-in" };
+
+// The tab's session. Each report moves the state as ADR 0067's table says,
+// or changes nothing in any other state, which is what makes a second
+// report of the same end harmless: it finds logged-out. A report that
+// changes the state tells the listeners before it returns, and only then,
+// for what this tab alone knows, the other tabs.
+export interface SessionClient {
+  // The state now.
+  state(): SessionState;
+  // Each change, until the returned function is called.
+  readonly changes: Subscribable<SessionChange>;
+
+  // The current user query's answers: a user, or 401 unauthenticated.
+  userFound(): void;
+  nobodyFound(): void;
+  // This tab's login or registration succeeded.
+  loggedIn(): void;
+  // This tab's logout was sent, and then succeeded or failed.
+  logoutStarted(): void;
+  loggedOut(): void;
+  logoutFailed(): void;
+  // A request of this tab's, or the event stream, said the session ended.
+  // Only another tab's announcement is an end of the other-tab cause.
+  ended(cause: Exclude<SessionEndCause, "other-tab">): void;
+
+  // Hears the other tabs' announcements on the session channel, until the
+  // returned function is called: the app does while it runs.
+  hearOtherTabs(): () => void;
+  // Back to unknown, telling no one: for the browser tests' setup, which
+  // shares the one instance between a file's tests (ADR 0043).
+  reset(): void;
+}
+
+// A session client that announces on, and hears, `channel`.
+export function createSessionClient(channel: SessionChannel): SessionClient {
+  let state: SessionState = "unknown";
+  const listeners = createListeners<SessionChange>();
+
+  // Moves to `next`, tells the listeners what happened, and then, with an
+  // announcement, the other tabs.
+  function move(next: SessionState, change: SessionChange, announcement?: SessionAnnouncement) {
+    state = next;
+    listeners.emit(change);
+    if (announcement !== undefined) {
+      channel.announce(announcement);
+    }
+  }
+
+  // Only a session the tab has can end. A 401 is this tab's own finding,
+  // which the other tabs share the session of; the stream's end reaches
+  // every tab, and another tab's announcement is that tab's to make, so
+  // either announced again would echo.
+  function end(cause: SessionEndCause) {
+    if (state !== "logged-in") {
+      return;
+    }
+    move(
+      "logged-out",
+      { kind: "ended", cause },
+      cause === "unauthenticated" ? "logged-out" : undefined,
+    );
+  }
+
+  return {
+    state: () => state,
+    changes: listeners,
+
+    userFound() {
+      if (state === "unknown" || state === "logged-out") {
+        move("logged-in", { kind: "user-found" });
+      }
+    },
+    nobodyFound() {
+      if (state === "unknown") {
+        move("logged-out", { kind: "nobody-found" });
+      }
+    },
+    loggedIn() {
+      move("logged-in", { kind: "logged-in" }, "logged-in");
+    },
+    logoutStarted() {
+      if (state === "logged-in") {
+        move("logging-out", { kind: "logout-started" });
+      }
+    },
+    loggedOut() {
+      move("logged-out", { kind: "logged-out" }, "logged-out");
+    },
+    logoutFailed() {
+      if (state === "logging-out") {
+        move("logged-in", { kind: "logout-failed" });
+      }
+    },
+    ended: end,
+
+    hearOtherTabs() {
+      return channel.listen((kind) => {
+        switch (kind) {
+          case "logged-in":
+            move("unknown", { kind: "other-tab-logged-in" });
+            return;
+          case "logged-out":
+            end("other-tab");
+            return;
+          default:
+            // Compile time only: the channel drops any other message.
+            kind satisfies never;
+        }
+      });
+    },
+    reset() {
+      state = "unknown";
+    },
+  };
+}
+
+// The tab's one session client, on the tab's session channel.
+export const sessionClient: SessionClient = createSessionClient(tabSessionChannel);

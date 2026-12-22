@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { getCurrentSession, getCurrentUser } from "./requests";
+import { sessionClient } from "@/session";
+
+import { isUnauthenticated } from "../http";
+import { getCurrentSession, getCurrentUser, type User } from "./requests";
 
 // Every key starts with the backend service name, so one resource has one
 // cache entry whichever screen reads it.
@@ -8,8 +11,6 @@ export const identityKeys = {
   all: ["identity"] as const,
   currentUser: () => [...identityKeys.all, "current-user"] as const,
   currentSession: () => [...identityKeys.all, "current-session"] as const,
-  // The logout mutation's key, for isLoggingOut.
-  logout: () => [...identityKeys.all, "logout"] as const,
 };
 
 export const identityQueries = {
@@ -18,11 +19,12 @@ export const identityQueries = {
   // logging in and out, which replace it, so it never goes stale and is
   // never collected. A 401 is an error, not data, so nothing is cached
   // for it, and without the refetch options below each observer would ask
-  // again on every focus, reconnect or mount while logged out.
+  // again on every focus, reconnect or mount while logged out. Each answer
+  // is reported to the session client (currentUserReported).
   currentUser: () =>
     queryOptions({
       queryKey: identityKeys.currentUser(),
-      queryFn: ({ signal }) => getCurrentUser(signal),
+      queryFn: ({ signal }) => currentUserReported(signal),
       staleTime: Infinity,
       gcTime: Infinity,
       refetchOnWindowFocus: false,
@@ -46,3 +48,21 @@ export const identityQueries = {
       retryOnMount: false,
     }),
 };
+
+// The current user, whose answer the session client hears, whoever asked:
+// a route's check, or the navigation on a page that has none (ADR 0067). A
+// user means the tab has a session, and 401 unauthenticated that it has
+// none. Any other failure, a cancelled request included, says nothing
+// about the session, and is reported to no one.
+async function currentUserReported(signal: AbortSignal): Promise<User> {
+  try {
+    const user = await getCurrentUser(signal);
+    sessionClient.userFound();
+    return user;
+  } catch (error) {
+    if (isUnauthenticated(error)) {
+      sessionClient.nobodyFound();
+    }
+    throw error;
+  }
+}

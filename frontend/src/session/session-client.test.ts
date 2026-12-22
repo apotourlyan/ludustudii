@@ -1,0 +1,307 @@
+// The tab's session client (ADR 0067): each report in each state, as the
+// record's table says, what its listeners hear and when, and what it
+// announces to the other tabs. A channel of the test's own stands in for
+// the session channel, so a test hears and announces at once.
+
+import { expect, test } from "vitest";
+
+import type { SessionAnnouncement, SessionChannel } from "./session-channel";
+import { createSessionClient, type SessionChange, type SessionState } from "./session-client";
+
+// A client on a channel of the test's own: what the client announced, and
+// the other tabs' announcements, which reach it while it hears them.
+function clientOnTestChannel() {
+  const announced: SessionAnnouncement[] = [];
+  const hearing = new Set<(kind: SessionAnnouncement) => void>();
+  const channel: SessionChannel = {
+    announce: (kind) => announced.push(kind),
+    listen: (listener) => {
+      hearing.add(listener);
+      return () => hearing.delete(listener);
+    },
+  };
+  const client = createSessionClient(channel);
+  return {
+    client,
+    announced,
+    // Another tab announces `kind`.
+    otherTab: (kind: SessionAnnouncement) => {
+      for (const listener of hearing) {
+        listener(kind);
+      }
+    },
+  };
+}
+
+// A tab: its client, what it announced, and the other tabs.
+type Tab = ReturnType<typeof clientOnTestChannel>;
+
+// A client that hears the other tabs, in `state`, reached as the app
+// reaches it, with nothing announced or heard yet.
+function clientIn(state: SessionState) {
+  const tab = clientOnTestChannel();
+  tab.client.hearOtherTabs();
+  switch (state) {
+    case "unknown":
+      break;
+    case "logged-in":
+      tab.client.userFound();
+      break;
+    case "logging-out":
+      tab.client.userFound();
+      tab.client.logoutStarted();
+      break;
+    case "logged-out":
+      tab.client.nobodyFound();
+      break;
+    default:
+      state satisfies never;
+  }
+  expect(tab.client.state()).toBe(state);
+  tab.announced.length = 0;
+  const heard: SessionChange[] = [];
+  tab.client.changes.on((change) => heard.push(change));
+  return { ...tab, heard };
+}
+
+// What a report that changes the state does: the next state, the change
+// the listeners hear, and what the other tabs are told.
+interface Move {
+  next: SessionState;
+  change: SessionChange;
+  announced: SessionAnnouncement[];
+}
+
+const STATES: SessionState[] = ["unknown", "logged-in", "logging-out", "logged-out"];
+
+// The same move from every state, for a report whose row says "any".
+function fromAny(move: Move): Record<SessionState, Move> {
+  return { unknown: move, "logged-in": move, "logging-out": move, "logged-out": move };
+}
+
+// The record's table: each report, made as its source makes it, and its
+// move from each state it changes; from every other state, nothing.
+interface Row {
+  report: string;
+  make: (tab: Tab) => void;
+  moves: Partial<Record<SessionState, Move>>;
+}
+
+const table: Row[] = [
+  {
+    report: "the server said a user",
+    make: ({ client }) => client.userFound(),
+    moves: {
+      unknown: { next: "logged-in", change: { kind: "user-found" }, announced: [] },
+      "logged-out": { next: "logged-in", change: { kind: "user-found" }, announced: [] },
+    },
+  },
+  {
+    report: "the server said nobody",
+    make: ({ client }) => client.nobodyFound(),
+    moves: {
+      unknown: { next: "logged-out", change: { kind: "nobody-found" }, announced: [] },
+    },
+  },
+  {
+    report: "this tab logged in or registered",
+    make: ({ client }) => client.loggedIn(),
+    moves: fromAny({
+      next: "logged-in",
+      change: { kind: "logged-in" },
+      announced: ["logged-in"],
+    }),
+  },
+  {
+    report: "this tab's logout started",
+    make: ({ client }) => client.logoutStarted(),
+    moves: {
+      "logged-in": { next: "logging-out", change: { kind: "logout-started" }, announced: [] },
+    },
+  },
+  {
+    report: "this tab's logout succeeded",
+    make: ({ client }) => client.loggedOut(),
+    moves: fromAny({
+      next: "logged-out",
+      change: { kind: "logged-out" },
+      announced: ["logged-out"],
+    }),
+  },
+  {
+    report: "this tab's logout failed",
+    make: ({ client }) => client.logoutFailed(),
+    moves: {
+      "logging-out": { next: "logged-in", change: { kind: "logout-failed" }, announced: [] },
+    },
+  },
+  {
+    report: "a request's 401 said it ended",
+    make: ({ client }) => client.ended("unauthenticated"),
+    moves: {
+      "logged-in": {
+        next: "logged-out",
+        change: { kind: "ended", cause: "unauthenticated" },
+        announced: ["logged-out"],
+      },
+    },
+  },
+  {
+    report: "the stream said it ended",
+    make: ({ client }) => client.ended("stream"),
+    moves: {
+      "logged-in": {
+        next: "logged-out",
+        change: { kind: "ended", cause: "stream" },
+        announced: [],
+      },
+    },
+  },
+  {
+    report: "another tab said it ended",
+    make: ({ otherTab }) => otherTab("logged-out"),
+    moves: {
+      "logged-in": {
+        next: "logged-out",
+        change: { kind: "ended", cause: "other-tab" },
+        announced: [],
+      },
+    },
+  },
+  {
+    report: "another tab logged in",
+    make: ({ otherTab }) => otherTab("logged-in"),
+    moves: fromAny({
+      next: "unknown",
+      change: { kind: "other-tab-logged-in" },
+      announced: [],
+    }),
+  },
+];
+
+const moves = table.flatMap(({ report, make, moves: from }) =>
+  STATES.flatMap((state) => {
+    const move = from[state];
+    return move ? [{ report, make, state, ...move }] : [];
+  }),
+);
+
+const stays = table.flatMap(({ report, make, moves: from }) =>
+  STATES.filter((state) => from[state] === undefined).map((state) => ({ report, make, state })),
+);
+
+test.each(moves)(
+  "$report, in $state, moves to $next",
+  ({ make, state, next, change, announced }) => {
+    const tab = clientIn(state);
+
+    make(tab);
+
+    expect(tab.client.state()).toBe(next);
+    expect(tab.heard).toEqual([change]);
+    expect(tab.announced).toEqual(announced);
+  },
+);
+
+test.each(stays)("$report, in $state, changes nothing", ({ make, state }) => {
+  const tab = clientIn(state);
+
+  make(tab);
+
+  expect(tab.client.state()).toBe(state);
+  expect(tab.heard).toEqual([]);
+  expect(tab.announced).toEqual([]);
+});
+
+// A second report of the same end, from any source, finds the tab
+// logged out.
+test("a second end changes nothing, whatever said it", () => {
+  const tab = clientIn("logged-in");
+
+  tab.client.ended("stream");
+  tab.client.ended("unauthenticated");
+  tab.otherTab("logged-out");
+  tab.client.ended("stream");
+
+  expect(tab.client.state()).toBe("logged-out");
+  expect(tab.heard).toEqual([{ kind: "ended", cause: "stream" }]);
+  expect(tab.announced).toEqual([]);
+});
+
+// Each listener in turn hears the change, in the new state, before the
+// report returns and before the other tabs are told.
+test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: SessionState }>([
+  {
+    report: "this tab logged in or registered",
+    make: ({ client }) => client.loggedIn(),
+    from: "logged-out",
+    next: "logged-in",
+  },
+  {
+    report: "this tab's logout succeeded",
+    make: ({ client }) => client.loggedOut(),
+    from: "logging-out",
+    next: "logged-out",
+  },
+  {
+    report: "a request's 401 said it ended",
+    make: ({ client }) => client.ended("unauthenticated"),
+    from: "logged-in",
+    next: "logged-out",
+  },
+])(
+  "$report: the listeners hear it before it returns, and before the other tabs",
+  ({ make, from, next }) => {
+    const tab = clientIn(from);
+    // What each of two listeners saw when it heard the change.
+    const seen: { state: SessionState; announced: SessionAnnouncement[] }[] = [];
+    for (let listener = 0; listener < 2; listener += 1) {
+      tab.client.changes.on(() =>
+        seen.push({ state: tab.client.state(), announced: [...tab.announced] }),
+      );
+    }
+
+    make(tab);
+
+    expect(seen).toEqual([
+      { state: next, announced: [] },
+      { state: next, announced: [] },
+    ]);
+    expect(tab.announced).toHaveLength(1);
+  },
+);
+
+test("a listener that unsubscribed hears nothing more", () => {
+  const tab = clientIn("unknown");
+  const heard: SessionChange[] = [];
+  const unsubscribe = tab.client.changes.on((change) => heard.push(change));
+
+  tab.client.userFound();
+  unsubscribe();
+  tab.client.loggedIn();
+
+  expect(heard).toEqual([{ kind: "user-found" }]);
+});
+
+test("the other tabs aren't heard before hearOtherTabs, nor after it stops", () => {
+  const { client, otherTab } = clientOnTestChannel();
+  client.userFound();
+
+  otherTab("logged-out");
+  expect(client.state()).toBe("logged-in");
+
+  const stop = client.hearOtherTabs();
+  stop();
+  otherTab("logged-out");
+  expect(client.state()).toBe("logged-in");
+});
+
+test("reset goes back to unknown, telling no one", () => {
+  const tab = clientIn("logged-in");
+
+  tab.client.reset();
+
+  expect(tab.client.state()).toBe("unknown");
+  expect(tab.heard).toEqual([]);
+  expect(tab.announced).toEqual([]);
+});

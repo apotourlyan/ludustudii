@@ -13,8 +13,8 @@ import { useErrorReporter } from "./error-reporter-context";
 // mutation's cache tells of its last failure with an "error" action; each
 // retry before it is a "failed" one.
 //
-// The root layout runs it, next to useWatchSession, which subscribes to the
-// same events the same way, rather than setting onError on the caches, so
+// The root layout runs it, next to useFollowSession, which subscribes to
+// the same events the same way, rather than setting onError on the caches, so
 // the query client stays as createQueryClient builds it. Under React's
 // strict mode, the effect subscribes, unsubscribes and subscribes again,
 // which leaves one subscription to each cache.

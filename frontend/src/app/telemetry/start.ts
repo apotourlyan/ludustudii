@@ -16,7 +16,8 @@ import { ErrorReporter } from "./reporter";
 // error notifications, through the listeners the router, src/api/ and
 // src/shared/ offer, so neither lower layer knows the reporter. Where the
 // cache is cleared for another session, it starts over, and records the
-// change when a user logs in; useWatchSession records a session ending.
+// change when a user logs in; the session's listener (followSession)
+// records a session ending.
 // They stay for the app's life.
 export function startErrorReporter(): ErrorReporter {
   const reporter = new ErrorReporter({
