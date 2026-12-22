@@ -49,6 +49,8 @@ them.
 - **Name a state after the public step that changes it**, not after an
   implementation idea, and make paired helpers mirror each other
   (`mustBeChecked`, `mustNotBeChecked`).
+- **A name doesn't read as another kind of value.** `sessionEnded` for
+  encoded bytes, or for a function, reads as a flag.
 
 ### Ownership
 
@@ -62,6 +64,11 @@ them.
 - **A module knows only what it must.** A service that publishes a change
   doesn't know how another service delivers it; a format belongs to the
   service that speaks it.
+- **Count the places the next one touches.** For a pattern others will
+  copy, ask what adding a second service, event or setting changes. A rule
+  each user has to repeat belongs in one place that applies it to all.
+- **One fact has one owner.** When several sources report the same thing,
+  one piece of code decides what it means, and the sources only report it.
 
 ### Necessity
 
@@ -82,19 +89,37 @@ them.
 - **A trick needs a name.** Code that works for a reason the reader must
   know (a closed channel makes a loop return at once) goes behind a
   function whose name says what it's for, with the reason in its doc.
+- **No decision hidden behind a question.** A guard such as `canLeave`
+  that ignores something on purpose shows each reason as an early return
+  of its own, with its comment.
 
 ### Construction and lifecycle
 
 - **A required dependency goes in `New`.** Nothing is half-built after
   `New` returns; no setter finishes it later.
 - **A nil dependency is a wiring mistake and panics; a bad configuration
-  value is an error** returned from `New`.
+  value is an error** returned from `New`. `env` checks a setting first
+  and names the variable; `New`'s check is the guard (AGENTS.md "Adding a
+  setting").
 - **Choose each callback's context on purpose,** and say why in its doc
   comment: work that follows a committed change may outlive the client;
   work someone is waiting for must stop with them.
 - **Follow everything that can stay open or stuck**: shutdown, a client
   that leaves, a write that blocks, a query that stalls, and what each
   holds meanwhile (a goroutine, a connection, a place under a limit).
+
+### State and platforms
+
+- **Every screen that reads changed data handles its new state.** Search
+  for every reader of the query, not only the page the change is about: a
+  card deleted elsewhere also has an edit page open.
+- **A write to a cache survives what's already under way**: a fetch that
+  started before it, a next page, a rollback, a change of user.
+- **Know the edges of each platform API and library you use**: what it
+  ignores, when it gives up, what happens between two of its steps, and
+  what it reads or prints beyond its arguments (environment variables,
+  files, an error that quotes its input).
+- **An error never quotes a secret**, one from a library included.
 
 ### Tests
 
@@ -103,6 +128,12 @@ them.
   handler's reaction, not that the rule holds.
 - **Each failure path has a test**, the error and the cleanup after it
   (a subscription closed, a place freed).
+- **Every rule a record decides has a test**, not only the issue's "Done
+  when".
+- **A check that something is empty or absent first shows it can catch
+  something**: a recorder that hears nothing also passes when it's broken.
+- **A test sets apart what it doesn't test.** A test that jumps a clock or
+  drops a connection can pass because of another mechanism.
 
 ### Text
 

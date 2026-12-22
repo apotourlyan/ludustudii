@@ -43,9 +43,16 @@ For each candidate finding:
 - **Confirm it**: read the callers and the tests, or run a focused test
   (`make be-test-unit PKG=… RUN=…`). If you can't confirm it, drop it,
   or ask it as a question.
+- **Prove a missing test by breaking the code.** Comment out or change the
+  line the test should protect, in a scratch worktree, and run the tests:
+  if they still pass, that's the finding, and its evidence. Leave nothing
+  behind.
 - **Check it against the rules**: a convention, an ADR or AGENTS.md
   backs every finding about style. A preference nothing backs is not a
   finding.
+- **Don't report what the merge drops.** A squash merge here keeps only
+  the pull request's title, so a commit body a later commit made out of
+  date is not a finding: it describes its own commit.
 - **Rank it:**
   - **important**: wrong behavior, a broken rule of an Accepted or In
     progress record, a failure path without a test, a rule about ordering
