@@ -7,12 +7,6 @@ import { isUnauthenticated } from "@/api/http";
 import { clearSessionCache, identityQueries, resetSessionCache } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
-import { useRecordSession } from "../telemetry/use-record-session";
-
-// Records a session's end, or another one starting, in the error
-// reporter's trail (useRecordSession).
-type RecordSession = ReturnType<typeof useRecordSession>;
-
 // Runs the session's one listener (followSession) for as long as the
 // component that calls it stays mounted: the root layout, the one
 // component inside both the router and the query client that stays
@@ -24,12 +18,8 @@ type RecordSession = ReturnType<typeof useRecordSession>;
 export function useFollowSession(): void {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const recordSession = useRecordSession();
 
-  useEffect(
-    () => followSession(queryClient, router, recordSession),
-    [queryClient, router, recordSession],
-  );
+  useEffect(() => followSession(queryClient, router), [queryClient, router]);
 }
 
 // The one listener to the tab's session (ADR 0067), until the returned
@@ -44,8 +34,8 @@ export function useFollowSession(): void {
 //   and loaders again, which ask for the new session. The login page goes
 //   on to its redirect, a page loads again for the new user, who may be
 //   another account, and the session-ending alert reads the new session.
-// A change that goes in the error reporter's trail (ADR 0057) is recorded
-// after the reset that empties it: an end, or another tab's login.
+// The error reporter hears the changes on its own, for its trail (ADR
+// 0057).
 //
 // While it runs, the client hears the other tabs, and it reports each 401
 // unauthenticated of the query and mutation caches as the session's end,
@@ -56,11 +46,7 @@ export function useFollowSession(): void {
 //   which the query reports itself.
 // Whether the session existed, so that it can end, and whether this end
 // is the first, is the client's to say.
-export function followSession(
-  queryClient: QueryClient,
-  router: AnyRouter,
-  recordSession: RecordSession,
-): () => void {
+export function followSession(queryClient: QueryClient, router: AnyRouter): () => void {
   const currentUserHash = hashKey(identityQueries.currentUser().queryKey);
 
   function failed(error: unknown, queryHash?: string) {
@@ -69,9 +55,7 @@ export function followSession(
     }
   }
 
-  const stopActing = sessionClient.changes.on((change) =>
-    actOn(change, queryClient, router, recordSession),
-  );
+  const stopActing = sessionClient.changes.on((change) => actOn(change, queryClient, router));
   const stopHearing = sessionClient.hearOtherTabs();
   const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.action.type === "error") {
@@ -93,12 +77,7 @@ export function followSession(
 }
 
 // What the app does about each change of the tab's session.
-function actOn(
-  change: SessionChange,
-  queryClient: QueryClient,
-  router: AnyRouter,
-  recordSession: RecordSession,
-): void {
+function actOn(change: SessionChange, queryClient: QueryClient, router: AnyRouter): void {
   switch (change.kind) {
     case "logged-in":
       clearSessionCache(queryClient);
@@ -110,7 +89,6 @@ function actOn(
       // The reset comes first, so the login route's beforeLoad finds nobody
       // logged in and doesn't send the user back.
       resetSessionCache(queryClient);
-      recordSession("ended");
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
@@ -118,7 +96,6 @@ function actOn(
       // rather than read the last one from the cache. A failure shows on
       // the route's error page, so nothing waits for the checks.
       resetSessionCache(queryClient);
-      recordSession("changed");
       void router.invalidate();
       return;
     case "user-found":

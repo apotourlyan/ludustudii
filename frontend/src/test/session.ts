@@ -14,11 +14,11 @@ import { onTestFinished } from "vitest";
 
 import { followSession } from "@/app/session/follow-session";
 
-// Starts the listener on the test's query client until the test finishes,
-// with nothing recorded in an error reporter's trail. It navigates
-// `router`, or without one a router of its own, at / with no other route.
+// Starts the listener on the test's query client until the test finishes.
+// It navigates `router`, or without one a router of its own, at / with no
+// other route.
 export function startSessionListener(queryClient: QueryClient, router?: AnyRouter): void {
-  onTestFinished(followSession(queryClient, router ?? routerOfItsOwn(), () => {}));
+  onTestFinished(followSession(queryClient, router ?? routerOfItsOwn()));
 }
 
 function routerOfItsOwn(): AnyRouter {

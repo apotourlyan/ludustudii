@@ -8,7 +8,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 
 import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
@@ -21,7 +21,7 @@ import { ApiError, isUnauthenticated } from "../http";
 import { lcardKeys } from "../lcards";
 import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
-import { sessionReplacements, useLogIn, useLogOut, useRegister } from "./mutations";
+import { useLogIn, useLogOut, useRegister } from "./mutations";
 import { identityQueries } from "./queries";
 
 const currentSession = identityQueries.currentSession().queryKey;
@@ -357,22 +357,4 @@ test("while the logout runs, the session client says the tab is logging out", as
   answer.resolve();
   await act(() => loggingOut);
   expect(sessionClient.state()).toBe("logged-out");
-});
-
-// The error reporter starts over there (ADR 0057).
-test("each reset is heard, with whether a user follows", async () => {
-  identityStore.seed([sampleUser()]);
-  const heard: boolean[] = [];
-  onTestFinished(sessionReplacements.on((userFollows) => heard.push(userFollows)));
-  const { act, result } = await renderListening(() => ({
-    logIn: useLogIn(),
-    logOut: useLogOut(),
-  }));
-
-  await act(() =>
-    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
-  );
-  await act(() => result.current.logOut.mutateAsync());
-
-  expect(heard).toEqual([true, false]);
 });

@@ -1,10 +1,10 @@
 import { apiResponses } from "@/api/http";
-import { sessionReplacements } from "@/api/identity";
 import { sendClientErrors } from "@/api/telemetry";
+import { sessionClient } from "@/session";
 import { errorNotifications } from "@/shared/lib/notify";
 
 import { router } from "../router";
-import { routePattern } from "./model/trail";
+import { routePattern, sessionTrail } from "./model/trail";
 import { ErrorReporter } from "./reporter";
 
 // Makes the app's one error reporter (ADR 0057) and has it listen to the
@@ -12,13 +12,12 @@ import { ErrorReporter } from "./reporter";
 // from the first moment on are reported. Its app load ID is new on every
 // load and kept in memory only.
 //
-// Its trail follows the router's navigations, the API's responses and the
-// error notifications, through the listeners the router, src/api/ and
-// src/shared/ offer, so neither lower layer knows the reporter. Where the
-// cache is cleared for another session, it starts over, and records the
-// change when a user logs in; the session's listener (followSession)
-// records a session ending.
-// They stay for the app's life.
+// Its trail follows the router's navigations, the API's responses, the
+// error notifications and the changes of the tab's session, through the
+// listeners the router, src/api/, src/shared/ and src/session/ offer, so
+// no lower layer knows the reporter. On a change of session, it starts
+// over, then records the change, as sessionTrail says. They stay for the
+// app's life.
 export function startErrorReporter(): ErrorReporter {
   const reporter = new ErrorReporter({
     send: sendClientErrors,
@@ -37,10 +36,14 @@ export function startErrorReporter(): ErrorReporter {
   });
   apiResponses.on((response) => reporter.recordResponse(response));
   errorNotifications.on((message) => reporter.recordNotification(message));
-  sessionReplacements.on((userFollows) => {
+  sessionClient.changes.on((change) => {
+    const trail = sessionTrail(change);
+    if (trail === undefined) {
+      return;
+    }
     reporter.startOver();
-    if (userFollows) {
-      reporter.recordSession("changed");
+    if (trail.record !== undefined) {
+      reporter.recordSession(trail.record);
     }
   });
   return reporter;

@@ -7,7 +7,6 @@ export { currentUserOrNone } from "./current-user";
 export {
   clearSessionCache,
   resetSessionCache,
-  sessionReplacements,
   useLogIn,
   useLogOut,
   useRegister,

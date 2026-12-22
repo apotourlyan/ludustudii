@@ -182,7 +182,7 @@ const sharedKnowsNoModule: RestrictedPattern = {
 const reporterContextOutsideTelemetry: RestrictedPattern = {
   regex: "(^|/)error-reporter-context(\\.tsx?)?$",
   message:
-    "Report through src/app/telemetry/'s hooks (useReportRouteError, useRecordSession, useReportFailedRequests); only they read the error reporter's context, which app.tsx provides (ADR 0057).",
+    "Report through src/app/telemetry/'s hooks (useReportRouteError, useReportFailedRequests); only they read the error reporter's context, which app.tsx provides (ADR 0057).",
 };
 
 // ---- The layers (ADR 0061)

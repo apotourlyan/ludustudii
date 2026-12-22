@@ -1,6 +1,5 @@
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { createListeners, type Subscribable } from "@/kit/listeners";
 import { sessionClient } from "@/session";
 
 import { identityQueries } from "./queries";
@@ -21,11 +20,13 @@ import { logIn, logOut, register, type Session, type User } from "./requests";
 // a removed query and never see the new one; after a login that renews the
 // session, the alert would keep the old one's end. The mutations go too,
 // since their variables are the last user's input.
-//
-// Its listeners (sessionReplacements) hear of each call once it's done.
 export function clearSessionCache(queryClient: QueryClient): void {
-  removeLastSession(queryClient);
-  sessionReplacedListeners.emit(true);
+  const kept = new Set([
+    hashKey(identityQueries.currentUser().queryKey),
+    hashKey(identityQueries.currentSession().queryKey),
+  ]);
+  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
+  queryClient.getMutationCache().clear();
 }
 
 // Clears the cache as clearSessionCache does, then resets the current user
@@ -41,35 +42,13 @@ export function clearSessionCache(queryClient: QueryClient): void {
 // it can only be a 401, and its observer, the session-ending alert, goes
 // with the user, until a user shows again and the alert asks for it.
 export function resetSessionCache(queryClient: QueryClient): void {
-  removeLastSession(queryClient);
+  clearSessionCache(queryClient);
   void queryClient.resetQueries({ queryKey: identityQueries.currentUser().queryKey, exact: true });
   queryClient
     .getQueryCache()
     .find({ queryKey: identityQueries.currentSession().queryKey, exact: true })
     ?.reset();
-  sessionReplacedListeners.emit(false);
 }
-
-// Removes every query but the current user's and the current session's,
-// and every mutation.
-function removeLastSession(queryClient: QueryClient): void {
-  const kept = new Set([
-    hashKey(identityQueries.currentUser().queryKey),
-    hashKey(identityQueries.currentSession().queryKey),
-  ]);
-  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
-  queryClient.getMutationCache().clear();
-}
-
-const sessionReplacedListeners = createListeners<boolean>();
-
-// Calls the listener each time the cache has been cleared for a change of
-// session, with whether a user follows: one that a login or a registration
-// made current (clearSessionCache), rather than nobody or a user the next
-// request tells (resetSessionCache). It's where the cache is cleared for
-// another user, so the error reporter starts over there (ADR 0057). Until
-// the returned function is called.
-export const sessionReplacements: Subscribable<boolean> = sessionReplacedListeners;
 
 // What a login or a registration tells of the new session: a login, the
 // session with its user; a registration, only the user.
