@@ -37,9 +37,10 @@ export function useFollowSession(): void {
 // The error reporter hears the changes on its own, for its trail (ADR
 // 0057).
 //
-// While it runs, the client hears the other tabs, and it reports each 401
-// unauthenticated of the query and mutation caches as the session's end,
-// since no call site reports that failure itself (ADR 0041, 0054), but:
+// While it runs, the client listens to the other tabs, and it reports each
+// 401 unauthenticated of the query and mutation caches as the session's
+// end, since no call site reports that failure itself (ADR 0041, 0054),
+// but:
 // - login's invalid_credentials, a 401 too, which is the form's own error
 //   (ADR 0053), and any other failure;
 // - the current user query's own 401, which says nobody is logged in, and
@@ -51,12 +52,12 @@ export function followSession(queryClient: QueryClient, router: AnyRouter): () =
 
   function failed(error: unknown, queryHash?: string) {
     if (isUnauthenticated(error) && queryHash !== currentUserHash) {
-      sessionClient.ended("unauthenticated");
+      sessionClient.ended("api-request");
     }
   }
 
   const stopActing = sessionClient.changes.on((change) => actOn(change, queryClient, router));
-  const stopHearing = sessionClient.hearOtherTabs();
+  const stopListening = sessionClient.listenToOtherTabs();
   const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.action.type === "error") {
       failed(event.action.error, event.query.queryHash);
@@ -71,7 +72,7 @@ export function followSession(queryClient: QueryClient, router: AnyRouter): () =
   return () => {
     unsubscribeQueries();
     unsubscribeMutations();
-    stopHearing();
+    stopListening();
     stopActing();
   };
 }
@@ -98,8 +99,8 @@ function actOn(change: SessionChange, queryClient: QueryClient, router: AnyRoute
       resetSessionCache(queryClient);
       void router.invalidate();
       return;
-    case "user-found":
-    case "nobody-found":
+    case "authenticated":
+    case "unauthenticated":
     case "logout-started":
     case "logout-failed":
       // The cache already holds what the change says, or still does.

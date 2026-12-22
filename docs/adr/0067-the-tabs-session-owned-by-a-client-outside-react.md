@@ -67,11 +67,12 @@ logout is under way, or that this tab already left.
   In any other state, a report changes nothing, except an end during a
   logout (below). That one rule replaces the guards: a second report of the
   same end finds `logged-out`.
-- **An end carries its cause**, one for each of its three rows:
-  `unauthenticated` (a request's 401), `stream` (`session.ended`) or
-  `other-tab` (another tab's logout, or an end that tab found).
+- **An end carries its source**, one for each of its three rows:
+  `api-request` (a request's 401), `event-stream` (`session.ended`) or
+  `other-tab` (another tab's logout, or an end that tab found). The client
+  knows who said the session ended, not why it did.
 - **An end during a logout is remembered.** The logout's success makes it
-  moot. If the logout fails, the tab leaves with that end and its cause,
+  moot. If the logout fails, the tab leaves with that end and its source,
   rather than show a user whose session is gone.
 - **The current user query reports its own answer**, a user or 401
   unauthenticated, whoever asked: the route guards, or the navigation on a
@@ -84,9 +85,9 @@ logout is under way, or that this tab already left.
   tab said would echo between them.
 - **It offers one subscription**, a set of listeners
   ([0061](0061-generic-client-code-in-kit-and-layered-imports.md)), which
-  hears each change, with its cause. Listeners run before the call that
-  reported it returns, and before the other tabs are told, so a caller that
-  navigates after a login or a logout finds the cache reset.
+  hears each change, an end with its source. Listeners run before the call
+  that reported it returns, and before the other tabs are told, so a caller
+  that navigates after a login or a logout finds the cache reset.
 - **One listener in `src/app/session/` acts on the changes.** Nothing else
   resets the cache for one:
   - a login, a registration or a logout in this tab: reset it. The mutation
@@ -135,7 +136,7 @@ logout is under way, or that this tab already left.
 
 ## Consequences
 
-- A new way to learn of a session's end is one call with a new cause.
+- A new way to learn of a session's end is one call with a new source.
 - The transitions are plain code, tested without a browser: each row of the
   table, each report that must change nothing, and an end during a logout.
 - `useWatchSession`, `isLoggingOut`, `sessionReplacements` and the last answer

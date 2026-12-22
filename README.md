@@ -1245,12 +1245,15 @@ the app does about each change in one listener.
   knows nothing of React, TanStack Query or the router, and never sees the
   user. It holds one state: `unknown`, `logged-in`, `logging-out` or
   `logged-out`. Whatever learns something about the session reports it by
-  name, and decides nothing itself: the current user query (`userFound`,
-  `nobodyFound`), the login and registration mutations (`loggedIn`), the
-  logout mutation (`logoutStarted`, then `loggedOut` or `logoutFailed`), a
-  request's 401 and the event stream's `session.ended` (`ended`, with the
-  cause `unauthenticated` or `stream`), and the other tabs (below), whose
-  logout is an end of the cause `other-tab`.
+  name, and decides nothing itself: the current user query
+  (`authenticated`, `unauthenticated`: what the server's check found,
+  where logging in and out are what a tab did), the login and
+  registration mutations (`loggedIn`), the logout mutation
+  (`logoutStarted`, then `loggedOut` or `logoutFailed`), a request's 401
+  and the event stream's `session.ended` (`ended`, with the source
+  `api-request` or `event-stream`), and the other tabs (below), whose
+  logout is an end from the source `other-tab`. An end carries who said
+  it, not why the session ended, which the client doesn't know.
   - **Its transitions**: as ADR 0067's table says, in
     `session-client.ts`. A login or a registration, and a logout's
     success, move from any state; the server's user moves from `unknown`
@@ -1263,11 +1266,11 @@ the app does about each change in one listener.
     logout asks, and may say so, on the stream, through a 401 or another
     tab, before the logout answers. The client remembers the first such
     end: the logout's success makes it moot, and its failure leaves the
-    session with that end and its cause, rather than show a user whose
+    session with that end and its source, rather than show a user whose
     session is gone.
   - **Its listeners**: `sessionClient.changes`, a `Subscribable`
     (`src/kit/listeners.ts`), hears each change, by what happened, an
-    end with its cause. The listeners run before the report returns, and
+    end with its source. The listeners run before the report returns, and
     before the other tabs are told, so a caller that navigates after a
     login or a logout finds the cache reset.
 - **One listener acts on the changes**: `followSession`
@@ -1279,8 +1282,8 @@ the app does about each change in one listener.
   this tab's logout resets it, and where to go next stays the logout's
   caller's; a session's end resets it, and leads to the login page; and
   another tab's login resets it, and has the router run its route checks
-  and loaders again. In one effect, it has the client hear the other
-  tabs, and subscribes to the query cache's and the mutation cache's
+  and loaders again. In one effect, it has the client listen to the
+  other tabs, and subscribes to the query cache's and the mutation cache's
   events, rather than setting `onError` on them, so the query client
   stays as `createQueryClient` builds it, and stops all three on cleanup.
   Without it, a login resets nothing: a test that renders a form or a
@@ -1328,11 +1331,12 @@ the app does about each change in one listener.
   is down, as the next request's `401 unauthenticated`. Each is reported
   to the session client, whose listener reacts:
   - **What counts**: every tab reports the relayed `session.ended` as an
-    end of the cause `stream`. The listener reports a failed query or
-    mutation as an end of the cause `unauthenticated` when its error is
-    that 401 (`isUnauthenticated`; login's `invalid_credentials` is the
-    form's own), and it isn't the current user query's own failure,
-    which means nobody is logged in, and which the query reports itself.
+    end from the source `event-stream`. The listener reports a failed
+    query or mutation as an end from the source `api-request` when its
+    error is that 401 (`isUnauthenticated`; login's `invalid_credentials`
+    is the form's own), and it isn't the current user query's own
+    failure, which means nobody is logged in, and which the query reports
+    itself.
     Whether there was a session to end, which tells a session that ended
     from one that never was, and whether this end is the first, is the
     client's to say: only a `logged-in` tab leaves, and a tab that logs
@@ -1378,13 +1382,13 @@ the app does about each change in one listener.
   - **Who announces**: the session client, after its listeners, and only
     what this tab alone knows: `logged-in` on its login or registration,
     a renewal from the session-ending alert included, and `logged-out`
-    on its logout's success, and on an end of the cause
-    `unauthenticated`, the tab's own 401, so every tab leaves together
-    when a session times out. The stream's `session.ended` reaches every
+    on its logout's success, and on an end from the source
+    `api-request`, the tab's own 401, so every tab leaves together when
+    a session times out. The stream's `session.ended` reaches every
     tab through the event relay, and each leaves on its own, so it
     announces nothing.
-  - **Who follows**: the session client too, which hears the other tabs
-    while the listener runs. `logged-out` is an end of the cause
+  - **Who follows**: the session client too, which listens to the other
+    tabs while the listener runs. `logged-out` is an end from the source
     `other-tab`: a logged-in tab does what it does on a 401, without
     announcing it: it resets the cache and goes to the login page with
     `redirect` and `reason=session-ended`, replacing the page in the
@@ -1608,10 +1612,10 @@ reload.
   status: the holder closes its stream at once, so `EventSource` doesn't
   reconnect into a `401`, tells the tabs they're disconnected, opens no
   stream again, and relays `session-ended`. Every tab, the holder
-  included, reports it to the session client (`follow.ts`), as an end of
-  the cause `stream`, whose listener leads to the login page saying the
-  session ended; the client announces nothing on the session channel for
-  it (see [Logging in and out](#logging-in-and-out)).
+  included, reports it to the session client (`follow.ts`), as an end
+  from the source `event-stream`, whose listener leads to the login page
+  saying the session ended; the client announces nothing on the session
+  channel for it (see [Logging in and out](#logging-in-and-out)).
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
@@ -2218,7 +2222,7 @@ disabled states and errors from given props. The pages still import
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
 | Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
-| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new cause for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change, in the one listener, `src/app/session/follow-session.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
+| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change, in the one listener, `src/app/session/follow-session.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |

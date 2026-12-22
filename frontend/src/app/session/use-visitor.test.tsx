@@ -223,7 +223,7 @@ test("after the session ends, is nobody at once, while its check runs", async ()
   identityStore.logOut();
   hold();
 
-  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("event-stream"));
 
   expect(result.current.visitor).toEqual({ kind: "nobody" });
   release();

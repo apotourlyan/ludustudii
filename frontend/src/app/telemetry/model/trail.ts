@@ -48,8 +48,8 @@ export function sessionTrail(
       return { record: "ended" };
     case "logged-out":
       return { record: undefined };
-    case "user-found":
-    case "nobody-found":
+    case "authenticated":
+    case "unauthenticated":
     case "logout-started":
     case "logout-failed":
       return undefined;

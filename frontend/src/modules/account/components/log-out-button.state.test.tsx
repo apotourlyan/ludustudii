@@ -128,7 +128,7 @@ test("a logout that fails after the session ended neither toasts nor calls onLog
 
   await button.act(() => button.result.current.onClick());
   await expect.poll(() => sessionClient.state()).toBe("logging-out");
-  sessionClient.ended("stream");
+  sessionClient.ended("event-stream");
   answer();
   await expect.poll(() => button.result.current.disabled).toBe(false);
 

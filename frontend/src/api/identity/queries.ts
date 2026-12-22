@@ -57,11 +57,11 @@ export const identityQueries = {
 async function currentUserQueryFn({ signal }: { signal: AbortSignal }): Promise<User> {
   try {
     const user = await getCurrentUser(signal);
-    sessionClient.userFound();
+    sessionClient.authenticated();
     return user;
   } catch (error) {
     if (isUnauthenticated(error)) {
-      sessionClient.nobodyFound();
+      sessionClient.unauthenticated();
     }
     throw error;
   }

@@ -187,7 +187,7 @@ test("the session's end reports it to the session client once, from the stream",
 
   relay.send({ kind: "session-ended" });
 
-  expect(ended).toHaveBeenCalledExactlyOnceWith("stream");
+  expect(ended).toHaveBeenCalledExactlyOnceWith("event-stream");
 });
 
 test.each<[string, EventRelayMessage]>([

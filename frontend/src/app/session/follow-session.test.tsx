@@ -245,7 +245,7 @@ test("the stream's session.ended resets the cache and leads to the login page, w
   await loggedIn(queryClient);
   identityStore.logOut();
 
-  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("event-stream"));
 
   await expectSentToLogIn(watching, []);
 });
@@ -256,8 +256,8 @@ test("a second session.ended, or a 401 after it, leads to the login page once, w
   await loggedIn(queryClient);
   identityStore.logOut();
 
-  await act(() => sessionClient.ended("stream"));
-  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("event-stream"));
+  await act(() => sessionClient.ended("event-stream"));
   await fetchFailing(queryClient);
 
   await expectSentToLogIn(watching, []);
@@ -267,7 +267,7 @@ test("the stream's session.ended before the tab is logged in does nothing", asyn
   const watching = await renderWatching();
   const { act } = watching;
 
-  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("event-stream"));
 
   expectStayed(watching);
 });
@@ -290,7 +290,7 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
   const loggingOut = result.current.logOut.mutateAsync();
   await expect.poll(() => queryClient.isMutating()).toBe(1);
 
-  await act(() => sessionClient.ended("stream"));
+  await act(() => sessionClient.ended("event-stream"));
   const done = received();
   anotherTab().post({ kind: "logged-out" });
   await done;
@@ -316,7 +316,7 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
 test.each([
   {
     source: "the stream's session.ended",
-    end: async () => sessionClient.ended("stream"),
+    end: async () => sessionClient.ended("event-stream"),
     announcements: [],
   },
   {

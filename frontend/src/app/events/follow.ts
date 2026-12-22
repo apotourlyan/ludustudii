@@ -39,7 +39,7 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
       // The holder has closed its stream for good, and told the tabs
       // they're disconnected: the session client says whether the tab
       // leaves, which every tab hears, so none tells the others.
-      sessionClient.ended("stream");
+      sessionClient.ended("event-stream");
       return;
     case "status":
       handleStatus(message.connected);

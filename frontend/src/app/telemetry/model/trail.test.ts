@@ -64,10 +64,14 @@ test.each<[string, SessionChange, ReturnType<typeof sessionTrail>]>([
     { kind: "other-tab-logged-in" },
     { record: "changed" },
   ],
-  ["an end starts over, then records it", { kind: "ended", cause: "stream" }, { record: "ended" }],
+  [
+    "an end starts over, then records it",
+    { kind: "ended", source: "event-stream" },
+    { record: "ended" },
+  ],
   ["a logout starts over, and records nothing", { kind: "logged-out" }, { record: undefined }],
-  ["the server's user leaves the trail alone", { kind: "user-found" }, undefined],
-  ["the server's nobody leaves the trail alone", { kind: "nobody-found" }, undefined],
+  ["the server's user leaves the trail alone", { kind: "authenticated" }, undefined],
+  ["the server's nobody leaves the trail alone", { kind: "unauthenticated" }, undefined],
   ["a logout under way leaves the trail alone", { kind: "logout-started" }, undefined],
   ["a failed logout leaves the trail alone", { kind: "logout-failed" }, undefined],
 ])("%s", (_name, change, trail) => {

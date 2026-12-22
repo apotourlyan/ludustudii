@@ -23,19 +23,23 @@ import {
 //   session ended.
 export type SessionState = "unknown" | "logged-in" | "logging-out" | "logged-out";
 
-// What said the session ended:
-// - unauthenticated: a request of this tab's answered 401 unauthenticated;
-// - stream: the event stream's session.ended, which reaches every tab
-//   (ADR 0065);
-// - other-tab: another tab announced its logout, or an end it found.
-export type SessionEndCause = "unauthenticated" | "stream" | "other-tab";
+// Who said the session ended, which is what the client knows of an end:
+// not why the session ended.
+// - api-request: a request of this tab's answered 401 unauthenticated;
+// - event-stream: the event stream's session.ended, which reaches every
+//   tab (ADR 0065);
+// - other-tab: another tab announced its logout, or an end it found. It
+//   isn't named after its broadcast channel, since the stream's end
+//   reaches the other tabs over one too.
+export type SessionEndSource = "api-request" | "event-stream" | "other-tab";
 
 // A change of the tab's session, by what happened, as the client's
 // listeners hear it.
 export type SessionChange =
-  // The server said a user, or nobody, to a tab that didn't know.
-  | { kind: "user-found" }
-  | { kind: "nobody-found" }
+  // The server's check of the session found a user, or nobody, for a tab
+  // that didn't know. Logged in and logged out are what a tab did.
+  | { kind: "authenticated" }
+  | { kind: "unauthenticated" }
   // This tab logged in or registered, a renewal included: a session
   // started, maybe another user's.
   | { kind: "logged-in" }
@@ -44,8 +48,10 @@ export type SessionChange =
   | { kind: "logged-out" }
   | { kind: "logout-failed" }
   // The session ended without this tab's logout.
-  | { kind: "ended"; cause: SessionEndCause }
-  // Another tab logged in: the session is another, and maybe its user.
+  | { kind: "ended"; source: SessionEndSource }
+  // Another tab logged in: the session is another, and maybe its user. A
+  // kind of its own, rather than logged-in: it leaves the state unknown,
+  // not logged-in, and every listener has to handle it.
   | { kind: "other-tab-logged-in" };
 
 // The tab's session. Each report moves the state as ADR 0067's table says,
@@ -64,8 +70,8 @@ export interface SessionClient {
   readonly changes: Subscribable<SessionChange>;
 
   // The current user query's answers: a user, or 401 unauthenticated.
-  userFound(): void;
-  nobodyFound(): void;
+  authenticated(): void;
+  unauthenticated(): void;
   // This tab's login or registration succeeded.
   loggedIn(): void;
   // This tab's logout was sent, and then succeeded or failed.
@@ -73,24 +79,24 @@ export interface SessionClient {
   loggedOut(): void;
   logoutFailed(): void;
   // A request of this tab's, or the event stream, said the session ended.
-  // Only another tab's announcement is an end of the other-tab cause.
+  // Only another tab's announcement is an end from the other-tab source.
   // While this tab logs out, the end waits for the logout's answer.
-  ended(cause: Exclude<SessionEndCause, "other-tab">): void;
+  ended(source: Exclude<SessionEndSource, "other-tab">): void;
 
-  // Hears the other tabs' announcements on the session channel, until the
-  // returned function is called: the app does while it runs.
-  hearOtherTabs(): () => void;
+  // Listens to the other tabs' announcements on the session channel,
+  // until the returned function is called: the app does while it runs.
+  listenToOtherTabs(): () => void;
   // Back to unknown, telling no one: for the browser tests' setup, which
   // shares the one instance between a file's tests (ADR 0043).
   reset(): void;
 }
 
-// A session client that announces on, and hears, `channel`.
+// A session client that announces on, and listens to, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
   let state: SessionState = "unknown";
-  // The cause of the first end reported while logging out, if any, until
+  // The source of the first end reported while logging out, if any, until
   // the tab leaves that state.
-  let endDuringLogout: SessionEndCause | undefined;
+  let endDuringLogout: SessionEndSource | undefined;
   const listeners = createListeners<SessionChange>();
 
   // Moves to `next`, tells the listeners what happened, and then, with an
@@ -110,23 +116,23 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   // finding, which the other tabs share the session of; the stream's end
   // reaches every tab, and another tab's announcement is that tab's to
   // make, so either announced again would echo.
-  function end(cause: SessionEndCause) {
+  function end(source: SessionEndSource) {
     if (state === "logging-out") {
-      endDuringLogout ??= cause;
+      endDuringLogout ??= source;
       return;
     }
     if (state !== "logged-in") {
       return;
     }
-    leave(cause);
+    leave(source);
   }
 
-  // Leaves the session, which ended of `cause`.
-  function leave(cause: SessionEndCause) {
+  // Leaves the session, whose end `source` said.
+  function leave(source: SessionEndSource) {
     move(
       "logged-out",
-      { kind: "ended", cause },
-      cause === "unauthenticated" ? "logged-out" : undefined,
+      { kind: "ended", source },
+      source === "api-request" ? "logged-out" : undefined,
     );
   }
 
@@ -134,14 +140,14 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     state: () => state,
     changes: listeners,
 
-    userFound() {
+    authenticated() {
       if (state === "unknown" || state === "logged-out") {
-        move("logged-in", { kind: "user-found" });
+        move("logged-in", { kind: "authenticated" });
       }
     },
-    nobodyFound() {
+    unauthenticated() {
       if (state === "unknown") {
-        move("logged-out", { kind: "nobody-found" });
+        move("logged-out", { kind: "unauthenticated" });
       }
     },
     loggedIn() {
@@ -167,7 +173,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     },
     ended: end,
 
-    hearOtherTabs() {
+    listenToOtherTabs() {
       return channel.listen((kind) => {
         switch (kind) {
           case "logged-in":

@@ -2,4 +2,4 @@
 // '@/session' only, never from a file in this folder. The session channel
 // isn't exported: the client alone announces and hears on it.
 export { sessionClient } from "./session-client";
-export type { SessionChange, SessionEndCause, SessionState } from "./session-client";
+export type { SessionChange, SessionEndSource, SessionState } from "./session-client";

@@ -9,7 +9,7 @@ import type { SessionAnnouncement, SessionChannel } from "./session-channel";
 import { createSessionClient, type SessionChange, type SessionState } from "./session-client";
 
 // A client on a channel of the test's own: what the client announced, and
-// the other tabs' announcements, which reach it while it hears them.
+// the other tabs' announcements, which reach it while it listens to them.
 function clientOnTestChannel() {
   const announced: SessionAnnouncement[] = [];
   const hearing = new Set<(kind: SessionAnnouncement) => void>();
@@ -36,23 +36,23 @@ function clientOnTestChannel() {
 // A tab: its client, what it announced, and the other tabs.
 type Tab = ReturnType<typeof clientOnTestChannel>;
 
-// A client that hears the other tabs, in `state`, reached as the app
+// A client that listens to the other tabs, in `state`, reached as the app
 // reaches it, with nothing announced or heard yet.
 function clientIn(state: SessionState) {
   const tab = clientOnTestChannel();
-  tab.client.hearOtherTabs();
+  tab.client.listenToOtherTabs();
   switch (state) {
     case "unknown":
       break;
     case "logged-in":
-      tab.client.userFound();
+      tab.client.authenticated();
       break;
     case "logging-out":
-      tab.client.userFound();
+      tab.client.authenticated();
       tab.client.logoutStarted();
       break;
     case "logged-out":
-      tab.client.nobodyFound();
+      tab.client.unauthenticated();
       break;
     default:
       state satisfies never;
@@ -90,17 +90,17 @@ interface Row {
 const table: Row[] = [
   {
     report: "the server said a user",
-    make: ({ client }) => client.userFound(),
+    make: ({ client }) => client.authenticated(),
     moves: {
-      unknown: { next: "logged-in", change: { kind: "user-found" }, announced: [] },
-      "logged-out": { next: "logged-in", change: { kind: "user-found" }, announced: [] },
+      unknown: { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
+      "logged-out": { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
     },
   },
   {
     report: "the server said nobody",
-    make: ({ client }) => client.nobodyFound(),
+    make: ({ client }) => client.unauthenticated(),
     moves: {
-      unknown: { next: "logged-out", change: { kind: "nobody-found" }, announced: [] },
+      unknown: { next: "logged-out", change: { kind: "unauthenticated" }, announced: [] },
     },
   },
   {
@@ -137,22 +137,22 @@ const table: Row[] = [
   },
   {
     report: "a request's 401 said it ended",
-    make: ({ client }) => client.ended("unauthenticated"),
+    make: ({ client }) => client.ended("api-request"),
     moves: {
       "logged-in": {
         next: "logged-out",
-        change: { kind: "ended", cause: "unauthenticated" },
+        change: { kind: "ended", source: "api-request" },
         announced: ["logged-out"],
       },
     },
   },
   {
     report: "the stream said it ended",
-    make: ({ client }) => client.ended("stream"),
+    make: ({ client }) => client.ended("event-stream"),
     moves: {
       "logged-in": {
         next: "logged-out",
-        change: { kind: "ended", cause: "stream" },
+        change: { kind: "ended", source: "event-stream" },
         announced: [],
       },
     },
@@ -163,7 +163,7 @@ const table: Row[] = [
     moves: {
       "logged-in": {
         next: "logged-out",
-        change: { kind: "ended", cause: "other-tab" },
+        change: { kind: "ended", source: "other-tab" },
         announced: [],
       },
     },
@@ -218,13 +218,13 @@ test.each(stays)("$report, in $state, changes nothing", ({ make, state }) => {
 test("a second end changes nothing, whatever said it", () => {
   const tab = clientIn("logged-in");
 
-  tab.client.ended("stream");
-  tab.client.ended("unauthenticated");
+  tab.client.ended("event-stream");
+  tab.client.ended("api-request");
   tab.otherTab("logged-out");
-  tab.client.ended("stream");
+  tab.client.ended("event-stream");
 
   expect(tab.client.state()).toBe("logged-out");
-  expect(tab.heard).toEqual([{ kind: "ended", cause: "stream" }]);
+  expect(tab.heard).toEqual([{ kind: "ended", source: "event-stream" }]);
   expect(tab.announced).toEqual([]);
 });
 
@@ -232,27 +232,27 @@ test("a second end changes nothing, whatever said it", () => {
 // at the report, it changes nothing, as the table's rows say.
 const endsDuringLogout = [
   {
-    source: "a request's 401",
-    make: ({ client }: Tab) => client.ended("unauthenticated"),
-    cause: "unauthenticated",
+    from: "a request's 401",
+    make: ({ client }: Tab) => client.ended("api-request"),
+    source: "api-request",
     announced: ["logged-out"],
   },
   {
-    source: "the stream",
-    make: ({ client }: Tab) => client.ended("stream"),
-    cause: "stream",
+    from: "the stream",
+    make: ({ client }: Tab) => client.ended("event-stream"),
+    source: "event-stream",
     announced: [],
   },
   {
-    source: "another tab",
+    from: "another tab",
     make: ({ otherTab }: Tab) => otherTab("logged-out"),
-    cause: "other-tab",
+    source: "other-tab",
     announced: [],
   },
 ] as const;
 
 test.each(endsDuringLogout)(
-  "an end from $source during the logout is moot once the logout succeeds",
+  "an end from $from during the logout is moot once the logout succeeds",
   ({ make }) => {
     const tab = clientIn("logging-out");
 
@@ -266,27 +266,27 @@ test.each(endsDuringLogout)(
 );
 
 test.each(endsDuringLogout)(
-  "an end from $source during the logout leaves with its cause once the logout fails",
-  ({ make, cause, announced }) => {
+  "an end from $from during the logout leaves with its source once the logout fails",
+  ({ make, source, announced }) => {
     const tab = clientIn("logging-out");
 
     make(tab);
     tab.client.logoutFailed();
 
     expect(tab.client.state()).toBe("logged-out");
-    expect(tab.heard).toEqual([{ kind: "ended", cause }]);
+    expect(tab.heard).toEqual([{ kind: "ended", source }]);
     expect(tab.announced).toEqual(announced);
   },
 );
 
-test("of two ends during the logout, a failed logout leaves with the first's cause", () => {
+test("of two ends during the logout, a failed logout leaves with the first's source", () => {
   const tab = clientIn("logging-out");
 
-  tab.client.ended("stream");
-  tab.client.ended("unauthenticated");
+  tab.client.ended("event-stream");
+  tab.client.ended("api-request");
   tab.client.logoutFailed();
 
-  expect(tab.heard).toEqual([{ kind: "ended", cause: "stream" }]);
+  expect(tab.heard).toEqual([{ kind: "ended", source: "event-stream" }]);
   expect(tab.announced).toEqual([]);
 });
 
@@ -294,9 +294,9 @@ test("of two ends during the logout, a failed logout leaves with the first's cau
 test("an end during the logout is forgotten once the tab leaves logging-out", () => {
   const tab = clientIn("logging-out");
 
-  tab.client.ended("stream");
+  tab.client.ended("event-stream");
   tab.otherTab("logged-in");
-  tab.client.userFound();
+  tab.client.authenticated();
   tab.client.logoutStarted();
   tab.client.logoutFailed();
 
@@ -306,10 +306,10 @@ test("an end during the logout is forgotten once the tab leaves logging-out", ()
 
 test("reset forgets an end during the logout", () => {
   const tab = clientIn("logging-out");
-  tab.client.ended("stream");
+  tab.client.ended("event-stream");
 
   tab.client.reset();
-  tab.client.userFound();
+  tab.client.authenticated();
   tab.client.logoutStarted();
   tab.client.logoutFailed();
 
@@ -333,7 +333,7 @@ test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: 
   },
   {
     report: "a request's 401 said it ended",
-    make: ({ client }) => client.ended("unauthenticated"),
+    make: ({ client }) => client.ended("api-request"),
     from: "logged-in",
     next: "logged-out",
   },
@@ -364,21 +364,21 @@ test("a listener that unsubscribed hears nothing more", () => {
   const heard: SessionChange[] = [];
   const unsubscribe = tab.client.changes.on((change) => heard.push(change));
 
-  tab.client.userFound();
+  tab.client.authenticated();
   unsubscribe();
   tab.client.loggedIn();
 
-  expect(heard).toEqual([{ kind: "user-found" }]);
+  expect(heard).toEqual([{ kind: "authenticated" }]);
 });
 
-test("the other tabs aren't heard before hearOtherTabs, nor after it stops", () => {
+test("the other tabs aren't heard before listenToOtherTabs, nor after it stops", () => {
   const { client, otherTab } = clientOnTestChannel();
-  client.userFound();
+  client.authenticated();
 
   otherTab("logged-out");
   expect(client.state()).toBe("logged-in");
 
-  const stop = client.hearOtherTabs();
+  const stop = client.listenToOtherTabs();
   stop();
   otherTab("logged-out");
   expect(client.state()).toBe("logged-in");
