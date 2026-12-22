@@ -85,14 +85,21 @@ func loadDB() (DBVars, []error) {
 
 // logAttrs returns the DB_ values as log attrs. The database password is
 // redacted, whether it is in the URL's user info or in a "password" query
-// parameter.
+// parameter, and so is an "sslpassword" query parameter.
 //
 //nolint:sloglint // Preserve the exact environment variable names as log keys.
 func (v *DBVars) logAttrs() []slog.Attr {
 	dbConnectionString := v.DBConnectionString
 	if dbURL, err := url.Parse(dbConnectionString); err == nil {
-		if q := dbURL.Query(); q.Has("password") {
-			q.Set("password", "xxxxx")
+		q := dbURL.Query()
+		redacted := false
+		for _, key := range []string{"password", "sslpassword"} {
+			if q.Has(key) {
+				q.Set(key, "xxxxx")
+				redacted = true
+			}
+		}
+		if redacted {
 			dbURL.RawQuery = q.Encode()
 		}
 		dbConnectionString = dbURL.Redacted()

@@ -175,29 +175,58 @@ func TestLoad_DBConnectionErrorQuotesNoValue(t *testing.T) {
 }
 
 func TestVars_LogAttrs_QueryPassword(t *testing.T) {
-	setRequired(t)
-	t.Setenv(EnvDBConnectionString, "postgres://localhost:5432/db?user=user&password=secret&sslmode=disable")
+	for _, tt := range []struct {
+		name  string
+		query string
+		// secrets holds the values the logged connection string must not
+		// show.
+		secrets []string
+	}{
+		{
+			name:    "password",
+			query:   "password=hunter12",
+			secrets: []string{"hunter12"},
+		},
+		{
+			name:    "sslpassword",
+			query:   "sslpassword=keypass34",
+			secrets: []string{"keypass34"},
+		},
+		{
+			name:    "both",
+			query:   "password=hunter12&sslpassword=keypass34",
+			secrets: []string{"hunter12", "keypass34"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBConnectionString,
+				"postgres://localhost:5432/db?user=user&"+tt.query+"&sslmode=disable")
 
-	v, err := Load()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+			v, err := Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 
-	found := false
-	for _, a := range v.LogAttrs() {
-		if a.Key != EnvDBConnectionString {
-			continue
-		}
-		found = true
-		got := a.Value.String()
-		if strings.Contains(got, "secret") {
-			t.Errorf("%s not redacted: %q", EnvDBConnectionString, got)
-		}
-		if !strings.Contains(got, "sslmode=disable") {
-			t.Errorf("%s lost other query parameters: %q", EnvDBConnectionString, got)
-		}
-	}
-	if !found {
-		t.Fatal("missing DB_CONNECTION log attribute")
+			found := false
+			for _, a := range v.LogAttrs() {
+				if a.Key != EnvDBConnectionString {
+					continue
+				}
+				found = true
+				got := a.Value.String()
+				for _, secret := range tt.secrets {
+					if strings.Contains(got, secret) {
+						t.Errorf("%s shows %q: %q", EnvDBConnectionString, secret, got)
+					}
+				}
+				if !strings.Contains(got, "sslmode=disable") {
+					t.Errorf("%s lost other query parameters: %q", EnvDBConnectionString, got)
+				}
+			}
+			if !found {
+				t.Fatal("missing DB_CONNECTION log attribute")
+			}
+		})
 	}
 }
