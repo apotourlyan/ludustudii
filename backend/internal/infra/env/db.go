@@ -21,11 +21,14 @@ const (
 
 // Values Load uses for optional DB_ variables that are unset or empty.
 const (
-	DefaultDBMaxOpenConns     = 10
-	DefaultDBMaxIdleConns     = 5
-	DefaultDBConnMaxLifetime  = 30 * time.Minute
-	DefaultDBConnMaxIdleTime  = 10 * time.Minute
-	DefaultDBStatementTimeout = 10 * time.Second
+	DefaultDBMaxOpenConns    = 10
+	DefaultDBMaxIdleConns    = 5
+	DefaultDBConnMaxLifetime = 30 * time.Minute
+	DefaultDBConnMaxIdleTime = 10 * time.Minute
+	// DefaultDBStatementTimeout stays below DefaultAppWriteTimeout: a request
+	// whose statement is cancelled must still be able to write its 500
+	// before the write deadline, or its client gets a dropped connection.
+	DefaultDBStatementTimeout = 5 * time.Second
 )
 
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
