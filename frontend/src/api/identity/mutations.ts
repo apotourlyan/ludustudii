@@ -5,6 +5,9 @@ import { sessionClient } from "@/session";
 import { identityQueries } from "./queries";
 import { logIn, logOut, register, type Session, type User } from "./requests";
 
+const currentUserKey = identityQueries.currentUser().queryKey;
+const currentSessionKey = identityQueries.currentSession().queryKey;
+
 // Clears the cache for a change of session, which the session's listener
 // does (src/app/session/, ADR 0067) for each change the session client
 // reports: no data cached for the last user may show for the next (ADR
@@ -21,10 +24,7 @@ import { logIn, logOut, register, type Session, type User } from "./requests";
 // session, the alert would keep the old one's end. The mutations go too,
 // since their variables are the last user's input.
 export function clearSessionCache(queryClient: QueryClient): void {
-  const kept = new Set([
-    hashKey(identityQueries.currentUser().queryKey),
-    hashKey(identityQueries.currentSession().queryKey),
-  ]);
+  const kept = new Set([hashKey(currentUserKey), hashKey(currentSessionKey)]);
   queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
   queryClient.getMutationCache().clear();
 }
@@ -43,11 +43,8 @@ export function clearSessionCache(queryClient: QueryClient): void {
 // with the user, until a user shows again and the alert asks for it.
 export function resetSessionCache(queryClient: QueryClient): void {
   clearSessionCache(queryClient);
-  void queryClient.resetQueries({ queryKey: identityQueries.currentUser().queryKey, exact: true });
-  queryClient
-    .getQueryCache()
-    .find({ queryKey: identityQueries.currentSession().queryKey, exact: true })
-    ?.reset();
+  void queryClient.resetQueries({ queryKey: currentUserKey, exact: true });
+  queryClient.getQueryCache().find({ queryKey: currentSessionKey, exact: true })?.reset();
 }
 
 // What a login or a registration tells of the new session: a login, the
@@ -61,14 +58,12 @@ type NewSession = { session: Session } | { user: User };
 // response; a registration seeds the user and resets the session, which
 // its response doesn't carry, so an observer asks for it.
 function writeNewSession(queryClient: QueryClient, next: NewSession): void {
-  const userKey = identityQueries.currentUser().queryKey;
-  const sessionKey = identityQueries.currentSession().queryKey;
   if ("session" in next) {
-    queryClient.setQueryData(userKey, next.session.user);
-    queryClient.setQueryData(sessionKey, next.session);
+    queryClient.setQueryData(currentUserKey, next.session.user);
+    queryClient.setQueryData(currentSessionKey, next.session);
   } else {
-    queryClient.setQueryData(userKey, next.user);
-    void queryClient.resetQueries({ queryKey: sessionKey, exact: true });
+    queryClient.setQueryData(currentUserKey, next.user);
+    void queryClient.resetQueries({ queryKey: currentSessionKey, exact: true });
   }
 }
 
