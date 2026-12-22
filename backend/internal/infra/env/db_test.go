@@ -64,6 +64,24 @@ func TestLoad_DBStatementTimeoutErrors(t *testing.T) {
 	}
 }
 
+func TestLoad_DBConnection(t *testing.T) {
+	for _, scheme := range []string{"postgres", "postgresql"} {
+		t.Run(scheme, func(t *testing.T) {
+			val := scheme + "://localhost:5432/db"
+			setRequired(t)
+			t.Setenv(EnvDBConnectionString, val)
+
+			v, err := Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if v.DBConnectionString != val {
+				t.Errorf("connection string: got %q, want %q", v.DBConnectionString, val)
+			}
+		})
+	}
+}
+
 func TestLoad_DBConnectionNotSet(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
