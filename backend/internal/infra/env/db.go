@@ -34,8 +34,7 @@ const (
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
 // postgres:// or postgresql:// URL. The others are optional: the pool sizes
 // are decimal integers, and the lifetimes and the statement timeout use
-// time.ParseDuration syntax. Load doesn't check the statement timeout's
-// range; rdb.Connect does.
+// time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must be 0 or at least 1ms.
 type DBVars struct {
 	DBConnectionString string
 	DBMaxOpenConns     int
@@ -77,6 +76,10 @@ func loadDB() (DBVars, error) {
 	errs = append(errs, err)
 
 	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
+	if err == nil && (v.DBStatementTimeout < 0 ||
+		v.DBStatementTimeout > 0 && v.DBStatementTimeout < time.Millisecond) {
+		err = fmt.Errorf("parse env %s: must be 0 or at least 1ms", EnvDBStatementTimeout)
+	}
 	errs = append(errs, err)
 
 	return v, errors.Join(errs...)

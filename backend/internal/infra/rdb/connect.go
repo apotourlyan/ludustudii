@@ -19,7 +19,8 @@ import (
 // StatementTimeout bounds how long the server runs each statement, its lock
 // waits included, on every connection of the pool: a statement that runs
 // longer fails with SQLSTATE 57014 (query_canceled) and frees its
-// connection. It is sent at connection start as PostgreSQL's
+// connection. It must be 0 or at least 1ms, as env checks when it loads
+// DB_STATEMENT_TIMEOUT. It is sent at connection start as PostgreSQL's
 // statement_timeout, in whole milliseconds, and overrides one in
 // ConnectionString. Zero sends none, leaving the connection string's or the
 // server's setting.
@@ -33,16 +34,9 @@ type Options struct {
 }
 
 // Connect opens a pgx-backed *sql.DB for opts.ConnectionString, configures
-// its pool and pings the database, giving up after 5 seconds. It fails
-// without connecting when opts.StatementTimeout is negative or between zero
-// and a millisecond. If the ping fails, the DB is closed. Otherwise the
-// caller must close the returned DB.
+// its pool and pings the database, giving up after 5 seconds. If the ping
+// fails, the DB is closed. Otherwise the caller must close the returned DB.
 func Connect(opts Options) (*sql.DB, error) {
-	if opts.StatementTimeout < 0 ||
-		(opts.StatementTimeout > 0 && opts.StatementTimeout < time.Millisecond) {
-		return nil, fmt.Errorf("validate statement timeout: must be 0 or at least 1ms, got %v",
-			opts.StatementTimeout)
-	}
 	config, err := pgx.ParseConfig(opts.ConnectionString)
 	if err != nil {
 		return nil, fmt.Errorf("parse connection string: %w", err)
