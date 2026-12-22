@@ -4,14 +4,14 @@
 // state in the current user query (ADR 0054), and knows nothing of React,
 // TanStack Query or the router: one listener in src/app/session/ acts on
 // each change.
+//
+// Reports are in the past tense, for what happened (authenticated,
+// loggedIn, ended), and functions that act are named for what they do
+// (transition, leaveSession, listenToOtherTabs).
 
 import { createListeners, type Subscribable } from "@/kit/listeners";
 
-import {
-  tabSessionChannel,
-  type SessionAnnouncement,
-  type SessionChannel,
-} from "./session-channel";
+import { tabSessionChannel, type SessionChannel } from "./session-channel";
 
 // Where the tab's session stands:
 // - unknown: the tab hasn't heard whether it has one, on the first load and
@@ -91,96 +91,111 @@ export interface SessionClient {
   reset(): void;
 }
 
+// Where the tab's session stands, and, only while logging out, the source
+// of the first end reported meanwhile, which waits for the logout's answer.
+type Current =
+  | { state: Exclude<SessionState, "logging-out"> }
+  | { state: "logging-out"; endSource?: SessionEndSource };
+
 // A session client that announces on, and listens to, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
-  let state: SessionState = "unknown";
-  // The source of the first end reported while logging out, if any, until
-  // the tab leaves that state.
-  let endDuringLogout: SessionEndSource | undefined;
+  let current: Current = { state: "unknown" };
   const listeners = createListeners<SessionChange>();
 
-  // Moves to `next`, tells the listeners what happened, and then, with an
-  // announcement, the other tabs.
-  function move(next: SessionState, change: SessionChange, announcement?: SessionAnnouncement) {
-    state = next;
-    endDuringLogout = undefined;
+  // Moves to `next`, which forgets an end during the logout, and tells the
+  // listeners what happened: the only place the state changes, besides
+  // reset. A report that announces does so after it, so the listeners run
+  // before the other tabs are told.
+  function transition(next: SessionState, change: SessionChange) {
+    current = { state: next };
     listeners.emit(change);
-    if (announcement !== undefined) {
-      channel.announce(announcement);
+  }
+
+  // The session ended, as `source` said.
+  function ended(source: SessionEndSource) {
+    switch (current.state) {
+      case "logged-in":
+        // The tab had a session, which it leaves.
+        leaveSession(source);
+        return;
+      case "logging-out":
+        // The server ends the session as the logout asks, and may say so
+        // before the logout answers: the first end waits for the answer,
+        // which makes it moot or leaves with it.
+        current.endSource ??= source;
+        return;
+      case "unknown":
+        // The tab doesn't know of a session to end: the current user
+        // query's answer says whether there is one.
+        return;
+      case "logged-out":
+        // The tab has already left: this is a second report of the same
+        // end, or of a session it didn't have.
+        return;
+      default:
+        current satisfies never;
     }
   }
 
-  // Only a session the tab has can end. During this tab's logout, the
-  // server ends the session as the logout asks, and may say so before the
-  // logout answers: the end waits for the answer. A 401 is this tab's own
-  // finding, which the other tabs share the session of; the stream's end
-  // reaches every tab, and another tab's announcement is that tab's to
-  // make, so either announced again would echo.
-  function end(source: SessionEndSource) {
-    if (state === "logging-out") {
-      endDuringLogout ??= source;
-      return;
+  // Leaves the session, whose end `source` said, and announces it only for
+  // an api-request end, a 401 on this tab's own request, which this tab
+  // alone knows of. The stream's end reaches every tab, and another tab's
+  // announcement is that tab's to make, so either announced again would
+  // echo.
+  function leaveSession(source: SessionEndSource) {
+    transition("logged-out", { kind: "ended", source });
+    if (source === "api-request") {
+      channel.announce("logged-out");
     }
-    if (state !== "logged-in") {
-      return;
-    }
-    leave(source);
-  }
-
-  // Leaves the session, whose end `source` said.
-  function leave(source: SessionEndSource) {
-    move(
-      "logged-out",
-      { kind: "ended", source },
-      source === "api-request" ? "logged-out" : undefined,
-    );
   }
 
   return {
-    state: () => state,
+    state: () => current.state,
     changes: listeners,
 
     authenticated() {
-      if (state === "unknown" || state === "logged-out") {
-        move("logged-in", { kind: "authenticated" });
+      if (current.state === "unknown" || current.state === "logged-out") {
+        transition("logged-in", { kind: "authenticated" });
       }
     },
     unauthenticated() {
-      if (state === "unknown") {
-        move("logged-out", { kind: "unauthenticated" });
+      if (current.state === "unknown") {
+        transition("logged-out", { kind: "unauthenticated" });
       }
     },
     loggedIn() {
-      move("logged-in", { kind: "logged-in" }, "logged-in");
+      transition("logged-in", { kind: "logged-in" });
+      channel.announce("logged-in");
     },
     logoutStarted() {
-      if (state === "logged-in") {
-        move("logging-out", { kind: "logout-started" });
+      if (current.state === "logged-in") {
+        transition("logging-out", { kind: "logout-started" });
       }
     },
     loggedOut() {
-      move("logged-out", { kind: "logged-out" }, "logged-out");
+      transition("logged-out", { kind: "logged-out" });
+      channel.announce("logged-out");
     },
     logoutFailed() {
-      if (state !== "logging-out") {
+      if (current.state !== "logging-out") {
         return;
       }
-      if (endDuringLogout === undefined) {
-        move("logged-in", { kind: "logout-failed" });
+      if (current.endSource === undefined) {
+        transition("logged-in", { kind: "logout-failed" });
       } else {
-        leave(endDuringLogout);
+        leaveSession(current.endSource);
       }
     },
-    ended: end,
+    ended,
 
     listenToOtherTabs() {
       return channel.listen((kind) => {
         switch (kind) {
           case "logged-in":
-            move("unknown", { kind: "other-tab-logged-in" });
+            transition("unknown", { kind: "other-tab-logged-in" });
             return;
           case "logged-out":
-            end("other-tab");
+            ended("other-tab");
             return;
           default:
             // Compile time only: the channel drops any other message.
@@ -189,8 +204,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       });
     },
     reset() {
-      state = "unknown";
-      endDuringLogout = undefined;
+      current = { state: "unknown" };
     },
   };
 }
