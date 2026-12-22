@@ -55,14 +55,16 @@ func TestConnect_StatementTimeout(t *testing.T) {
 
 func TestConnect_StatementTimeoutWholeMilliseconds(t *testing.T) {
 	t.Parallel()
-	db := connect(t, 1500*time.Microsecond)
+	// The fraction is dropped, and the whole seconds leave the SHOW room to
+	// run within the timeout it reads.
+	db := connect(t, 10*time.Second+500*time.Microsecond)
 
 	var got string
 	if err := db.QueryRowContext(t.Context(), "SHOW statement_timeout").Scan(&got); err != nil {
 		t.Fatalf("show statement_timeout: %v", err)
 	}
-	if got != "1ms" {
-		t.Errorf("statement_timeout: got %q, want %q", got, "1ms")
+	if got != "10s" {
+		t.Errorf("statement_timeout: got %q, want %q", got, "10s")
 	}
 }
 
