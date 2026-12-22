@@ -2,7 +2,6 @@ package env
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
@@ -55,12 +54,12 @@ func loadDB() (DBVars, []error) {
 		errs = append(errs, notSetError(EnvDBConnectionString))
 	}
 
+	// The error names the variable and the form it must have, and quotes
+	// none of its value.
 	dbURL, err := url.Parse(v.DBConnectionString)
-	if err == nil && dbURL.Scheme != "postgres" && dbURL.Scheme != "postgresql" {
-		err = fmt.Errorf("want scheme 'postgres://', got scheme %q", dbURL.Scheme)
-	}
-	if err != nil {
-		errs = append(errs, invalidError(EnvDBConnectionString, err))
+	if err != nil || dbURL.Scheme != "postgres" && dbURL.Scheme != "postgresql" {
+		errs = append(errs, invalidError(EnvDBConnectionString,
+			errors.New("must be a postgres:// or postgresql:// URL")))
 	}
 
 	v.DBMaxOpenConns, err = getEnvInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)

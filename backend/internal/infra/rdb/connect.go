@@ -36,10 +36,13 @@ type Options struct {
 // Connect opens a pgx-backed *sql.DB for opts.ConnectionString, configures
 // its pool and pings the database, giving up after 5 seconds. If the ping
 // fails, the DB is closed. Otherwise the caller must close the returned DB.
+//
+// A connection string that doesn't parse gets a fixed error, which names the
+// connection string, quotes none of it and wraps no error of pgx's.
 func Connect(opts Options) (*sql.DB, error) {
 	config, err := pgx.ParseConfig(opts.ConnectionString)
 	if err != nil {
-		return nil, fmt.Errorf("parse connection string: %w", err)
+		return nil, errors.New("parse connection string: must be a valid PostgreSQL connection string")
 	}
 	if opts.StatementTimeout > 0 {
 		ms := opts.StatementTimeout.Milliseconds()

@@ -63,6 +63,68 @@ func TestLoad_DBStatementTimeoutErrors(t *testing.T) {
 	}
 }
 
+func TestLoad_DBConnectionErrorQuotesNoValue(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		val  string
+		// parts holds parts of the value the error must not quote.
+		parts []string
+	}{
+		{
+			name:  "bad port",
+			val:   "postgres://dbuser:hunter12@localhost:notaport/db",
+			parts: []string{"hunter12"},
+		},
+		{
+			name:  "space in host",
+			val:   "postgres://dbuser:hunter12@local host:5432/db",
+			parts: []string{"hunter12"},
+		},
+		{
+			name:  "slash in password",
+			val:   "postgres://dbuser:hunter/twelve@localhost:5432/db",
+			parts: []string{"hunter", "twelve"},
+		},
+		{
+			name:  "percent in password",
+			val:   "postgres://dbuser:hunter%zztwelve@localhost:5432/db",
+			parts: []string{"hunter", "%zz", "twelve"},
+		},
+		{
+			name:  "no scheme",
+			val:   "dbuser:hunter12@localhost:5432/db",
+			parts: []string{"dbuser", "hunter12"},
+		},
+		{
+			name:  "query password and bad port",
+			val:   "postgres://localhost:notaport/db?password=hunter12",
+			parts: []string{"hunter12"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBConnectionString, tt.val)
+
+			v, err := Load()
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, EnvDBConnectionString) {
+				t.Errorf("error %q does not name %s", msg, EnvDBConnectionString)
+			}
+			if !strings.Contains(msg, "postgres://") {
+				t.Errorf("error %q does not name the form %s must have", msg, EnvDBConnectionString)
+			}
+			for _, part := range tt.parts {
+				if strings.Contains(msg, part) {
+					t.Errorf("error %q quotes %q of the value", msg, part)
+				}
+			}
+		})
+	}
+}
+
 func TestVars_LogAttrs_QueryPassword(t *testing.T) {
 	setRequired(t)
 	t.Setenv(EnvDBConnectionString, "postgres://localhost:5432/db?user=user&password=secret&sslmode=disable")
