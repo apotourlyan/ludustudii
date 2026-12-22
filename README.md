@@ -900,7 +900,7 @@ required ones.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DB_CONNECTION` | **required** | PostgreSQL URL (`postgres://` or `postgresql://`) |
+| `DB_CONNECTION` | **required** | PostgreSQL URL (`postgres://` or `postgresql://`). The server checks at start that pgx can parse the whole value, its port and parameters, such as `sslmode`, included; `PG*` environment variables fill in what it leaves out |
 | `APP_PORT` | **required** | Decimal HTTP port, 1–65535 |
 | `DB_MAX_OPEN_CONNS` | `10` | Connection pool size |
 | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool |

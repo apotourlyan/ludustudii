@@ -33,13 +33,40 @@ type Options struct {
 	StatementTimeout time.Duration
 }
 
+// errConnectionString is the error of a connection string pgx can't parse.
+// It is fixed: it names the connection string, quotes none of it and wraps
+// no error of pgx's.
+var errConnectionString = errors.New("parse connection string: " +
+	"must be a valid PostgreSQL connection string; " +
+	"check its port, its parameters, such as sslmode, the files they name, " +
+	"and any PG* environment variables")
+
+// CheckConnectionString returns an error if pgx can't parse s, as Connect
+// would. pgx also reads the PG* environment variables, for what s leaves
+// out, and the files its parameters name, such as sslrootcert. The error is
+// fixed: it names the connection string and quotes none of it.
+func CheckConnectionString(s string) error {
+	_, err := parseConfig(s)
+	return err
+}
+
+// parseConfig parses s with pgx, returning errConnectionString if it can't.
+func parseConfig(s string) (*pgx.ConnConfig, error) {
+	config, err := pgx.ParseConfig(s)
+	if err != nil {
+		return nil, errConnectionString
+	}
+	return config, nil
+}
+
 // Connect opens a pgx-backed *sql.DB for opts.ConnectionString, configures
 // its pool and pings the database, giving up after 5 seconds. If the ping
 // fails, the DB is closed. Otherwise the caller must close the returned DB.
+// A connection string that doesn't parse gets CheckConnectionString's error.
 func Connect(opts Options) (*sql.DB, error) {
-	config, err := pgx.ParseConfig(opts.ConnectionString)
+	config, err := parseConfig(opts.ConnectionString)
 	if err != nil {
-		return nil, fmt.Errorf("parse connection string: %w", err)
+		return nil, err
 	}
 	if opts.StatementTimeout > 0 {
 		ms := opts.StatementTimeout.Milliseconds()
