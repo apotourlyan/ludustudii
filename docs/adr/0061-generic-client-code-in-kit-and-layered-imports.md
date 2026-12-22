@@ -1,6 +1,8 @@
 # 0061. Generic client code in kit, and layered imports
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (a
+  `src/session/` layer between `src/kit/` and `src/api/`)
 - Date: 2026-12-14
 - Tags: front-end, architecture
 - Amends: [0035](0035-client-app-modules-by-user-activity.md) (a `src/kit/`

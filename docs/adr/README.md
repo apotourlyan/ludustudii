@@ -115,17 +115,17 @@ Records in force. Superseded records are kept as history in
 | [0051](0051-background-and-scheduled-jobs.md) | Background and scheduled jobs | Accepted | back-end, architecture, database |
 | [0052](0052-rate-limits-key-ipv6-clients-by-64-network.md) | Rate limits key IPv6 clients by their /64 network | Accepted | back-end, security, api |
 | [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | Form-level errors for rules about the whole form | Accepted | front-end, forms, ux, accessibility |
-| [0054](0054-client-app-authentication.md) | Client app authentication | Accepted, Amended by [0065](0065-card-changes-pushed-over-server-sent-events.md) | front-end, security, ux |
+| [0054](0054-client-app-authentication.md) | Client app authentication | Accepted, Amended by [0065](0065-card-changes-pushed-over-server-sent-events.md), [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | front-end, security, ux |
 | [0055](0055-resources-belong-to-the-user-who-created-them.md) | Resources belong to the user who created them | Accepted | back-end, database, security, api |
 | [0056](0056-the-user-and-session-in-request-logs.md) | The user and session in request logs | Accepted | back-end, observability, security |
 | [0057](0057-client-app-error-reports.md) | Client app error reports | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md), [0062](0062-errors-the-client-app-throws-carry-no-user-input.md), [0063](0063-error-reports-wait-out-a-rate-limit.md), [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | front-end, back-end, observability, security |
 | [0058](0058-field-errors-collected-up-to-a-limit.md) | Field errors collected up to a limit | Accepted, Amended by [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | back-end, api, security |
 | [0059](0059-validation-rules-run-lazily-field-rules-in-domain.md) | Validation rules run lazily, field rules in domain | Accepted | back-end, api |
 | [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | Accepted, Amended by [0065](0065-card-changes-pushed-over-server-sent-events.md) | back-end, architecture, api |
-| [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | Generic client code in kit, and layered imports | Accepted | front-end, architecture |
+| [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | Generic client code in kit, and layered imports | Accepted, Amended by [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | front-end, architecture |
 | [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) | Errors the client app throws carry no user input | Accepted | front-end, observability, security |
 | [0063](0063-error-reports-wait-out-a-rate-limit.md) | Error reports wait out a rate limit | Accepted | front-end, observability |
 | [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | Query and mutation failures that aren't API errors are reported | Accepted | front-end, back-end, observability |
 | [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | Accepted | back-end, front-end, api, architecture |
 | [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) | Modules talk through contracts and a dispatcher | Accepted | back-end, architecture |
-| [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | Proposed | front-end, architecture, security |
+| [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | Accepted | front-end, architecture, security |

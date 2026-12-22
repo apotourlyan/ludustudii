@@ -1,6 +1,6 @@
 # 0067. The tab's session owned by a client outside React
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 - Tags: front-end, architecture, security
 - Amends: [0054](0054-client-app-authentication.md) (the session client says
