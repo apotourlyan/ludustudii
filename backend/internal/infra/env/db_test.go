@@ -170,7 +170,35 @@ func TestLoad_DBConnectionErrorQuotesNoValue(t *testing.T) {
 					t.Errorf("error %q quotes %q of the value", msg, part)
 				}
 			}
+			// A value that isn't such a URL gets only that error.
+			if n := strings.Count(msg, EnvDBConnectionString); n != 1 {
+				t.Errorf("error %q names %s %d times, want once", msg, EnvDBConnectionString, n)
+			}
 		})
+	}
+}
+
+func TestLoad_DBConnectionParameterError(t *testing.T) {
+	setRequired(t)
+	t.Setenv(EnvDBConnectionString, "postgres://localhost:5432/db?password=hunter12&sslmode=bogus")
+	t.Setenv(EnvDBMaxOpenConns, "ten")
+
+	v, err := Load()
+	if err == nil {
+		t.Fatalf("expected error, got vars %+v", v)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "parse env "+EnvDBConnectionString+": ") {
+		t.Errorf("error %q does not name %s", msg, EnvDBConnectionString)
+	}
+	// It is reported with every other problem.
+	if !strings.Contains(msg, EnvDBMaxOpenConns) {
+		t.Errorf("error %q does not name %s", msg, EnvDBMaxOpenConns)
+	}
+	for _, part := range []string{"hunter12", "bogus"} {
+		if strings.Contains(msg, part) {
+			t.Errorf("error %q quotes %q of the value", msg, part)
+		}
 	}
 }
 

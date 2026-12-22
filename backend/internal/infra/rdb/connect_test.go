@@ -10,7 +10,18 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func TestConnect_ConnectionStringErrorQuotesNoValue(t *testing.T) {
+func TestCheckConnectionString(t *testing.T) {
+	for _, conn := range []string{
+		"postgres://dbuser:hunter12@localhost:5432/db?sslmode=disable",
+		"postgresql://localhost:5432/db",
+	} {
+		if err := CheckConnectionString(conn); err != nil {
+			t.Errorf("%q: unexpected error: %v", conn, err)
+		}
+	}
+}
+
+func TestCheckConnectionString_ErrorQuotesNoValue(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		conn string
@@ -54,9 +65,8 @@ func TestConnect_ConnectionStringErrorQuotesNoValue(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			db, err := Connect(Options{ConnectionString: tt.conn})
+			err := CheckConnectionString(tt.conn)
 			if err == nil {
-				_ = db.Close()
 				t.Fatal("expected error, got none")
 			}
 			msg := err.Error()
@@ -73,5 +83,17 @@ func TestConnect_ConnectionStringErrorQuotesNoValue(t *testing.T) {
 				t.Errorf("error %q wraps pgx's parse error", msg)
 			}
 		})
+	}
+}
+
+func TestConnect_ConnectionStringError(t *testing.T) {
+	const conn = "postgres://localhost:5432/db?password=hunter12&sslmode=bogus"
+	db, err := Connect(Options{ConnectionString: conn})
+	if err == nil {
+		_ = db.Close()
+		t.Fatal("expected error, got none")
+	}
+	if want := CheckConnectionString(conn); !errors.Is(err, want) {
+		t.Errorf("error: got %q, want %q", err, want)
 	}
 }

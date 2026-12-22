@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 )
 
 // Names of the DB_ environment variables.
@@ -31,8 +33,10 @@ const (
 )
 
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
-// postgres:// or postgresql:// URL. The others are optional: the pool sizes
-// are decimal integers, and the lifetimes and the statement timeout use
+// postgres:// or postgresql:// URL that pgx can parse, as
+// rdb.CheckConnectionString checks: its port and its parameters, such as
+// sslmode, included. The others are optional: the pool sizes are decimal
+// integers, and the lifetimes and the statement timeout use
 // time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must be 0 or at least 1ms.
 type DBVars struct {
 	DBConnectionString string
@@ -58,6 +62,8 @@ func loadDB() (DBVars, []error) {
 		// quotes none of its value.
 		errs = append(errs, invalidError(EnvDBConnectionString,
 			errors.New("must be a postgres:// or postgresql:// URL")))
+	} else if err := rdb.CheckConnectionString(v.DBConnectionString); err != nil {
+		errs = append(errs, invalidError(EnvDBConnectionString, err))
 	}
 
 	var err error
