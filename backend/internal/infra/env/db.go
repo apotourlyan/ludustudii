@@ -44,15 +44,15 @@ type DBVars struct {
 	DBStatementTimeout time.Duration
 }
 
-// loadDB reads the DB_ variables and reports every invalid or missing one,
-// joined into one error.
-func loadDB() (DBVars, error) {
+// loadDB reads the DB_ variables and returns an error for each invalid or
+// missing one.
+func loadDB() (DBVars, []error) {
 	var v DBVars
 	var errs []error
 
 	v.DBConnectionString = os.Getenv(EnvDBConnectionString)
 	if v.DBConnectionString == "" {
-		errs = append(errs, fmt.Errorf("get env %s: not set", EnvDBConnectionString))
+		errs = append(errs, notSetError(EnvDBConnectionString))
 	}
 
 	dbURL, err := url.Parse(v.DBConnectionString)
@@ -60,7 +60,7 @@ func loadDB() (DBVars, error) {
 		err = fmt.Errorf("want scheme 'postgres://', got scheme %q", dbURL.Scheme)
 	}
 	if err != nil {
-		errs = append(errs, fmt.Errorf("parse env %s: %w", EnvDBConnectionString, err))
+		errs = append(errs, invalidError(EnvDBConnectionString, err))
 	}
 
 	v.DBMaxOpenConns, err = getEnvInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
@@ -78,11 +78,11 @@ func loadDB() (DBVars, error) {
 	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
 	if err == nil && (v.DBStatementTimeout < 0 ||
 		v.DBStatementTimeout > 0 && v.DBStatementTimeout < time.Millisecond) {
-		err = fmt.Errorf("parse env %s: must be 0 or at least 1ms", EnvDBStatementTimeout)
+		err = invalidError(EnvDBStatementTimeout, errors.New("must be 0 or at least 1ms"))
 	}
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the DB_ values as log attrs. The database password is

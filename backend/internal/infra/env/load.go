@@ -3,11 +3,13 @@
 // Each variable area has its own file holding the variable names, defaults,
 // parsing and log attrs of that area: db.go (DB_), app.go (APP_), log.go
 // (LOG_), auth.go (AUTH_), telemetry.go (TELEMETRY_) and events.go
-// (EVENTS_). parse.go holds the parsers several areas share.
+// (EVENTS_). parse.go holds the parsers several areas share and the error
+// they report for a variable, and load.go the rules across variables.
 package env
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 )
@@ -25,22 +27,59 @@ type Vars struct {
 
 // Load reads every variable area from the environment. Each area's Vars type
 // describes its variables and how they are parsed; optional variables that
-// are unset or empty fall back to the Default constants. Load reports every
-// invalid or missing variable, from all areas, joined into one error.
+// are unset or empty fall back to the Default constants. It then checks the
+// rules across variables (checkAcross). Load reports every invalid or
+// missing variable, from all areas, and every rule broken, joined into one
+// error.
 func Load() (*Vars, error) {
-	db, errDB := loadDB()
-	app, errApp := loadApp()
-	log, errLog := loadLog()
-	auth, errAuth := loadAuth()
-	telemetry, errTelemetry := loadTelemetry()
-	events, errEvents := loadEvents()
-	if err := errors.Join(errDB, errApp, errLog, errAuth, errTelemetry, errEvents); err != nil {
-		return nil, err
-	}
-	return &Vars{
+	db, errsDB := loadDB()
+	app, errsApp := loadApp()
+	log, errsLog := loadLog()
+	auth, errsAuth := loadAuth()
+	telemetry, errsTelemetry := loadTelemetry()
+	events, errsEvents := loadEvents()
+	v := &Vars{
 		DBVars: db, AppVars: app, LogVars: log, AuthVars: auth,
 		TelemetryVars: telemetry, EventsVars: events,
-	}, nil
+	}
+	errs := slices.Concat(errsDB, errsApp, errsLog, errsAuth, errsTelemetry, errsEvents)
+	errs = append(errs, checkAcross(v, failedVars(errs))...)
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// failedVars returns the names of the variables errs reports a problem of
+// their own for.
+func failedVars(errs []error) map[string]bool {
+	failed := map[string]bool{}
+	for _, err := range errs {
+		if ve, ok := errors.AsType[*varError](err); ok {
+			failed[ve.name] = true
+		}
+	}
+	return failed
+}
+
+// checkAcross returns an error for each rule across variables that v breaks.
+// A rule is checked only when each of its variables passed on its own, that
+// is, when failed names none of them, so a variable's own problem isn't also
+// reported as a broken rule.
+//
+// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT, when that
+// is positive: a request whose statement is cancelled must still be able to
+// write its 500 before the write deadline.
+func checkAcross(v *Vars, failed map[string]bool) []error {
+	var errs []error
+	if !failed[EnvDBStatementTimeout] && !failed[EnvAppWriteTimeout] &&
+		v.DBStatementTimeout > 0 && v.AppWriteTimeout > 0 &&
+		v.DBStatementTimeout >= v.AppWriteTimeout {
+		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
+			EnvDBStatementTimeout, EnvAppWriteTimeout, EnvDBStatementTimeout, EnvAppWriteTimeout,
+			v.DBStatementTimeout, v.AppWriteTimeout))
+	}
+	return errs
 }
 
 // LogAttrs returns the loaded values as log attrs keyed by environment

@@ -1,7 +1,6 @@
 package env
 
 import (
-	"errors"
 	"log/slog"
 	"runtime"
 	"time"
@@ -84,9 +83,9 @@ type AuthVars struct {
 	AuthRegisterIPLimitPeriod   time.Duration
 }
 
-// loadAuth reads the AUTH_ variables and reports every invalid one, joined
-// into one error.
-func loadAuth() (AuthVars, error) {
+// loadAuth reads the AUTH_ variables and returns an error for each invalid
+// one.
+func loadAuth() (AuthVars, []error) {
 	var v AuthVars
 	var errs []error
 	var err error
@@ -133,7 +132,7 @@ func loadAuth() (AuthVars, error) {
 	v.AuthRegisterIPLimitPeriod, err = getEnvDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the AUTH_ values as log attrs.

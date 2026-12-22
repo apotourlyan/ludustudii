@@ -67,3 +67,92 @@ func TestLoad_ErrorsFromAllAreasJoined(t *testing.T) {
 		}
 	}
 }
+
+// brokenStatementTimeoutRule reports whether err reports the rule that
+// DB_STATEMENT_TIMEOUT is below APP_WRITE_TIMEOUT as broken.
+func brokenStatementTimeoutRule(err error) bool {
+	return err != nil && strings.Contains(err.Error(),
+		EnvDBStatementTimeout+" must be below "+EnvAppWriteTimeout)
+}
+
+func TestLoad_StatementTimeoutBelowWriteTimeout(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		statement string
+		write     string
+		wantErr   bool
+	}{
+		{name: "defaults", statement: "", write: "", wantErr: false},
+		{name: "below", statement: "999ms", write: "1s", wantErr: false},
+		{name: "equal", statement: "1s", write: "1s", wantErr: true},
+		{name: "above", statement: "2s", write: "1s", wantErr: true},
+		{name: "no statement timeout", statement: "0", write: "1s", wantErr: false},
+		{name: "no write timeout", statement: "5s", write: "0", wantErr: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBStatementTimeout, tt.statement)
+			t.Setenv(EnvAppWriteTimeout, tt.write)
+
+			v, err := Load()
+			if tt.wantErr {
+				if v != nil || !brokenStatementTimeoutRule(err) {
+					t.Fatalf("configuration: %v, error: %v; want the rule broken", v, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// A broken rule across variables is reported together with the other
+// variables' problems.
+func TestLoad_RuleAcrossJoinedWithErrors(t *testing.T) {
+	setRequired(t)
+	t.Setenv(EnvDBStatementTimeout, "10s")
+	t.Setenv(EnvAppWriteTimeout, "5s")
+	t.Setenv(EnvLogLevel, "verbose")
+
+	v, err := Load()
+	if v != nil || !brokenStatementTimeoutRule(err) {
+		t.Fatalf("configuration: %v, error: %v; want the rule broken", v, err)
+	}
+	if !strings.Contains(err.Error(), EnvLogLevel) {
+		t.Errorf("error %q does not mention %s", err, EnvLogLevel)
+	}
+}
+
+// A rule across variables isn't checked when one of its variables failed on
+// its own: the variable's own error is reported instead.
+func TestLoad_RuleAcrossSkippedForFailedVariable(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		statement string
+		write     string
+		failed    string
+	}{
+		{name: "write timeout doesn't parse", statement: "5s", write: "soon", failed: EnvAppWriteTimeout},
+		{name: "statement timeout doesn't parse", statement: "later", write: "1ms", failed: EnvDBStatementTimeout},
+		{name: "statement timeout out of range", statement: "500us", write: "100us", failed: EnvDBStatementTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBStatementTimeout, tt.statement)
+			t.Setenv(EnvAppWriteTimeout, tt.write)
+
+			v, err := Load()
+			if v != nil || err == nil {
+				t.Fatalf("configuration: %v, error: %v", v, err)
+			}
+			if !strings.Contains(err.Error(), tt.failed) {
+				t.Errorf("error %q does not mention %s", err, tt.failed)
+			}
+			if brokenStatementTimeoutRule(err) {
+				t.Errorf("error %q reports the rule for a variable that failed", err)
+			}
+		})
+	}
+}

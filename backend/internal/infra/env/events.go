@@ -1,7 +1,6 @@
 package env
 
 import (
-	"errors"
 	"log/slog"
 )
 
@@ -32,9 +31,9 @@ type EventsVars struct {
 	EventsStreamLimitPerUser int
 }
 
-// loadEvents reads the EVENTS_ variables and reports every invalid one,
-// joined into one error.
-func loadEvents() (EventsVars, error) {
+// loadEvents reads the EVENTS_ variables and returns an error for each
+// invalid one.
+func loadEvents() (EventsVars, []error) {
 	var v EventsVars
 	var errs []error
 	var err error
@@ -46,7 +45,7 @@ func loadEvents() (EventsVars, error) {
 		EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the EVENTS_ values as log attrs.
