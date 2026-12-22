@@ -40,7 +40,7 @@ type Options struct {
 func Connect(opts Options) (*sql.DB, error) {
 	if opts.StatementTimeout < 0 ||
 		(opts.StatementTimeout > 0 && opts.StatementTimeout < time.Millisecond) {
-		return nil, fmt.Errorf("statement timeout: got %s, want 0 or at least 1ms",
+		return nil, fmt.Errorf("validate statement timeout: must be 0 or at least 1ms, got %v",
 			opts.StatementTimeout)
 	}
 	config, err := pgx.ParseConfig(opts.ConnectionString)
