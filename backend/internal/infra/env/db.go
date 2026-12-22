@@ -35,9 +35,11 @@ const (
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
 // postgres:// or postgresql:// URL that pgx can parse, as
 // rdb.CheckConnectionString checks: its port and its parameters, such as
-// sslmode, included. The others are optional: the pool sizes are decimal
-// integers, and the lifetimes and the statement timeout use
-// time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must be 0 or at least 1ms.
+// sslmode, included. pgx also reads the PG* environment variables, for what
+// the URL leaves out, and the files its parameters name. The others are
+// optional: the pool sizes are decimal integers, and the lifetimes and the
+// statement timeout use time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must
+// be 0 or at least 1ms.
 type DBVars struct {
 	DBConnectionString string
 	DBMaxOpenConns     int

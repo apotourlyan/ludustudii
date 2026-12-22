@@ -202,6 +202,30 @@ func TestLoad_DBConnectionParameterError(t *testing.T) {
 	}
 }
 
+func TestLoad_DBConnectionPGEnvError(t *testing.T) {
+	setRequired(t)
+	t.Setenv(EnvDBConnectionString, "postgres://dbuser:hunter12@localhost:5432/db")
+	// pgx fills in the sslmode the value leaves out from PGSSLMODE.
+	t.Setenv("PGSSLMODE", "bogus")
+
+	v, err := Load()
+	if err == nil {
+		t.Fatalf("expected error, got vars %+v", v)
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "parse env "+EnvDBConnectionString+": ") {
+		t.Errorf("error %q does not name %s", msg, EnvDBConnectionString)
+	}
+	if !strings.Contains(msg, "PG*") {
+		t.Errorf("error %q does not name the PG* variables", msg)
+	}
+	for _, part := range []string{"hunter12", "bogus"} {
+		if strings.Contains(msg, part) {
+			t.Errorf("error %q quotes %q", msg, part)
+		}
+	}
+}
+
 func TestVars_LogAttrs_QueryPassword(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

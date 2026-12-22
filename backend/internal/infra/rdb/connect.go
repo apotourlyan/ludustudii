@@ -38,11 +38,13 @@ type Options struct {
 // no error of pgx's.
 var errConnectionString = errors.New("parse connection string: " +
 	"must be a valid PostgreSQL connection string; " +
-	"check its port and its parameters, such as sslmode")
+	"check its port, its parameters, such as sslmode, the files they name, " +
+	"and any PG* environment variables")
 
 // CheckConnectionString returns an error if pgx can't parse s, as Connect
-// would. The error is fixed: it names the connection string and quotes none
-// of it.
+// would. pgx also reads the PG* environment variables, for what s leaves
+// out, and the files its parameters name, such as sslrootcert. The error is
+// fixed: it names the connection string and quotes none of it.
 func CheckConnectionString(s string) error {
 	_, err := parseConfig(s)
 	return err
