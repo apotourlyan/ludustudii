@@ -21,6 +21,9 @@ concrete place, a rule, and a change.
   `DispatchKey()`.
 - **A question that misnames its case.** `IsExpired` for a check that
   must also catch a deleted session. Fix: `IsSessionActive`.
+- **Bytes named like a flag.** The encoded `session.ended` was a `[]byte`
+  field called `sessionEnded`. Fix: the handlers got a function that ends
+  the session's streams, and the bytes stayed where they were encoded.
 
 ## Ownership
 
@@ -34,6 +37,10 @@ concrete place, a rule, and a change.
 - **A publisher that knew the consumer's format.** lcards encoded its
   events in the event stream's wire format. Fix: lcards publishes plain
   events; the events service maps and encodes them.
+- **A rule repeated in every service.** Card queries and mutations each
+  checked whether the event stream was connected, and decks would have
+  copied it. Fix: each service binds its events once, and the stream's
+  process applies the rule to every binding.
 
 ## Necessity and indirection
 
@@ -48,6 +55,9 @@ concrete place, a rule, and a change.
   `Write` does the three, then a protocol helper in `kit/sse`.
 - **An abstraction rejected for a single use.** A wrapper to dedupe three
   five-line publish blocks: the maintainer kept the duplication.
+- **A guard that hid a race.** `canLeave` also ignored a session's end
+  while the tab was logging out. Fix: one function with an early return
+  per reason.
 
 ## Construction and lifecycle
 
@@ -63,12 +73,38 @@ concrete place, a rule, and a change.
   shutdown answered 500, and EventSource stops on any non-200. Fix: an
   empty stream (`sse.Reconnect`), so the client reconnects elsewhere.
 
+## State and platforms
+
+- **A page nobody thought of.** A card deleted in another tab showed as
+  gone on its page, but not on its open edit page. Fix: both show it.
+- **An event undone by a fetch under way.** A next page builds its result
+  from the pages it started with, and wrote back the list from before an
+  event. Fix: a query fetching when an event lands is marked stale once
+  its fetch ends.
+- **A backstop that never ran.** A stale time was meant to correct a page
+  left open, but a stale query refetches only when something triggers it.
+  Fix: the documents say what it covers, and a heartbeat covers the rest.
+- **A lock granted after it was given up.** Aborting a Web Lock request
+  does nothing once it's granted, so a task could start with nobody to
+  stop it. Fix: the callback checks first.
+- **A library that read more than its arguments.** pgx also reads `PG*`
+  variables, so an error blamed `DB_CONNECTION` for one of them. Fix: the
+  error names everything that's read.
+
 ## Tests
 
 - **A rule about ordering covered only by a unit test with a fake.** The
   stream's check of its session after subscribing was tested with a fake
   answer. Fix: an API test with a session deleted after authentication,
   answered by identity's real query through the dispatcher.
+- **A failure path no test noticed.** With the line that reports a lost
+  stream commented out, all 26 tests passed. Fix: a test for a stream that
+  drops after it opened.
+- **An empty check that proved nothing.** A test found no message on a
+  channel through a recorder nothing showed to work. Fix: another test
+  asserts that the recorder hears a real one.
+- **A timeout that cancelled its own test.** A 1ms statement timeout was
+  read back by a statement it could cancel. Fix: a value with room.
 
 ## Text
 
