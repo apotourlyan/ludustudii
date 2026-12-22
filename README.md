@@ -906,6 +906,7 @@ required ones.
 | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool |
 | `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime |
 | `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time |
+| `DB_STATEMENT_TIMEOUT` | `10s` | Longest a statement runs, its lock waits included, before the server cancels it; whole milliseconds, `0` leaves the server's setting |
 | `APP_READ_TIMEOUT` | `5s` | HTTP read timeout |
 | `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout |
 | `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout |
