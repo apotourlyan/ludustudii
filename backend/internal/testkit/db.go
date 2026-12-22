@@ -21,6 +21,7 @@ const (
 	PgCodeCheckViolation            = "23514"
 	PgCodeForeignKeyViolation       = "23503"
 	PgCodeInvalidTextRepresentation = "22P02"
+	PgCodeQueryCanceled             = "57014"
 	PgCodeUniqueViolation           = "23505"
 )
 

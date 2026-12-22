@@ -16,25 +16,30 @@ const (
 	EnvDBMaxIdleConns     = "DB_MAX_IDLE_CONNS"
 	EnvDBConnMaxLifetime  = "DB_CONN_MAX_LIFETIME"
 	EnvDBConnMaxIdleTime  = "DB_CONN_MAX_IDLE_TIME"
+	EnvDBStatementTimeout = "DB_STATEMENT_TIMEOUT"
 )
 
 // Values Load uses for optional DB_ variables that are unset or empty.
 const (
-	DefaultDBMaxOpenConns    = 10
-	DefaultDBMaxIdleConns    = 5
-	DefaultDBConnMaxLifetime = 30 * time.Minute
-	DefaultDBConnMaxIdleTime = 10 * time.Minute
+	DefaultDBMaxOpenConns     = 10
+	DefaultDBMaxIdleConns     = 5
+	DefaultDBConnMaxLifetime  = 30 * time.Minute
+	DefaultDBConnMaxIdleTime  = 10 * time.Minute
+	DefaultDBStatementTimeout = 10 * time.Second
 )
 
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
 // postgres:// or postgresql:// URL. The others are optional: the pool sizes
-// are decimal integers and the lifetimes use time.ParseDuration syntax.
+// are decimal integers, and the lifetimes and the statement timeout use
+// time.ParseDuration syntax. Load doesn't check the statement timeout's
+// range; rdb.Connect does.
 type DBVars struct {
 	DBConnectionString string
 	DBMaxOpenConns     int
 	DBMaxIdleConns     int
 	DBConnMaxLifetime  time.Duration
 	DBConnMaxIdleTime  time.Duration
+	DBStatementTimeout time.Duration
 }
 
 // loadDB reads the DB_ variables and reports every invalid or missing one,
@@ -68,6 +73,9 @@ func loadDB() (DBVars, error) {
 	v.DBConnMaxIdleTime, err = getEnvDuration(EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime)
 	errs = append(errs, err)
 
+	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
+	errs = append(errs, err)
+
 	return v, errors.Join(errs...)
 }
 
@@ -91,5 +99,6 @@ func (v *DBVars) logAttrs() []slog.Attr {
 		slog.Int(EnvDBMaxIdleConns, v.DBMaxIdleConns),
 		slog.Duration(EnvDBConnMaxLifetime, v.DBConnMaxLifetime),
 		slog.Duration(EnvDBConnMaxIdleTime, v.DBConnMaxIdleTime),
+		slog.Duration(EnvDBStatementTimeout, v.DBStatementTimeout),
 	}
 }
