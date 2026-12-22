@@ -20,11 +20,11 @@ export const identityQueries = {
   // never collected. A 401 is an error, not data, so nothing is cached
   // for it, and without the refetch options below each observer would ask
   // again on every focus, reconnect or mount while logged out. Each answer
-  // is reported to the session client (currentUserReported).
+  // is reported to the session client (currentUserQueryFn).
   currentUser: () =>
     queryOptions({
       queryKey: identityKeys.currentUser(),
-      queryFn: ({ signal }) => currentUserReported(signal),
+      queryFn: currentUserQueryFn,
       staleTime: Infinity,
       gcTime: Infinity,
       refetchOnWindowFocus: false,
@@ -54,7 +54,7 @@ export const identityQueries = {
 // user means the tab has a session, and 401 unauthenticated that it has
 // none. Any other failure, a cancelled request included, says nothing
 // about the session, and is reported to no one.
-async function currentUserReported(signal: AbortSignal): Promise<User> {
+async function currentUserQueryFn({ signal }: { signal: AbortSignal }): Promise<User> {
   try {
     const user = await getCurrentUser(signal);
     sessionClient.userFound();
