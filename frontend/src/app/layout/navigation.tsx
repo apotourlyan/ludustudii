@@ -84,8 +84,8 @@ function NavigationContent({ visitor }: { visitor: Visitor }) {
 }
 
 // The navigation at the top of every page. It follows who the visitor is,
-// from the current user query (ADR 0054), and shows each kind of Visitor
-// as NavigationContent says.
+// from the session client's state and the current user query (ADR 0054,
+// 0067), and shows each kind of Visitor as NavigationContent says.
 export function Navigation({ visitor }: { visitor: Visitor }) {
   return (
     <nav className="flex items-center gap-4 p-6 whitespace-nowrap">

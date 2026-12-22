@@ -1,7 +1,7 @@
 // Who the navigation shows the visitor to be, against the fake backend (ADR
-// 0043): the current user query's answer, nobody kept while the query asks
-// again after a 401, and a user never kept. The logged-out scenario: the
-// sample user exists, and nobody is logged in.
+// 0043): the session client's state, with the user from the current user
+// query (ADR 0067). The logged-out scenario: the sample user exists, and
+// nobody is logged in.
 
 import { useIsFetching } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -11,9 +11,11 @@ import { isUnauthenticated } from "@/api/http";
 import { identityQueries, useLogIn, useLogOut } from "@/api/identity";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
+import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 import { startSessionListener } from "@/test/session";
+import { anotherTab } from "@/test/session-channel";
 
 import { useVisitor, type Visitor } from "./use-visitor";
 
@@ -143,13 +145,17 @@ test("stays nobody while a later check runs, and is nobody when the 401 returns"
   expect(new Set(seen.slice(before))).toEqual(new Set(["nobody"]));
 });
 
-test("is unknown once a later check while nobody finds the server failing", async () => {
-  const { queryClient, result } = await renderNobody();
+// The server's failure says nothing about the session: the ways in stay.
+test("stays nobody once a later check while nobody finds the server failing", async () => {
+  const { queryClient, result, seen } = await renderNobody();
+  const before = seen.length;
   failCurrentUserRequests();
 
   await queryClient.refetchQueries({ queryKey: currentUser, exact: true });
 
-  await expect.poll(() => result.current.visitor).toEqual({ kind: "unknown" });
+  expect(queryClient.getQueryState(currentUser)?.status).toBe("error");
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
+  expect(new Set(seen.slice(before))).toEqual(new Set(["nobody"]));
 });
 
 test("is the user once a user logs in", async () => {
@@ -167,21 +173,75 @@ test("is the user once a user logs in", async () => {
     });
 });
 
-test("after a logout's reset, is unknown while its check runs, then nobody", async () => {
-  const { act, hold, queryClient, result, release } = await renderNobody();
-  await act(() =>
-    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
+// Renders the hook with the sample user logged in, once the first load's
+// answer has come back.
+async function renderUser() {
+  const rendered = await renderUseVisitor({ loggedIn: true });
+  await expect.poll(() => rendered.result.current.visitor.kind).toBe("user");
+  return rendered;
+}
+
+test("is the user while the logout runs", async () => {
+  const { act, hold, result, release } = await renderUser();
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      await answered;
+      return undefined;
+    }),
   );
-  await expect.poll(() => result.current.visitor.kind).toBe("user");
+  hold();
+
+  const loggingOut = result.current.logOut.mutateAsync();
+  await expect.poll(() => sessionClient.state()).toBe("logging-out");
+
+  expect(result.current.visitor).toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
+  answer();
+  await act(() => loggingOut);
+  release();
+});
+
+// The server confirms the 401 afterwards, and the ways in don't wait.
+test("after a logout, is nobody at once, while its check runs", async () => {
+  const { act, hold, queryClient, result, release } = await renderUser();
   hold();
 
   await act(() => result.current.logOut.mutateAsync());
   await expect.poll(() => result.current.fetching).toBe(true);
 
   expect(queryClient.getQueryState(currentUser)).toMatchObject({ data: undefined, error: null });
-  expect(result.current.visitor).toEqual({ kind: "unknown" });
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
 
   release();
 
-  await expect.poll(() => result.current.visitor).toEqual({ kind: "nobody" });
+  await expect.poll(() => result.current.fetching).toBe(false);
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
+});
+
+test("after the session ends, is nobody at once, while its check runs", async () => {
+  const { act, hold, result, release } = await renderUser();
+  identityStore.logOut();
+  hold();
+
+  await act(() => sessionClient.ended("stream"));
+
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
+  release();
+});
+
+// The other tab may have logged in as another account: the user isn't
+// known until the server says, so neither the last user nor the ways in
+// show.
+test("after another tab's login, is unknown until the server answers, then the user", async () => {
+  const { hold, result, release } = await renderNobody();
+  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  hold();
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => result.current.visitor).toEqual({ kind: "unknown" });
+  release();
+  await expect
+    .poll(() => result.current.visitor)
+    .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
 });

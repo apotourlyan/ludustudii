@@ -57,8 +57,9 @@ export type SessionChange =
 // listeners before it returns, and only then, for what this tab alone
 // knows, the other tabs.
 export interface SessionClient {
-  // The state now.
-  state(): SessionState;
+  // The state now: a function of its own, which needs no client to call
+  // it, as useSyncExternalStore does.
+  readonly state: () => SessionState;
   // Each change, until the returned function is called.
   readonly changes: Subscribable<SessionChange>;
 
