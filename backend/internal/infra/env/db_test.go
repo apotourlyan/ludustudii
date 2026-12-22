@@ -3,6 +3,7 @@
 package env
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,36 @@ func TestLoad_DBStatementTimeoutErrors(t *testing.T) {
 			// A value that didn't parse gets no range error.
 			if got := strings.Contains(err.Error(), "at least 1ms"); got != tt.wantRange {
 				t.Errorf("range error: got %t, want %t, in %q", got, tt.wantRange, err)
+			}
+		})
+	}
+}
+
+func TestLoad_DBConnectionNotSet(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		unset bool
+	}{
+		{name: "unset", unset: true},
+		{name: "empty", unset: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBConnectionString, "")
+			if tt.unset {
+				if err := os.Unsetenv(EnvDBConnectionString); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			v, err := Load()
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			// It is reported once, as not set.
+			want := "get env " + EnvDBConnectionString + ": not set"
+			if err.Error() != want {
+				t.Errorf("error: got %q, want %q", err, want)
 			}
 		})
 	}

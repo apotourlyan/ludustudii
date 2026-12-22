@@ -52,16 +52,15 @@ func loadDB() (DBVars, []error) {
 	v.DBConnectionString = os.Getenv(EnvDBConnectionString)
 	if v.DBConnectionString == "" {
 		errs = append(errs, notSetError(EnvDBConnectionString))
-	}
-
-	// The error names the variable and the form it must have, and quotes
-	// none of its value.
-	dbURL, err := url.Parse(v.DBConnectionString)
-	if err != nil || dbURL.Scheme != "postgres" && dbURL.Scheme != "postgresql" {
+	} else if dbURL, err := url.Parse(v.DBConnectionString); err != nil ||
+		dbURL.Scheme != "postgres" && dbURL.Scheme != "postgresql" {
+		// The error names the variable and the form it must have, and
+		// quotes none of its value.
 		errs = append(errs, invalidError(EnvDBConnectionString,
 			errors.New("must be a postgres:// or postgresql:// URL")))
 	}
 
+	var err error
 	v.DBMaxOpenConns, err = getEnvInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
 	errs = append(errs, err)
 
