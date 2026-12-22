@@ -324,8 +324,8 @@ Follow the card form (`src/modules/library/`) and the login form
 - **Report a failure only through `errorMessage` and `useErrorToast`.**
   `errorMessage` has nothing to say for a session that ended (401
   unauthenticated), so a call site that reports through them stays quiet
-  about it without checking: the session-end watcher reports it
-  (ADR 0054).
+  about it without checking: the session's listener reports it
+  (ADR 0054, 0067).
 - **Test a form at three levels**: its state (`<form>.state.test.tsx`), its
   view (`<form>.view.test.tsx`), and the composed form against the fake
   backend (`<form>.test.tsx`), which covers focus after a failed submit and
