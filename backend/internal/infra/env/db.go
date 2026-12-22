@@ -16,6 +16,7 @@ const (
 	EnvDBMaxIdleConns     = "DB_MAX_IDLE_CONNS"
 	EnvDBConnMaxLifetime  = "DB_CONN_MAX_LIFETIME"
 	EnvDBConnMaxIdleTime  = "DB_CONN_MAX_IDLE_TIME"
+	EnvDBStatementTimeout = "DB_STATEMENT_TIMEOUT"
 )
 
 // Values Load uses for optional DB_ variables that are unset or empty.
@@ -24,28 +25,34 @@ const (
 	DefaultDBMaxIdleConns    = 5
 	DefaultDBConnMaxLifetime = 30 * time.Minute
 	DefaultDBConnMaxIdleTime = 10 * time.Minute
+	// DefaultDBStatementTimeout stays below DefaultAppWriteTimeout: a request
+	// whose statement is cancelled must still be able to write its 500
+	// before the write deadline, or its client gets a dropped connection.
+	DefaultDBStatementTimeout = 5 * time.Second
 )
 
 // DBVars holds the DB_ variables. DB_CONNECTION is required and must be a
 // postgres:// or postgresql:// URL. The others are optional: the pool sizes
-// are decimal integers and the lifetimes use time.ParseDuration syntax.
+// are decimal integers, and the lifetimes and the statement timeout use
+// time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must be 0 or at least 1ms.
 type DBVars struct {
 	DBConnectionString string
 	DBMaxOpenConns     int
 	DBMaxIdleConns     int
 	DBConnMaxLifetime  time.Duration
 	DBConnMaxIdleTime  time.Duration
+	DBStatementTimeout time.Duration
 }
 
-// loadDB reads the DB_ variables and reports every invalid or missing one,
-// joined into one error.
-func loadDB() (DBVars, error) {
+// loadDB reads the DB_ variables and returns an error for each invalid or
+// missing one.
+func loadDB() (DBVars, []error) {
 	var v DBVars
 	var errs []error
 
 	v.DBConnectionString = os.Getenv(EnvDBConnectionString)
 	if v.DBConnectionString == "" {
-		errs = append(errs, fmt.Errorf("get env %s: not set", EnvDBConnectionString))
+		errs = append(errs, notSetError(EnvDBConnectionString))
 	}
 
 	dbURL, err := url.Parse(v.DBConnectionString)
@@ -53,7 +60,7 @@ func loadDB() (DBVars, error) {
 		err = fmt.Errorf("want scheme 'postgres://', got scheme %q", dbURL.Scheme)
 	}
 	if err != nil {
-		errs = append(errs, fmt.Errorf("parse env %s: %w", EnvDBConnectionString, err))
+		errs = append(errs, invalidError(EnvDBConnectionString, err))
 	}
 
 	v.DBMaxOpenConns, err = getEnvInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
@@ -68,7 +75,14 @@ func loadDB() (DBVars, error) {
 	v.DBConnMaxIdleTime, err = getEnvDuration(EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
+	if err == nil && (v.DBStatementTimeout < 0 ||
+		v.DBStatementTimeout > 0 && v.DBStatementTimeout < time.Millisecond) {
+		err = invalidError(EnvDBStatementTimeout, errors.New("must be 0 or at least 1ms"))
+	}
+	errs = append(errs, err)
+
+	return v, errs
 }
 
 // logAttrs returns the DB_ values as log attrs. The database password is
@@ -91,5 +105,6 @@ func (v *DBVars) logAttrs() []slog.Attr {
 		slog.Int(EnvDBMaxIdleConns, v.DBMaxIdleConns),
 		slog.Duration(EnvDBConnMaxLifetime, v.DBConnMaxLifetime),
 		slog.Duration(EnvDBConnMaxIdleTime, v.DBConnMaxIdleTime),
+		slog.Duration(EnvDBStatementTimeout, v.DBStatementTimeout),
 	}
 }

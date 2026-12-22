@@ -1,24 +1,48 @@
 package env
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"time"
 )
 
+// varError is a problem of one variable on its own: a required one isn't
+// set, or a value doesn't parse or is out of range. It carries the
+// variable's name, so that Load checks no rule across variables (see
+// checkAcross) for a variable that already failed.
+type varError struct {
+	name string
+	err  error
+}
+
+func (e *varError) Error() string { return e.err.Error() }
+
+func (e *varError) Unwrap() error { return e.err }
+
+// notSetError reports the required variable name as not set.
+func notSetError(name string) error {
+	return &varError{name: name, err: fmt.Errorf("get env %s: not set", name)}
+}
+
+// invalidError reports the value of the variable name as invalid, for the
+// reason err.
+func invalidError(name string, err error) error {
+	return &varError{name: name, err: fmt.Errorf("parse env %s: %w", name, err)}
+}
+
 // The parsers below read one variable each. An optional variable that is
-// unset or empty yields its default; an invalid value yields an error that
-// names the variable.
+// unset or empty yields its default; an invalid value yields a varError.
 
 func getEnvPort(key string) (string, error) {
 	valueStr := os.Getenv(key)
 	if valueStr == "" {
-		return "", fmt.Errorf("get env %s: not set", key)
+		return "", notSetError(key)
 	}
 	port, err := strconv.ParseUint(valueStr, 10, 16)
 	if err != nil || port == 0 {
-		return "", fmt.Errorf("parse env %s: must be a decimal port between 1 and 65535", key)
+		return "", invalidError(key, errors.New("must be a decimal port between 1 and 65535"))
 	}
 	return strconv.FormatUint(port, 10), nil
 }
@@ -30,7 +54,7 @@ func getEnvInt(key string, defaultValue int) (int, error) {
 	}
 	value, err := strconv.Atoi(valueStr)
 	if err != nil {
-		return 0, fmt.Errorf("parse env %s: %w", key, err)
+		return 0, invalidError(key, err)
 	}
 	return value, nil
 }
@@ -42,7 +66,7 @@ func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
 	}
 	value, err := strconv.ParseUint(valueStr, 10, 32)
 	if err != nil {
-		return 0, fmt.Errorf("parse env %s: %w", key, err)
+		return 0, invalidError(key, err)
 	}
 	return uint32(value), nil // #nosec G115 -- Parsed with a 32-bit limit.
 }
@@ -54,7 +78,7 @@ func getEnvUint8(key string, defaultValue uint8) (uint8, error) {
 	}
 	value, err := strconv.ParseUint(valueStr, 10, 8)
 	if err != nil {
-		return 0, fmt.Errorf("parse env %s: %w", key, err)
+		return 0, invalidError(key, err)
 	}
 	return uint8(value), nil // #nosec G115 -- Parsed with an 8-bit limit.
 }
@@ -66,7 +90,7 @@ func getEnvDuration(key string, defaultValue time.Duration) (time.Duration, erro
 	}
 	value, err := time.ParseDuration(valueStr)
 	if err != nil {
-		return 0, fmt.Errorf("parse env %s: %w", key, err)
+		return 0, invalidError(key, err)
 	}
 	return value, nil
 }
@@ -78,7 +102,7 @@ func getEnvBool(key string, defaultValue bool) (bool, error) {
 	}
 	value, err := strconv.ParseBool(valueStr)
 	if err != nil {
-		return false, fmt.Errorf("parse env %s: %w", key, err)
+		return false, invalidError(key, err)
 	}
 	return value, nil
 }

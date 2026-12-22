@@ -1,8 +1,6 @@
 package env
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 
@@ -29,9 +27,9 @@ type LogVars struct {
 	LogFormat logging.Format
 }
 
-// loadLog reads the LOG_ variables and reports every invalid one, joined into
-// one error.
-func loadLog() (LogVars, error) {
+// loadLog reads the LOG_ variables and returns an error for each invalid
+// one.
+func loadLog() (LogVars, []error) {
 	var v LogVars
 	var errs []error
 	var err error
@@ -42,7 +40,7 @@ func loadLog() (LogVars, error) {
 	v.LogFormat, err = getEnvFormat(EnvLogFormat, DefaultLogFormat)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the LOG_ values as log attrs.
@@ -63,7 +61,7 @@ func getEnvLevel(key string, defaultValue slog.Level) (*slog.LevelVar, error) {
 		return &value, nil
 	}
 	if err := value.UnmarshalText([]byte(valueStr)); err != nil {
-		return nil, fmt.Errorf("parse env %s: %w", key, err)
+		return nil, invalidError(key, err)
 	}
 	return &value, nil
 }
@@ -75,7 +73,7 @@ func getEnvFormat(key string, defaultValue logging.Format) (logging.Format, erro
 	}
 	var value logging.Format
 	if err := value.UnmarshalText([]byte(valueStr)); err != nil {
-		return 0, fmt.Errorf("parse env %s: %w", key, err)
+		return 0, invalidError(key, err)
 	}
 	return value, nil
 }

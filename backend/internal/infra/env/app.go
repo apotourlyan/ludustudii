@@ -1,7 +1,6 @@
 package env
 
 import (
-	"errors"
 	"log/slog"
 	"time"
 )
@@ -41,9 +40,9 @@ type AppVars struct {
 	AppAPIDocs            bool
 }
 
-// loadApp reads the APP_ variables and reports every invalid or missing one,
-// joined into one error.
-func loadApp() (AppVars, error) {
+// loadApp reads the APP_ variables and returns an error for each invalid or
+// missing one.
+func loadApp() (AppVars, []error) {
 	var v AppVars
 	var errs []error
 	var err error
@@ -69,7 +68,7 @@ func loadApp() (AppVars, error) {
 	v.AppAPIDocs, err = getEnvBool(EnvAppAPIDocs, DefaultAppAPIDocs)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the APP_ values as log attrs.

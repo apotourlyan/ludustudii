@@ -374,7 +374,8 @@ each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
   `events`' `New(log *slog.Logger, asker *dispatch.Asker,
   cfg Config) (*Service, error)`. A nil dependency is a wiring mistake
   and panics, even in a `New` that returns an error; a `Config` value that
-  can't be used is reported as an error.
+  can't be used is reported as an error. That is the guard: `env` checks
+  each value first, when it loads it (see "Adding a setting").
 - `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
   with the endpoint list in its doc comment.
 
@@ -481,6 +482,26 @@ whole configuration. Process lifecycle changes (signals, draining, shutdown)
 go in `internal/app/server`, and shared middleware goes in
 `internal/app/router`. Neither may know a surface. See README.md (Backend →
 Surfaces and startup).
+
+## Adding a setting
+
+- A setting is an environment variable, read only in `internal/infra/env`
+  ([ADR 0018](docs/adr/0018-configuration-from-environment-variables.md)).
+  Its name, default, parse and log attr go in its area's file
+  (`db.go` for `DB_`), and its row, with its range, in the README's
+  Configuration table.
+- `env` checks a value's range beside its parse, with an error that names
+  the variable, so `Load` reports every problem at once. A rule across
+  variables goes in the step at the end of `Load` (`checkAcross`).
+- Reject a value nobody could mean, even if the code would cope with it:
+  a negative delay is a typo, and starting with it hides the mistake.
+  Accept one that's only unusual, such as a very high limit, or that has
+  a documented meaning, such as a 0 that turns something off. When it
+  isn't clear which one a value is, ask the maintainer.
+- A constructor in `kit/` or a service's `domain/` also checks its input
+  and returns an error, as a guard, since any code can call it. Code in
+  `infra/` or `app/` that only `app.Run` calls trusts the loaded value.
+- Tests cover each side of each bound in `env`.
 
 ## Rules not enforced by tooling
 

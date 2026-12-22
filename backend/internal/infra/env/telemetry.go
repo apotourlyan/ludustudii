@@ -1,7 +1,6 @@
 package env
 
 import (
-	"errors"
 	"log/slog"
 	"time"
 )
@@ -47,9 +46,9 @@ type TelemetryVars struct {
 	TelemetryClientErrorsServerLimitPeriod time.Duration
 }
 
-// loadTelemetry reads the TELEMETRY_ variables and reports every invalid
-// one, joined into one error.
-func loadTelemetry() (TelemetryVars, error) {
+// loadTelemetry reads the TELEMETRY_ variables and returns an error for each
+// invalid one.
+func loadTelemetry() (TelemetryVars, []error) {
 	var v TelemetryVars
 	var errs []error
 	var err error
@@ -78,7 +77,7 @@ func loadTelemetry() (TelemetryVars, error) {
 		EnvTelemetryClientErrorsServerLimitPeriod, DefaultTelemetryClientErrorsServerLimitPeriod)
 	errs = append(errs, err)
 
-	return v, errors.Join(errs...)
+	return v, errs
 }
 
 // logAttrs returns the TELEMETRY_ values as log attrs.

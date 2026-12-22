@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,19 @@ const (
 	dbConnectionStringKey = "DB_TEST_CONNECTION"
 	dbTimeout             = 10 * time.Second
 )
+
+// ConnectionString returns DB_TEST_CONNECTION, the connection string of the
+// administrative database, for a test of how a connection is opened, such as
+// rdb's. Such a test must leave the database as it found it. It fails the
+// test when the variable is not set.
+func ConnectionString(t *testing.T) string {
+	t.Helper()
+	connection := os.Getenv(dbConnectionStringKey)
+	if connection == "" {
+		t.Fatalf("get env %s: not set", dbConnectionStringKey)
+	}
+	return connection
+}
 
 // Template owns a migrated database used to create isolated copies. Clones are
 // independent databases, but their cleanup functions use the template's
