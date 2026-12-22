@@ -228,6 +228,94 @@ test("a second end changes nothing, whatever said it", () => {
   expect(tab.announced).toEqual([]);
 });
 
+// An end reported while this tab logs out waits for the logout's answer:
+// at the report, it changes nothing, as the table's rows say.
+const endsDuringLogout = [
+  {
+    source: "a request's 401",
+    make: ({ client }: Tab) => client.ended("unauthenticated"),
+    cause: "unauthenticated",
+    announced: ["logged-out"],
+  },
+  {
+    source: "the stream",
+    make: ({ client }: Tab) => client.ended("stream"),
+    cause: "stream",
+    announced: [],
+  },
+  {
+    source: "another tab",
+    make: ({ otherTab }: Tab) => otherTab("logged-out"),
+    cause: "other-tab",
+    announced: [],
+  },
+] as const;
+
+test.each(endsDuringLogout)(
+  "an end from $source during the logout is moot once the logout succeeds",
+  ({ make }) => {
+    const tab = clientIn("logging-out");
+
+    make(tab);
+    tab.client.loggedOut();
+
+    expect(tab.client.state()).toBe("logged-out");
+    expect(tab.heard).toEqual([{ kind: "logged-out" }]);
+    expect(tab.announced).toEqual(["logged-out"]);
+  },
+);
+
+test.each(endsDuringLogout)(
+  "an end from $source during the logout leaves with its cause once the logout fails",
+  ({ make, cause, announced }) => {
+    const tab = clientIn("logging-out");
+
+    make(tab);
+    tab.client.logoutFailed();
+
+    expect(tab.client.state()).toBe("logged-out");
+    expect(tab.heard).toEqual([{ kind: "ended", cause }]);
+    expect(tab.announced).toEqual(announced);
+  },
+);
+
+test("of two ends during the logout, a failed logout leaves with the first's cause", () => {
+  const tab = clientIn("logging-out");
+
+  tab.client.ended("stream");
+  tab.client.ended("unauthenticated");
+  tab.client.logoutFailed();
+
+  expect(tab.heard).toEqual([{ kind: "ended", cause: "stream" }]);
+  expect(tab.announced).toEqual([]);
+});
+
+// Another tab's login leaves logging-out, and the end with it.
+test("an end during the logout is forgotten once the tab leaves logging-out", () => {
+  const tab = clientIn("logging-out");
+
+  tab.client.ended("stream");
+  tab.otherTab("logged-in");
+  tab.client.userFound();
+  tab.client.logoutStarted();
+  tab.client.logoutFailed();
+
+  expect(tab.client.state()).toBe("logged-in");
+  expect(tab.heard.at(-1)).toEqual({ kind: "logout-failed" });
+});
+
+test("reset forgets an end during the logout", () => {
+  const tab = clientIn("logging-out");
+  tab.client.ended("stream");
+
+  tab.client.reset();
+  tab.client.userFound();
+  tab.client.logoutStarted();
+  tab.client.logoutFailed();
+
+  expect(tab.client.state()).toBe("logged-in");
+});
+
 // Each listener in turn hears the change, in the new state, before the
 // report returns and before the other tabs are told.
 test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: SessionState }>([

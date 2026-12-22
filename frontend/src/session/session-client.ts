@@ -50,9 +50,12 @@ export type SessionChange =
 
 // The tab's session. Each report moves the state as ADR 0067's table says,
 // or changes nothing in any other state, which is what makes a second
-// report of the same end harmless: it finds logged-out. A report that
-// changes the state tells the listeners before it returns, and only then,
-// for what this tab alone knows, the other tabs.
+// report of the same end harmless: it finds logged-out. The one exception
+// is an end reported while logging out, which is remembered: the logout's
+// success makes it moot, and its failure leaves with it, rather than show
+// a user whose session is gone. A report that changes the state tells the
+// listeners before it returns, and only then, for what this tab alone
+// knows, the other tabs.
 export interface SessionClient {
   // The state now.
   state(): SessionState;
@@ -70,6 +73,7 @@ export interface SessionClient {
   logoutFailed(): void;
   // A request of this tab's, or the event stream, said the session ended.
   // Only another tab's announcement is an end of the other-tab cause.
+  // While this tab logs out, the end waits for the logout's answer.
   ended(cause: Exclude<SessionEndCause, "other-tab">): void;
 
   // Hears the other tabs' announcements on the session channel, until the
@@ -83,26 +87,41 @@ export interface SessionClient {
 // A session client that announces on, and hears, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
   let state: SessionState = "unknown";
+  // The cause of the first end reported while logging out, if any, until
+  // the tab leaves that state.
+  let endDuringLogout: SessionEndCause | undefined;
   const listeners = createListeners<SessionChange>();
 
   // Moves to `next`, tells the listeners what happened, and then, with an
   // announcement, the other tabs.
   function move(next: SessionState, change: SessionChange, announcement?: SessionAnnouncement) {
     state = next;
+    endDuringLogout = undefined;
     listeners.emit(change);
     if (announcement !== undefined) {
       channel.announce(announcement);
     }
   }
 
-  // Only a session the tab has can end. A 401 is this tab's own finding,
-  // which the other tabs share the session of; the stream's end reaches
-  // every tab, and another tab's announcement is that tab's to make, so
-  // either announced again would echo.
+  // Only a session the tab has can end. During this tab's logout, the
+  // server ends the session as the logout asks, and may say so before the
+  // logout answers: the end waits for the answer. A 401 is this tab's own
+  // finding, which the other tabs share the session of; the stream's end
+  // reaches every tab, and another tab's announcement is that tab's to
+  // make, so either announced again would echo.
   function end(cause: SessionEndCause) {
+    if (state === "logging-out") {
+      endDuringLogout ??= cause;
+      return;
+    }
     if (state !== "logged-in") {
       return;
     }
+    leave(cause);
+  }
+
+  // Leaves the session, which ended of `cause`.
+  function leave(cause: SessionEndCause) {
     move(
       "logged-out",
       { kind: "ended", cause },
@@ -136,8 +155,13 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       move("logged-out", { kind: "logged-out" }, "logged-out");
     },
     logoutFailed() {
-      if (state === "logging-out") {
+      if (state !== "logging-out") {
+        return;
+      }
+      if (endDuringLogout === undefined) {
         move("logged-in", { kind: "logout-failed" });
+      } else {
+        leave(endDuringLogout);
       }
     },
     ended: end,
@@ -159,6 +183,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     },
     reset() {
       state = "unknown";
+      endDuringLogout = undefined;
     },
   };
 }

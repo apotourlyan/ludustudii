@@ -5,8 +5,9 @@
 //   client (ADR 0065), while the tab is logged in, resets the cache and
 //   navigates once to the login page, with where the user was as its
 //   redirect. A 401 tells the app's other tabs once; session.ended, which
-//   every tab hears, tells none. Anything else does nothing, and so does
-//   either while the tab logs out, which its logout handles.
+//   every tab hears, tells none. Anything else does nothing. While the tab
+//   logs out, either waits for the logout's answer: its success makes the
+//   end moot, and its failure leaves the session as on any end.
 // - another tab's logout leads a logged-in tab to the login page, and
 //   another tab's login has the router check the new session; the tab
 //   never announces either back. A second channel stands in for the other
@@ -307,6 +308,45 @@ test("while the tab logs out, the stream's session.ended and another tab's logou
   expect(announced()).toEqual([{ kind: "logged-out" }]);
   expect(queryClient.getQueryData(currentUserKey)).toBeUndefined();
   expect(navigations()).toBe(0);
+});
+
+// The logout fails after the server said the session ended: the tab
+// leaves it as on any end, once the logout answers. A 401 is the tab's own
+// finding, so it tells the other tabs; the stream told them all.
+test.each([
+  {
+    source: "the stream's session.ended",
+    end: async () => sessionClient.ended("stream"),
+    announcements: [],
+  },
+  {
+    source: "a 401",
+    end: fetchFailing,
+    announcements: [{ kind: "logged-out" }],
+  },
+])("$source, then a failed logout, leads to the login page", async ({ end, announcements }) => {
+  const watching = await renderWatching();
+  const { act, queryClient, result, navigations } = watching;
+  await loggedIn(queryClient);
+  const answer = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      await answer.promise;
+      return HttpResponse.json({ code: "unexpected_error" }, { status: 500 });
+    }),
+  );
+  const loggingOut = result.current.logOut.mutateAsync().catch(() => {});
+  await expect.poll(() => sessionClient.state()).toBe("logging-out");
+  identityStore.logOut();
+
+  await act(() => end(queryClient));
+  expect(navigations()).toBe(0);
+
+  answer.resolve();
+  await act(() => loggingOut);
+
+  expect(sessionClient.state()).toBe("logged-out");
+  await expectSentToLogIn(watching, announcements);
 });
 
 // Another tab's announcement.

@@ -62,8 +62,17 @@ declare global {
 }
 
 // Runs in the page: holds the requests of this method whose path matches
-// the pattern's source until window.requestHold.release().
-function installHold({ method, source }: { method: string; source: string }): void {
+// the pattern's source until window.requestHold.release(), then passes
+// them on or, with `fail`, answers them with 500 unexpected_error.
+function installHold({
+  method,
+  source,
+  fail,
+}: {
+  method: string;
+  source: string;
+  fail: boolean;
+}): void {
   const pattern = new RegExp(source);
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const hold = { held: 0, released: false, release };
@@ -76,7 +85,14 @@ function installHold({ method, source }: { method: string; source: string }): vo
       return undefined;
     }
     hold.held += 1;
-    return released.then(request.pass);
+    return released.then(() =>
+      fail
+        ? new Response(JSON.stringify({ code: "unexpected_error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          })
+        : request.pass(),
+    );
   });
 }
 
@@ -84,10 +100,16 @@ function installHold({ method, source }: { method: string; source: string }): vo
 // from the start or, on a page loaded after interceptFetch, from now,
 // until releaseRequests: the page shows what it shows while they're
 // pending, for as long as the test needs, instead of for a fixed delay.
-// Then the fake backend answers them; later requests pass at once.
-export async function holdRequests(page: Page, method: string, path: RegExp): Promise<void> {
+// Then the fake backend answers them or, with `fail`, they fail with 500
+// unexpected_error, which the fake never sees; later requests pass at once.
+export async function holdRequests(
+  page: Page,
+  method: string,
+  path: RegExp,
+  { fail = false }: { fail?: boolean } = {},
+): Promise<void> {
   await interceptFetch(page);
-  const args = { method, source: path.source };
+  const args = { method, source: path.source, fail };
   await page.addInitScript(installHold, args);
   // A page that has loaded ran the init scripts before this one.
   if (await page.evaluate(() => window.fetchInterceptors !== undefined)) {

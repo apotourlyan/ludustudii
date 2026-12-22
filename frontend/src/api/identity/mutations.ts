@@ -130,8 +130,9 @@ export function useRegister() {
 // current user, before mutateAsync resolves, so a caller that navigates
 // after it finds nobody logged in. The client tells the other tabs, so
 // they leave the user's pages too. While the logout runs, the client knows
-// the tab is logging out, and the session's end that the server may report
-// before the logout answers changes nothing (ADR 0067).
+// the tab is logging out, and a session's end that the server reports
+// before the logout answers waits for the answer: the logout's success
+// makes it moot, and its failure leaves the session with it (ADR 0067).
 export function useLogOut() {
   return useMutation({
     mutationFn: logOut,

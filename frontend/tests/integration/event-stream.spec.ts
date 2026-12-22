@@ -25,6 +25,7 @@ import {
   unclosedStreams,
   watchEventStreams,
 } from "../support/event-streams";
+import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import { logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
@@ -37,6 +38,7 @@ import {
 import { createCardThroughUi } from "../support/recent-changes";
 import { recordApiRequests } from "../support/requests";
 import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
+import { toasts } from "../support/toasts";
 
 const LIST_URL = "/library/cards?scenario=empty";
 
@@ -250,6 +252,37 @@ async function expectSessionEnded(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
   await expect(page.getByRole("alert").filter({ hasText: "Your session ended" })).toBeVisible();
 }
+
+// The server ends the session and says so on the stream, but the logout
+// then fails, as it would if the answer were lost: the page leaves the
+// session it knows ended, for the login page that says so, rather than
+// show a user who is logged out, and the failure goes unreported, since
+// the user is logged out. The stream's end reached every page, so the
+// page announces nothing.
+test("a session.ended during the page's own logout, which then fails, leads to the login page that says the session ended", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await watchEventStreams(page);
+  await watchSessionChannel(page);
+  await holdRequests(page, "DELETE", /^\/api\/sessions\/current$/, { fail: true });
+  await page.goto(LIST_URL);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await expect.poll(() => openStreams(page)).toBe(1);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("button", { name: "Log out" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await expireSession(page);
+  await expect.poll(() => unclosedStreams(page)).toBe(0);
+  await expect(navigation.getByRole("button", { name: "Logging out…" })).toBeDisabled();
+  await releaseRequests(page);
+
+  await expectSessionEnded(page);
+  await expect(navigation.getByRole("link", { name: "Log in" })).toBeVisible();
+  await expect(toasts(page)).toHaveCount(0);
+  expect(await sessionChannelMessages(page)).toEqual([]);
+});
 
 // The session expires, unused: the server sends session.ended on its
 // stream. The page that holds the stream closes it and relays the
