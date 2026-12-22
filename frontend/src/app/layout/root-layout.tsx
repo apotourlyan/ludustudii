@@ -2,7 +2,6 @@ import { Outlet } from "@tanstack/react-router";
 import * as React from "react";
 
 import { SessionEndingAlert } from "@/modules/account";
-import { sessionClient } from "@/session";
 
 import { useEventStream } from "../events/use-event-stream";
 import { useFollowSession } from "../session/follow-session";
@@ -32,7 +31,7 @@ export function RootLayout() {
   useFollowSession();
   useReportFailedRequests();
   const visitor = useVisitor();
-  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined, reportStreamEnded);
+  useEventStream(visitor.kind === "user" ? visitor.user.id : undefined);
 
   return (
     <React.Fragment>
@@ -45,9 +44,4 @@ export function RootLayout() {
       <Devtools />
     </React.Fragment>
   );
-}
-
-// The stream said the session ended.
-function reportStreamEnded(): void {
-  sessionClient.ended("stream");
 }

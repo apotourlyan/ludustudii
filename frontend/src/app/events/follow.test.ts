@@ -4,14 +4,16 @@
 // cards', fetched through a query function that reads a server of the
 // test's own, one card a page, newest first, and that holds a later
 // page's fetch when the test says. And what it does with the end of the
-// stream's session: the tab leaves it, on that message alone.
+// stream's session: it reports it to the session client, on that message
+// alone (ADR 0067).
 
 import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { lcardKeys, type LearningCard } from "@/api/lcards";
 import { makeCard, makeCards } from "@/api/lcards/fake/factories";
 import { createListeners } from "@/kit/listeners";
+import { sessionClient } from "@/session";
 
 import { followEventStream } from "./follow";
 import type { EventRelay, EventRelayMessage } from "./relay";
@@ -89,7 +91,7 @@ afterEach(() => {
 function shownList(server: ReturnType<typeof cardServer>) {
   const queryClient = new QueryClient();
   const relay = tabRelay();
-  const stopFollowing = followEventStream(relay, queryClient, () => undefined);
+  const stopFollowing = followEventStream(relay, queryClient);
   const observer: ListObserver = new InfiniteQueryObserver(queryClient, {
     queryKey: lcardKeys.lists(),
     queryFn: server.queryFn,
@@ -171,14 +173,21 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
 });
 
-test("the session's end calls handleSessionEnded once", () => {
+// The reports the session client hears, until the test finishes.
+function watchSessionEnds() {
+  const ended = vi.spyOn(sessionClient, "ended").mockImplementation(() => {});
+  onTestFinished(() => ended.mockRestore());
+  return ended;
+}
+
+test("the session's end reports it to the session client once, from the stream", () => {
   const relay = tabRelay();
-  const handleSessionEnded = vi.fn();
-  stop = followEventStream(relay, new QueryClient(), handleSessionEnded);
+  const ended = watchSessionEnds();
+  stop = followEventStream(relay, new QueryClient());
 
   relay.send({ kind: "session-ended" });
 
-  expect(handleSessionEnded).toHaveBeenCalledOnce();
+  expect(ended).toHaveBeenCalledExactlyOnceWith("stream");
 });
 
 test.each<[string, EventRelayMessage]>([
@@ -187,12 +196,12 @@ test.each<[string, EventRelayMessage]>([
   ["a failure", { kind: "disconnected" }],
   ["a status request", { kind: "status-requested" }],
   ["an answer", { kind: "status", connected: false }],
-])("%s doesn't call handleSessionEnded", (_, message) => {
+])("%s reports no end to the session client", (_, message) => {
   const relay = tabRelay();
-  const handleSessionEnded = vi.fn();
-  stop = followEventStream(relay, new QueryClient(), handleSessionEnded);
+  const ended = watchSessionEnds();
+  stop = followEventStream(relay, new QueryClient());
 
   relay.send(message);
 
-  expect(handleSessionEnded).not.toHaveBeenCalled();
+  expect(ended).not.toHaveBeenCalled();
 });
