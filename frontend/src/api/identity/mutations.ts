@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { sessionClient } from "@/session";
 
-import { clearUserData } from "./clear-user-data";
+import { clearUserData } from "./cache";
 import { identityQueries } from "./queries";
 import { logIn, logOut, register } from "./requests";
 

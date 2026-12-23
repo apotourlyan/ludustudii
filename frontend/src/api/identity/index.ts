@@ -4,6 +4,5 @@
 export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from "./requests";
 export { isAlreadyLoggedIn } from "./requests";
 export { identityQueries } from "./queries";
-export { clearUserData } from "./clear-user-data";
-export { currentUserOrNone } from "./current-user";
+export { clearUserData, currentUserOrNone } from "./cache";
 export { useLogIn, useLogOut, useRegister } from "./mutations";

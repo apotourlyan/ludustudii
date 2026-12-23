@@ -1319,7 +1319,7 @@ the app does about each change in one listener.
   what it does without the root layout starts it with `startSessionListener`
   (`src/test/session.ts`).
 - **Clearing the last user's data**: `clearUserData`
-  (`src/api/identity/clear-user-data.ts`), which the identity mutations and
+  (`src/api/identity/cache.ts`), which the identity mutations and
   the listener call, resets the current user query and the current session
   query, to no data and without a request, removes every other query, and
   clears the mutations, whose variables are the last user's input. It resets
@@ -1495,7 +1495,7 @@ the app does about each change in one listener.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone`
-  (`src/api/identity/current-user.ts`) for the user and, with none,
+  (`src/api/identity/cache.ts`) for the user and, with none,
   redirects to `/account/login` with the URL the visitor was going to, its
   query string and fragment included, as `redirect`. Any other failure
   goes to the route's error page. The login and register routes use the
@@ -2277,7 +2277,7 @@ disabled states and errors from given props. The pages still import
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
 | Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
 | Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change the tab is told of, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
-| API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
+| API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`, and in `cache.ts` a function that reads or changes the query cache through a `QueryClient`, for callers outside a hook as well, such as a route's check; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
 | Module | `src/modules/<module>/` with `index.ts`, `pages/` and `components/` | `@/modules/<module>` |
