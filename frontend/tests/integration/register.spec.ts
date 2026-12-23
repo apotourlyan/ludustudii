@@ -87,9 +87,9 @@ test("registering from the login page keeps its redirect, and lands on the card"
   expect(new URL(page.url()).pathname).toBe(cardPath);
 });
 
-// The account exists, and only its login failed, as when login's rate limit
-// is reached: the login page says so, and leads where registering would have.
-test("registering when the login fails leads to log in, keeping the redirect", async ({ page }) => {
+// Answers the page's first login with a 429, as when login's rate limit is
+// reached, and lets the fake answer the rest. Call it before page.goto.
+async function failFirstLogin(page: Page): Promise<void> {
   await interceptFetch(page);
   await page.addInitScript(() => {
     let answered = false;
@@ -106,6 +106,12 @@ test("registering when the login fails leads to log in, keeping the redirect", a
       );
     });
   });
+}
+
+// The account exists, and only its login failed: the login page says so,
+// and leads where registering would have.
+test("registering when the login fails leads to log in, keeping the redirect", async ({ page }) => {
+  await failFirstLogin(page);
   await page.goto(`${REGISTER}&redirect=${encodeURIComponent("/library/cards/new")}`);
 
   await registerThroughUi(page);
@@ -127,6 +133,45 @@ test("registering when the login fails leads to log in, keeping the redirect", a
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
   expect(new URL(page.url()).pathname).toBe("/library/cards/new");
   await expect(page.getByRole("navigation").getByText(NEW_EMAIL, { exact: true })).toBeVisible();
+});
+
+// Opens the register page from the not-found page, which is open to anyone
+// and sends nobody on. Going Back to the register page itself would send a
+// logged-in user on, so the page before it is what tells the two apart.
+async function comeFromNotFound(page: Page): Promise<void> {
+  await page.goto("/nope?scenario=logged-out");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+  await page.getByRole("navigation").getByRole("link", { name: "Register" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
+}
+
+async function expectBackToNotFound(page: Page): Promise<void> {
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+  expect(new URL(page.url()).pathname).toBe("/nope");
+}
+
+// The register page is used up once the account exists, so what it leads to
+// replaces it in the history.
+test.describe("Back skips the register page", () => {
+  test("after registering", async ({ page }) => {
+    await comeFromNotFound(page);
+
+    await registerThroughUi(page);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+
+    await expectBackToNotFound(page);
+  });
+
+  test("after a registration whose login failed", async ({ page }) => {
+    await failFirstLogin(page);
+    await comeFromNotFound(page);
+
+    await registerThroughUi(page);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+
+    await expectBackToNotFound(page);
+  });
 });
 
 // Another tab logged in, and this one missed its announcement: the tab is

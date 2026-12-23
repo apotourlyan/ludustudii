@@ -386,3 +386,41 @@ test("the button reads Registering… and is disabled until the page's callback 
   await submitted;
   await expect.poll(() => form.result.current.submitDisabled).toBe(false);
 });
+
+// The two other ways a submit ends at the page: it leads on from both, so
+// the button waits for it there too (ADR 0068).
+describe("the button stays disabled until the page's callback settles", () => {
+  const registering = { submitLabel: "Registering…", submitDisabled: true };
+
+  test("when the login after the registration fails", async () => {
+    fakeBackend.use(http.post("/api/sessions", () => HttpResponse.error()));
+    const page = Promise.withResolvers<void>();
+    const form = await renderForm();
+    form.onLogInFailed.mockReturnValue(page.promise);
+    await fill(form, NEW_EMAIL, NEW_PASSWORD);
+
+    const submitted = form.act(() => form.result.current.form.handleSubmit());
+
+    await expect.poll(() => form.onLogInFailed.mock.calls.length).toBe(1);
+    expect(form.result.current).toMatchObject(registering);
+    page.resolve();
+    await submitted;
+    await expect.poll(() => form.result.current.submitDisabled).toBe(false);
+  });
+
+  test("when the registration is refused because the browser is logged in", async () => {
+    identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+    const page = Promise.withResolvers<void>();
+    const form = await renderForm();
+    form.onLoggedIn.mockReturnValue(page.promise);
+    await fill(form, NEW_EMAIL, NEW_PASSWORD);
+
+    const submitted = form.act(() => form.result.current.form.handleSubmit());
+
+    await expect.poll(() => form.onLoggedIn.mock.calls.length).toBe(1);
+    expect(form.result.current).toMatchObject(registering);
+    page.resolve();
+    await submitted;
+    await expect.poll(() => form.result.current.submitDisabled).toBe(false);
+  });
+});
