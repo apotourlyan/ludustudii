@@ -2377,7 +2377,7 @@ under its heading, in the order of the table.
 | `make/db.mk` | `db-` | Migrations and `db-shell` |
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
 | `make/ci.mk` | `ci-` | What only CI runs: `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
-| `make/proj.mk` | none | What spans the areas: `help`, `check`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
+| `make/proj.mk` | none | What spans the areas: `help`, `check`, `check-static`, `check-commit`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
 | `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test`, `scripts-lint`, `line-width-check` and `line-width-check-test` |
 
 A target is named `<area>-<action>[-<variant>]`, such as `be-test-unit` or
@@ -3092,6 +3092,8 @@ tooling is kept out of `go.mod`.
 | Command | Purpose |
 | --- | --- |
 | `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. |
+| `make check-static` | Run every step of `make check` before the test suites. |
+| `make check-commit` | Run `make check-static` when the last commit's type is `docs`, and `make check` otherwise; verifies a branch commit by commit (`AGENTS.md`, Commits). |
 | `make versions-check` | Fail if the devcontainer or tool module Go version, or the installed golangci-lint, differs from its single source. |
 | `make ci-lint-install` | Install golangci-lint at `GOLANGCI_LINT_VERSION`. |
 | `make be-lint` | Check the backend and tagged tests. |
@@ -3121,15 +3123,15 @@ tooling is kept out of `go.mod`.
 | `make fe-vuln` | Audit the npm dependencies of `frontend/` and `frontend/tools/` from their lockfiles ([Vulnerability scan](#vulnerability-scan)). |
 | `make ci-test-summary` | Render the test suites' JUnit reports, written only on CI, as Markdown into the job summary ([Test summaries](#test-summaries)). |
 
-`make check` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
+`make check-static` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
 `be-test-tags-check`, `be-test-main-check`, `pr-title-check-test`,
 `scripts-lint`, `line-width-check-test`, `line-width-check`, `be-lint`,
-`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`,
-`fe-lint`, `fe-test-unit`, `fe-test-integration`, `be-test-unit` and
-`be-test-integration` sequentially, stopping at the first failure. It needs
-the frontend dependencies and Playwright's Chromium (`make fe-deps`). The
-end-to-end tests (`make test-e2e`) aren't part of it; CI runs them in their
-own job.
+`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`
+and `fe-lint` sequentially, stopping at the first failure. `make check` runs
+`check-static`, then `fe-test-unit`, `fe-test-integration`, `be-test-unit`
+and `be-test-integration`, in the same way. It needs the frontend
+dependencies and Playwright's Chromium (`make fe-deps`). The end-to-end
+tests (`make test-e2e`) aren't part of it; CI runs them in their own job.
 
 `make be-generate-check` includes the committed OpenAPI bundle. It leaves
 regenerated files on disk for review and ignores pre-existing edits that

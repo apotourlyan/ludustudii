@@ -20,7 +20,9 @@ or edit anything on GitHub.
    AGENTS.md sections for the areas it changes.
 2. **Read the commits in order**, as the maintainer will:
    `gh pr view <N> --json commits` and `git show` for each. Each should be
-   one feature, complete, and pass on its own (AGENTS.md "Commits").
+   one feature, complete, and pass on its own (AGENTS.md "Commits"). A
+   `docs` commit, which `make check-commit` runs no test suite for, changes
+   only Markdown or code comments.
 3. **Read the whole diff with the checklist** in
    `.claude/skills/self-review/SKILL.md`, section by section.
 4. **Hunt for failures** the checklist can't list: for every new path,
@@ -74,7 +76,7 @@ Suggested fix: <the change, and any alternative>
 Prompt:
   Review fix on <branch>: <the fix, specific enough to do without this
   report>. New commits only; verify with
-  git rebase -x 'make check' origin/<branch>. No attribution.
+  git rebase -x 'make check-commit' origin/<branch>. No attribution.
 ```
 
 Then **Merge readiness**: CI, mergeability, and what remains.
