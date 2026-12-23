@@ -95,14 +95,14 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       return;
     case "other-tab-logged-in":
       // Clearing comes first, so the request asks for the new user rather
-      // than read the last one from the cache. The listener asks itself,
-      // for the pages whose route has no check that asks, such as "Page
-      // not found" and the login page with reason=renew, whether or not
-      // the navigation's query of the user is enabled, and the route
-      // checks that ask join its request. A failure is the query's
-      // watchers' to show, on the route's error page or as a visitor left
-      // unknown, so nothing waits for either.
+      // than read the last one from the cache.
       clearUserData(queryClient);
+      // For the pages whose route has no check that asks, such as "Page not
+      // found" and the login page with reason=renew. It asks whether or not
+      // the navigation's query of the user is enabled, and the route checks
+      // that ask join its request. A failure is the query's watchers' to
+      // show, on the route's error page or as a visitor left unknown, so
+      // nothing waits for it.
       void currentUserOrNone(queryClient).catch(noop);
       void router.invalidate();
       return;
