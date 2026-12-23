@@ -32,7 +32,7 @@ import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders, type RouteCheck } from "@/test/render";
 import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
-import { useFollowSession } from "./follow-session";
+import { useApplySessionChanges } from "./apply-session-changes";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 
@@ -47,7 +47,7 @@ const START = "/library/cards?view=grid";
 async function renderWatching(url = START, beforeLoad?: RouteCheck) {
   const rendered = await renderHookWithProviders(
     () => {
-      useFollowSession();
+      useApplySessionChanges();
       return { deletion: useDeleteLearningCard(), logOut: useLogOut() };
     },
     { url, beforeLoad },
@@ -354,7 +354,7 @@ test.each([
 // Resolves once the tab has received the next change another tab
 // announces. A message reaches a page's channels in the order they were
 // opened, and the tab's opened when the listener started, before this
-// one's, so by then the listener has followed it.
+// one's, so by then the listener has applied it.
 async function received(): Promise<void> {
   await anotherTab().nextMessage();
 }

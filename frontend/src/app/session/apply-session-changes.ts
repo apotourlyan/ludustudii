@@ -7,7 +7,7 @@ import { isUnauthenticated } from "@/api/http";
 import { clearSessionCache, identityQueries, resetSessionCache } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
-// Runs the session's one listener (followSession) for as long as the
+// Runs the session's one listener (applySessionChanges) for as long as the
 // component that calls it stays mounted: the root layout, the one
 // component inside both the router and the query client that stays
 // mounted for the whole app. Under React's strict mode, the effect starts,
@@ -15,16 +15,16 @@ import { sessionClient, type SessionChange } from "@/session";
 // effect rather than setting onError on the QueryCache and MutationCache,
 // so the query client stays as createQueryClient builds it, and each test
 // makes its own (ADR 0043).
-export function useFollowSession(): void {
+export function useApplySessionChanges(): void {
   const queryClient = useQueryClient();
   const router = useRouter();
 
-  useEffect(() => followSession(queryClient, router), [queryClient, router]);
+  useEffect(() => applySessionChanges(queryClient, router), [queryClient, router]);
 }
 
 // The one listener to the tab's session (ADR 0067), until the returned
-// function stops it. It acts on each change the session client reports,
-// and is the one place that resets the cache for one:
+// function stops it. It applies each change the session client reports,
+// in every tab alike, and is the one place that resets the cache for one:
 // - this tab's login or registration clears it, and the mutation then
 //   writes the new user and session;
 // - this tab's logout resets it, with nobody as the current user, and
@@ -47,7 +47,7 @@ export function useFollowSession(): void {
 //   which the query reports itself.
 // Whether the session existed, so that it can end, and whether this end
 // is the first, is the client's to say.
-export function followSession(queryClient: QueryClient, router: AnyRouter): () => void {
+export function applySessionChanges(queryClient: QueryClient, router: AnyRouter): () => void {
   const currentUserHash = hashKey(identityQueries.currentUser().queryKey);
 
   function failed(error: unknown, queryHash?: string) {
@@ -56,7 +56,9 @@ export function followSession(queryClient: QueryClient, router: AnyRouter): () =
     }
   }
 
-  const stopActing = sessionClient.changes.on((change) => actOn(change, queryClient, router));
+  const stopApplying = sessionClient.changes.on((change) =>
+    applyChange(change, queryClient, router),
+  );
   const stopListening = sessionClient.listenToOtherTabs();
   const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.action.type === "error") {
@@ -73,12 +75,12 @@ export function followSession(queryClient: QueryClient, router: AnyRouter): () =
     unsubscribeQueries();
     unsubscribeMutations();
     stopListening();
-    stopActing();
+    stopApplying();
   };
 }
 
 // What the app does about each change of the tab's session.
-function actOn(change: SessionChange, queryClient: QueryClient, router: AnyRouter): void {
+function applyChange(change: SessionChange, queryClient: QueryClient, router: AnyRouter): void {
   switch (change.kind) {
     case "logged-in":
       clearSessionCache(queryClient);

@@ -28,7 +28,7 @@ const CHANNEL_NAME = "ludustudii:session";
 // The tab's one channel, for announcing and for listening. A channel object
 // doesn't receive its own messages, but every other object with the same
 // name does, in the same tab too: with one object to announce and another
-// to listen, a tab would hear, and follow, its own announcements.
+// to listen, a tab would hear, and apply, its own announcements.
 let channel: BroadcastChannel | undefined;
 
 // The tab's channel, made on first use rather than on import, so it opens
@@ -41,7 +41,7 @@ function tabChannel(): BroadcastChannel {
 
 // Tells the other tabs that the session changed in this one. The tab that
 // changes the session announces it, after resetting its own cache; a tab
-// that follows another's announcement never announces it again.
+// that applies another's announcement never announces it again.
 export function announceSessionChange(kind: SessionAnnouncement): void {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel's postMessage takes no target origin; the rule is for window.postMessage
   tabChannel().postMessage({ kind });

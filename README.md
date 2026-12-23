@@ -1273,10 +1273,11 @@ the app does about each change in one listener.
     end with its source. The listeners run before the report returns, and
     before the other tabs are told, so a caller that navigates after a
     login or a logout finds the cache reset.
-- **One listener acts on the changes**: `followSession`
-  (`src/app/session/follow-session.ts`), which the root layout runs
-  through `useFollowSession`, as the one component inside both the router
-  and the query client that stays mounted for the whole app. It's the one
+- **One listener applies the changes**: `applySessionChanges`
+  (`src/app/session/apply-session-changes.ts`), which the root layout runs
+  through `useApplySessionChanges`, as the one component inside both the
+  router and the query client that stays mounted for the whole app, and
+  which runs alike in every tab. It's the one
   place that resets the cache for a change of session: this tab's login
   or registration clears it, and the mutation then writes the new user;
   this tab's logout resets it, and where to go next stays the logout's
@@ -1364,7 +1365,7 @@ the app does about each change in one listener.
     closes the action's last one, which is stale; and `RouteError`
     renders `RoutePending`, since the app is already on its way to the
     login page.
-- **The other tabs follow a session change at once**: all tabs share the
+- **The other tabs apply a session change at once**: all tabs share the
   session cookie, so a login or a logout in one is one in every tab, but
   the others would learn of it only from their next request. Until then, a
   tab would keep showing the last user's cards, which matters on a shared
@@ -1387,7 +1388,7 @@ the app does about each change in one listener.
     a session times out. The stream's `session.ended` reaches every
     tab through the event relay, and each leaves on its own, so it
     announces nothing.
-  - **Who follows**: the session client too, which listens to the other
+  - **Who hears**: the session client too, which listens to the other
     tabs while the listener runs. `logged-out` is an end from the source
     `other-tab`: a logged-in tab does what it does on a 401, without
     announcing it: it resets the cache and goes to the login page with
@@ -1399,9 +1400,9 @@ the app does about each change in one listener.
     the new session: the login page goes on to its `redirect`, a page
     loads again for the new user, who may be another account, and the
     session-ending alert reads the new session.
-  - **Followers never announce**: announcing what another tab said would
-    have each follower announce back, and the tabs follow each other's
-    echoes.
+  - **A tab that hears never announces**: announcing what another tab said
+    would have each tab that hears it announce back, and the tabs apply
+    each other's echoes.
   - **A missed announcement**: a tab that misses another's logout still
     learns of it from its next request's 401, which the listener reports.
 - **The session-ending alert** warns before the session's absolute end, which no
@@ -1676,7 +1677,7 @@ The server's side is [Client error reports](#client-error-reports).
     is a browser extension's;
   - `server` and `contract`: a query or mutation that fails after its
     retries, which `useReportFailedRequests`, a sibling of
-    `useFollowSession` in the root layout, hears from the query and
+    `useApplySessionChanges` in the root layout, hears from the query and
     mutation caches, a background refetch and a later page of the
     overview included. `failureKind` (`model/failure.ts`) decides: a
     status from 500 is `server`; `bind_error`, `method_not_allowed`,
@@ -2222,7 +2223,7 @@ disabled states and errors from given props. The pages still import
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
 | Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
-| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change, in the one listener, `src/app/session/follow-session.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
+| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
@@ -2447,10 +2448,10 @@ others and opens, changes and deletes there; a card a page's scenario
 seeded stays that page's. The pages agree on whose cards they are because
 every scenario's sample user has the same ID. The session isn't shared: a
 login or a logout in one tab still reaches the others on the session
-channel ([Logging in and out](#logging-in-and-out)), but a tab that follows
+channel ([Logging in and out](#logging-in-and-out)), but a tab that applies
 it asks its own fake, which hasn't changed. After another tab's logout, it
 finds its fake still logged in, and the login page sends it back. Tabs
-following each other's session are tested end to end only
+applying each other's session are tested end to end only
 (`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
 see the last write win, open a card's editor, change the card from the
 browser console, then save: the form's values replace the change.

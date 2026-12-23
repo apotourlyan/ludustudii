@@ -315,7 +315,7 @@ test("a session that expires leads both pages to the login page, without a reque
 // The follower logs in as the second user from the login page, as the
 // session-ending alert's renewal opens it, which a logged-in user can
 // reach. The leader's fake logs them in first, as the shared session
-// cookie would; the leader then follows the login on the session channel.
+// cookie would; the leader then applies the login from the session channel.
 // Only the follower's overview is checked: the leader's, which stays
 // mounted through the login, keeps the first user's queries (#203).
 test("a change of user closes the first user's stream, and opens one for the new user", async ({

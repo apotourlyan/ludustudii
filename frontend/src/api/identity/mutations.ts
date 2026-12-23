@@ -70,7 +70,7 @@ function writeNewSession(queryClient: QueryClient, next: NewSession): void {
 // Logs in, tells the session client, whose listener clears the cache, and
 // makes the new session and its user the current ones. It runs in the
 // mutation's own onSuccess, which runs even if the component that started
-// the login has unmounted. The client tells the other tabs, so they follow
+// the login has unmounted. The client tells the other tabs, so they apply
 // the new session.
 export function useLogIn() {
   const queryClient = useQueryClient();
