@@ -14,13 +14,16 @@ export const identityKeys = {
 };
 
 export const identityQueries = {
-  // Who is logged in: a user, or a 401 unauthenticated error when nobody
-  // is (ADR 0054). It is fetched once per app load and refetched only after
-  // logging in and out, which replace it, so it never goes stale and is
-  // never collected. A 401 is an error, not data, so nothing is cached
-  // for it, and without the refetch options below each observer would ask
-  // again on every focus, reconnect or mount while logged out. Each answer
-  // is reported to the session client (currentUserQueryFn).
+  // Who is logged in: a user, or a 401 unauthenticated error when nobody is
+  // (ADR 0054). It is fetched once per app load, again after another tab's
+  // login, and by the check of the pages behind the login while the tab is
+  // logged out (ADR 0067). A login or a registration writes it, and a logout or
+  // a session's end clears it, without a request. Since it changes only then,
+  // it never goes stale and is never collected. A failure is an error, not
+  // data, so nothing is cached for it, and without the refetch options below
+  // the navigation's observer would ask again on every focus, reconnect or
+  // mount while no user is cached, such as after a failed first load. Each
+  // answer is reported to the session client (currentUserQueryFn).
   currentUser: () =>
     queryOptions({
       queryKey: identityKeys.currentUser(),
