@@ -102,6 +102,14 @@ logout is under way, or that this tab already left.
     checks and loaders again. A page without a route check has only the
     navigation's observer of the user to ask.
 
+  The reset is the same for every change. The current user and the current
+  session, which mounted components watch, go back to no data rather than
+  being removed, since a watcher isn't told of a removal, and a request for
+  either that is under way is cancelled, so its late answer for the last
+  user can't overwrite the new one. Everything else is removed. A login
+  writes the new user right after the reset, with nothing awaited between,
+  so a component that watches the current user never renders without one.
+
   The same process reports the 401s it sees in the query and mutation
   caches. The error reporter subscribes on its own, for its trail.
 - **The `logged-out` state is trusted.** A logout's or an end's reset drops

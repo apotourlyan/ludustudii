@@ -1280,12 +1280,13 @@ the app does about each change in one listener.
   through `useApplySessionChanges`, as the one component inside both the
   router and the query client that stays mounted for the whole app, and
   which runs alike in every tab. It's the one
-  place that resets the cache for a change of session: this tab's login
-  or registration clears it, and the mutation then writes the new user;
-  this tab's logout resets it, and where to go next stays the logout's
-  caller's; a session's end resets it, and leads to the login page; and
-  another tab's login resets it, asks for the new user, and has the router
-  run its route checks and loaders again. A logout and an end ask the
+  place that clears the last user's data for a change of session, with
+  `clearUserData`, the same way for each: after this tab's login or
+  registration, the mutation then writes the new user; after this tab's
+  logout, where to go next stays the logout's caller's; after a session's
+  end, it leads to the login page; and after another tab's login, it asks
+  for the new user, and has the router run its route checks and loaders
+  again. A logout and an end ask the
   server nothing. In one effect, it has the client listen to the
   other tabs, and subscribes to the query cache's and the mutation cache's
   events, rather than setting `onError` on them, so the query client
@@ -1293,22 +1294,31 @@ the app does about each change in one listener.
   Without it, a login resets nothing: a test that renders a form or a
   mutation alone starts it with `startSessionListener`
   (`src/test/session.ts`).
-- **Logging in and registering clear the cache**: `useLogIn()` reports
-  the login to the session client in its `onSuccess`, and its listener
-  calls `clearSessionCache` (`src/api/identity/mutations.ts`), which
-  removes every query but the current user's and the current session's,
-  and every mutation. The mutation then puts the response, a session, in
-  the current session query and its user in the current user query, so
-  nothing cached for the last user shows for the next, and the next page
-  needs no request for either. It keeps those two queries rather than
-  calling `queryClient.clear()`, which would leave a mounted observer,
-  such as the navigation's of the user or the session-ending alert's of
-  the session, watching a removed query that never sees the new one:
-  after a login that renews the session, the alert would keep the old
-  session's end. `useRegister()` does the same with the user it creates,
-  since registering logs the new user in; its response is the user alone,
-  so it resets the current session query instead, and an observer asks
-  for the new session.
+- **Clearing the last user's data**: `clearUserData` resets the current
+  user query and the current session query, to no data and without a
+  request, removes every other query, and clears the mutations, whose
+  variables are the last user's input. It resets those two rather than
+  removing them, as `queryClient.clear()` would: mounted components watch
+  them, the navigation the user and the session-ending alert the session,
+  and a watcher isn't told of a removal, so it would keep the old data and
+  never see the new query; after a login that renews the session, the
+  alert would keep the old session's end. The reset also cancels a
+  request for either that is under way, so its late answer for the last
+  user can't overwrite the new one.
+- **Logging in and registering start the new session**: `useLogIn()`
+  calls `startSession` (`src/api/identity/mutations.ts`) in its
+  `onSuccess`. It reports the login to the session client, whose
+  listener clears the last user's data before `loggedIn()` returns, then
+  puts the response, a session, in the current session query and its user
+  in the current user query, so the next page needs no request for
+  either. The order matters, since the new user written first would be
+  cleared too, and nothing is awaited in between, so the new user fills
+  the query before React renders: when a logged-in user logs in again, to
+  renew the session, the navigation never shows the tab without a user.
+  `useRegister()` does the same with the user it creates, since
+  registering logs the new user in; its response is the user alone, so it
+  resets the current session query instead, and an observer asks for the
+  new session.
 - **Logging out**: the navigation's "Log out" button (`LogOutButton` in
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
@@ -1321,15 +1331,14 @@ the app does about each change in one listener.
   whether the tab is logged out (`isLoggedOut()`), shows no toast.
   `useLogOut()` reports the logout's start, then its success or failure,
   to the session client. On success, the
-  listener resets the cache with `resetSessionCache`, which clears it as
-  above and resets the current user query and the current session query
-  instead of seeding them, without a request: the answer could only be a
-  401, which the client's `logged-out` state already says. The reset
-  drops the user's data at once, and neither the navigation, whose
-  observer is disabled while logged out, nor the login route's check
-  asks who is logged in; the session-ending alert goes with the user.
-  The reset runs before the button calls back, so the login page finds
-  nothing of the user's.
+  listener clears the last user's data with `clearUserData`, as above,
+  and nothing fills the current user and the current session again
+  without a request: the answer could only be a 401, which the client's
+  `logged-out` state already says. Clearing drops the user's data at
+  once, and neither the navigation, whose observer is disabled while
+  logged out, nor the login route's check asks who is logged in; the
+  session-ending alert goes with the user. Clearing runs before the
+  button calls back, so the login page finds nothing of the user's.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces in every tab as the
   event stream's `session.ended`, which the tab that holds the stream
@@ -1347,14 +1356,14 @@ the app does about each change in one listener.
     from one that never was, and whether this end is the first, is the
     client's to say: only a `logged-in` tab leaves, and a tab that logs
     out leaves once its logout answers (above).
-  - **The reset, then the navigation**: the listener resets the cache
-    with `resetSessionCache`, as a logout does, without a request. Then
-    it navigates to `/account/login`, whose check asks nothing, since the
-    tab is logged out, replacing the page in the history, with
-    `reason=session-ended` and the router's `latestLocation` as
-    `redirect`: where a navigation under way is going, such as the page
-    whose loader found the 401, and otherwise where the user is. After
-    logging in, the user is back there.
+  - **Clearing, then the navigation**: the listener clears the last
+    user's data with `clearUserData`, as a logout does, without a
+    request. Then it navigates to `/account/login`, whose check asks
+    nothing, since the tab is logged out, replacing the page in the
+    history, with `reason=session-ended` and the router's
+    `latestLocation` as `redirect`: where a navigation under way is going,
+    such as the page whose loader found the 401, and otherwise where the
+    user is. After logging in, the user is back there.
   - **The notice**: the login page shows an alert above the form, "Your
     session ended" and "Log in again to continue where you left off.",
     in the default variant, since it isn't the user's error, with its
@@ -1400,13 +1409,13 @@ the app does about each change in one listener.
     `redirect` and `reason=session-ended`, replacing the page in the
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
-    `unknown`, and the listener resets the cache the same way, refetches
-    the current user for its observers, since a page without a route
-    check, such as the not-found page, has nobody else to ask, then calls
-    `router.invalidate()`, so the route checks and loaders run again with
-    the new session, a route check joining the refetch: the login page
-    goes on to its `redirect`, a page loads again for the new user, who
-    may be another account, and the session-ending alert reads the new
+    `unknown`, and the listener clears the last user's data the same way,
+    refetches the current user for its observers, since a page without a
+    route check, such as the not-found page, has nobody else to ask, then
+    calls `router.invalidate()`, so the route checks and loaders run again
+    with the new session, a route check joining the refetch: the login
+    page goes on to its `redirect`, a page loads again for the new user,
+    who may be another account, and the session-ending alert reads the new
     session.
   - **A tab that hears never announces**: announcing what another tab said
     would have each tab that hears it announce back, and the tabs apply

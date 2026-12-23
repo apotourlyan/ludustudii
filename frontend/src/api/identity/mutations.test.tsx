@@ -244,7 +244,8 @@ test("a registration shows the new user to an observer of the current user", asy
 });
 
 // The sample user, logged in, with the current user observed as the
-// navigation observes it, and the user's cards and a mutation cached.
+// navigation observes it, and the user's cards and a mutation cached. The
+// result logs in and logs out.
 async function renderLoggedIn() {
   identityStore.seed([sampleUser()]);
   identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
@@ -253,13 +254,68 @@ async function renderLoggedIn() {
   const rendered = await renderListening(() => {
     const user = useQuery(identityQueries.currentUser());
     seen.push({ data: user.data, isError: user.isError });
-    return { user, logOut: useLogOut() };
+    return { user, logIn: useLogIn(), logOut: useLogOut() };
   });
   await expect.poll(() => rendered.result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
   rendered.queryClient.setQueryData(lcardKeys.lists(), [{ title: "The user's card" }]);
   rendered.queryClient.getMutationCache().build(rendered.queryClient, { mutationKey: ["lcards"] });
   return { ...rendered, seen };
 }
+
+// A logged-in user logs in again from the login page that renews the
+// session, with the navigation watching the current user. The listener
+// empties the last user, and the login writes the new one before React
+// renders, so the navigation keeps showing a user.
+test("a login while logged in never shows an observer of the current user without one", async () => {
+  const { act, result, seen } = await renderLoggedIn();
+  const before = seen.length;
+
+  await act(() =>
+    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
+  );
+
+  await expect.poll(() => seen.length).toBeGreaterThan(before);
+  const withUser = { data: expect.objectContaining({ email: SAMPLE_EMAIL }), isError: false };
+  expect(seen.slice(before)).toEqual(seen.slice(before).map(() => withUser));
+});
+
+// A request for the current user under way when a login succeeds, such as
+// a route check's after another tab's login, answers for whoever was logged
+// in when it was sent: another user here, to tell its answer from the new
+// user's.
+test("a current user request under way when a login succeeds doesn't overwrite the new user", async () => {
+  const { act, queryClient, result } = await renderLoggedIn();
+  const currentUser = identityQueries.currentUser().queryKey;
+  const answer = Promise.withResolvers<void>();
+  const answered = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.get(
+      "/api/users/current",
+      async () => {
+        await answer.promise;
+        answered.resolve();
+        return HttpResponse.json({
+          id: "019a0000-0000-7000-8000-0000000000aa",
+          email: "another@example.com",
+        });
+      },
+      { once: true },
+    ),
+  );
+  const late = queryClient.refetchQueries({ queryKey: currentUser, exact: true });
+  await expect.poll(() => queryClient.isFetching({ queryKey: currentUser })).toBe(1);
+
+  await act(() =>
+    result.current.logIn.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }),
+  );
+  answer.resolve();
+  await answered.promise;
+  await act(() => late);
+
+  expect(queryClient.isFetching({ queryKey: currentUser })).toBe(0);
+  expect(queryClient.getQueryData(currentUser)).toMatchObject({ email: SAMPLE_EMAIL });
+  expect(result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
+});
 
 // The session client says the tab is logged out, so asking for the user
 // again could only answer 401 (ADR 0067).

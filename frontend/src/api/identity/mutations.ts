@@ -1,4 +1,4 @@
-import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { sessionClient } from "@/session";
 
@@ -8,51 +8,12 @@ import { logIn, logOut, register, type Session, type User } from "./requests";
 const currentUserKey = identityQueries.currentUser().queryKey;
 const currentSessionKey = identityQueries.currentSession().queryKey;
 
-// Clears the cache for a change of session, which the session's listener
-// does (src/app/session/, ADR 0067) for each change the session client
-// reports: no data cached for the last user may show for the next (ADR
-// 0054). After this tab's login or registration, it calls this, and the
-// mutation then writes what its answer tells (writeNewSession). For every
-// other change, a logout, a session's end or another tab's login, it calls
-// resetSessionCache, which no answer follows.
-//
-// Every query but the current user's and the current session's is
-// removed, rather than calling queryClient.clear(): that would remove them
-// too, and a mounted observer of either, such as the navigation's of the
-// user, or the session-ending alert's of the session, would keep watching
-// a removed query and never see the new one; after a login that renews the
-// session, the alert would keep the old one's end. The mutations go too,
-// since their variables are the last user's input.
-export function clearSessionCache(queryClient: QueryClient): void {
-  const kept = new Set([hashKey(currentUserKey), hashKey(currentSessionKey)]);
-  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
-  queryClient.getMutationCache().clear();
-}
-
-// Clears the cache as clearSessionCache does, then drops the current user
-// and the current session, for a change that no answer follows: a logout,
-// a session's end, or another tab's login, whose user the next request
-// tells.
-//
-// Both are reset without a request: after a logout or an end, the answer
-// can only be a 401, which the session client's logged-out state already
-// says, and the observers of either, the navigation's of the user and the
-// session-ending alert's of the session, ask nothing in that state, or go
-// with the user (ADR 0067). After another tab's login, the session's
-// listener asks for the new user itself.
-export function resetSessionCache(queryClient: QueryClient): void {
-  clearSessionCache(queryClient);
-  const queries = queryClient.getQueryCache();
-  queries.find({ queryKey: currentUserKey, exact: true })?.reset();
-  queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
-}
-
 // What a login or a registration tells of the new session: a login, the
 // session with its user; a registration, only the user.
 type NewSession = { session: Session } | { user: User };
 
 // Writes the new session, after the session's listener has cleared the
-// cache for it (clearSessionCache), as any mutation writes its answer, so
+// last user's data (startSession), as any mutation writes its answer, so
 // the next page needs no request for what it tells: a login seeds the
 // current user and the current session, the session being login's
 // response; a registration seeds the user and resets the session, which
@@ -67,8 +28,20 @@ function writeNewSession(queryClient: QueryClient, next: NewSession): void {
   }
 }
 
-// Logs in, tells the session client, whose listener clears the cache, and
-// makes the new session and its user the current ones. It runs in the
+// Starts the new session: tells the session client, whose listener
+// empties the last user and session before loggedIn() returns (ADR 0067),
+// then writes the new ones. The order matters: written first, the new user
+// and session would be emptied too. Nothing may be awaited in between, so
+// the answer fills them before React renders: a component that watches the
+// current user, such as the navigation, never renders without one when a
+// logged-in user logs in again.
+function startSession(queryClient: QueryClient, next: NewSession): void {
+  sessionClient.loggedIn();
+  writeNewSession(queryClient, next);
+}
+
+// Logs in, and starts the new session with its user (startSession). It
+// runs in the
 // mutation's own onSuccess, which runs even if the component that started
 // the login has unmounted. The client tells the other tabs, so they apply
 // the new session.
@@ -77,10 +50,7 @@ export function useLogIn() {
 
   return useMutation({
     mutationFn: logIn,
-    onSuccess: (session) => {
-      sessionClient.loggedIn();
-      writeNewSession(queryClient, { session });
-    },
+    onSuccess: (session) => startSession(queryClient, { session }),
   });
 }
 
@@ -92,21 +62,19 @@ export function useRegister() {
 
   return useMutation({
     mutationFn: register,
-    onSuccess: (user) => {
-      sessionClient.loggedIn();
-      writeNewSession(queryClient, { user });
-    },
+    onSuccess: (user) => startSession(queryClient, { user }),
   });
 }
 
 // Logs out, and tells the session client when the logout starts, succeeds
-// or fails; on success its listener resets the cache, with nobody as the
-// current user, before mutateAsync resolves, so a caller that navigates
-// after it finds nobody logged in. The client tells the other tabs, so
-// they leave the user's pages too. While the logout runs, the client knows
-// the tab is logging out, and a session's end that the server reports
-// before the logout answers waits for the answer: the logout's success
-// makes it moot, and its failure leaves the session with it (ADR 0067).
+// or fails; on success its listener clears the last user's data, with
+// nobody as the current user, before mutateAsync resolves, so a caller
+// that navigates after it finds nobody logged in. The client tells the
+// other tabs, so they leave the user's pages too. While the logout runs,
+// the client knows the tab is logging out, and a session's end that the
+// server reports before the logout answers waits for the answer: the
+// logout's success makes it moot, and its failure leaves the session with
+// it (ADR 0067).
 export function useLogOut() {
   return useMutation({
     mutationFn: logOut,
