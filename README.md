@@ -392,7 +392,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
-| `POST` | `/api/users` | Register | `201` + `Location` header |
+| `POST` | `/api/users` | Register | `201` |
 | `GET` | `/api/users/current` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/sessions/current` | Read the current session | `200` |
@@ -533,12 +533,13 @@ Routing). The public routes are `POST /api/users` (register),
   format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
-- **Registering** (`POST /api/users`) logs the new user in. It creates the
-  user and their first session in one transaction, sets the session cookie,
-  and answers with the user and `Location: /api/users/current`. In the same
-  transaction, it deletes the session its request carried, whoever it
-  belongs to. A failed registration, a taken email included, stores nothing
-  and leaves the carried session alone.
+- **Registering** (`POST /api/users`) creates the user and answers with it,
+  and logs nobody in: it starts no session, sets no cookie and leaves the
+  session its request carried alone, so logging in to the new account is a
+  request of its own ([ADR
+  0068](docs/adr/0068-registration-creates-an-account-and-no-session.md)).
+  It sends no `Location`, since a user has no URL of its own. A failed
+  registration, a taken email included, stores nothing.
 - **Logging in** (`POST /api/sessions`) canonicalizes the email and the
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
@@ -591,11 +592,11 @@ Routing). The public routes are `POST /api/users` (register),
   the cookie, so the client keeps the token and can retry, rather than
   losing it while the session stays valid on the server.
 - **A response that sets a session cookie deletes the session its request
-  carried**, at registration and at login alike, so the new session replaces it:
-  a token planted before the request is worthless after it ([ADR
+  carried**, which only a login does, so the new session replaces it: a token
+  planted before the request is worthless after it ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
-  and its event streams end without `session.ended`: the browser holds the
-  new session, and its `EventSource` reconnects with it.
+  and its event streams end without `session.ended`: the browser holds the new
+  session, and its `EventSource` reconnects with it.
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
@@ -633,10 +634,10 @@ Routing). The public routes are `POST /api/users` (register),
   minute: a request whose session was last recorded that long ago or more
   records its use, which extends its idle expiry up to the absolute limit,
   and a session at its absolute limit counts as expired on every route.
-  Public routes resolve the session without extending it: registration and
-  login replace it, logout deletes it, and client error reports only name
-  who sent them, so a tab that reports failures on its own doesn't keep an
-  idle session alive
+  Public routes resolve the session without extending it: registration
+  leaves it alone, login replaces it, logout deletes it, and client error
+  reports only name who sent them, so a tab that reports failures on its
+  own doesn't keep an idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   The event stream requires a session without extending it: it's a
   background route (`HandleBackgroundFunc`), so it runs `Protected` and
@@ -672,9 +673,7 @@ Routing). The public routes are `POST /api/users` (register),
   (`id`, `expires_at`, `ends_at` and `user`), or `401 unauthenticated`
   without a valid session. It runs after `ExtendSession`, which may have
   just recorded this use, so `expires_at` is the extended one. A session
-  deleted or expired since authentication ran also gets `401`. Registration
-  answers with the user, not the session, so after registering, this is
-  how a client reads the new session's `ends_at`.
+  deleted or expired since authentication ran also gets `401`.
 
 #### Client error reports
 
@@ -774,12 +773,12 @@ so a change made in one tab or device shows in the others.
 - **A stream ends** when its client leaves, when it falls behind (its
   subscription's 64-event buffer fills: `Publish` never waits for a
   subscriber, and closes the full subscription instead), when its session
-  expires (above), when its session is deleted, by a logout, a login or
-  registration that replaces it, or the cleanup job (identity publishes
-  each as `SessionDeleted`, which the events service subscribes to,
-  closing that session's subscriptions and no other's), when a write
-  fails, and when the server shuts down (the broker closes). Once the
-  response is committed, the handler returns nil whichever way it ends.
+  expires (above), when its session is deleted, by a logout, a login that
+  replaces it, or the cleanup job (identity publishes each as
+  `SessionDeleted`, which the events service subscribes to, closing that
+  session's subscriptions and no other's), when a write fails, and when the
+  server shuts down (the broker closes). Once the response is committed, the
+  handler returns nil whichever way it ends.
 - **`session.ended`** is the last event of a session's streams when the
   session ended with nothing in its place: logged out, expired, or
   deleted by the cleanup job. It has an `id:` and empty data, `{}`
@@ -2751,8 +2750,8 @@ own, and mount both with `apitest.NewWith`, which builds the services a test
 doesn't pass on that dispatcher; the telemetry API tests do the same with
 `apitest.TelemetryConfig(log)`, generous limits by default, and the events API
 tests with `apitest.EventsConfig()`. `apitest.NewUser` registers a user and
-`apitest.LogIn` starts another of its sessions. They are their own packages
-because the services' store tests import `testkit`. A test in
+logs them in, and `apitest.LogIn` starts another of their sessions. They are
+their own packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
 (`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a cross-site
@@ -2974,15 +2973,16 @@ makes it slow.
 
 **End-to-end tests run logged in.** Specs import `test` and `expect` from
 `tests/support/accounts.ts`, not from `@playwright/test`. Its worker fixture
-registers a user per worker (`e2e-<uuid>@example.com`) through the worker's own
-browser context's request client, which keeps the `__Host-session` cookie over
-`http://localhost` as the browser does, and saves that context's logged-in state
-to a file in the test output folder; every test's context starts from it. The
-rule: **a test that ends its session, such as a logout test, uses a
-`freshAccount` of its own**, a user registered for that test alone, never the
-worker's account, whose session every later test in the worker shares. A test
-that logs in through the UI also uses a `freshAccount`, in a context without the
-saved state (`test.use({ storageState: { cookies: [], origins: [] } })`), as
+registers a user per worker (`e2e-<uuid>@example.com`) and logs them in, through
+the worker's own browser context's request client, which keeps the
+`__Host-session` cookie over `http://localhost` as the browser does, and saves
+that context's logged-in state to a file in the test output folder; every test's
+context starts from it. The rule: **a test that ends its session, such as a
+logout test, uses a `freshAccount` of its own**, a user registered for that test
+alone, never the worker's account, whose session every later test in the worker
+shares. A test that logs in through the UI also uses a `freshAccount`, in a
+context without the saved state
+(`test.use({ storageState: { cookies: [], origins: [] } })`), as
 `tests/e2e/login.spec.ts` does. A test that registers through the UI uses a
 `uniqueAccount()`, which nobody has registered yet, in such a context too
 (`tests/e2e/register.spec.ts`). In integration tests, `?scenario=logged-out`

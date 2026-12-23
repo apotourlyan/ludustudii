@@ -75,9 +75,9 @@ export class IdentityStore {
   }
 
   // Adds a user with this email, in canonical form, and password, as
-  // given, and logs them in, replacing whoever was logged in, as the
-  // backend's registration does. An email that already has an account, in
-  // canonical form, is taken, which leaves the current session alone.
+  // given, without logging them in, as the backend's registration does:
+  // the current session, if any, is left alone. An email that already has
+  // an account, in canonical form, is taken.
   register(email: string, password: string): RegisterResult {
     const canonical = canonicalEmail(email);
     if (this.#users.has(canonical)) {
@@ -85,7 +85,6 @@ export class IdentityStore {
     }
     const user: FakeUser = { id: uuidv7(), email: canonical, password };
     this.#users.set(canonical, user);
-    this.#startSession(user.id);
     return { outcome: "registered", user: toUser(user) };
   }
 

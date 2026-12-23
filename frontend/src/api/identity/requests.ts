@@ -28,8 +28,7 @@ export function getCurrentSession(signal?: AbortSignal): Promise<Session> {
   return unwrap(client.GET("/api/sessions/current", { signal }));
 }
 
-// Creates an account and logs it in, which sets the session's cookie, and
-// returns the new user.
+// Creates an account, without logging in to it, and returns the new user.
 export function register(body: RegisterRequest): Promise<User> {
   return unwrap(client.POST("/api/users", { body }));
 }

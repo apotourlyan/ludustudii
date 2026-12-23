@@ -82,15 +82,15 @@ export interface paths {
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
          *     stream ends when its session is deleted: by a logout
-         *     (DELETE /api/sessions/current), by a login or registration that
-         *     replaces it, or by the server's hourly deletion of expired sessions,
-         *     and when its session expires: a stream knows its session's expiry from
-         *     when it opens, and checks the session again then, ending once the
-         *     session hasn't been used meanwhile. A session that ended with nothing
-         *     in its place, by a logout or once expired, sends session.ended as its
-         *     streams' last event, and a client then leaves the session; a replaced
-         *     session's streams end without it, and an EventSource reconnects with
-         *     the new session. The user's other sessions keep their streams.
+         *     (DELETE /api/sessions/current), by a login that replaces it, or by the
+         *     server's hourly deletion of expired sessions, and when its session expires:
+         *     a stream knows its session's expiry from when it opens, and checks the
+         *     session again then, ending once the session hasn't been used meanwhile. A
+         *     session that ended with nothing in its place, by a logout or once expired,
+         *     sends session.ended as its streams' last event, and a client then leaves
+         *     the session; a replaced session's streams end without it, and an
+         *     EventSource reconnects with the new session. The user's other sessions keep
+         *     their streams.
          *
          *     The server may have 2000 streams open at once by default, a capacity
          *     limit, checked first: one more answers 503 with code server_busy, until
@@ -333,11 +333,9 @@ export interface paths {
         put?: never;
         /**
          * Register a user
-         * @description Creates an account and logs it in: the response sets the new
-         *     session's cookie, as POST /api/sessions does. Registration replaces
-         *     the session the request's cookie carried, if any: that session is
-         *     deleted, whoever it belongs to, and its event streams end. A failed
-         *     registration leaves it alone.
+         * @description Creates an account, without logging it in: the response sets no
+         *     cookie, and POST /api/sessions logs in to the account. A session the
+         *     request's cookie carries is left alone.
          *     The response reveals whether an email has an account (taken).
          *     Registrations are limited per client IP, and the limit slows down
          *     probing for which emails have accounts.
@@ -2004,15 +2002,12 @@ export interface operations {
         requestBody: components["requestBodies"]["RegisterRequest"];
         responses: {
             /**
-             * @description User created and logged in. The body is the user; the token is only in
-             *     the cookie; Location is the current user's URL.
+             * @description User created. The body is the user. There is no Location: the user
+             *     has no URL of its own.
              */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    /** @description URL of the current user. */
-                    Location: "/api/users/current";
-                    "Set-Cookie": components["headers"]["SetSessionCookie"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };

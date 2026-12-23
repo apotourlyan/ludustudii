@@ -7,12 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
-	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
@@ -30,10 +27,6 @@ type creator interface {
 	Create(ctx context.Context, p createParams) (createResult, error)
 }
 
-type publisher interface {
-	Publish(ctx context.Context, event dispatch.Keyed)
-}
-
 type hasher interface {
 	Hash(ctx context.Context, password string) (string, error)
 }
@@ -46,58 +39,44 @@ type limiter interface {
 type Handler struct {
 	store    creator
 	hasher   hasher
-	policy   domain.SessionPolicy
 	ipLimit  limiter
-	events   publisher
 	now      func() time.Time
 	bind     func(r *http.Request, i any) error
 	validate func(req request) error
 }
 
-// NewHandler returns a Handler that stores users and their first sessions
-// in s, hashes passwords with h, expires sessions by p, limits
-// registrations per client IP by ipLimit and publishes each session it
-// deletes to events, on the system clock.
-func NewHandler(s creator, h hasher, p domain.SessionPolicy, ipLimit limiter, events publisher) *Handler {
+// NewHandler returns a Handler that stores users in s, hashes passwords with
+// h and limits registrations per client IP by ipLimit, on the system clock.
+func NewHandler(s creator, h hasher, ipLimit limiter) *Handler {
 	return &Handler{
 		store:    s,
 		hasher:   h,
-		policy:   p,
 		ipLimit:  ipLimit,
-		events:   events,
 		now:      time.Now,
 		bind:     bind,
 		validate: validate,
 	}
 }
 
-// Handle registers a user and logs it in. First, before reading the body, it
-// counts the attempt against the client's per-IP limit, keyed by
+// Handle creates an account, and nothing else: the user logs in to it with a
+// login of its own (ADR 0068). First, before reading the body, it counts the
+// attempt against the client's per-IP limit, keyed by
 // httpkit.ClientNetwork, and past the limit returns 429 too_many_requests
 // with Retry-After (ADR 0048). Every attempt counts, malformed ones and taken
 // emails too, so probing which emails have accounts can't avoid the limit.
 //
 // It canonicalizes and validates the JSON email and password (400 for
-// invalid ones, including an email that has an account), and stores the user
-// with its password hash and a new session, last used now, with the hash of
-// a new token. If the request carries a session cookie whose value is a
-// token, the store deletes that token's session, whoever it belongs to, so a
-// token planted before the registration is worthless after it. Once all of
-// this is stored, it publishes the session the store deleted as a
-// contract.SessionDeleted, replaced, which ends the session's event streams
-// (ADR 0065); a subscriber can't fail the registration (ADR 0066). Only then
-// does it set the session cookie carrying the new token, and respond 201
-// with the user in the body and the current user's URL in the Location
-// header. An oversized body (413) or an unsupported
-// Content-Type (415) is returned for the router's error handler to report,
-// as are hashing and store errors, such as the request ending while it waits
-// for a hashing slot. A taken email or a store error sets no cookie and
-// leaves the carried session alone.
+// invalid ones, including an email that has an account), stores the user
+// with its password hash, and responds 201 with the user in the body. It
+// sends no Location, since the user has no URL of its own, sets no cookie,
+// and leaves the session the request carries, if any, alone. An oversized
+// body (413) or an unsupported Content-Type (415) is returned for the
+// router's error handler to report, as are hashing and store errors, such
+// as the request ending while it waits for a hashing slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	now := h.now()
 
-	if ok, wait := h.ipLimit.Allow(httpkit.ClientNetwork(r), now); !ok {
+	if ok, wait := h.ipLimit.Allow(httpkit.ClientNetwork(r), h.now()); !ok {
 		return httpkit.TooManyRequests(wait)
 	}
 
@@ -117,29 +96,13 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	tok := token.New()
-	// A new session is created and last used now, when the registration
-	// started; the times differ once a used session is extended.
-	data, err := h.store.Create(ctx, createParams{
-		Email:            req.Email,
-		PasswordHash:     hash,
-		TokenHash:        tok.Hash,
-		LastSeenAt:       now,
-		ExpiresAt:        h.policy.ExpiresAt(now, now),
-		CarriedTokenHash: domain.SessionTokenHash(r),
-	})
+	data, err := h.store.Create(ctx, createParams{Email: req.Email, PasswordHash: hash})
 	if errors.Is(err, domain.ErrEmailTaken) {
 		return httpkit.Validation(validator.NewFieldError("email", domain.CodeTaken, err))
 	}
 	if err != nil {
 		return err
 	}
-	if data.Deleted != nil {
-		h.events.Publish(ctx, toEvent(*data.Deleted))
-	}
-
-	http.SetCookie(w, domain.SessionCookie(tok.Value, h.policy))
-	w.Header().Set("Location", domain.CurrentUserPath)
 	return httpkit.JSON(w, http.StatusCreated, toResp(data))
 }
 
@@ -161,9 +124,5 @@ func sanitize(req *request) {
 }
 
 func toResp(data createResult) response {
-	return response{ID: data.ID, Email: data.Email}
-}
-
-func toEvent(data deleteSessionResult) contract.SessionDeleted {
-	return contract.SessionDeleted{UserID: data.UserID, SessionID: data.SessionID, Replaced: true}
+	return response(data)
 }

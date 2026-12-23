@@ -35,14 +35,24 @@ export function uniqueAccount(): Account {
   return { email: `e2e-${randomUUID()}@example.com`, password: PASSWORD };
 }
 
-// Registers the account, which logs in the request context that sent it.
-// A request without Origin or Sec-Fetch-Site is a non-browser client's, which
-// the cross-origin check lets through (ADR 0047).
-async function register(request: APIRequestContext, account: Account): Promise<void> {
-  const response = await request.post("/api/users", { data: account });
+// Registers the account, which starts no session (ADR 0068).
+function register(request: APIRequestContext, account: Account): Promise<void> {
+  return post(request, "/api/users", account);
+}
+
+// Logs in to the account, which logs in the request context that sent it.
+function logIn(request: APIRequestContext, account: Account): Promise<void> {
+  return post(request, "/api/sessions", account);
+}
+
+// Posts the account to the path, which must answer 201. A request without
+// Origin or Sec-Fetch-Site is a non-browser client's, which the
+// cross-origin check lets through (ADR 0047).
+async function post(request: APIRequestContext, path: string, account: Account): Promise<void> {
+  const response = await request.post(path, { data: account });
   if (response.status() !== 201) {
     throw new Error(
-      `registering ${account.email}: HTTP ${response.status()} ${await response.text()}`,
+      `POST ${path} for ${account.email}: HTTP ${response.status()} ${await response.text()}`,
     );
   }
 }
@@ -56,13 +66,13 @@ export const test = base.extend<
   // Every test's context starts from the worker's logged-in state.
   storageState: ({ workerStorageState }, provide) => provide(workerStorageState),
 
-  // Registers a user for the worker in a browser context of its own, and
-  // saves that context's state, with the session cookie, to a file in the
-  // test output folder, which Playwright empties at the start of each run.
-  // The context's request client shares the context's cookies, and keeps
-  // the __Host-session cookie, which is Secure, over http://localhost as
-  // the browser does, so registering through it logs the context in
-  // without loading a page.
+  // Registers a user for the worker and logs them in, in a browser context
+  // of its own, and saves that context's state, with the session cookie, to
+  // a file in the test output folder, which Playwright empties at the start
+  // of each run. The context's request client shares the context's cookies,
+  // and keeps the __Host-session cookie, which is Secure, over
+  // http://localhost as the browser does, so logging in through it logs the
+  // context in without loading a page.
   workerStorageState: [
     async ({ browser }, provide, workerInfo) => {
       const path = join(
@@ -71,7 +81,9 @@ export const test = base.extend<
         `worker-${workerInfo.workerIndex}.json`,
       );
       const context = await browser.newContext({ baseURL: workerInfo.project.use.baseURL });
-      await register(context.request, uniqueAccount());
+      const account = uniqueAccount();
+      await register(context.request, account);
+      await logIn(context.request, account);
       await context.storageState({ path });
       await context.close();
       await provide(path);
@@ -79,9 +91,8 @@ export const test = base.extend<
     { scope: "worker" },
   ],
 
-  // Registered from a request client of its own, so the session that
-  // registration starts stays there, and the test's page isn't logged in
-  // as this user.
+  // Registered from a request client of its own, apart from the test's
+  // page and its worker's session.
   freshAccount: async ({ playwright, baseURL }, provide) => {
     const request = await playwright.request.newContext({ baseURL });
     const account = uniqueAccount();

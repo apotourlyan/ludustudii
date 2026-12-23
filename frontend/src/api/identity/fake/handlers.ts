@@ -47,9 +47,7 @@ export function identityHandlers(
             headers,
           });
         case "registered":
-          return response(201).json(result.user, {
-            headers: { ...headers, Location: "/api/users/current" },
-          });
+          return response(201).json(result.user, { headers });
       }
     }),
 

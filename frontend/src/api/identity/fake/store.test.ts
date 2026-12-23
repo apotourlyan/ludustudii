@@ -85,29 +85,30 @@ describe("a registration", () => {
   const EMAIL = "new@example.com";
   const PASSWORD = "a long enough new password";
 
-  test("adds the user and logs them in, returning the user", () => {
+  test("adds the user without logging them in, returning the user", () => {
     const result = store.register(EMAIL, PASSWORD);
 
     expect(result).toEqual({
       outcome: "registered",
       user: { id: expect.any(String), email: EMAIL },
     });
-    expect(store.currentUser()).toEqual({ id: expect.any(String), email: EMAIL });
+    expect(store.currentUser()).toBeUndefined();
   });
 
   test("stores the email in canonical form", () => {
     const result = store.register("  New@Example.COM ", PASSWORD);
 
     expect(result).toMatchObject({ user: { email: EMAIL } });
-    expect(store.currentUser()).toMatchObject({ email: EMAIL });
   });
 
-  test("replaces whoever was logged in", () => {
+  test("leaves whoever is logged in alone, and their session", () => {
     store.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+    const before = store.currentSession();
 
     store.register(EMAIL, PASSWORD);
 
-    expect(store.currentUser()).toMatchObject({ email: EMAIL });
+    expect(store.currentUser()).toMatchObject({ email: SAMPLE_EMAIL });
+    expect(store.currentSession()).toEqual(before);
   });
 
   test.each([
@@ -132,12 +133,9 @@ describe("a registration", () => {
     expect(store.currentUser()).toBeUndefined();
   });
 
-  test("lets the new user log out, and log in again with the password", () => {
+  test("lets the new user log in with the password", () => {
     store.register(EMAIL, PASSWORD);
 
-    store.logOut();
-
-    expect(store.currentUser()).toBeUndefined();
     expect(store.logIn(EMAIL, PASSWORD)).toMatchObject({
       outcome: "logged_in",
       session: { user: { email: EMAIL } },
@@ -204,15 +202,6 @@ describe("the session", () => {
       expires_at: endsAt,
       ends_at: endsAt,
       user: { id: expect.any(String), email: SAMPLE_EMAIL },
-    });
-  });
-
-  test("of a registration is the new user's", () => {
-    store.register("new@example.com", "a long enough new password");
-
-    expect(store.currentSession()).toMatchObject({
-      ends_at: new Date(NOW + 30 * DAY).toISOString(),
-      user: { email: "new@example.com" },
     });
   });
 

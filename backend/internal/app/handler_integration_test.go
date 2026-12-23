@@ -619,7 +619,7 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 		testkit.AssertStatus(t, resp, status)
 		return resp
 	}
-	registered := do("register", testkit.DoOpts{
+	do("register", testkit.DoOpts{
 		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: creds,
 	}, http.StatusCreated)
 	loggedIn := do("login", testkit.DoOpts{
@@ -691,12 +691,8 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 		}
 	}
 
-	regCookie := registered.Cookie(sessionCookieName)
-	if regCookie == nil {
-		t.Fatal("registration set no session cookie")
-	}
 	for name, secret := range map[string]string{
-		"email": email, "password": password, "registration's token": regCookie.Value, "login's token": cookie.Value,
+		"email": email, "password": password, "login's token": cookie.Value,
 	} {
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("the logs contain the %s %q", name, secret)
