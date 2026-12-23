@@ -324,36 +324,20 @@ func TestStream_EndsWhenItsSessionLogsOut(t *testing.T) {
 	assertOpen(t, srv, other, kept)
 }
 
-// A login or a registration that carries a session replaces it, and ends
-// its streams, whoever's session it was, without session.ended: the client
-// holds the new session, and reconnects with it. The user's other sessions
-// keep theirs.
+// A login that carries a session replaces it, and ends its streams, without
+// session.ended: the client holds the new session, and reconnects with it.
+// The user's other sessions keep theirs.
 func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
 	t.Parallel()
+	srv, _ := newServer(t)
+	u := apitest.NewUser(t, srv)
+	other := apitest.LogIn(t, srv, u)
+	replaced, kept := open(t, srv, u), open(t, srv, other)
 
-	for name, replace := range map[string]func(*testing.T, *httptest.Server, apitest.User){
-		"login": func(t *testing.T, srv *httptest.Server, u apitest.User) {
-			t.Helper()
-			apitest.LogIn(t, srv, u, u.Cookie)
-		},
-		"registration": func(t *testing.T, srv *httptest.Server, u apitest.User) {
-			t.Helper()
-			apitest.NewUser(t, srv, u.Cookie)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			srv, _ := newServer(t)
-			u := apitest.NewUser(t, srv)
-			other := apitest.LogIn(t, srv, u)
-			replaced, kept := open(t, srv, u), open(t, srv, other)
+	apitest.LogIn(t, srv, u, u.Cookie)
 
-			replace(t, srv, u)
-
-			replaced.AssertEnds(t)
-			assertOpen(t, srv, other, kept)
-		})
-	}
+	replaced.AssertEnds(t)
+	assertOpen(t, srv, other, kept)
 }
 
 // waitForPlace waits until u's HEAD of the stream answers want, as it does
@@ -468,15 +452,15 @@ func TestStream_EndsWhenItsSessionExpires(t *testing.T) {
 		Dispatcher: d, Identity: identitytest.NewWith(t, db, d, cfg),
 	})))
 	t.Cleanup(srv.Close)
-	// The session expires idle after the registration, which starts it.
-	registering := time.Now()
+	// The session expires idle after the login that starts it.
+	loggingIn := time.Now()
 	u := apitest.NewUser(t, srv)
 	s := open(t, srv, u)
 
 	assertSessionEnded(t, s)
 
-	if since := time.Since(registering); since < idle {
-		t.Errorf("ended %v after the registration, before the session's expiry", since)
+	if since := time.Since(loggingIn); since < idle {
+		t.Errorf("ended %v after the login, before the session's expiry", since)
 	}
 	if got := head(t, srv, u); got != http.StatusUnauthorized {
 		t.Errorf("HEAD after the session expired: got %d, want 401", got)

@@ -104,7 +104,7 @@ const table: Row[] = [
     },
   },
   {
-    report: "this tab logged in or registered",
+    report: "this tab logged in",
     make: ({ client }) => client.loggedIn(),
     moves: fromAny({
       next: "logged-in",
@@ -334,7 +334,7 @@ test("reset forgets an end during the logout", () => {
 // report returns and before the other tabs are told.
 test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: SessionState }>([
   {
-    report: "this tab logged in or registered",
+    report: "this tab logged in",
     make: ({ client }) => client.loggedIn(),
     from: "logged-out",
     next: "logged-in",

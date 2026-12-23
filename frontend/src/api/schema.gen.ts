@@ -82,15 +82,15 @@ export interface paths {
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
          *     stream ends when its session is deleted: by a logout
-         *     (DELETE /api/sessions/current), by a login or registration that
-         *     replaces it, or by the server's hourly deletion of expired sessions,
-         *     and when its session expires: a stream knows its session's expiry from
-         *     when it opens, and checks the session again then, ending once the
-         *     session hasn't been used meanwhile. A session that ended with nothing
-         *     in its place, by a logout or once expired, sends session.ended as its
-         *     streams' last event, and a client then leaves the session; a replaced
-         *     session's streams end without it, and an EventSource reconnects with
-         *     the new session. The user's other sessions keep their streams.
+         *     (DELETE /api/sessions/current), by a login that replaces it, or by the
+         *     server's hourly deletion of expired sessions, and when its session expires:
+         *     a stream knows its session's expiry from when it opens, and checks the
+         *     session again then, ending once the session hasn't been used meanwhile. A
+         *     session that ended with nothing in its place, by a logout or once expired,
+         *     sends session.ended as its streams' last event, and a client then leaves
+         *     the session; a replaced session's streams end without it, and an
+         *     EventSource reconnects with the new session. The user's other sessions keep
+         *     their streams.
          *
          *     The server may have 2000 streams open at once by default, a capacity
          *     limit, checked first: one more answers 503 with code server_busy, until
@@ -333,14 +333,15 @@ export interface paths {
         put?: never;
         /**
          * Register a user
-         * @description Creates an account and logs it in: the response sets the new
-         *     session's cookie, as POST /api/sessions does. Registration replaces
-         *     the session the request's cookie carried, if any: that session is
-         *     deleted, whoever it belongs to, and its event streams end. A failed
-         *     registration leaves it alone.
+         * @description Creates an account, without logging it in: the response sets no
+         *     cookie, and POST /api/sessions logs in to the account.
          *     The response reveals whether an email has an account (taken).
          *     Registrations are limited per client IP, and the limit slows down
          *     probing for which emails have accounts.
+         *     Only a visitor who isn't logged in can register: a request with a
+         *     valid session gets 403 with code already_logged_in, whatever its body,
+         *     and counts against the limit too. A cookie whose session expired or
+         *     doesn't exist doesn't stop a registration.
          */
         post: operations["registerUser"];
         delete?: never;
@@ -609,7 +610,7 @@ export interface components {
         Email: string;
         ErrorResponse: {
             /** @enum {string} */
-            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
+            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "already_logged_in" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
             /**
              * @description Per-field failures, included only for validation_error responses:
              *     at most 50, the first in the order of the request's fields.
@@ -1106,6 +1107,22 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["ProbeStatus"];
+            };
+        };
+        /**
+         * @description The request carries a valid session (already_logged_in): only a visitor
+         *     who isn't logged in can register, and the session stays as it was. Or a
+         *     browser sent the request from another origin (cross_origin_request), as
+         *     for every unsafe request.
+         */
+        RegistrationForbidden: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
             };
         };
         /**
@@ -2004,15 +2021,12 @@ export interface operations {
         requestBody: components["requestBodies"]["RegisterRequest"];
         responses: {
             /**
-             * @description User created and logged in. The body is the user; the token is only in
-             *     the cookie; Location is the current user's URL.
+             * @description User created. The body is the user. There is no Location: the user
+             *     has no URL of its own.
              */
             201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    /** @description URL of the current user. */
-                    Location: "/api/users/current";
-                    "Set-Cookie": components["headers"]["SetSessionCookie"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -2021,7 +2035,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRegistrationInput"];
-            403: components["responses"]["CrossOriginRequest"];
+            403: components["responses"]["RegistrationForbidden"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];

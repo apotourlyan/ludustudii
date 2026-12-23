@@ -7,35 +7,28 @@ users:
     operationId: registerUser
     summary: Register a user
     description: |
-      Creates an account and logs it in: the response sets the new
-      session's cookie, as POST /api/sessions does. Registration replaces
-      the session the request's cookie carried, if any: that session is
-      deleted, whoever it belongs to, and its event streams end. A failed
-      registration leaves it alone.
+      Creates an account, without logging it in: the response sets no
+      cookie, and POST /api/sessions logs in to the account.
       The response reveals whether an email has an account (taken).
       Registrations are limited per client IP, and the limit slows down
       probing for which emails have accounts.
+      Only a visitor who isn't logged in can register: a request with a
+      valid session gets 403 with code already_logged_in, whatever its body,
+      and counts against the limit too. A cookie whose session expired or
+      doesn't exist doesn't stop a registration.
     requestBody:
       $ref: '../components/requestBodies.yml#/RegisterRequest'
-    security: []
+    security: [{}, {sessionCookie: []}]
     responses:
       '201':
         description: |
-          User created and logged in. The body is the user; the token is only in
-          the cookie; Location is the current user's URL.
+          User created. The body is the user. There is no Location: the user
+          has no URL of its own.
         headers:
           X-Request-Id:
             $ref: '../components/headers.yml#/RequestId'
           Cache-Control:
             $ref: '../components/headers.yml#/CacheControlNoStore'
-          Set-Cookie:
-            $ref: '../components/headers.yml#/SetSessionCookie'
-          Location:
-            description: URL of the current user.
-            required: true
-            schema:
-              type: string
-              enum: [/api/users/current]
         content:
           application/json:
             schema:
@@ -43,7 +36,7 @@ users:
       '400':
         $ref: '../components/responses/errors.yml#/InvalidRegistrationInput'
       '403':
-        $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+        $ref: '../components/responses/errors.yml#/RegistrationForbidden'
       '413':
         $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '415':

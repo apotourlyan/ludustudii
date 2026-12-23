@@ -34,6 +34,11 @@ export function identityHandlers(
     http.post("/api/users", async ({ request, response }) => {
       const headers = requestIdHeader();
 
+      // Whatever the body, as the backend refuses it before reading it.
+      if (store.currentUser()) {
+        return response(403).json({ code: "already_logged_in" }, { headers });
+      }
+
       const { email, password } = await request.json();
       const errors = validateRegistration(email, password);
       if (errors.length > 0) {
@@ -47,9 +52,7 @@ export function identityHandlers(
             headers,
           });
         case "registered":
-          return response(201).json(result.user, {
-            headers: { ...headers, Location: "/api/users/current" },
-          });
+          return response(201).json(result.user, { headers });
       }
     }),
 

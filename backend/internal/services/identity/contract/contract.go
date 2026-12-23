@@ -10,16 +10,15 @@ import "time"
 
 // SessionDeleted is published once identity has deleted a session, for
 // every session it deletes, whatever the reason: the one a logout ends, the
-// one a login or a registration replaces, and each expired one its cleanup
-// job deletes.
+// one a login replaces, and each expired one its cleanup job deletes.
 type SessionDeleted struct {
 	// UserID is the ID of the user whose session it was.
 	UserID string
 	// SessionID is the ID of the deleted session.
 	SessionID string
-	// Replaced is whether a login or a registration replaced the session:
-	// the client that held it holds a new one, in its place. A session that
-	// a logout ended, or that expired, wasn't replaced.
+	// Replaced is whether a login replaced the session: the client that
+	// held it holds a new one, in its place. A session that a logout ended, or
+	// that expired, wasn't replaced.
 	Replaced bool
 }
 

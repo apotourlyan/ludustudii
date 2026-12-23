@@ -9,7 +9,7 @@ import { fakeBackend } from "@/test/fake-backend";
 import { createTestQueryClient } from "@/test/render";
 
 import { ApiError } from "../http";
-import { currentUserOrNone } from "./current-user";
+import { currentUserOrNone } from "./cache";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
 import { identityQueries } from "./queries";

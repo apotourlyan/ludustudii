@@ -1,6 +1,9 @@
 # 0067. The tab's session owned by a client outside React
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0068](0068-registration-creates-an-account-and-no-session.md) (a
+  registration changes neither the tab's session nor its cache: only a login
+  does)
 - Date: 2026-12-22
 - Tags: front-end, architecture, security
 - Amends: [0054](0054-client-app-authentication.md) (the session client says

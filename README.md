@@ -392,7 +392,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
-| `POST` | `/api/users` | Register | `201` + `Location` header |
+| `POST` | `/api/users` | Register | `201` |
 | `GET` | `/api/users/current` | Get the current user | `200` |
 | `POST` | `/api/sessions` | Log in | `201` + `Set-Cookie` and `Location` headers |
 | `GET` | `/api/sessions/current` | Read the current session | `200` |
@@ -409,13 +409,13 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 is the source of truth; the notes below summarize it. The document's
 default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
-`security: []`, as the open ones do: registration, login, and the probes,
-which are outside `/api`. Every learning card route requires a session, and
+`security: []`, as the open ones do: login, and the probes, which are
+outside `/api`. Every learning card route requires a session, and
 so does the event stream, which doesn't extend it (see
 [Event stream](#event-stream)). An
 operation that uses a session when one is present but doesn't need it
-declares `security: [{}, {sessionCookie: []}]` (logout and client error
-reports), and counts as open.
+declares `security: [{}, {sessionCookie: []}]` (logout, client error reports
+and registration, which refuses one), and counts as open.
 
 - **Paths**: learning material lives under `/api/library/`, mirroring the
   client app's `/library` routes. Identity stays at the top level
@@ -487,6 +487,7 @@ reports), and counts as open.
   | `unauthenticated` | 401 | The request carries no valid session: no session cookie, or one whose session is unknown, ended or expired |
   | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
+  | `already_logged_in` | 403 | A registration that carries a valid session: only a visitor who isn't logged in can register |
   | `not_found` | 404 | Unknown card, or a card of another user's, or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB, or over 64 KiB for client error reports |
@@ -533,12 +534,18 @@ Routing). The public routes are `POST /api/users` (register),
   format, with a random salt per password. At most `AUTH_HASH_CONCURRENCY`
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
-- **Registering** (`POST /api/users`) logs the new user in. It creates the
-  user and their first session in one transaction, sets the session cookie,
-  and answers with the user and `Location: /api/users/current`. In the same
-  transaction, it deletes the session its request carried, whoever it
-  belongs to. A failed registration, a taken email included, stores nothing
-  and leaves the carried session alone.
+- **Registering** (`POST /api/users`) creates the user and answers with it,
+  and logs nobody in: it starts no session and sets no cookie, so logging in
+  to the new account is a request of its own ([ADR
+  0068](docs/adr/0068-registration-creates-an-account-and-no-session.md)).
+  It sends no `Location`, since a user has no URL of its own. A failed
+  registration, a taken email included, stores nothing. Only a visitor who
+  isn't logged in can register: a request that carries a valid session gets
+  `403 already_logged_in`, and the session stays as it was. The handler
+  finds the session with `authn.CurrentSession`, after the per-IP limit and
+  before it reads the body, so a refused attempt counts against the limit
+  and gets the same answer whatever its body. An expired session, or a
+  cookie no session matches, is no session, and doesn't stop a registration.
 - **Logging in** (`POST /api/sessions`) canonicalizes the email and the
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
@@ -591,11 +598,11 @@ Routing). The public routes are `POST /api/users` (register),
   the cookie, so the client keeps the token and can retry, rather than
   losing it while the session stays valid on the server.
 - **A response that sets a session cookie deletes the session its request
-  carried**, at registration and at login alike, so the new session replaces it:
-  a token planted before the request is worthless after it ([ADR
+  carried**, which only a login does, so the new session replaces it: a token
+  planted before the request is worthless after it ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
-  and its event streams end without `session.ended`: the browser holds the
-  new session, and its `EventSource` reconnects with it.
+  and its event streams end without `session.ended`: the browser holds the new
+  session, and its `EventSource` reconnects with it.
 - **The session cookie** `__Host-session` carries the token (`kit/token`), 32
   random bytes in base64url, with `Path=/`, `HttpOnly`, `Secure`,
   `SameSite=Lax` and `Max-Age` set to the absolute timeout.
@@ -633,10 +640,10 @@ Routing). The public routes are `POST /api/users` (register),
   minute: a request whose session was last recorded that long ago or more
   records its use, which extends its idle expiry up to the absolute limit,
   and a session at its absolute limit counts as expired on every route.
-  Public routes resolve the session without extending it: registration and
-  login replace it, logout deletes it, and client error reports only name
-  who sent them, so a tab that reports failures on its own doesn't keep an
-  idle session alive
+  Public routes resolve the session without extending it: registration
+  refuses to run with one, login replaces it, logout deletes it, and client
+  error reports only name who sent them, so a tab that reports failures on
+  its own doesn't keep an idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   The event stream requires a session without extending it: it's a
   background route (`HandleBackgroundFunc`), so it runs `Protected` and
@@ -672,9 +679,7 @@ Routing). The public routes are `POST /api/users` (register),
   (`id`, `expires_at`, `ends_at` and `user`), or `401 unauthenticated`
   without a valid session. It runs after `ExtendSession`, which may have
   just recorded this use, so `expires_at` is the extended one. A session
-  deleted or expired since authentication ran also gets `401`. Registration
-  answers with the user, not the session, so after registering, this is
-  how a client reads the new session's `ends_at`.
+  deleted or expired since authentication ran also gets `401`.
 
 #### Client error reports
 
@@ -774,12 +779,12 @@ so a change made in one tab or device shows in the others.
 - **A stream ends** when its client leaves, when it falls behind (its
   subscription's 64-event buffer fills: `Publish` never waits for a
   subscriber, and closes the full subscription instead), when its session
-  expires (above), when its session is deleted, by a logout, a login or
-  registration that replaces it, or the cleanup job (identity publishes
-  each as `SessionDeleted`, which the events service subscribes to,
-  closing that session's subscriptions and no other's), when a write
-  fails, and when the server shuts down (the broker closes). Once the
-  response is committed, the handler returns nil whichever way it ends.
+  expires (above), when its session is deleted, by a logout, a login that
+  replaces it, or the cleanup job (identity publishes each as
+  `SessionDeleted`, which the events service subscribes to, closing that
+  session's subscriptions and no other's), when a write fails, and when the
+  server shuts down (the broker closes). Once the response is committed, the
+  handler returns nil whichever way it ends.
 - **`session.ended`** is the last event of a session's streams when the
   session ended with nothing in its place: logged out, expired, or
   deleted by the cleanup job. It has an `id:` and empty data, `{}`
@@ -1146,34 +1151,36 @@ page's own `<h1>` stays its only one.
 | --- | --- | --- |
 | `/account/login?redirect=<url>&reason=session-ended` | `LoginPage` | The login form; after logging in, the page `redirect` names, if it is in the app, or home. With `reason=session-ended`, a notice above the form says the session ended |
 | `/account/login?redirect=<url>&reason=renew` | `LoginPage` | The same, open to a logged-in user, who comes from the session-ending alert: a notice above the form says to start a new session, and logging in replaces the one that ends soon |
-| `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering, which logs the new user in, the page `redirect` names, if it is in the app, or home |
+| `/account/login?redirect=<url>&reason=registered` | `LoginPage` | The login form, after a registration whose login failed: a notice above the form says the account was created |
+| `/account/register?redirect=<url>` | `RegisterPage` | The registration form; after registering and logging the new user in, the page `redirect` names, if it is in the app, or home |
 
 The login page is a narrow column (`max-w-sm`), centered, holding one card: its
 header has the page's `<h1>`, "Log in", and its content the form, below the
-notice that the session ended or ends soon, when there is one
-([Logging in and out](#logging-in-and-out)). The form is a plain stack: Email,
-which has the focus when the page opens, then Password, each with its label
-above it and its error below it, then the form-level message, if any, and a
-full-width "Log in" button, which reads "Logging in…" and is disabled while the
-request runs; the fields stay editable. The password field is `PasswordInput`
-(`src/shared/components/password-input.tsx`): an eye button inside its right
-edge, "Show password", pressed while the value shows, switches the input between
-hidden and shown text without moving the cursor. The fields set `autocomplete`
-(`email`, `current-password`), so password managers fill them, and have no
-placeholders. There is no "remember me": the session's lengths are fixed ([ADR
+notice that the session ended or ends soon, or that the account was created,
+when there is one ([Logging in and out](#logging-in-and-out)). The form is a
+plain stack: Email, which has the focus when the page opens, then Password,
+each with its label above it and its error below it, then the form-level
+message, if any, and a full-width "Log in" button, which reads "Logging in…"
+and is disabled while the request runs; the fields stay editable. The password
+field is `PasswordInput` (`src/shared/components/password-input.tsx`): an eye
+button inside its right edge, "Show password", pressed while the value shows,
+switches the input between hidden and shown text without moving the cursor.
+The fields set `autocomplete` (`email`, `current-password`), so password
+managers fill them, and have no placeholders. There is no "remember me": the
+session's lengths are fixed ([ADR
 0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 
 The register page matches it: the same card, with "Register" as its
 `<h1>`, then Email, which has the focus, Password, and a full-width
-"Register" button, which reads "Registering…" while the request runs.
-Below the password is a hint that is always shown, "At least 15
-characters.", which the input names with `aria-describedby`; its error
-shows below the hint. The password sets `autocomplete="new-password"`,
-so password managers suggest one, and there is no field to confirm it:
-`PasswordInput`'s toggle shows a typo instead (ADR 0054). Each page links
-to the other below its form, inside the card ("No account yet?
-Register", "Already have an account? Log in"), and the link keeps the
-page's `redirect`, so a visitor sent to log in from a card can register
+"Register" button, which reads "Registering…" until the new user is logged in
+and the next page has loaded. Below the password is a hint that is always
+shown, "At least 15 characters.", which the input names with
+`aria-describedby`; its error shows below the hint. The password sets
+`autocomplete="new-password"`, so password managers suggest one, and there is
+no field to confirm it: `PasswordInput`'s toggle shows a typo instead (ADR
+0054). Each page links to the other below its form, inside the card ("No
+account yet? Register", "Already have an account? Log in"), and the link keeps
+the page's `redirect`, so a visitor sent to log in from a card can register
 instead and still land on the card.
 
 The login form's checks are in `modules/account/model/login-fields.ts`:
@@ -1212,6 +1219,25 @@ since each of its rules is about one field. The rest, a `429` among it,
 is a toast in the shared wording, naming the action: "Something went
 wrong while trying to register."
 
+Registering creates the account, and logging in to it is a request of its
+own ([ADR
+0068](docs/adr/0068-registration-creates-an-account-and-no-session.md)): the
+form registers, then logs in with the same values, and tells the page
+which of the two ends it reached, through a callback for each. Once the
+user is logged in (`onLoggedIn`), the page goes to its `redirect`, or
+home. When the account was created but the login failed (`onLogInFailed`),
+whatever the failure, it goes to the login page with `reason=registered` and
+the same `redirect`, where a notice says "Your account was created" and "Log
+in to continue." There is no toast, and the form sends neither request again.
+A failed registration sends no login.
+
+A registration refused with `403 already_logged_in` isn't a failure to the
+form (`isAlreadyLoggedIn` in `model/register-form.ts`): another tab logged in,
+and this one missed it. The form sends no login and shows no error, and calls
+`onLoggedIn` as after a success. The page behind the login that it leads to
+asks who is logged in, even while the tab is logged out, and opens as that
+user.
+
 #### Logging in and out
 
 [ADR 0054](docs/adr/0054-client-app-authentication.md) decides how the
@@ -1249,21 +1275,21 @@ the app does about each change in one listener.
   `logged-out`. Whatever learns something about the session reports it by
   name, and decides nothing itself: the current user query
   (`authenticated`, `unauthenticated`: what the server's check found,
-  where logging in and out are what a tab did), the login and
-  registration mutations (`loggedIn`), the logout mutation
-  (`logoutStarted`, then `loggedOut` or `logoutFailed`), a request's 401
-  and the event stream's `session.ended` (`ended`, with the source
-  `api-request` or `event-stream`), and the other tabs (below), whose
-  logout is an end from the source `other-tab`. An end carries who said
-  it, not why the session ended, which the client doesn't know.
+  where logging in and out are what a tab did), the login
+  mutation (`loggedIn`), the logout mutation (`logoutStarted`, then
+  `loggedOut` or `logoutFailed`), a request's 401 and the event stream's
+  `session.ended` (`ended`, with the source `api-request` or `event-stream`),
+  and the other tabs (below), whose logout is an end from the source
+  `other-tab`. An end carries who said it, not why the session ended, which
+  the client doesn't know.
   - **Its transitions**: as ADR 0067's table says, in
-    `session-client.ts`. A login or a registration, and a logout's
-    success, move from any state; the server's user moves from `unknown`
-    or `logged-out`, and its 401 from `unknown`; a logout starts from
-    `logged-in` and fails back from `logging-out`; an end moves from
-    `logged-in` only; and another tab's login moves any state to
-    `unknown`. A report in any other state changes nothing, which makes a
-    second report of the same end harmless: it finds `logged-out`.
+    `session-client.ts`. A login, and a logout's success, move from any state;
+    the server's user moves from `unknown` or `logged-out`, and its 401 from
+    `unknown`; a logout starts from `logged-in` and fails back from
+    `logging-out`; an end moves from `logged-in` only; and another tab's login
+    moves any state to `unknown`. A report in any other state changes nothing,
+    which makes a second report of the same end harmless: it finds
+    `logged-out`.
   - **An end during a logout**: the server ends the session as the
     logout asks, and may say so, on the stream, through a 401 or another
     tab, before the logout answers. The client remembers the first such
@@ -1273,27 +1299,27 @@ the app does about each change in one listener.
   - **Its listeners**: `sessionClient.changes`, a `Subscribable`
     (`src/kit/listeners.ts`), hears each change, by what happened, an
     end with its source. The listeners run before the report returns, and
-    before the other tabs are told. A login, a registration and a logout
-    report last, once their mutation has changed the cache, so whoever
-    hears the report finds the new user in the cache, or none.
+    before the other tabs are told. A login and a logout report last, once
+    their mutation has changed the cache, so whoever hears the report finds
+    the new user in the cache, or none.
 - **One listener applies the changes**: `applySessionChanges`
   (`src/app/session/apply-session-changes.ts`), which the root layout runs
   through `useApplySessionChanges`, as the one component inside both the
   router and the query client that stays mounted for the whole app, and
   which runs alike in every tab. A mutation updates the cache for what
-  this tab did, a login, a registration or a logout, and the listener does
-  nothing for those; it updates the cache for what the tab was told,
-  clearing the last user's data with `clearUserData`: after a session's
-  end, it leads to the login page; and after another tab's login, it asks
-  for the new user, and has the router run its route checks and loaders
-  again. A logout and an end ask the server nothing. In one effect, it
-  has the client listen to the other tabs, and subscribes to the query
-  cache's and the mutation cache's events, rather than setting `onError`
-  on them, so the query client stays as `createQueryClient` builds it,
-  and stops all three on cleanup. A test of what it does without the root
-  layout starts it with `startSessionListener` (`src/test/session.ts`).
+  this tab did, a login or a logout, and the listener does nothing for those;
+  it updates the cache for what the tab was told, clearing the last user's
+  data with `clearUserData`: after a session's end, it leads to the login
+  page; and after another tab's login, it asks for the new user, and has the
+  router run its route checks and loaders again. A logout and an end ask the
+  server nothing. In one effect, it has the client listen to the other tabs,
+  and subscribes to the query cache's and the mutation cache's events, rather
+  than setting `onError` on them, so the query client stays as
+  `createQueryClient` builds it, and stops all three on cleanup. A test of
+  what it does without the root layout starts it with `startSessionListener`
+  (`src/test/session.ts`).
 - **Clearing the last user's data**: `clearUserData`
-  (`src/api/identity/clear-user-data.ts`), which the identity mutations and
+  (`src/api/identity/cache.ts`), which the identity mutations and
   the listener call, resets the current user query and the current session
   query, to no data and without a request, removes every other query, and
   clears the mutations, whose variables are the last user's input. It resets
@@ -1304,21 +1330,19 @@ the app does about each change in one listener.
   that renews the session, the alert would keep the old session's end. The
   reset also cancels a request for either that is under way, so its late
   answer for the last user can't overwrite the new one.
-- **Logging in and registering start the new session**: `useLogIn()`
-  calls `startSession` (`src/api/identity/mutations.ts`) in its
-  `onSuccess`. It clears the last user's data, then puts the response, a
-  session, in the current session query and its user in the current user
-  query, so the next page needs no request for either, and then reports
-  the login to the session client. The order matters: cleared after the
-  write, the new user would go too, and nothing is awaited between the
-  two, so the new user fills the query before React renders: when a
-  logged-in user logs in again, to renew the session, the navigation never
-  shows the tab without a user. The report comes last, so whoever hears
-  it finds the new user in the cache.
-  `useRegister()` does the same with the user it creates, since
-  registering logs the new user in; its response is the user alone, so it
-  resets the current session query instead, and an observer asks for the
-  new session.
+- **Logging in starts the new session**: in its `onSuccess`, `useLogIn()`
+  (`src/api/identity/mutations.ts`) clears the last user's data, then puts the
+  response, a session, in the current session query and its user in the
+  current user query, so the next page needs no request for either, and then
+  reports the login to the session client. The order matters: cleared after
+  the write, the new user would go too, and nothing is awaited between the
+  two, so the new user fills the query before React renders: when a logged-in
+  user logs in again, to renew the session, the navigation never shows the tab
+  without a user. The report comes last, so whoever hears it finds the new
+  user in the cache. `useRegister()` only sends its request: it changes no
+  cache and tells the session client nothing, since the login that follows
+  does ([ADR
+  0068](docs/adr/0068-registration-creates-an-account-and-no-session.md)).
 - **Logging out**: the navigation's "Log out" button (`LogOutButton` in
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
@@ -1395,13 +1419,12 @@ the app does about each change in one listener.
     `{ kind: "logged-in" }` or `{ kind: "logged-out" }`: no user data, no
     session ID. A message of any other shape is ignored.
   - **Who announces**: the session client, after its listeners, and only
-    what this tab alone knows: `logged-in` on its login or registration,
-    a renewal from the session-ending alert included, and `logged-out`
-    on its logout's success, and on an end from the source
-    `api-request`, the tab's own 401, so every tab leaves together when
-    a session times out. The stream's `session.ended` reaches every
-    tab through the event relay, and each leaves on its own, so it
-    announces nothing.
+    what this tab alone knows: `logged-in` on its login, a renewal from the
+    session-ending alert included, and `logged-out` on its logout's success,
+    and on an end from the source `api-request`, the tab's own 401, so every
+    tab leaves together when a session times out. The stream's `session.ended`
+    reaches every tab through the event relay, and each leaves on its own, so
+    it announces nothing.
   - **Who hears**: the session client too, which listens to the other
     tabs while the listener runs. `logged-out` is an end from the source
     `other-tab`: a logged-in tab does what it does on a 401, without
@@ -1472,7 +1495,7 @@ the app does about each change in one listener.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone`
-  (`src/api/identity/current-user.ts`) for the user and, with none,
+  (`src/api/identity/cache.ts`) for the user and, with none,
   redirects to `/account/login` with the URL the visitor was going to, its
   query string and fragment included, as `redirect`. Any other failure
   goes to the route's error page. The login and register routes use the
@@ -1753,11 +1776,10 @@ The server's side is [Client error reports](#client-error-reports).
   `.on(...)`; only the code that owns the event emits it. Navigations come
   from the router's `onResolved`, by route pattern and params, a splat's
   as `_splat` only. On a change of session that clears the cache for the
-  next one, a login, a registration, a logout, an end or another tab's
-  login, the reporter starts over, then records the change, as
-  `sessionTrail` (`model/trail.ts`) says: another session starting, after
-  a login or another tab's, or the session ending; a logout records
-  nothing.
+  next one, a login, a logout, an end or another tab's login, the reporter
+  starts over, then records the change, as `sessionTrail` (`model/trail.ts`)
+  says: another session starting, after a login or another tab's, or the
+  session ending; a logout records nothing.
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -2255,7 +2277,7 @@ disabled states and errors from given props. The pages still import
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
 | Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
 | Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change the tab is told of, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
-| API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
+| API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`, and in `cache.ts` a function that reads or changes the query cache through a `QueryClient`, for callers outside a hook as well, such as a route's check; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
 | Module | `src/modules/<module>/` with `index.ts`, `pages/` and `components/` | `@/modules/<module>` |
@@ -2741,8 +2763,8 @@ own, and mount both with `apitest.NewWith`, which builds the services a test
 doesn't pass on that dispatcher; the telemetry API tests do the same with
 `apitest.TelemetryConfig(log)`, generous limits by default, and the events API
 tests with `apitest.EventsConfig()`. `apitest.NewUser` registers a user and
-`apitest.LogIn` starts another of its sessions. They are their own packages
-because the services' store tests import `testkit`. A test in
+logs them in, and `apitest.LogIn` starts another of their sessions. They are
+their own packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec
 instead of listing routes: every POST, PUT, PATCH and DELETE
 (`testkit.UnsafeOperations`) answers `403 cross_origin_request` to a cross-site
@@ -2964,15 +2986,16 @@ makes it slow.
 
 **End-to-end tests run logged in.** Specs import `test` and `expect` from
 `tests/support/accounts.ts`, not from `@playwright/test`. Its worker fixture
-registers a user per worker (`e2e-<uuid>@example.com`) through the worker's own
-browser context's request client, which keeps the `__Host-session` cookie over
-`http://localhost` as the browser does, and saves that context's logged-in state
-to a file in the test output folder; every test's context starts from it. The
-rule: **a test that ends its session, such as a logout test, uses a
-`freshAccount` of its own**, a user registered for that test alone, never the
-worker's account, whose session every later test in the worker shares. A test
-that logs in through the UI also uses a `freshAccount`, in a context without the
-saved state (`test.use({ storageState: { cookies: [], origins: [] } })`), as
+registers a user per worker (`e2e-<uuid>@example.com`) and logs them in, through
+the worker's own browser context's request client, which keeps the
+`__Host-session` cookie over `http://localhost` as the browser does, and saves
+that context's logged-in state to a file in the test output folder; every test's
+context starts from it. The rule: **a test that ends its session, such as a
+logout test, uses a `freshAccount` of its own**, a user registered for that test
+alone, never the worker's account, whose session every later test in the worker
+shares. A test that logs in through the UI also uses a `freshAccount`, in a
+context without the saved state
+(`test.use({ storageState: { cookies: [], origins: [] } })`), as
 `tests/e2e/login.spec.ts` does. A test that registers through the UI uses a
 `uniqueAccount()`, which nobody has registered yet, in such a context too
 (`tests/e2e/register.spec.ts`). In integration tests, `?scenario=logged-out`
@@ -3055,8 +3078,9 @@ Every record written for a request carries its `request_id`, and, when the
 request carries a valid session, its `user_id` and `session_id`, the summary
 included: the API adds them to the request's log attribute set right after
 authentication, and the summary, written last, has what was added
-([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). Login
-and registration start without a session, so their records have neither.
+([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). A visitor
+logs in and registers without a session, so those records have neither; a
+registration refused because it carries one has both.
 A client error report is one `ERROR` record with the message `client error`
 and the reporting request's IDs (see
 [Client error reports](#client-error-reports)).

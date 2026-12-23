@@ -17,8 +17,8 @@ import (
 const Password = "correct horse battery staple"
 
 // User is an account registered through the API: its ID, its email, and
-// the session cookie its registration or a login set, which a test sends to
-// act as that user in that session.
+// the session cookie a login set, which a test sends to act as that user in
+// that session.
 type User struct {
 	ID     string
 	Email  string
@@ -26,10 +26,10 @@ type User struct {
 }
 
 // NewUser registers an account with a unique email through POST /api/users
-// on srv, which serves the API surface, sending cookies, such as another
-// session's, which registration replaces, and returns it logged in. It
-// fails the test unless registration answers 201 with a session cookie.
-func NewUser(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) User {
+// on srv, which serves the API surface, logs it in with LogIn, since a
+// registration starts no session (ADR 0068), and returns it logged in. It
+// fails the test unless both answer 201.
+func NewUser(t *testing.T, srv *httptest.Server) User {
 	t.Helper()
 	email := "user-" + strings.ToLower(rand.Text()) + "@example.com"
 	resp := testkit.Do(t, srv, testkit.DoOpts{
@@ -37,7 +37,6 @@ func NewUser(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) User {
 		Path:        "/api/users",
 		ContentType: "application/json",
 		Body:        fmt.Sprintf(`{"email":%q,"password":%q}`, email, Password),
-		Cookies:     cookies,
 	})
 	testkit.AssertStatus(t, resp, http.StatusCreated)
 	var created struct {
@@ -46,10 +45,10 @@ func NewUser(t *testing.T, srv *httptest.Server, cookies ...*http.Cookie) User {
 	if err := json.Unmarshal(resp.Body, &created); err != nil {
 		t.Fatalf("unmarshal registration: %v\n%s", err, resp.Body)
 	}
-	return User{ID: created.ID, Email: email, Cookie: sessionCookie(t, resp)}
+	return LogIn(t, srv, User{ID: created.ID, Email: email})
 }
 
-// LogIn logs u in again through POST /api/sessions on srv, sending cookies,
+// LogIn logs u in through POST /api/sessions on srv, sending cookies,
 // such as another session's, which the login replaces, and returns u in
 // the new session. It fails the test unless the login answers 201 with a
 // session cookie.

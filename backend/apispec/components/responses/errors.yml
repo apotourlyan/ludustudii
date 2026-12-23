@@ -256,6 +256,28 @@ CrossOriginRequest:
         $ref: '../schemas/errors.yml#/ErrorResponse'
       example:
         code: cross_origin_request
+RegistrationForbidden:
+  description: |
+    The request carries a valid session (already_logged_in): only a visitor
+    who isn't logged in can register, and the session stays as it was. Or a
+    browser sent the request from another origin (cross_origin_request), as
+    for every unsafe request.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/errors.yml#/ErrorResponse'
+      examples:
+        alreadyLoggedIn:
+          value:
+            code: already_logged_in
+        crossOrigin:
+          value:
+            code: cross_origin_request
 TooManyRequests:
   description: |
     The request is over a rate limit: per client IP, or for login also per

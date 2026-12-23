@@ -17,8 +17,7 @@ import { tabSessionChannel, type SessionChannel } from "./session-channel";
 // Where the tab's session stands:
 // - unknown: the tab hasn't heard whether it has one, on the first load and
 //   after another tab's login, until the current user query answers;
-// - logged-in: the server said a user, or this tab logged in or
-//   registered;
+// - logged-in: the server said a user, or this tab logged in;
 // - logging-out: this tab's logout has been sent and hasn't answered;
 // - logged-out: the server said nobody, this tab logged out, or the
 //   session ended.
@@ -41,8 +40,8 @@ export type SessionChange =
   // that didn't know. Logged in and logged out are what a tab did.
   | { kind: "authenticated" }
   | { kind: "unauthenticated" }
-  // This tab logged in or registered, a renewal included: a session
-  // started, maybe another user's.
+  // This tab logged in, a renewal included: a session started, maybe
+  // another user's.
   | { kind: "logged-in" }
   // This tab's logout was sent, and then succeeded or failed.
   | { kind: "logout-started" }
@@ -79,7 +78,7 @@ export interface SessionClient {
   // The current user query's answers: a user, or 401 unauthenticated.
   authenticated(): void;
   unauthenticated(): void;
-  // This tab's login or registration succeeded.
+  // This tab's login succeeded.
   loggedIn(): void;
   // This tab's logout was sent, and then succeeded or failed.
   logoutStarted(): void;

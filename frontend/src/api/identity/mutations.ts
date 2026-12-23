@@ -1,71 +1,46 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { sessionClient } from "@/session";
 
-import { clearUserData } from "./clear-user-data";
+import { clearUserData } from "./cache";
 import { identityQueries } from "./queries";
-import { logIn, logOut, register, type Session, type User } from "./requests";
+import { logIn, logOut, register } from "./requests";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 const currentSessionKey = identityQueries.currentSession().queryKey;
 
-// What a login or a registration tells of the new session: a login, the
-// session with its user; a registration, only the user.
-type NewSession = { session: Session } | { user: User };
-
-// Writes the new session, once the last user's data is cleared
-// (startSession), as any mutation writes its answer, so the next page
-// needs no request for what it tells: a login seeds the current user and
-// the current session, the session being login's response; a registration
-// seeds the user and resets the session, which its response doesn't
-// carry, so an observer asks for it.
-function writeNewSession(queryClient: QueryClient, next: NewSession): void {
-  if ("session" in next) {
-    queryClient.setQueryData(currentUserKey, next.session.user);
-    queryClient.setQueryData(currentSessionKey, next.session);
-  } else {
-    queryClient.setQueryData(currentUserKey, next.user);
-    void queryClient.resetQueries({ queryKey: currentSessionKey, exact: true });
-  }
-}
-
-// Starts the new session: clears the last user's data, writes the new
-// user and session, and then tells the session client (ADR 0067). The
-// order matters. Cleared after the write, the new user and session would
-// go too. Nothing may be awaited between the clearing and the write, so
-// the answer fills them before React renders: a component that watches
-// the current user, such as the navigation, never renders without one
-// when a logged-in user logs in again. The report comes last, so whoever
-// hears it finds the new user in the cache.
-function startSession(queryClient: QueryClient, next: NewSession): void {
-  clearUserData(queryClient);
-  writeNewSession(queryClient, next);
-  sessionClient.loggedIn();
-}
-
-// Logs in, and starts the new session with its user (startSession). It
-// runs in the mutation's own onSuccess, which runs even if the component
-// that started the login has unmounted. The client tells the other tabs,
-// so they apply the new session.
+// Logs in, and starts the new session: clears the last user's data, writes
+// the response, a session with its user, as any mutation writes its answer,
+// so the next page needs no request for either, and then tells the session
+// client, which tells the other tabs (ADR 0067). It runs in the mutation's
+// own onSuccess, which runs even if the component that started the login
+// has unmounted.
+//
+// The order matters. Cleared after the write, the new user and session
+// would go too. Nothing may be awaited between the clearing and the write,
+// so the answer fills them before React renders: a component that watches
+// the current user, such as the navigation, never renders without one when
+// a logged-in user logs in again. The report comes last, so whoever hears
+// it finds the new user in the cache.
 export function useLogIn() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: logIn,
-    onSuccess: (session) => startSession(queryClient, { session }),
+    onSuccess: (session) => {
+      clearUserData(queryClient);
+      queryClient.setQueryData(currentUserKey, session.user);
+      queryClient.setQueryData(currentSessionKey, session);
+      sessionClient.loggedIn();
+    },
   });
 }
 
-// Registers, which logs the new user in, and makes the new user the
-// current one, as useLogIn does; the new session is asked for, since the
-// response is only the user.
+// Creates an account, and only that: it changes no cache and tells the
+// session client nothing, since the user is logged in by a login of its
+// own (useLogIn), which does both (ADR 0068).
 export function useRegister() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: register,
-    onSuccess: (user) => startSession(queryClient, { user }),
-  });
+  return useMutation({ mutationFn: register });
 }
 
 // Logs out, and tells the session client when the logout starts, succeeds

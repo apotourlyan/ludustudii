@@ -73,10 +73,10 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
-// A session that a login or a registration replaced closes its streams
-// without session.ended, and doesn't end the session: its client
-// reconnects with the new session. Handling the event again closes nothing
-// more, and the user's other session keeps its stream.
+// A session that a login replaced closes its streams without session.ended,
+// and doesn't end the session: its client reconnects with the new session.
+// Handling the event again closes nothing more, and the user's other
+// session keeps its stream.
 func TestHandler_Handle_Replaced(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t)

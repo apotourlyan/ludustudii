@@ -1,8 +1,8 @@
 // The session's one listener (src/app/session/apply-session-changes.ts),
 // for a test of what it does without the root layout that runs it in the
 // app: without it, a session's end and another tab's login change nothing
-// in the cache (ADR 0067). A login, a registration and a logout need no
-// listener: their mutations change the cache themselves.
+// in the cache (ADR 0067). A login and a logout need no listener: their
+// mutations change the cache themselves.
 
 import type { QueryClient } from "@tanstack/react-query";
 import {

@@ -25,11 +25,10 @@ export function useApplySessionChanges(): void {
 }
 
 // The one listener to the tab's session (ADR 0067), until the returned
-// function stops it. It applies each change the session client reports,
-// in every tab alike. For what this tab did, a login, a registration or a
-// logout, the mutation has already changed the cache, and the listener
-// does nothing. For what the tab was told, it clears the last user's data
-// (clearUserData):
+// function stops it. It applies each change the session client reports, in
+// every tab alike. For what this tab did, a login or a logout, the mutation
+// has already changed the cache, and the listener does nothing. For what
+// the tab was told, it clears the last user's data (clearUserData):
 // - a session's end clears it, and leads to the login page (sendToLogin);
 // - another tab's login clears it, asks for the new user, and has the
 //   router run its route checks and loaders again, which ask for the new

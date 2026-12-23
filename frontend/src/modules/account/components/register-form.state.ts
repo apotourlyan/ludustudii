@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form";
 import { useRef, type SubmitEvent } from "react";
 
-import { useRegister } from "@/api/identity";
+import { useLogIn, useRegister } from "@/api/identity";
 import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur";
 import { useFormFailure } from "@/shared/lib/use-form-failure";
 
@@ -11,14 +11,28 @@ import {
   validateRegisterPassword,
   type RegisterField,
 } from "../model/register-fields";
-import { registerFailure, registerFieldDisplay } from "../model/register-form";
+import {
+  isAlreadyLoggedIn,
+  registerLoginFailure,
+  registerFailure,
+  registerFieldDisplay,
+} from "../model/register-form";
 import { useRegisterFormInstance, type RegisterFormInstance } from "./register-form-hook";
 
 export interface RegisterFormProps {
-  // Called after a successful registration, which logged the new user in,
-  // and awaited: where the user goes next is the page's (ADR 0036). The
-  // button reads "Registering…" until it settles.
-  onRegistered: () => void | Promise<void>;
+  // What follows a registration is the page's (ADR 0036). The form calls
+  // one of these, and awaits it: the button reads "Registering…" until it
+  // settles.
+  //
+  // Called once the user is registered and logged in, and when the server
+  // refuses the registration because the browser is already logged in,
+  // which this tab missed: what the page leads to asks who that is
+  // (ADR 0068).
+  onLoggedIn: () => void | Promise<void>;
+  // Called when the account was created but logging in to it failed: the
+  // user has to log in, and the form reports nothing, so the page says so
+  // (ADR 0068).
+  onLogInFailed: () => void | Promise<void>;
 }
 
 // A field's errors as the form library lists them (registerFieldDisplay).
@@ -51,11 +65,12 @@ function useFieldProps(form: RegisterFormInstance, name: RegisterField) {
 }
 
 // The register form's state and its workflow: the form and its fields, and
-// what a registration does on success and failure (ADR 0038, 0054).
-// Returns what RegisterFormView renders.
-export function useRegisterForm({ onRegistered }: RegisterFormProps) {
+// what a registration, and the login that follows it, do on success and
+// failure (ADR 0038, 0054, 0068). Returns what RegisterFormView renders.
+export function useRegisterForm({ onLoggedIn, onLogInFailed }: RegisterFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const register = useRegister();
+  const logIn = useLogIn();
 
   const form = useRegisterFormInstance({
     defaultValues: { email: "", password: "" },
@@ -68,32 +83,48 @@ export function useRegisterForm({ onRegistered }: RegisterFormProps) {
   // log. Registration has no form-level error (ADR 0053).
   const failure = useFormFailure(form, REGISTER_FIELDS, formRef);
 
-  // Registers with the values as typed: the server canonicalizes the
-  // email, and a password is kept as it is, spaces included.
+  // Registers, then logs in, with the values as typed: the server
+  // canonicalizes the email, and a password is kept as it is, spaces
+  // included. Each request is sent once: without an account there is
+  // nothing to log in to, and once there is one, registering again would
+  // only find the email taken. A browser that is already logged in has
+  // nothing left to do here either, and keeps its session.
   async function submit(value: Record<RegisterField, string>) {
     // Trying again replaces what the last attempt reported.
     failure.clear();
     try {
       await register.mutateAsync(value);
     } catch (error) {
+      if (isAlreadyLoggedIn(error)) {
+        await onLoggedIn();
+        return;
+      }
       failure.report(registerFailure(error));
       return;
     }
-    await onRegistered();
+    try {
+      await logIn.mutateAsync(value);
+    } catch (error) {
+      failure.report(registerLoginFailure(error));
+      await onLogInFailed();
+      return;
+    }
+    await onLoggedIn();
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
-    // The form's onSubmit handles a failed registration itself, and the
-    // form's state shows the submission's progress, so the event handler
-    // has nothing to wait for.
+    // The form's onSubmit handles a failed registration or login itself,
+    // and the form's state shows the submission's progress, so the event
+    // handler has nothing to wait for.
     void form.handleSubmit();
   }
 
-  // Registering: the form is submitting, or its request is in flight. The
-  // fields stay editable meanwhile; only the button waits.
-  const submitting = useSelector(form.store, (state) => state.isSubmitting) || register.isPending;
+  // Registering, to the user, is all of it: the form is submitting from
+  // the registration until the page's callback settles. The fields stay
+  // editable meanwhile; only the button waits.
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
 
   return {
     form,

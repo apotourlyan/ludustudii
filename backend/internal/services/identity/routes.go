@@ -14,7 +14,7 @@ import (
 
 // RegisterRoutes registers the identity endpoints on api:
 //
-//	POST   /api/users             register and log in (register), public
+//	POST   /api/users             register (register), public, logged out only
 //	GET    /api/users/current     the current user (currentuser)
 //	POST   /api/sessions          log in (login), public
 //	GET    /api/sessions/current  the current session (currentsession)
@@ -23,7 +23,7 @@ import (
 // GET also serves HEAD. Public routes are open to anonymous requests; the
 // others require a session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
-	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.policy, s.registerIPLimit, s.events)
+	r := register.NewHandler(register.NewStore(s.db), s.hasher, s.registerIPLimit)
 	l := login.NewHandler(login.NewStore(s.db), s.hasher, s.policy, login.Limits{
 		PerIP:      s.loginIPLimit,
 		PerAccount: s.loginAccountLimit,

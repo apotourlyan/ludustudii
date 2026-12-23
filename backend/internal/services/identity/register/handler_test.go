@@ -3,48 +3,28 @@
 package register
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/domain"
 )
 
-const (
-	userID = "019a0000-0000-7000-8000-000000000001"
-
-	// The session a request carries, which may be another user's.
-	carriedID     = "019a0000-0000-7000-8000-000000000003"
-	carriedUserID = "019a0000-0000-7000-8000-000000000004"
-)
+const userID = "019a0000-0000-7000-8000-000000000001"
 
 // start is the fixed clock of the test Handler.
 var start = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-
-// testPolicy returns the policy of the test Handler: 7 days idle and 30 days
-// in all.
-func testPolicy(t *testing.T) domain.SessionPolicy {
-	t.Helper()
-	p, err := domain.NewSessionPolicy(7*24*time.Hour, 30*24*time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
 
 type mockStore struct {
 	createFn func(ctx context.Context, p createParams) (createResult, error)
@@ -52,19 +32,6 @@ type mockStore struct {
 
 func (m *mockStore) Create(ctx context.Context, p createParams) (createResult, error) {
 	return m.createFn(ctx, p)
-}
-
-// publisherFunc is a publisher that calls itself.
-type publisherFunc func(ctx context.Context, event dispatch.Keyed)
-
-func (f publisherFunc) Publish(ctx context.Context, event dispatch.Keyed) {
-	f(ctx, event)
-}
-
-// noPublisher returns a publisher that fails the test on any event.
-func noPublisher(t *testing.T) publisherFunc {
-	t.Helper()
-	return func(_ context.Context, event dispatch.Keyed) { t.Fatalf("unexpected event published: %v", event) }
 }
 
 type mockHasher struct {
@@ -106,8 +73,8 @@ func testContext(t *testing.T, body string) (*http.Request, *httptest.ResponseRe
 	return req, httptest.NewRecorder()
 }
 
-// testHandler returns a Handler on the fixed clock and policy whose binding
-// and validation succeed without effects, whose IP limit allows every
+// testHandler returns a Handler on the fixed clock whose binding and
+// validation succeed without effects, whose IP limit allows every
 // request, and whose store and hasher fail the test unless setup replaces
 // them.
 func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
@@ -126,9 +93,7 @@ func testHandler(t *testing.T, setup func(*Handler, *mocks)) *Handler {
 	h := &Handler{
 		store:    m.store,
 		hasher:   m.hasher,
-		policy:   testPolicy(t),
 		ipLimit:  m.ipLimit,
-		events:   noPublisher(t),
 		now:      func() time.Time { return start },
 		bind:     func(*http.Request, any) error { return nil },
 		validate: func(request) error { return nil },
@@ -203,7 +168,7 @@ func TestHandler_Handle(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected returned error")
 			}
-			// A failed registration sets no cookie, as it writes nothing.
+			// A failed registration writes nothing.
 			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
 				t.Fatalf("response written: %v %s", rec.Header(), rec.Body.String())
 			}
@@ -229,7 +194,8 @@ func TestHandler_Handle(t *testing.T) {
 
 // Over the per-IP limit, a registration is refused with 429 and the wait in
 // Retry-After before its body is read: the hasher and store aren't called,
-// even for a body that wouldn't bind or validate.
+// even for a body that wouldn't bind or validate. A session the request
+// carries doesn't change the answer.
 func TestHandler_OverIPLimit(t *testing.T) {
 	t.Parallel()
 
@@ -242,6 +208,7 @@ func TestHandler_OverIPLimit(t *testing.T) {
 			t.Parallel()
 
 			r, rec := testContext(t, tt.body)
+			r = withSession(r)
 			var limit *fakeLimiter
 			h := testHandler(t, func(h *Handler, m *mocks) {
 				m.ipLimit.allow, m.ipLimit.wait = false, 6500*time.Millisecond
@@ -266,23 +233,56 @@ func TestHandler_OverIPLimit(t *testing.T) {
 	}
 }
 
-// Under the per-IP limit, the user is stored with a session last used now,
-// the time the limit was asked at, expiring by the policy and holding the
-// hash of the token that the session cookie carries.
+// withSession returns r as authentication passes it on when its cookie
+// carries a valid session.
+func withSession(r *http.Request) *http.Request {
+	return r.WithContext(authn.WithSession(r.Context(), authn.Session{
+		ID: "019a0000-0000-7000-8000-000000000003", UserID: "019a0000-0000-7000-8000-000000000004",
+	}))
+}
+
+// A request with a session is refused with 403 already_logged_in before its
+// body is read, whatever the body, and counts against the per-IP limit: the
+// hasher and store aren't called, and nothing is written.
+func TestHandler_LoggedIn(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, body string }{
+		{"valid body", `{"email":"user@example.com","password":"correct horse battery staple"}`},
+		{"malformed body", `{"email":`},
+		{"invalid body", `{"email":"","password":""}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, tt.body)
+			var limit *fakeLimiter
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				limit = m.ipLimit
+				h.bind, h.validate = bind, validate
+			})
+			if err := h.Handle(rec, withSession(r)); err != httpkit.ErrAlreadyLoggedIn { //nolint:errorlint // The error must be the sentinel itself.
+				t.Fatalf("returned error: got %v, want httpkit.ErrAlreadyLoggedIn", err)
+			}
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+			}
+			if len(limit.times) != 1 {
+				t.Errorf("limit asked %d times, want once", len(limit.times))
+			}
+		})
+	}
+}
+
+// Under the per-IP limit, asked at the handler's clock, the user is stored
+// and returned, with no cookie and no Location (ADR 0068).
 func TestHandler_Success(t *testing.T) {
 	t.Parallel()
 
 	r, rec := testContext(t, `{}`)
 	var stored []createParams
 	var limit *fakeLimiter
-	// The clock moves on at every reading, so a second one would show.
-	clock := start
-	h := testHandler(t, func(h *Handler, m *mocks) {
-		h.now = func() time.Time {
-			now := clock
-			clock = clock.Add(time.Second)
-			return now
-		}
+	h := testHandler(t, func(_ *Handler, m *mocks) {
 		limit = m.ipLimit
 		succeed(m)
 		create := m.store.createFn
@@ -297,48 +297,25 @@ func TestHandler_Success(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status: got %d, want 201", rec.Code)
 	}
-	if got := rec.Header().Get("Location"); got != "/api/users/current" {
-		t.Errorf("Location: got %q, want /api/users/current", got)
-	}
+	assertStartsNoSession(t, rec)
 
-	if len(stored) != 1 {
-		t.Fatalf("creates: got %d, want 1", len(stored))
+	if len(stored) != 1 || stored[0].PasswordHash != "$argon2id$hash" {
+		t.Errorf("creates: got %+v, want one with the password's hash", stored)
 	}
 	if len(limit.times) != 1 || !limit.times[0].Equal(start) {
-		t.Fatalf("limit asked at %v, want once at %v", limit.times, start)
+		t.Errorf("limit asked at %v, want once at %v", limit.times, start)
 	}
-	if read := clock.Sub(start); read != time.Second {
-		t.Errorf("clock read %d times, want once", read/time.Second)
-	}
-	p := stored[0]
-	policy := testPolicy(t)
-	if len(p.TokenHash) != 32 || !p.LastSeenAt.Equal(start) || !p.ExpiresAt.Equal(policy.ExpiresAt(start, start)) {
-		t.Errorf("session: got %d-byte hash, last seen %v, expiring %v; want 32 bytes, %v, %v",
-			len(p.TokenHash), p.LastSeenAt, p.ExpiresAt, start, policy.ExpiresAt(start, start))
-	}
+	assertResponse(t, rec.Body.Bytes(), response{ID: userID})
+}
 
-	// The cookie is the domain's session cookie, and the store gets the hash
-	// of its token, never the token.
-	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != domain.SessionCookieName {
-		t.Fatalf("cookies: got %v, want one %s", cookies, domain.SessionCookieName)
-	}
-	if got, want := rec.Header().Get("Set-Cookie"), domain.SessionCookie(cookies[0].Value, policy).String(); got != want {
-		t.Errorf("Set-Cookie: got %q, want %q", got, want)
-	}
-	tok, ok := token.Parse(cookies[0].Value)
-	if !ok {
-		t.Fatalf("cookie value %q: not a token", cookies[0].Value)
-	}
-	if !bytes.Equal(tok.Hash, p.TokenHash) {
-		t.Errorf("stored hash %x, want the cookie token's %x", p.TokenHash, tok.Hash)
-	}
-	var got response
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.ID != userID {
-		t.Errorf("response: got %+v", got)
+// assertStartsNoSession checks that rec sets no cookie and sends no
+// Location.
+func assertStartsNoSession(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	for _, name := range []string{"Set-Cookie", "Location"} {
+		if got := rec.Header().Values(name); len(got) != 0 {
+			t.Errorf("%s: got %q, want none", name, got)
+		}
 	}
 }
 
@@ -361,97 +338,31 @@ func TestHandler_HashError(t *testing.T) {
 	if err := h.Handle(rec, r); err != hashErr { //nolint:errorlint // The error must be returned as is.
 		t.Fatalf("returned error: got %v, want %v", err, hashErr)
 	}
-	if rec.Body.Len() != 0 || rec.Header().Get("Location") != "" {
+	if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
 		t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
 	}
 }
 
-// A carried session cookie whose value is a token has the store delete that
-// token's session: Create gets its hash, the session it deleted is
-// published, with the request's context and the session's and its user's
-// IDs, and the new cookie carries a new token.
-func TestHandler_CarriedSession(t *testing.T) {
+// A session cookie that authentication resolved to no session, such as an
+// expired one's, changes nothing: the user is stored, and the response sets
+// no cookie.
+func TestHandler_CarriedCookie(t *testing.T) {
 	t.Parallel()
 
-	carried := token.New()
 	r, rec := testContext(t, `{}`)
-	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: carried.Value})
-	var got []byte
-	var published []any
-	h := testHandler(t, func(h *Handler, m *mocks) {
-		succeed(m)
-		create := m.store.createFn
-		m.store.createFn = func(ctx context.Context, p createParams) (createResult, error) {
-			got = p.CarriedTokenHash
-			data, err := create(ctx, p)
-			data.Deleted = &deleteSessionResult{SessionID: carriedID, UserID: carriedUserID}
-			return data, err
-		}
-		h.events = publisherFunc(func(ctx context.Context, event dispatch.Keyed) {
-			if ctx != r.Context() {
-				t.Error("publish: got a context other than the request's")
-			}
-			published = append(published, event)
-		})
-	})
-	if err := h.Handle(rec, r); err != nil {
+	r.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: token.New().Value})
+	if err := testHandler(t, func(_ *Handler, m *mocks) { succeed(m) }).Handle(rec, r); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, carried.Hash) {
-		t.Errorf("carried hash: got %x, want the carried token's %x", got, carried.Hash)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("status: got %d, want 201", rec.Code)
 	}
-	if want := []any{contract.SessionDeleted{UserID: carriedUserID, SessionID: carriedID, Replaced: true}}; !slices.Equal(published, want) {
-		t.Errorf("published: got %v, want %v", published, want)
-	}
-	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Value == carried.Value {
-		t.Errorf("cookies: got %v, want one with a new token", c)
-	}
+	assertStartsNoSession(t, rec)
 }
 
-// Without a session cookie, or with one whose value isn't a token, there is
-// nothing to delete: Create gets no carried hash.
-func TestHandler_NoCarriedSession(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name   string
-		cookie *http.Cookie
-	}{
-		{"no cookie", nil},
-		{"another cookie", &http.Cookie{Name: "session", Value: token.New().Value}},
-		{"malformed", &http.Cookie{Name: domain.SessionCookieName, Value: "not-a-token"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			r, rec := testContext(t, `{}`)
-			if tt.cookie != nil {
-				r.AddCookie(tt.cookie)
-			}
-			h := testHandler(t, func(_ *Handler, m *mocks) {
-				succeed(m)
-				create := m.store.createFn
-				m.store.createFn = func(ctx context.Context, p createParams) (createResult, error) {
-					if p.CarriedTokenHash != nil {
-						t.Errorf("carried hash: got %x, want nil", p.CarriedTokenHash)
-					}
-					return create(ctx, p)
-				}
-			})
-			if err := h.Handle(rec, r); err != nil {
-				t.Fatal(err)
-			}
-			if rec.Code != http.StatusCreated {
-				t.Errorf("status: got %d, want 201", rec.Code)
-			}
-		})
-	}
-}
-
-// NewHandler wires the IP limit, the real binding, canonicalization and
-// validation, and the policy: the limit takes the client's network, the
-// email is stored canonical, the password hashed as typed apart from NFC,
-// and the cookie lasts the policy's absolute timeout.
+// NewHandler wires the IP limit and the real binding, canonicalization and
+// validation: the limit takes the client's network, the email is stored
+// canonical and the password hashed as typed apart from NFC.
 func TestHandler_Wiring(t *testing.T) {
 	t.Parallel()
 
@@ -467,9 +378,7 @@ func TestHandler_Wiring(t *testing.T) {
 			hashed = pw
 			return "$argon2id$hash", nil
 		}},
-		testPolicy(t),
 		ipLimit,
-		noPublisher(t),
 	)
 
 	body, _ := json.Marshal(request{
@@ -490,9 +399,6 @@ func TestHandler_Wiring(t *testing.T) {
 	}
 	if stored.Email != "rené@example.com" || stored.PasswordHash != "$argon2id$hash" {
 		t.Errorf("stored: got %+q, want email rené@example.com and hash $argon2id$hash", stored)
-	}
-	if c := rec.Result().Cookies(); len(c) != 1 || c[0].MaxAge != 30*24*60*60 {
-		t.Errorf("cookies: got %v, want one with Max-Age %d", c, 30*24*60*60)
 	}
 	assertResponse(t, rec.Body.Bytes(), response{ID: userID, Email: "rené@example.com"})
 }

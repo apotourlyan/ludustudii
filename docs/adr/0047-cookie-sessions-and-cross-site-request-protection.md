@@ -4,7 +4,10 @@
   [0057](0057-client-app-error-reports.md) (POST /api/client-errors is open
   without a session),
   [0060](0060-middleware-before-routing-and-per-route.md) (only routes that
-  require a session extend it)
+  require a session extend it),
+  [0068](0068-registration-creates-an-account-and-no-session.md) (only a login
+  creates a session, sets the cookie and replaces the session its request
+  carried; a registration does none of these)
 - Date: 2026-11-28
 - Tags: back-end, security, api
 

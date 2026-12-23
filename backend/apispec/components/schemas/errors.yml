@@ -11,6 +11,7 @@ ErrorResponse:
         - unauthenticated
         - invalid_credentials
         - cross_origin_request
+        - already_logged_in
         - not_found
         - method_not_allowed
         - payload_too_large

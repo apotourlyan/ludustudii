@@ -7,9 +7,10 @@ import type { ApiFailure } from "@/api/http";
 //   as a binding error or an unsupported method or media type, or an error
 //   body that isn't the API's shape;
 // - undefined: the user's situation rather than a defect: a network
-//   failure, a session that ended (401), and the failures the app expects
-//   and shows, such as a validation error, a missing card, a rate limit or
-//   too many event streams.
+//   failure, a session that ended (401), a registration while another tab
+//   is logged in, and the failures the app expects and shows, such as a
+//   validation error, a missing card, a rate limit or too many event
+//   streams.
 //
 // Every code the spec lists is named, so a new one fails the type check
 // until it's classified here.
@@ -33,6 +34,7 @@ export function failureKind(failure: ApiFailure): "server" | "contract" | undefi
     case "validation_error":
     case "unauthenticated":
     case "invalid_credentials":
+    case "already_logged_in":
     case "not_found":
     case "too_many_requests":
     case "too_many_streams":

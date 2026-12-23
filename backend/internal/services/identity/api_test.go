@@ -79,16 +79,17 @@ func assertCode(t *testing.T, resp testkit.Response, status int, body string) {
 	testkit.AssertJSON(t, resp.Body, body)
 }
 
-// Registration logs the new user in: its cookie carries a session of that
-// user, stored only as the token's hash.
+// A registration creates the account and starts no session: it stores none,
+// and sends no cookie and no Location. The user logs in to it (ADR 0068).
 func TestRegister(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
 
 	resp := register(t, srv, credentials("  User@Example.COM ", "correct horse battery staple"))
 	testkit.AssertStatus(t, resp, http.StatusCreated)
-	if got := resp.Header.Get("Location"); got != "/api/users/current" {
-		t.Errorf("Location: got %q, want /api/users/current", got)
+	assertNoCookie(t, resp)
+	if got := resp.Header.Values("Location"); len(got) != 0 {
+		t.Errorf("Location: got %q, want none", got)
 	}
 	var user struct {
 		ID    string `json:"id"`
@@ -100,13 +101,13 @@ func TestRegister(t *testing.T) {
 	if user.Email != "user@example.com" {
 		t.Errorf("email: got %q, want it canonical", user.Email)
 	}
-
-	c := assertSessionCookie(t, resp)
-	if userID, _ := storedSession(t, db, c); userID != user.ID {
-		t.Errorf("session's user: got %s, want %s", userID, user.ID)
+	if n := countSessions(t, db); n != 0 {
+		t.Errorf("sessions: got %d, want none", n)
 	}
-	if strings.Contains(string(resp.Body), c.Value) {
-		t.Errorf("body %s contains the token", resp.Body)
+
+	c := assertSessionCookie(t, login(t, srv, credentials("user@example.com", "correct horse battery staple")))
+	if userID, _ := storedSession(t, db, c); userID != user.ID {
+		t.Errorf("the login's user: got %s, want %s", userID, user.ID)
 	}
 }
 
@@ -182,13 +183,14 @@ func TestRegister_Taken(t *testing.T) {
 }
 
 // account is a user registered through the API, with the session cookie its
-// registration set.
+// login set.
 type account struct {
 	ID, Email, Password string
 	Session             *http.Cookie
 }
 
-// newAccount registers a user with a unique email and returns it.
+// newAccount registers a user with a unique email, logs it in and returns
+// it.
 func newAccount(t *testing.T, srv *httptest.Server) account {
 	t.Helper()
 	email := "user-" + strings.ToLower(rand.Text()) + "@example.com"
@@ -201,7 +203,8 @@ func newAccount(t *testing.T, srv *httptest.Server) account {
 	if err := json.Unmarshal(resp.Body, &created); err != nil {
 		t.Fatal(err)
 	}
-	return account{ID: created.ID, Email: email, Password: pw, Session: assertSessionCookie(t, resp)}
+	session := assertSessionCookie(t, login(t, srv, credentials(email, pw)))
+	return account{ID: created.ID, Email: email, Password: pw, Session: session}
 }
 
 // assertSessionCookie checks the attributes of the session cookie resp set
@@ -264,39 +267,66 @@ func countSessions(t *testing.T, db *sql.DB) int {
 	return n
 }
 
-// A registration deletes the session its request carried, whoever it belongs
-// to, and leaves that user's other sessions alone. A failed registration
-// leaves the carried session alone.
-func TestRegister_ReplacesCarriedSession(t *testing.T) {
+// A registration that carries a valid session is refused with 403
+// already_logged_in, before validation, so an invalid or malformed body gets
+// it too. It creates no account and leaves the session as it was.
+func TestRegister_LoggedIn(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
-	owner := newAccount(t, srv)
-	kept := assertSessionCookie(t, login(t, srv, credentials(owner.Email, owner.Password)))
+	u := newAccount(t, srv)
+	const pw = "correct horse battery staple"
 
-	resp := register(t, srv, credentials("new@example.com", "correct horse battery staple"), owner.Session)
-	testkit.AssertStatus(t, resp, http.StatusCreated)
-	fresh := assertSessionCookie(t, resp)
-	if hasSession(t, db, owner.Session) {
-		t.Errorf("the carried session of %s survived the registration", owner.Email)
+	for _, tt := range []struct{ name, body string }{
+		{"new email", credentials("new@example.com", pw)},
+		{"taken email", credentials(u.Email, pw)},
+		{"invalid body", credentials("nope", "short")},
+		{"malformed body", `{"email":`},
+	} {
+		resp := register(t, srv, tt.body, u.Session)
+		assertCode(t, resp, http.StatusForbidden, `{"code":"already_logged_in"}`)
+		assertNoCookie(t, resp)
 	}
-	if !hasSession(t, db, kept) {
-		t.Errorf("another session of %s was deleted", owner.Email)
-	}
-	var user struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(resp.Body, &user); err != nil {
+
+	var users int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM users`).Scan(&users); err != nil {
 		t.Fatal(err)
 	}
-	if userID, _ := storedSession(t, db, fresh); userID != user.ID {
-		t.Errorf("new session's user: got %s, want %s", userID, user.ID)
+	if users != 1 {
+		t.Errorf("users: got %d, want only the one logged in", users)
 	}
+	if n := countSessions(t, db); n != 1 {
+		t.Errorf("sessions: got %d, want only the carried one", n)
+	}
+	testkit.AssertStatus(t, currentUser(t, srv, u.Session), http.StatusOK)
+}
 
-	resp = register(t, srv, credentials(owner.Email, "another long password"), kept)
-	assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
-	assertNoCookie(t, resp)
-	if !hasSession(t, db, kept) {
-		t.Error("a taken registration deleted the carried session")
+// A cookie that carries no valid session, whether its session expired, was
+// logged out or never existed, or its value isn't a token, doesn't stop a
+// registration.
+func TestRegister_WithoutValidSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	expired, loggedOut := newAccount(t, srv), newAccount(t, srv)
+	if _, err := db.ExecContext(t.Context(), `UPDATE sessions
+		SET last_seen_at = now() - interval '2 hours', expires_at = now() - interval '1 hour', updated_at = now()
+		WHERE token_hash = $1`, cookieTokenHash(t, expired.Session)); err != nil {
+		t.Fatal(err)
+	}
+	assertLoggedOut(t, logout(t, srv, loggedOut.Session))
+
+	for name, value := range map[string]string{
+		"expired":    expired.Session.Value,
+		"logged-out": loggedOut.Session.Value,
+		"unknown":    token.New().Value,
+		"malformed":  "not-a-token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp := register(t, srv, credentials(name+"@example.com", "correct horse battery staple"),
+				&http.Cookie{Name: expired.Session.Name, Value: value})
+			testkit.AssertStatus(t, resp, http.StatusCreated)
+			assertNoCookie(t, resp)
+		})
 	}
 }
 
@@ -472,8 +502,8 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 			if got := resp.Header.Get("WWW-Authenticate"); got != "" {
 				t.Errorf("WWW-Authenticate: got %q, want none", got)
 			}
-			// Every login on this database fails, so the only session is the
-			// one the registration stored.
+			// Every login on this database fails, so the only session is
+			// newAccount's.
 			if n := countSessions(t, db); n != 1 {
 				t.Errorf("sessions: got %d, want 1", n)
 			}
@@ -501,9 +531,8 @@ func TestLogin_IPLimit(t *testing.T) {
 	cfg := identitytest.Config()
 	cfg.LoginIPLimit = ratelimit.Limit{Count: 2, Per: time.Hour} // a token every 30m
 	srv, _ := newServerWith(t, cfg)
-	u := newAccount(t, srv)
+	u := newAccount(t, srv) // whose login is the first attempt
 
-	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, u.Password)), http.StatusCreated)
 	testkit.AssertStatus(t, login(t, srv, credentials(u.Email, "the wrong password")), http.StatusUnauthorized)
 
 	for _, tt := range []struct{ name, body string }{
@@ -521,7 +550,7 @@ func TestLogin_IPLimit(t *testing.T) {
 
 	t.Run("registration", func(t *testing.T) {
 		t.Parallel()
-		newAccount(t, srv)
+		testkit.AssertStatus(t, register(t, srv, credentials("new@example.com", u.Password)), http.StatusCreated)
 	})
 }
 
@@ -572,6 +601,20 @@ func TestRegister_IPLimitCountsTaken(t *testing.T) {
 	resp := register(t, srv, credentials(u.Email, "another long password"))
 	assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
 	assertTooManyRequests(t, register(t, srv, credentials(u.Email, "another long password")), 30*60)
+}
+
+// A registration refused because it carries a session counts against the
+// per-IP limit, and past the limit the answer is 429, with a session or
+// without one.
+func TestRegister_IPLimitCountsLoggedIn(t *testing.T) {
+	t.Parallel()
+	srv := newRegisterLimitedServer(t)
+	u := newAccount(t, srv)
+	body := credentials("new@example.com", "correct horse battery staple")
+
+	assertCode(t, register(t, srv, body, u.Session), http.StatusForbidden, `{"code":"already_logged_in"}`)
+	assertTooManyRequests(t, register(t, srv, body, u.Session), 30*60)
+	assertTooManyRequests(t, register(t, srv, body), 30*60)
 }
 
 // Only failed logins count against an account's limit, by its canonical
@@ -638,8 +681,8 @@ func assertUnauthenticated(t *testing.T, resp testkit.Response) {
 	}
 }
 
-// The session a registration starts reads the registered user, with the
-// email as registration stored it.
+// The session a login starts reads the registered user, with the email as
+// registration stored it.
 func TestCurrentUser(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -654,6 +697,7 @@ func TestCurrentUser(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	resp = login(t, srv, credentials("user@example.com", "correct horse battery staple"))
 	resp = currentUser(t, srv, assertSessionCookie(t, resp))
 	testkit.AssertStatus(t, resp, http.StatusOK)
 	var user struct {
@@ -828,29 +872,6 @@ func TestCurrentSession_AfterLogin(t *testing.T) {
 	}
 }
 
-// The session a registration starts is readable with the registration's
-// cookie, and ends the absolute timeout after the registration.
-func TestCurrentSession_AfterRegistration(t *testing.T) {
-	t.Parallel()
-	srv, db := newServer(t)
-
-	before := time.Now()
-	u := newAccount(t, srv)
-
-	resp := currentSession(t, srv, u.Session)
-	testkit.AssertStatus(t, resp, http.StatusOK)
-	got := decodeSession(t, resp)
-	if got.User.ID != u.ID || got.User.Email != u.Email {
-		t.Errorf("user: got %+v, want %s %s", got.User, u.ID, u.Email)
-	}
-	if _, expiresAt := storedSession(t, db, u.Session); !got.ExpiresAt.Equal(expiresAt) {
-		t.Errorf("expires_at: got %v, want the stored %v", got.ExpiresAt, expiresAt)
-	}
-	if want := before.Add(30 * 24 * time.Hour); got.EndsAt.Before(want.Add(-time.Minute)) || got.EndsAt.After(want.Add(time.Minute)) {
-		t.Errorf("ends_at: got %v, want about %v", got.EndsAt, want)
-	}
-}
-
 func TestCurrentSession_Head(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -893,8 +914,8 @@ func assertLoggedOut(t *testing.T, resp testkit.Response) {
 	}
 }
 
-// Logging out after registration deletes the session, which then no longer
-// reads the user, and expires the cookie.
+// Logging out deletes the session, which then no longer reads the user, and
+// expires the cookie.
 func TestLogout(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)

@@ -85,21 +85,42 @@ function answerRegistrations(respond: () => Response, times = Infinity): void {
 }
 
 async function renderForm() {
-  const onRegistered = vi.fn<RegisterFormProps["onRegistered"]>();
-  await renderWithProviders(<RegisterForm onRegistered={onRegistered} />);
-  return { onRegistered };
+  const onLoggedIn = vi.fn<RegisterFormProps["onLoggedIn"]>();
+  const onLogInFailed = vi.fn<RegisterFormProps["onLogInFailed"]>();
+  await renderWithProviders(<RegisterForm onLoggedIn={onLoggedIn} onLogInFailed={onLogInFailed} />);
+  return { onLoggedIn, onLogInFailed };
 }
 
-test("a registration with a new email calls onRegistered", async () => {
-  const { onRegistered } = await renderForm();
+test("a registration with a new email logs the user in, and calls onLoggedIn", async () => {
+  const { onLoggedIn } = await renderForm();
   await email.fill(NEW_EMAIL);
   await password.fill(NEW_PASSWORD);
 
   await register.click();
 
-  await expect.poll(() => onRegistered.mock.calls.length).toBe(1);
+  await expect.poll(() => onLoggedIn.mock.calls.length).toBe(1);
   expect(identityStore.currentUser()).toMatchObject({ email: NEW_EMAIL });
   expect(notified()).toEqual([]);
+});
+
+test("a login that fails after the registration calls onLogInFailed, without a toast", async () => {
+  const registrations = countRegistrations();
+  fakeBackend.use(
+    http.post("/api/sessions", () =>
+      HttpResponse.json({ code: "unexpected_error" }, { status: 500 }),
+    ),
+  );
+  const { onLoggedIn, onLogInFailed } = await renderForm();
+  await email.fill(NEW_EMAIL);
+  await password.fill(NEW_PASSWORD);
+
+  await register.click();
+
+  await expect.poll(() => onLogInFailed.mock.calls.length).toBe(1);
+  expect(registrations.sent).toBe(1);
+  expect(onLoggedIn).not.toHaveBeenCalled();
+  expect(notified()).toEqual([]);
+  expect(page.getByRole("alert").elements()).toHaveLength(0);
 });
 
 test("the password's hint describes the input", async () => {
@@ -138,18 +159,18 @@ describe("focus after a failed submit", () => {
   });
 
   test("a password of 15 characters shows no error", async () => {
-    const { onRegistered } = await renderForm();
+    const { onLoggedIn } = await renderForm();
     await email.fill(NEW_EMAIL);
     await password.fill("x".repeat(15));
 
     await register.click();
 
-    await expect.poll(() => onRegistered.mock.calls.length).toBe(1);
+    await expect.poll(() => onLoggedIn.mock.calls.length).toBe(1);
     await expect.element(page.getByText(PASSWORD_TOO_SHORT)).not.toBeInTheDocument();
   });
 
   test("a taken email shows on the email field, focused, without a toast", async () => {
-    const { onRegistered } = await renderForm();
+    const { onLoggedIn } = await renderForm();
     await email.fill(SAMPLE_EMAIL);
     await password.fill(NEW_PASSWORD);
 
@@ -160,7 +181,7 @@ describe("focus after a failed submit", () => {
     await expect.element(email).toHaveAttribute("aria-invalid", "true");
     await expect.element(password).toHaveAttribute("aria-invalid", "false");
     expect(notified()).toEqual([]);
-    expect(onRegistered).not.toHaveBeenCalled();
+    expect(onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("an API error on the password alone focuses the password", async () => {
@@ -194,7 +215,7 @@ describe("too many attempts", () => {
         ),
       1,
     );
-    const { onRegistered } = await renderForm();
+    const { onLoggedIn } = await renderForm();
     await email.fill(NEW_EMAIL);
     await password.fill(NEW_PASSWORD);
 
@@ -202,11 +223,11 @@ describe("too many attempts", () => {
 
     await expect.poll(notified).toEqual([TOO_MANY_ATTEMPTS]);
     expect(page.getByRole("alert").elements()).toHaveLength(0);
-    expect(onRegistered).not.toHaveBeenCalled();
+    expect(onLoggedIn).not.toHaveBeenCalled();
 
     await register.click();
 
-    await expect.poll(() => onRegistered.mock.calls.length).toBe(1);
+    await expect.poll(() => onLoggedIn.mock.calls.length).toBe(1);
     expect(toasts.closed).toBe(1);
     expect(notified()).toEqual([TOO_MANY_ATTEMPTS]);
   });
@@ -224,9 +245,9 @@ function holdRegistrations() {
   return release;
 }
 
-test("the button reads Registering… while the request runs", async () => {
+test("the button reads Registering… while the requests run", async () => {
   const release = holdRegistrations();
-  const { onRegistered } = await renderForm();
+  const { onLoggedIn } = await renderForm();
   await email.fill(NEW_EMAIL);
   await password.fill(NEW_PASSWORD);
 
@@ -234,7 +255,7 @@ test("the button reads Registering… while the request runs", async () => {
 
   await expect.element(page.getByRole("button", { name: "Registering…" })).toBeDisabled();
   release();
-  await expect.poll(() => onRegistered.mock.calls.length).toBe(1);
+  await expect.poll(() => onLoggedIn.mock.calls.length).toBe(1);
 });
 
 // TanStack Query pauses requests while the browser is offline unless told

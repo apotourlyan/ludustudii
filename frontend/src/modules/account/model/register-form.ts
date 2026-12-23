@@ -1,11 +1,12 @@
 // The register form beyond its fields' checks (register-fields.ts): what
-// each field's label, hint and error show, and what a failed registration
-// means (ADR 0038, 0054). The form's state hook applies these. Nothing
-// here loads React or the form library.
+// each field's label, hint and error show, and what a failed registration,
+// one refused because the browser is logged in, or a failed login after a
+// registration means (ADR 0038, 0054, 0068). The form's state hook applies
+// these. Nothing here loads React or the form library.
 
 import type { ApiFieldError } from "@/api/http";
 import { errorMessage } from "@/shared/lib/error-message";
-import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
+import { failureCode, failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import {
@@ -52,6 +53,13 @@ export function registerFieldDisplay(
   };
 }
 
+// Whether a registration was refused because the browser is logged in,
+// already_logged_in: another tab logged in and this one missed it. It isn't
+// a failure to show: the form moves on as after a success (ADR 0068).
+export function isAlreadyLoggedIn(error: unknown): boolean {
+  return failureCode(error) === "already_logged_in";
+}
+
 // What the form does with a failed registration; useFormFailure applies
 // it.
 export type RegisterFailure = FormFailure<RegisterField>;
@@ -69,5 +77,23 @@ export function registerFailure(error: unknown): RegisterFailure {
     form: undefined,
     notice: placed.leftover ? errorMessage(error, "register") : undefined,
     log: failureLog(error, placed),
+  };
+}
+
+// What the form does when the login after a registration fails. The login
+// page says the account was created and to log in (ADR 0068), so nothing
+// shows here, whatever the failure: no field error, since the registration
+// accepted the values, and no toast. A bug or a contract mismatch is
+// logged, as any form logs it, and field errors are always a mismatch: a
+// login that refuses the values a registration accepted.
+export function registerLoginFailure(error: unknown): RegisterFailure {
+  return {
+    fields: {},
+    form: undefined,
+    notice: undefined,
+    log: failureLog(
+      error,
+      placeFieldErrors(error, [], () => undefined),
+    ),
   };
 }

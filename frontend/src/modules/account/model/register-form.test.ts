@@ -2,7 +2,12 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { registerFailure, registerFieldDisplay } from "./register-form";
+import {
+  isAlreadyLoggedIn,
+  registerLoginFailure,
+  registerFailure,
+  registerFieldDisplay,
+} from "./register-form";
 
 const httpError = (
   status: number,
@@ -36,6 +41,19 @@ test("a field's display is its label, its hint, and its errors with wording, onc
     errors: [],
     invalid: false,
   });
+});
+
+test("already_logged_in is a registration refused because the browser is logged in", () => {
+  expect(isAlreadyLoggedIn(httpError(403, "already_logged_in"))).toBe(true);
+});
+
+test.each([
+  ["a cross-origin request, a 403 too", httpError(403, "cross_origin_request")],
+  ["a 403 whose body isn't the API's shape", httpError(403, undefined)],
+  ["a network failure", new ApiError({ kind: "network" })],
+  ["an error that isn't an API failure", new TypeError("x is undefined")],
+])("%s isn't", (_, error) => {
+  expect(isAlreadyLoggedIn(error)).toBe(false);
 });
 
 describe("a failed registration", () => {
@@ -130,6 +148,49 @@ describe("a failed registration", () => {
       fields: {},
       form: undefined,
       notice: SERVER_ERROR,
+      log: [bug],
+    });
+  });
+});
+
+// The login page says what to do (ADR 0068), so the form shows none of it.
+describe("a login that fails after the registration", () => {
+  test.each([
+    ["on the network", new ApiError({ kind: "network" })],
+    ["with invalid_credentials", httpError(401, "invalid_credentials")],
+    ["after too many attempts", httpError(429, "too_many_requests", { retryAfterSeconds: 120 })],
+    ["with a server error", httpError(500, "unexpected_error")],
+  ])("%s shows and logs nothing", (_, error) => {
+    expect(registerLoginFailure(error)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
+      log: [],
+    });
+  });
+
+  // The registration accepted these values, so a login that refuses one
+  // disagrees with it, even on a field the form has.
+  test("with a field error is logged, and shows nothing", () => {
+    const error = httpError(400, "validation_error", {
+      fieldErrors: [{ field: "email", code: "required" }],
+    });
+
+    expect(registerLoginFailure(error)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
+      log: [expect.stringContaining("the form can't place")],
+    });
+  });
+
+  test("with an error that isn't an API failure is logged as a bug, and shows nothing", () => {
+    const bug = new TypeError("x is undefined");
+
+    expect(registerLoginFailure(bug)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
       log: [bug],
     });
   });

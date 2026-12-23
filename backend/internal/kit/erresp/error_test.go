@@ -19,6 +19,7 @@ func TestConstructors(t *testing.T) {
 		code string
 	}{
 		{name: "New", new: func() ErrorResponse { return New("custom_error") }, code: "custom_error"},
+		{name: "AlreadyLoggedIn", new: AlreadyLoggedIn, code: "already_logged_in"},
 		{name: "Binding", new: Binding, code: "bind_error"},
 		{name: "CrossOriginRequest", new: CrossOriginRequest, code: "cross_origin_request"},
 		{name: "InvalidCredentials", new: InvalidCredentials, code: "invalid_credentials"},
