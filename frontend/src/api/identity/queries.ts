@@ -35,11 +35,15 @@ export const identityQueries = {
       retryOnMount: false,
     }),
   // The session the app uses, for when it ends (ADR 0054). Configured as
-  // the current user is, and replaced with it after logging in, registering
-  // and logging out. Its ends_at never changes, and every request extends
-  // the session's idle timeout, so asking again gains nothing and would
-  // keep an idle tab's session alive: it never goes stale and is never
-  // collected, and doesn't refetch on focus, reconnect or mount.
+  // the current user is. A login writes it. A registration, whose response
+  // doesn't carry it, resets it and has an observer ask for the new one. A
+  // logout, a session's end or another tab's login resets it without a
+  // request (ADR 0067); after another tab's login, the session-ending alert
+  // asks when it mounts again for the new user. Its ends_at never changes,
+  // and every request extends the session's idle timeout, so asking again
+  // gains nothing and would keep an idle tab's session alive: it never goes
+  // stale and is never collected, and doesn't refetch on focus, reconnect
+  // or mount.
   currentSession: () =>
     queryOptions({
       queryKey: identityKeys.currentSession(),
