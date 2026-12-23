@@ -1273,48 +1273,48 @@ the app does about each change in one listener.
   - **Its listeners**: `sessionClient.changes`, a `Subscribable`
     (`src/kit/listeners.ts`), hears each change, by what happened, an
     end with its source. The listeners run before the report returns, and
-    before the other tabs are told, so a caller that navigates after a
-    login or a logout finds the cache reset.
+    before the other tabs are told. A login, a registration and a logout
+    report last, once their mutation has changed the cache, so whoever
+    hears the report finds the new user in the cache, or none.
 - **One listener applies the changes**: `applySessionChanges`
   (`src/app/session/apply-session-changes.ts`), which the root layout runs
   through `useApplySessionChanges`, as the one component inside both the
   router and the query client that stays mounted for the whole app, and
-  which runs alike in every tab. It's the one
-  place that clears the last user's data for a change of session, with
-  `clearUserData`, the same way for each: after this tab's login or
-  registration, the mutation then writes the new user; after this tab's
-  logout, where to go next stays the logout's caller's; after a session's
+  which runs alike in every tab. A mutation updates the cache for what
+  this tab did, a login, a registration or a logout, and the listener does
+  nothing for those; it updates the cache for what the tab was told,
+  clearing the last user's data with `clearUserData`: after a session's
   end, it leads to the login page; and after another tab's login, it asks
   for the new user, and has the router run its route checks and loaders
-  again. A logout and an end ask the
-  server nothing. In one effect, it has the client listen to the
-  other tabs, and subscribes to the query cache's and the mutation cache's
-  events, rather than setting `onError` on them, so the query client
-  stays as `createQueryClient` builds it, and stops all three on cleanup.
-  Without it, a login resets nothing: a test that renders a form or a
-  mutation alone starts it with `startSessionListener`
-  (`src/test/session.ts`).
-- **Clearing the last user's data**: `clearUserData` resets the current
-  user query and the current session query, to no data and without a
-  request, removes every other query, and clears the mutations, whose
-  variables are the last user's input. It resets those two rather than
-  removing them, as `queryClient.clear()` would: mounted components watch
-  them, the navigation the user and the session-ending alert the session,
-  and a watcher isn't told of a removal, so it would keep the old data and
-  never see the new query; after a login that renews the session, the
-  alert would keep the old session's end. The reset also cancels a
-  request for either that is under way, so its late answer for the last
-  user can't overwrite the new one.
+  again. A logout and an end ask the server nothing. In one effect, it
+  has the client listen to the other tabs, and subscribes to the query
+  cache's and the mutation cache's events, rather than setting `onError`
+  on them, so the query client stays as `createQueryClient` builds it,
+  and stops all three on cleanup. A test of what it does without the root
+  layout starts it with `startSessionListener` (`src/test/session.ts`).
+- **Clearing the last user's data**: `clearUserData`
+  (`src/api/identity/clear-user-data.ts`), which the identity mutations and
+  the listener call, resets the current user query and the current session
+  query, to no data and without a request, removes every other query, and
+  clears the mutations, whose variables are the last user's input. It resets
+  those two rather than removing them, as `queryClient.clear()` would:
+  mounted components watch them, the navigation the user and the
+  session-ending alert the session, and a watcher isn't told of a removal,
+  so it would keep the old data and never see the new query; after a login
+  that renews the session, the alert would keep the old session's end. The
+  reset also cancels a request for either that is under way, so its late
+  answer for the last user can't overwrite the new one.
 - **Logging in and registering start the new session**: `useLogIn()`
   calls `startSession` (`src/api/identity/mutations.ts`) in its
-  `onSuccess`. It reports the login to the session client, whose
-  listener clears the last user's data before `loggedIn()` returns, then
-  puts the response, a session, in the current session query and its user
-  in the current user query, so the next page needs no request for
-  either. The order matters, since the new user written first would be
-  cleared too, and nothing is awaited in between, so the new user fills
-  the query before React renders: when a logged-in user logs in again, to
-  renew the session, the navigation never shows the tab without a user.
+  `onSuccess`. It clears the last user's data, then puts the response, a
+  session, in the current session query and its user in the current user
+  query, so the next page needs no request for either, and then reports
+  the login to the session client. The order matters: cleared after the
+  write, the new user would go too, and nothing is awaited between the
+  two, so the new user fills the query before React renders: when a
+  logged-in user logs in again, to renew the session, the navigation never
+  shows the tab without a user. The report comes last, so whoever hears
+  it finds the new user in the cache.
   `useRegister()` does the same with the user it creates, since
   registering logs the new user in; its response is the user alone, so it
   resets the current session query instead, and an observer asks for the
@@ -1329,15 +1329,15 @@ the app does about each change in one listener.
   Unless the session ended while the logout ran: the tab has left it, for
   the login page that says so, and the button, which asks the client
   whether the tab is logged out (`isLoggedOut()`), shows no toast.
-  `useLogOut()` reports the logout's start, then its success or failure,
-  to the session client. On success, the
-  listener clears the last user's data with `clearUserData`, as above,
-  and nothing fills the current user and the current session again
-  without a request: the answer could only be a 401, which the client's
-  `logged-out` state already says. Clearing drops the user's data at
-  once, and neither the navigation, whose observer is disabled while
-  logged out, nor the login route's check asks who is logged in; the
-  session-ending alert goes with the user. Clearing runs before the
+  `useLogOut()` reports the logout's start, then its success or failure, to
+  the session client. On success, it clears the last user's data with
+  `clearUserData`, as above, before it reports, so whoever hears the report
+  finds no user in the cache, and nothing fills the current user and the
+  current session again without a request: the answer could only be a 401,
+  which the client's `logged-out` state already says. Clearing drops the
+  user's data at once, and neither the navigation, whose observer is
+  disabled while logged out, nor the login route's check asks who is logged
+  in; the session-ending alert goes with the user. Clearing runs before the
   button calls back, so the login page finds nothing of the user's.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces in every tab as the
@@ -2254,7 +2254,7 @@ disabled states and errors from given props. The pages still import
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
 | Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
-| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
+| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change the tab is told of, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
@@ -2850,9 +2850,10 @@ next to them applies ([Boundaries](#boundaries)).
 **Each test is isolated.** After every test the fake's stores are emptied, the
 handlers a test added are removed, the session client goes back to `unknown`,
 and TanStack Query takes the browser to be online again (`goOffline` in
-`src/test/online.ts` takes it offline). A test that renders a form or a
-mutation alone starts the session's listener with `startSessionListener`
-(`src/test/session.ts`), as the root layout does in the app.
+`src/test/online.ts` takes it offline). A test of what the session's
+listener does, a session's end or another tab's login, starts it with
+`startSessionListener` (`src/test/session.ts`), as the root layout does in
+the app; a form or a mutation needs no listener.
 `renderWithProviders(ui, { url })` and `renderHookWithProviders(hook)` in
 `src/test/render.tsx` render with a new query client with the app's defaults
 (retries without the delay), and, given a `url`, in a router, for a component

@@ -19,14 +19,15 @@ import { NavigationProgress } from "./navigation-progress";
 // While a user is logged in, the alert that their session ends soon shows
 // between the navigation and the page, in its last 24 hours. The layout
 // also runs the session's one listener (ADR 0067), which applies each
-// change of the tab's session: it resets the cache, leads to the login
-// page when a session ends while the app is open, and applies the logins
-// and logouts of the app's other tabs. It reports the queries and
-// mutations that fail with a server error or a contract mismatch (ADR
-// 0057), or with an error of their own code (ADR 0064). While a user is
-// logged in, it keeps the cache current from the event stream that the
-// browser's tabs share (ADR 0065), whose holder tells every tab when the
-// server ends the session, which each reports to the session client.
+// change of the tab's session that it is told of: it resets the cache,
+// leads to the login page when a session ends while the app is open, and
+// applies the logins and logouts of the app's other tabs. It reports the
+// queries and mutations that fail with a server error or a contract
+// mismatch (ADR 0057), or with an error of their own code (ADR 0064).
+// While a user is logged in, it keeps the cache current from the event
+// stream that the browser's tabs share (ADR 0065), whose holder tells
+// every tab when the server ends the session, which each reports to the
+// session client.
 export function RootLayout() {
   useApplySessionChanges();
   useReportFailedRequests();

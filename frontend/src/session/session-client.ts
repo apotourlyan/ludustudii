@@ -2,8 +2,9 @@
 // whatever learns something about the session reports to by name, and
 // which decides alone what follows. It never sees the user, who is server
 // state in the current user query (ADR 0054), and knows nothing of React,
-// TanStack Query or the router: one listener in src/app/session/ acts on
-// each change.
+// TanStack Query or the router: the identity mutations change the cache
+// for what this tab did, and one listener in src/app/session/ for what the
+// tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do

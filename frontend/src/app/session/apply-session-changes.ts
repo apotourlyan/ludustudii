@@ -4,11 +4,10 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { currentUserOrNone, identityQueries } from "@/api/identity";
+import { clearUserData, currentUserOrNone, identityQueries } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
-const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Runs the session's one listener (applySessionChanges) for as long as the
 // component that calls it stays mounted: the root layout, the one
@@ -27,12 +26,10 @@ export function useApplySessionChanges(): void {
 
 // The one listener to the tab's session (ADR 0067), until the returned
 // function stops it. It applies each change the session client reports,
-// in every tab alike, and is the one place that clears the last user's
-// data for one (clearUserData):
-// - this tab's login or registration clears it, and the mutation then
-//   writes the new user and session (startSession);
-// - this tab's logout clears it, with nobody as the current user, and
-//   where to go next stays the logout's caller's (ADR 0036);
+// in every tab alike. For what this tab did, a login, a registration or a
+// logout, the mutation has already changed the cache, and the listener
+// does nothing. For what the tab was told, it clears the last user's data
+// (clearUserData):
 // - a session's end clears it, and leads to the login page (sendToLogin);
 // - another tab's login clears it, asks for the new user
 //   (askForCurrentUser), and has the router run its route checks and
@@ -90,10 +87,6 @@ export function applySessionChanges(queryClient: QueryClient, router: AnyRouter)
 // What the app does about each change of the tab's session.
 function applyChange(change: SessionChange, queryClient: QueryClient, router: AnyRouter): void {
   switch (change.kind) {
-    case "logged-in":
-    case "logged-out":
-      clearUserData(queryClient);
-      return;
     case "ended":
       // Clearing comes first, so nothing of the user's is left when the
       // login page loads. Its check asks nothing: the tab is logged out.
@@ -109,6 +102,10 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       askForCurrentUser(queryClient);
       void router.invalidate();
       return;
+    case "logged-in":
+    case "logged-out":
+      // The mutation has already changed the cache, for what this tab did.
+      return;
     case "authenticated":
     case "unauthenticated":
     case "logout-started":
@@ -118,31 +115,6 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
     default:
       change satisfies never;
   }
-}
-
-// Clears the last user's data for a change of session, so none of it
-// shows for the next user, or for nobody (ADR 0054). The current user and
-// the current session are reset, to no data, without a request: after a
-// logout or an end the answer could only be a 401, which the session
-// client's logged-out state already says, after this tab's login the
-// mutation writes the new ones, and after another tab's login the listener
-// asks for the new user. Every other query is removed, and the mutations
-// are cleared, since their variables are the last user's input.
-//
-// The two are reset rather than removed, as queryClient.clear() would:
-// mounted components watch them, the navigation the user and the
-// session-ending alert the session, and a watcher isn't told of a removal,
-// so it would keep the old data, and never see the new query; after a
-// login that renews the session, the alert would keep the old one's end.
-// Resetting also cancels a request for either that is under way, so its
-// late answer for the last user can't overwrite the new one.
-function clearUserData(queryClient: QueryClient): void {
-  const kept = new Set([hashKey(currentUserKey), hashKey(currentSessionKey)]);
-  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
-  queryClient.getMutationCache().clear();
-  const queries = queryClient.getQueryCache();
-  queries.find({ queryKey: currentUserKey, exact: true })?.reset();
-  queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
 }
 
 // Asks for the new user after another tab's login, for the pages whose

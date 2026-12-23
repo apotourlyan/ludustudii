@@ -88,22 +88,15 @@ logout is under way, or that this tab already left.
 - **It offers one subscription**, a set of listeners
   ([0061](0061-generic-client-code-in-kit-and-layered-imports.md)), which
   hears each change, an end with its source. Listeners run before the call
-  that reported it returns, and before the other tabs are told, so a caller
-  that navigates after a login or a logout finds the cache reset.
-- **One listener in `src/app/session/` acts on the changes.** Nothing else
-  resets the cache for one:
-  - a login, a registration or a logout in this tab: reset it. The mutation
-    then writes the new user, as any mutation writes its answer, and where
-    to go next stays its caller's
-    ([0036](0036-pages-read-route-data-components-take-props.md));
-  - an end: reset it, and go to the login page, which says the session ended,
-    with the current URL as `redirect`;
-  - another tab's login: reset it, ask for the new user, and run the route
-    checks and loaders again. The listener asks itself, whether or not the
-    navigation observes the user, since a page whose route has no check
-    that asks, such as "Page not found" or the login page that renews the
-    session, has nobody else to ask; a route check that asks joins its
-    request.
+  that reported it returns, and before the other tabs are told.
+- **A mutation updates the cache for what this tab did, and the listener
+  for what the tab was told.** A login, a registration or a logout resets
+  the cache in its mutation, which then writes the new user, as any
+  mutation writes its answer, and where to go next stays its caller's
+  ([0036](0036-pages-read-route-data-components-take-props.md)). It reports
+  to the client last, so whoever hears the report, the listener, the error
+  reporter or the other tabs, finds the cache already changed: the new user
+  in it, or none.
 
   The reset is the same for every change. The current user and the current
   session, which mounted components watch, go back to no data rather than
@@ -111,7 +104,19 @@ logout is under way, or that this tab already left.
   either that is under way is cancelled, so its late answer for the last
   user can't overwrite the new one. Everything else is removed. A login
   writes the new user right after the reset, with nothing awaited between,
-  so a component that watches the current user never renders without one.
+  so a component that watches the current user never renders without one,
+  and only then reports.
+- **One listener in `src/app/session/` acts on what the tab is told:**
+  - an end: reset the cache, and go to the login page, which says the
+    session ended, with the current URL as `redirect`;
+  - another tab's login: reset it, ask for the new user, and run the route
+    checks and loaders again. The listener asks itself, whether or not the
+    navigation observes the user, since a page whose route has no check
+    that asks, such as "Page not found" or the login page that renews the
+    session, has nobody else to ask; a route check that asks joins its
+    request.
+
+  For this tab's login, registration or logout it does nothing.
 
   The same process reports the 401s it sees in the query and mutation
   caches. The error reporter subscribes on its own, for its trail.
@@ -181,13 +186,16 @@ logout is under way, or that this tab already left.
   again only starts a new session.
 - The state and the query cache can disagree: the client may say `logged-in`
   while no user is cached. The code that changes the cached user is the
-  current user query, the login's and the registration's mutations, and the
-  one listener, and the tests check the state and the cache together.
-- Without the listener, a login resets nothing. The root layout runs it for
-  the app's life, and tests that render a form alone start it themselves.
+  current user query, the login's, the registration's and the logout's
+  mutations, and the one listener, and the tests check the state and the
+  cache together.
+- Without the listener, a session's end and another tab's login change
+  nothing in the cache. The root layout runs it for the app's life, and
+  tests of what it does start it themselves; a form or a mutation needs no
+  listener.
 - One instance outlives a test, so the browser tests' setup resets it after
   each one ([0043](0043-unit-and-component-tests-with-vitest.md)).
 - Lint enforces the new layer as it does the others, and `src/session/`'s
   index doesn't export the channel, which keeps the rest of the app off it.
-  That only the listener resets the cache for a change of session is this
-  record's to hold.
+  That a mutation changes the cache for what the tab did, and the listener
+  for what it was told, is this record's to hold.

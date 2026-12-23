@@ -63,8 +63,9 @@ function failCurrentUserRequests(): void {
 }
 
 // The hook, with whether the current user query is fetching and the
-// mutations that change the user, whose resets the session's listener
-// makes, recording the kind the hook returned on every render.
+// mutations that change the user, recording the kind the hook returned on
+// every render. The session's listener runs, for a session's end and
+// another tab's login.
 async function renderUseVisitor({ holdFirstLoad = false, loggedIn = false } = {}) {
   identityStore.seed([sampleUser()]);
   if (loggedIn) {
