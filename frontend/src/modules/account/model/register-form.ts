@@ -78,7 +78,7 @@ export function registerFailure(error: unknown): RegisterFailure {
 // accepted the values, and no toast. A bug or a contract mismatch is
 // logged, as any form logs it, and field errors are always a mismatch: a
 // login that refuses the values a registration accepted.
-export function loginAfterRegisterFailure(error: unknown): RegisterFailure {
+export function loginFailure(error: unknown): RegisterFailure {
   return {
     fields: {},
     form: undefined,

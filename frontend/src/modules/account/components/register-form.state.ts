@@ -11,11 +11,7 @@ import {
   validateRegisterPassword,
   type RegisterField,
 } from "../model/register-fields";
-import {
-  loginAfterRegisterFailure,
-  registerFailure,
-  registerFieldDisplay,
-} from "../model/register-form";
+import { loginFailure, registerFailure, registerFieldDisplay } from "../model/register-form";
 import { useRegisterFormInstance, type RegisterFormInstance } from "./register-form-hook";
 
 export interface RegisterFormProps {
@@ -104,7 +100,7 @@ export function useRegisterForm({ onLoggedIn, onLogInFailed }: RegisterFormProps
     try {
       await logIn.mutateAsync(value);
     } catch (error) {
-      failure.report(loginAfterRegisterFailure(error));
+      failure.report(loginFailure(error));
       await onLogInFailed();
       return;
     }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { loginAfterRegisterFailure, registerFailure, registerFieldDisplay } from "./register-form";
+import { loginFailure, registerFailure, registerFieldDisplay } from "./register-form";
 
 const httpError = (
   status: number,
@@ -143,7 +143,7 @@ describe("a login that fails after the registration", () => {
     ["after too many attempts", httpError(429, "too_many_requests", { retryAfterSeconds: 120 })],
     ["with a server error", httpError(500, "unexpected_error")],
   ])("%s shows and logs nothing", (_, error) => {
-    expect(loginAfterRegisterFailure(error)).toEqual({
+    expect(loginFailure(error)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
@@ -158,7 +158,7 @@ describe("a login that fails after the registration", () => {
       fieldErrors: [{ field: "email", code: "required" }],
     });
 
-    expect(loginAfterRegisterFailure(error)).toEqual({
+    expect(loginFailure(error)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
@@ -169,7 +169,7 @@ describe("a login that fails after the registration", () => {
   test("with an error that isn't an API failure is logged as a bug, and shows nothing", () => {
     const bug = new TypeError("x is undefined");
 
-    expect(loginAfterRegisterFailure(bug)).toEqual({
+    expect(loginFailure(bug)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
