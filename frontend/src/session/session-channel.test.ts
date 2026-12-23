@@ -7,12 +7,16 @@ import { expect, onTestFinished, test } from "vitest";
 
 import { anotherTab } from "@/test/session-channel";
 
-import { announceSessionChange, onSessionChange, type SessionChange } from "./session-channel";
+import {
+  announceSessionChange,
+  onSessionChange,
+  type SessionAnnouncement,
+} from "./session-channel";
 
 // The changes this tab hears, in order, from now on until the test
 // finishes.
-function listen(): SessionChange[] {
-  const heard: SessionChange[] = [];
+function listen(): SessionAnnouncement[] {
+  const heard: SessionAnnouncement[] = [];
   onTestFinished(onSessionChange((kind) => heard.push(kind)));
   return heard;
 }
@@ -72,7 +76,7 @@ test("a message of any other shape is ignored", async () => {
 });
 
 test("after unsubscribing, a change no longer reaches the listener", async () => {
-  const before: SessionChange[] = [];
+  const before: SessionAnnouncement[] = [];
   const unsubscribe = onSessionChange((kind) => before.push(kind));
   const heard = listen();
   const other = anotherTab();

@@ -1,15 +1,17 @@
 // Logging out of the client app against the fake backend (ADR 0054): the
 // navigation shows who is logged in and a way out, a logout leads to the
-// login page with nothing of the user's left, and a failed one keeps the
-// user logged in. Every scenario but logged-out starts with the sample
-// user logged in. The fake's session lives in the page, and a reload
-// reruns the scenario, which logs the sample user in again, so a test
-// moves around in the app after logging out instead of calling page.goto.
+// login page with nothing of the user's left and nothing asked, and a
+// failed one keeps the user logged in. Logged out, a page behind the login
+// asks who is logged in (ADR 0067). Every scenario but logged-out starts
+// with the sample user logged in. The fake's session lives in the page,
+// and a reload reruns the scenario, which logs the sample user in again,
+// so a test moves around in the app after logging out instead of calling
+// page.goto.
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { openCardFromList } from "../support/cards";
-import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
+import { logInThroughUi, SAMPLE_EMAIL, SAMPLE_PASSWORD } from "../support/login";
 import { cardAt } from "../support/overview";
 import { recordRemoval, wasRemoved } from "../support/removal";
 import { recordApiRequests } from "../support/requests";
@@ -41,7 +43,7 @@ test("logging in shows the user's email and the way out", async ({ page }) => {
   await expect(navigation.getByRole("button", { name: "Log out" })).toBeVisible();
 });
 
-test("logging out from a card's page lands on the login page, with nothing more asked of the library", async ({
+test("logging out from a card's page lands on the login page, with nothing more asked", async ({
   page,
 }) => {
   await openCard(page);
@@ -58,12 +60,9 @@ test("logging out from a card's page lands on the login page, with nothing more 
   await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toHaveCount(0);
   await expect(navigation.getByRole("button", { name: "Log out" })).toHaveCount(0);
 
-  const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(requests).toContain("DELETE /api/sessions/current");
-  expect(afterLogout.filter((request) => request.includes("/api/library/"))).toEqual([]);
-  expect(afterLogout.filter((request) => !request.includes("/api/library/"))).toEqual([
-    "GET /api/users/current",
-  ]);
+  // The tab is logged out, so neither the navigation nor the login page's
+  // check asks who is logged in.
+  expect(requests).toEqual(["DELETE /api/sessions/current"]);
 });
 
 // Hovering a link preloads its route. Were its check to ask who is logged
@@ -89,17 +88,18 @@ test("after a logout, the ways in stay under the pointer, with nothing more aske
   // back, while the pointer stays on the link.
   await page.waitForTimeout(1000);
 
-  const afterLogout = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(afterLogout).toEqual(["GET /api/users/current"]);
+  expect(requests).toEqual(["DELETE /api/sessions/current"]);
   expect(await wasRemoved(page)).toBe(false);
 });
 
+// The page's check asks, whose 401 leads to the login page.
 test("logged out, the library sends the visitor to log in, and back to the page left", async ({
   page,
 }) => {
   const cardPath = await openCard(page);
   await logOut(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  const requests = recordApiRequests(page);
 
   // A reload would rerun the scenario and log in again; Back stays in the
   // app.
@@ -111,6 +111,42 @@ test("logged out, the library sends the visitor to log in, and back to the page 
     (url) => url.pathname === "/account/login" && url.searchParams.get("redirect") === cardPath,
   );
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  expect(requests).toEqual(["GET /api/users/current"]);
+});
+
+// A login the tab didn't hear of, as from another tab whose announcement
+// it missed: the fake logs the user in from inside the page, and the tab
+// stays logged out. The page's check asks, and finds the user.
+test("logged out, a page behind the login finds a user logged in elsewhere, and shows them", async ({
+  page,
+}) => {
+  const cardPath = await openCard(page);
+  await logOut(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  const status = await page.evaluate(
+    async ({ email, password }) => {
+      const response = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      return response.status;
+    },
+    { email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD },
+  );
+  expect(status, "the login from inside the page").toBe(201);
+  const requests = recordApiRequests(page);
+
+  await page.goBack();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondria");
+  expect(new URL(page.url()).pathname).toBe(cardPath);
+  const navigation = page.getByRole("navigation");
+  await expect(navigation.getByText(SAMPLE_EMAIL, { exact: true })).toBeVisible();
+  await expect(navigation.getByRole("button", { name: "Log out" })).toBeEnabled();
+  expect(requests.filter((request) => request === "GET /api/users/current")).toEqual([
+    "GET /api/users/current",
+  ]);
 });
 
 test("a failed logout keeps the user logged in, on the page, with a toast", async ({ page }) => {

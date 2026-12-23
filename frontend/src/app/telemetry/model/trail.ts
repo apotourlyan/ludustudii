@@ -1,4 +1,5 @@
 import type { ClientTrailEntry } from "@/api/telemetry";
+import type { SessionChange } from "@/session";
 
 import { reportLimits } from "./fit";
 
@@ -27,4 +28,32 @@ export function navigationParams(
 // (/library/cards/), so a page has one pattern. The root stays /.
 export function routePattern(fullPath: string): string {
   return fullPath.length > 1 && fullPath.endsWith("/") ? fullPath.slice(0, -1) : fullPath;
+}
+
+// What a change of the tab's session does to the trail (ADR 0057, 0067):
+// undefined when the session stays the one it was, and otherwise the
+// trail starts over, as the cache is cleared for the next one, so one
+// user's trail never shows in another's report, and then records what
+// `record` says, if anything: another session starting, after this tab's
+// login or registration or another tab's login, or the session ending. A
+// logout is the user's own, and records nothing.
+export function sessionTrail(
+  change: SessionChange,
+): { record: NonNullable<ClientTrailEntry["change"]> | undefined } | undefined {
+  switch (change.kind) {
+    case "logged-in":
+    case "other-tab-logged-in":
+      return { record: "changed" };
+    case "ended":
+      return { record: "ended" };
+    case "logged-out":
+      return { record: undefined };
+    case "authenticated":
+    case "unauthenticated":
+    case "logout-started":
+    case "logout-failed":
+      return undefined;
+    default:
+      return change satisfies never;
+  }
 }

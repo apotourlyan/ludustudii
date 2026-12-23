@@ -117,7 +117,7 @@ describe("learningCardSaveFailure", () => {
     });
   });
 
-  // The session-end watcher reports it, by leading to the login page
+  // The session's listener reports it, by leading to the login page
   // (ADR 0054).
   test("says nothing of a session that ended, and logs nothing", () => {
     const ended = new ApiError({

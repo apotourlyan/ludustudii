@@ -1,5 +1,5 @@
 // The session channel between the app's tabs, for a test of what crosses
-// it (src/api/identity/session-channel.ts): another tab, and what the
+// it (src/session/session-channel.ts): another tab, and what the
 // tested tab announces.
 
 import { onTestFinished, vi } from "vitest";

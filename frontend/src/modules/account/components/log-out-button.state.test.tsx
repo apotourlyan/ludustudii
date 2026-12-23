@@ -4,8 +4,10 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { requestIdHeader } from "@/api/fake/http";
+import { identityQueries } from "@/api/identity";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
+import { sessionClient } from "@/session";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
@@ -106,4 +108,31 @@ test("pressing again closes the last failure's toast", async () => {
 
   expect(toasts.dismissed).toBe(1);
   expect(notifyError).toHaveBeenCalledTimes(2);
+});
+
+// The server ends the session, and says so on the stream, before the
+// logout fails: the tab leaves the session, and the user is logged out.
+test("a logout that fails after the session ended neither toasts nor calls onLoggedOut", async () => {
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      await answered;
+      return HttpResponse.json(
+        { code: "unexpected_error" },
+        { status: 500, headers: requestIdHeader() },
+      );
+    }),
+  );
+  const button = await renderButton();
+  await button.queryClient.query(identityQueries.currentUser());
+
+  await button.act(() => button.result.current.onClick());
+  await expect.poll(() => sessionClient.state()).toBe("logging-out");
+  sessionClient.ended("event-stream");
+  answer();
+  await expect.poll(() => button.result.current.disabled).toBe(false);
+
+  expect(sessionClient.state()).toBe("logged-out");
+  expect(notifyError).not.toHaveBeenCalled();
+  expect(button.onLoggedOut).not.toHaveBeenCalled();
 });

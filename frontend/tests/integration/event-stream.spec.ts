@@ -25,6 +25,7 @@ import {
   unclosedStreams,
   watchEventStreams,
 } from "../support/event-streams";
+import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import { logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
@@ -37,6 +38,7 @@ import {
 import { createCardThroughUi } from "../support/recent-changes";
 import { recordApiRequests } from "../support/requests";
 import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
+import { toasts } from "../support/toasts";
 
 const LIST_URL = "/library/cards?scenario=empty";
 
@@ -251,14 +253,45 @@ async function expectSessionEnded(page: Page): Promise<void> {
   await expect(page.getByRole("alert").filter({ hasText: "Your session ended" })).toBeVisible();
 }
 
+// The server ends the session and says so on the stream, but the logout
+// then fails, as it would if the answer were lost: the page leaves the
+// session it knows ended, for the login page that says so, rather than
+// show a user who is logged out, and the failure goes unreported, since
+// the user is logged out. The stream's end reached every page, so the
+// page announces nothing.
+test("a session.ended during the page's own logout, which then fails, leads to the login page that says the session ended", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await watchEventStreams(page);
+  await watchSessionChannel(page);
+  await holdRequests(page, "DELETE", /^\/api\/sessions\/current$/, { fail: true });
+  await page.goto(LIST_URL);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await expect.poll(() => openStreams(page)).toBe(1);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("button", { name: "Log out" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await expireSession(page);
+  await expect.poll(() => unclosedStreams(page)).toBe(0);
+  await expect(navigation.getByRole("button", { name: "Logging out…" })).toBeDisabled();
+  await releaseRequests(page);
+
+  await expectSessionEnded(page);
+  await expect(navigation.getByRole("link", { name: "Log in" })).toBeVisible();
+  await expect(toasts(page)).toHaveCount(0);
+  expect(await sessionChannelMessages(page)).toEqual([]);
+});
+
 // The session expires, unused: the server sends session.ended on its
 // stream. The page that holds the stream closes it and relays the
 // session's end, and both pages lead to the login page at once, with
 // nothing on the session channel: neither asks for a card, so neither
-// learns it from a request's 401, and neither opens a stream again. The
+// learns it from a request's 401, neither asks who is logged in, since
+// both are logged out (ADR 0067), and neither opens a stream again. The
 // pages' fakes don't share the session: the follower's expires first, as
-// the shared session cookie's would, so its own check after the reset
-// finds nobody logged in.
+// the shared session cookie's would.
 test("a session that expires leads both pages to the login page, without a request of their own", async ({
   context,
 }) => {
@@ -272,6 +305,7 @@ test("a session that expires leads both pages to the login page, without a reque
   await expectSessionEnded(follower);
   for (const pageRequests of requests) {
     expect(pageRequests.filter((request) => request.includes("/api/library/"))).toEqual([]);
+    expect(pageRequests).not.toContain("GET /api/users/current");
   }
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   expect(await unclosedStreams(follower)).toBe(0);
@@ -282,7 +316,7 @@ test("a session that expires leads both pages to the login page, without a reque
 // The follower logs in as the second user from the login page, as the
 // session-ending alert's renewal opens it, which a logged-in user can
 // reach. The leader's fake logs them in first, as the shared session
-// cookie would; the leader then follows the login on the session channel.
+// cookie would; the leader then applies the login from the session channel.
 // Only the follower's overview is checked: the leader's, which stays
 // mounted through the login, keeps the first user's queries (#203).
 test("a change of user closes the first user's stream, and opens one for the new user", async ({

@@ -1,13 +1,14 @@
 // The trail: an entry is added last, and the oldest go past the most a
 // report carries; a navigation's params go by their names, a splat's as
 // _splat only. Then a route's pattern, as reports and trail entries carry
-// it.
+// it, and what each change of the tab's session does to the trail.
 
 import { expect, test } from "vitest";
 
 import type { ClientTrailEntry } from "@/api/telemetry";
+import type { SessionChange } from "@/session";
 
-import { navigationParams, routePattern, withEntry } from "./trail";
+import { navigationParams, routePattern, sessionTrail, withEntry } from "./trail";
 
 // A notification entry, told apart by its message.
 const entry = (index: number) => ({
@@ -50,4 +51,29 @@ test.each([
   ["the root stays", "/", "/"],
 ])("%s", (_name, fullPath, pattern) => {
   expect(routePattern(fullPath)).toBe(pattern);
+});
+
+test.each<[string, SessionChange, ReturnType<typeof sessionTrail>]>([
+  [
+    "this tab's login starts over, then records the change",
+    { kind: "logged-in" },
+    { record: "changed" },
+  ],
+  [
+    "another tab's login starts over, then records the change",
+    { kind: "other-tab-logged-in" },
+    { record: "changed" },
+  ],
+  [
+    "an end starts over, then records it",
+    { kind: "ended", source: "event-stream" },
+    { record: "ended" },
+  ],
+  ["a logout starts over, and records nothing", { kind: "logged-out" }, { record: undefined }],
+  ["the server's user leaves the trail alone", { kind: "authenticated" }, undefined],
+  ["the server's nobody leaves the trail alone", { kind: "unauthenticated" }, undefined],
+  ["a logout under way leaves the trail alone", { kind: "logout-started" }, undefined],
+  ["a failed logout leaves the trail alone", { kind: "logout-failed" }, undefined],
+])("%s", (_name, change, trail) => {
+  expect(sessionTrail(change)).toEqual(trail);
 });

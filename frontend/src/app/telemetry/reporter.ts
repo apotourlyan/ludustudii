@@ -78,8 +78,7 @@ function retryAfterSeconds(error: unknown): number | undefined {
 // report. start.ts makes the app's reporter and connects it to its
 // sources. error-reporter-context.ts holds it for the hooks the rest of
 // the app uses: use-report-failed-requests.ts reports the caches'
-// failures, use-report-route-error.ts a route error page's, and
-// use-record-session.ts records the session's changes.
+// failures, and use-report-route-error.ts a route error page's.
 //
 // It turns failures into reports, fitted to the spec's limits, and queues them,
 // then sends them in batches, one request at a time: 5 seconds after a batch's

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { StreamEvent } from "@/api/events";
+import { sessionClient } from "@/session";
 
 import { streamBindings } from "./bindings";
 import { invalidateKey, invalidateWhenFetched } from "./invalidate";
@@ -10,17 +11,12 @@ import { setStreamConnected } from "./status";
 // Follows the event stream through the tab relay, until the returned
 // function stops it (ADR 0065): every tab does, the one that holds the
 // stream included (lead.ts). It handles each message the relay carries,
-// calling handleSessionEnded when the stream's session ended, and requests
-// the status from the tab that holds the stream, if any, so a tab that
-// starts knows at once whether it's connected; the holder answers.
-export function followEventStream(
-  relay: EventRelay,
-  queryClient: QueryClient,
-  handleSessionEnded: () => void,
-): () => void {
-  const stopFollowing = relay.on((message) =>
-    handleRelayMessage(queryClient, handleSessionEnded, message),
-  );
+// reporting to the session client when the stream's session ended (ADR
+// 0067), and requests the status from the tab that holds the stream, if
+// any, so a tab that starts knows at once whether it's connected; the
+// holder answers.
+export function followEventStream(relay: EventRelay, queryClient: QueryClient): () => void {
+  const stopFollowing = relay.on((message) => handleRelayMessage(queryClient, message));
   relay.send({ kind: "status-requested" });
   return stopFollowing;
 }
@@ -28,11 +24,7 @@ export function followEventStream(
 // What every tab does with each message the relay carries (relay.ts), the
 // tab that holds the stream included. The bindings' queries follow whether
 // the tab is connected, through their query defaults (status.ts).
-function handleRelayMessage(
-  queryClient: QueryClient,
-  handleSessionEnded: () => void,
-  message: EventRelayMessage,
-): void {
+function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage): void {
   switch (message.kind) {
     case "event":
       handleStreamEvent(queryClient, message.event);
@@ -45,8 +37,9 @@ function handleRelayMessage(
       return;
     case "session-ended":
       // The holder has closed its stream for good, and told the tabs
-      // they're disconnected: the tab leaves the session.
-      handleSessionEnded();
+      // they're disconnected: the session client says whether the tab
+      // leaves, which every tab hears, so none tells the others.
+      sessionClient.ended("event-stream");
       return;
     case "status":
       handleStatus(message.connected);

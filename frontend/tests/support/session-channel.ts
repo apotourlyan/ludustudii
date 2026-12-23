@@ -1,4 +1,4 @@
-// Watches the session channel (src/api/identity/session-channel.ts) from
+// Watches the session channel (src/session/session-channel.ts) from
 // inside a page: every message the context's pages send on it, the page's
 // own included, for a test that checks which changes a page announces.
 // The page's listener is added in an init script, before the app sends.

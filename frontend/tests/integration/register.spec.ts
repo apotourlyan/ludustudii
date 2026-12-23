@@ -194,26 +194,34 @@ test.describe("the navigation", () => {
     expect(requests).toEqual([]);
   });
 
-  test("logged out, following a way in asks who is logged in once, keeping the ways in", async ({
-    page,
-  }) => {
-    await page.goto("/account/login?scenario=logged-out");
-    const navigation = page.getByRole("navigation");
-    await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
-    const requests = recordApiRequests(page);
-    await recordRemoval(page, "nav a");
+  // The first load asks, and its 401 has the tab logged out: from then
+  // on, the login and register pages' checks trust that state (ADR 0067).
+  for (const { from, to, heading } of [
+    { from: "/account/login", to: "Register", heading: "Register" },
+    { from: "/account/register", to: "Log in", heading: "Log in" },
+  ]) {
+    test(`logged out, following the way in to ${heading} asks nothing, keeping the ways in`, async ({
+      page,
+    }) => {
+      const firstLoad = recordApiRequests(page);
+      await page.goto(`${from}?scenario=logged-out`);
+      const navigation = page.getByRole("navigation");
+      await expect(navigation.getByRole("link", { name: "Register" })).toBeVisible();
+      expect(firstLoad).toContain("GET /api/users/current");
+      const requests = recordApiRequests(page);
+      await recordRemoval(page, "nav a");
 
-    await navigation.getByRole("link", { name: "Register" }).click();
+      await navigation.getByRole("link", { name: to }).click();
 
-    // The route's check asks before the page renders.
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
-    expect(requests).toEqual(["GET /api/users/current"]);
-    await expect(navigation.getByRole("link", { name: "Register" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(await wasRemoved(page)).toBe(false);
-  });
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+      await expect(navigation.getByRole("link", { name: to })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(requests).toEqual([]);
+      expect(await wasRemoved(page)).toBe(false);
+    });
+  }
 
   test("shows only the app's name while the first load asks who is logged in", async ({ page }) => {
     await interceptFetch(page);

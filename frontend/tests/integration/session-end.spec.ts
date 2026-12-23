@@ -106,12 +106,10 @@ test("deleting: a delete leads to the login page", async ({ page }) => {
   await expectSentToLogIn(page, `/library/cards/${id}`);
 });
 
-// The reset refetches the current user for the navigation, and the login
-// route's check joins that one request. Nothing asks again until the user
-// acts.
-test("after landing on the login page, the app asks who is logged in at most once", async ({
-  page,
-}) => {
+// The tab is logged out once the 401 says the session ended: the reset
+// drops the current user without asking, and neither the navigation nor
+// the login route's check asks who is logged in (ADR 0067).
+test("after landing on the login page, the app doesn't ask who is logged in", async ({ page }) => {
   const id = await openOverview(page);
   const requests = recordApiRequests(page);
   await endSession(page);
@@ -123,7 +121,5 @@ test("after landing on the login page, the app asks who is logged in at most onc
   await page.waitForTimeout(1000);
 
   const afterEnd = requests.slice(requests.indexOf("DELETE /api/sessions/current") + 1);
-  expect(
-    afterEnd.filter((request) => request === "GET /api/users/current").length,
-  ).toBeLessThanOrEqual(1);
+  expect(afterEnd).not.toContain("GET /api/users/current");
 });

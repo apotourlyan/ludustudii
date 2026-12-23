@@ -971,7 +971,7 @@ the module's `model/`
 frontend/
 ├── src/
 │   ├── main.tsx            # bootstrap: starts the mock mode's fake backend, if any, then renders the app
-│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, the routes' check for the current user, in telemetry/ the error reporter, and in events/ the event stream's process
+│   ├── app/                # the shell: query client, router, root layout and navigation, toaster, navigation progress, pending, error and not-found pages, in session/ the session's listener and the visitor, in telemetry/ the error reporter, and in events/ the event stream's process
 │   ├── routes/             # TanStack Router's file routes: path, params, a loader calling the page's load function, and the page
 │   │   ├── _authenticated.tsx # the pathless layout route that requires a logged-in user
 │   │   ├── _authenticated/ # every page that needs a user, by module: library/
@@ -993,6 +993,7 @@ frontend/
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
+│   ├── session/            # the tab's session: sessionClient, its state and its channel to the other tabs, which imports only src/kit/ (ADR 0067)
 │   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners, lead and createTabRelay (ADR 0061)
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
@@ -1002,14 +1003,20 @@ frontend/
 ```
 
 - **The layers import downwards only**
-  ([ADR 0061](docs/adr/0061-generic-client-code-in-kit-and-layered-imports.md)):
-  `src/kit/` ← `src/api/` ← `src/shared/` ← `src/modules/`, `src/app/`,
-  `src/routes/`. `src/kit/` imports nothing from `src/`, and `src/api/`
-  nothing from `src/shared/`, `src/modules/`, `src/app/` or `src/routes/`;
-  lint enforces both. A new generic file goes in `src/kit/` when the API
-  layer needs it, and in `src/shared/lib/` when only the layers above do. A
-  generic file already in `src/shared/` moves to `src/kit/` when a lower
-  layer first needs it.
+  ([ADR 0061](docs/adr/0061-generic-client-code-in-kit-and-layered-imports.md),
+  [ADR 0067](docs/adr/0067-the-tabs-session-owned-by-a-client-outside-react.md),
+  for `src/session/`): `src/kit/` ← `src/session/` ← `src/api/` ←
+  `src/shared/` ← `src/modules/`, `src/app/`, `src/routes/`. `src/kit/`
+  imports nothing from `src/`; `src/session/` only `src/kit/`; and
+  `src/api/` nothing from `src/shared/`, `src/modules/`, `src/app/` or
+  `src/routes/`. The layers above `src/session/` import it through its
+  index, `@/session`, except `src/shared/`, which has no use for it. Lint
+  enforces all of these. A new generic file goes in `src/kit/` when the
+  API layer or the session needs it, and in `src/shared/lib/` when only
+  the layers above do. A generic file already in `src/shared/` moves to
+  `src/kit/` when a lower layer first needs it. `src/session/` holds the
+  tab's own state of its session, which isn't server state and isn't
+  generic ([Logging in and out](#logging-in-and-out)).
 - **`src/app/`** is the only code that may combine several modules, such as
   a navigation or, later, a dashboard built from what each module exports.
 - **`src/routes/`** stays thin: a route file declares its path and params,
@@ -1050,7 +1057,7 @@ frontend/
   or logging out, calls `errorMessage` with its name alone, and gets a
   wording file once it has such a code. A session that ended, `401
   unauthenticated`, gets no text at all, `undefined`, ahead of any
-  module's wording: the session-end watcher reports it
+  module's wording: the session's listener reports it
   ([Logging in and out](#logging-in-and-out)).
 
 #### The library
@@ -1211,16 +1218,23 @@ wrong while trying to register."
 client app knows who is logged in and which pages need a user, and what
 happens when a session ends while the app is open, and warns before a
 session's absolute end.
+[ADR 0067](docs/adr/0067-the-tabs-session-owned-by-a-client-outside-react.md)
+puts whether the tab has a session in a client outside React, and what
+the app does about each change in one listener.
 
 - **The current user query is the only source of who is logged in**:
   `identityQueries.currentUser()` in `src/api/identity/`, `GET
   /api/users/current`. A user means logged in, and `401 unauthenticated` means
-  logged out; there is no authentication store and nothing in
-  `localStorage`. The query never goes stale and is never collected, and
-  doesn't refetch on focus, reconnect or mount, so the app asks once per
-  load, and checking it on each navigation reads the cache. A 401 is an
-  error, so nothing is cached for it, and a logged-out visitor's next
-  check asks again.
+  logged out; nothing is in `localStorage`. The query never goes stale and
+  is never collected, and doesn't refetch on focus, reconnect or mount, so
+  the app asks once per load, and checking it on each navigation reads the
+  cache. A 401 is an error, so nothing is cached for it, and a logged-out
+  visitor's next check would ask again: only the check of the pages
+  behind the login does, since the rest trust the session client's
+  `logged-out` state (below). Its query function reports each answer
+  to the session client, whoever asked, a route's check or the navigation:
+  a user, or the 401. Any other failure, a cancelled request included,
+  says nothing about the session and reports nothing.
 - **The current session query**: `identityQueries.currentSession()`, `GET
   /api/sessions/current`, the session with its `expires_at`, `ends_at`
   and user, for the session-ending alert, below. It is
@@ -1228,21 +1242,83 @@ session's absolute end.
   no refetch on focus, reconnect or mount. Its `ends_at` never changes,
   and every request that needs the session extends its idle timeout, so
   asking again gains nothing.
-- **Logging in and registering clear the cache**: `useLogIn()` calls
-  `replaceCurrentSession` (`src/api/identity/mutations.ts`) in its
-  `onSuccess`, which removes every query but the current user's and the
-  current session's, and every mutation, then puts the response, a
+- **The session client says whether the tab has a session**:
+  `sessionClient` in `src/session/`, one instance, imported by name, which
+  knows nothing of React, TanStack Query or the router, and never sees the
+  user. It holds one state: `unknown`, `logged-in`, `logging-out` or
+  `logged-out`. Whatever learns something about the session reports it by
+  name, and decides nothing itself: the current user query
+  (`authenticated`, `unauthenticated`: what the server's check found,
+  where logging in and out are what a tab did), the login and
+  registration mutations (`loggedIn`), the logout mutation
+  (`logoutStarted`, then `loggedOut` or `logoutFailed`), a request's 401
+  and the event stream's `session.ended` (`ended`, with the source
+  `api-request` or `event-stream`), and the other tabs (below), whose
+  logout is an end from the source `other-tab`. An end carries who said
+  it, not why the session ended, which the client doesn't know.
+  - **Its transitions**: as ADR 0067's table says, in
+    `session-client.ts`. A login or a registration, and a logout's
+    success, move from any state; the server's user moves from `unknown`
+    or `logged-out`, and its 401 from `unknown`; a logout starts from
+    `logged-in` and fails back from `logging-out`; an end moves from
+    `logged-in` only; and another tab's login moves any state to
+    `unknown`. A report in any other state changes nothing, which makes a
+    second report of the same end harmless: it finds `logged-out`.
+  - **An end during a logout**: the server ends the session as the
+    logout asks, and may say so, on the stream, through a 401 or another
+    tab, before the logout answers. The client remembers the first such
+    end: the logout's success makes it moot, and its failure leaves the
+    session with that end and its source, rather than show a user whose
+    session is gone.
+  - **Its listeners**: `sessionClient.changes`, a `Subscribable`
+    (`src/kit/listeners.ts`), hears each change, by what happened, an
+    end with its source. The listeners run before the report returns, and
+    before the other tabs are told. A login, a registration and a logout
+    report last, once their mutation has changed the cache, so whoever
+    hears the report finds the new user in the cache, or none.
+- **One listener applies the changes**: `applySessionChanges`
+  (`src/app/session/apply-session-changes.ts`), which the root layout runs
+  through `useApplySessionChanges`, as the one component inside both the
+  router and the query client that stays mounted for the whole app, and
+  which runs alike in every tab. A mutation updates the cache for what
+  this tab did, a login, a registration or a logout, and the listener does
+  nothing for those; it updates the cache for what the tab was told,
+  clearing the last user's data with `clearUserData`: after a session's
+  end, it leads to the login page; and after another tab's login, it asks
+  for the new user, and has the router run its route checks and loaders
+  again. A logout and an end ask the server nothing. In one effect, it
+  has the client listen to the other tabs, and subscribes to the query
+  cache's and the mutation cache's events, rather than setting `onError`
+  on them, so the query client stays as `createQueryClient` builds it,
+  and stops all three on cleanup. A test of what it does without the root
+  layout starts it with `startSessionListener` (`src/test/session.ts`).
+- **Clearing the last user's data**: `clearUserData`
+  (`src/api/identity/clear-user-data.ts`), which the identity mutations and
+  the listener call, resets the current user query and the current session
+  query, to no data and without a request, removes every other query, and
+  clears the mutations, whose variables are the last user's input. It resets
+  those two rather than removing them, as `queryClient.clear()` would:
+  mounted components watch them, the navigation the user and the
+  session-ending alert the session, and a watcher isn't told of a removal,
+  so it would keep the old data and never see the new query; after a login
+  that renews the session, the alert would keep the old session's end. The
+  reset also cancels a request for either that is under way, so its late
+  answer for the last user can't overwrite the new one.
+- **Logging in and registering start the new session**: `useLogIn()`
+  calls `startSession` (`src/api/identity/mutations.ts`) in its
+  `onSuccess`. It clears the last user's data, then puts the response, a
   session, in the current session query and its user in the current user
-  query, so nothing cached for the last user shows for the next, and the
-  next page needs no request for either. It keeps those two queries
-  rather than calling `queryClient.clear()`, which would leave a mounted
-  observer, such as the navigation's of the user or the session-ending
-  alert's of the session, watching a removed query that never sees the
-  new one: after a login that renews the session, the alert would keep
-  the old session's end. `useRegister()` does the same with the user it
-  creates, since registering logs the new user in; its response is the
-  user alone, so it resets the current session query instead, and an
-  observer asks for the new session.
+  query, so the next page needs no request for either, and then reports
+  the login to the session client. The order matters: cleared after the
+  write, the new user would go too, and nothing is awaited between the
+  two, so the new user fills the query before React renders: when a
+  logged-in user logs in again, to renew the session, the navigation never
+  shows the tab without a user. The report comes last, so whoever hears
+  it finds the new user in the cache.
+  `useRegister()` does the same with the user it creates, since
+  registering logs the new user in; its response is the user alone, so it
+  resets the current session query instead, and an observer asks for the
+  new session.
 - **Logging out**: the navigation's "Log out" button (`LogOutButton` in
   the account module) sends `DELETE /api/sessions/current`, reads
   "Logging out…" and is disabled while it runs, and then leads to
@@ -1250,51 +1326,44 @@ session's absolute end.
   later login leads home. A failure is an error toast in the shared
   wording ("Something went wrong while trying to log out."), and the user
   stays logged in and on the page; pressing the button again closes it.
-  `useLogOut()` resets the cache with the same `replaceCurrentSession`,
-  but resets the current user query to the server's 401 instead of
-  seeding it: the reset drops the user's data at once, and refetches for
-  the navigation, which still observes it, so the login route's check
-  joins that one request. It resets the current session query without
-  asking again, since the answer can only be a 401 and its observer, the
-  session-ending alert, goes with the user. The reset runs before the
-  button calls back, so the login route finds nobody logged in.
+  Unless the session ended while the logout ran: the tab has left it, for
+  the login page that says so, and the button, which asks the client
+  whether the tab is logged out (`isLoggedOut()`), shows no toast.
+  `useLogOut()` reports the logout's start, then its success or failure, to
+  the session client. On success, it clears the last user's data with
+  `clearUserData`, as above, before it reports, so whoever hears the report
+  finds no user in the cache, and nothing fills the current user and the
+  current session again without a request: the answer could only be a 401,
+  which the client's `logged-out` state already says. Clearing drops the
+  user's data at once, and neither the navigation, whose observer is
+  disabled while logged out, nor the login route's check asks who is logged
+  in; the session-ending alert goes with the user. Clearing runs before the
+  button calls back, so the login page finds nothing of the user's.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces in every tab as the
   event stream's `session.ended`, which the tab that holds the stream
   relays ([The event stream](#the-event-stream)), and, while the stream
-  is down, as the next request's `401 unauthenticated`. One hook reacts to
-  both:
-  - **What counts**: `useWatchSession`
-    (`src/app/session/use-watch-session.ts`), which the root layout runs,
-    as the one component inside both the router and the query client that
-    stays mounted for the whole app. In one effect, it subscribes to the
-    query cache's and the mutation cache's events, rather than setting
-    `onError` on them, so the query client stays as `createQueryClient`
-    builds it, and to the other tabs' announcements (below), and
-    unsubscribes from all three on cleanup. A failed query or mutation
-    counts when its error is that 401
-    (`isUnauthenticated`; login's `invalid_credentials` is the form's
-    own), it isn't the current user query's own failure, and the current
-    user query has a user. The current user query's 401 means nobody is
-    logged in, which the routes and the navigation handle, and a user in
-    the cache is what tells a session that ended from one that never
-    was. The hook returns the function that takes the same path without
-    announcing (below), which every tab calls on the relayed
-    `session.ended`, with a user cached too.
-    Neither counts while the tab's own logout is under way
-    (`isLoggingOut`, by the logout mutation's key): the server ends the
-    session as the logout asks, and may say so, on the stream or through
-    another tab, before the logout answers, whose success then resets the
-    cache and leads on.
-  - **The reset, then the navigation**: the hook resets the cache
-    with `replaceCurrentSession(queryClient, undefined)`, as a logout does,
-    so the login route's check finds nobody logged in. The 401s that
-    follow, from several requests failing together, find no user, so it
-    acts once. Then it navigates to `/account/login`, replacing the page
-    in the history, with `reason=session-ended` and the router's
-    `latestLocation` as `redirect`: where a navigation under way is
-    going, such as the page whose loader found the 401, and otherwise
-    where the user is. After logging in, the user is back there.
+  is down, as the next request's `401 unauthenticated`. Each is reported
+  to the session client, whose listener reacts:
+  - **What counts**: every tab reports the relayed `session.ended` as an
+    end from the source `event-stream`. The listener reports a failed
+    query or mutation as an end from the source `api-request` when its
+    error is that 401 (`isUnauthenticated`; login's `invalid_credentials`
+    is the form's own), and it isn't the current user query's own
+    failure, which means nobody is logged in, and which the query reports
+    itself.
+    Whether there was a session to end, which tells a session that ended
+    from one that never was, and whether this end is the first, is the
+    client's to say: only a `logged-in` tab leaves, and a tab that logs
+    out leaves once its logout answers (above).
+  - **Clearing, then the navigation**: the listener clears the last
+    user's data with `clearUserData`, as a logout does, without a
+    request. Then it navigates to `/account/login`, whose check asks
+    nothing, since the tab is logged out, replacing the page in the
+    history, with `reason=session-ended` and the router's
+    `latestLocation` as `redirect`: where a navigation under way is going,
+    such as the page whose loader found the 401, and otherwise where the
+    user is. After logging in, the user is back there.
   - **The notice**: the login page shows an alert above the form, "Your
     session ended" and "Log in again to continue where you left off.",
     in the default variant, since it isn't the user's error, with its
@@ -1310,47 +1379,54 @@ session's absolute end.
     closes the action's last one, which is stale; and `RouteError`
     renders `RoutePending`, since the app is already on its way to the
     login page.
-- **The other tabs follow a session change at once**: all tabs share the
+- **The other tabs apply a session change at once**: all tabs share the
   session cookie, so a login or a logout in one is one in every tab, but
   the others would learn of it only from their next request. Until then, a
   tab would keep showing the last user's cards, which matters on a shared
   computer, and a login page wouldn't notice a login.
-  - **The channel**: the tab where the session changes announces it on a
+  - **The channel**: the session client announces on a
     `BroadcastChannel` named `ludustudii:session`
-    (`src/api/identity/session-channel.ts`), which reaches the app's other
-    tabs in the same browser, with no server. Each tab has one channel
+    (`src/session/session-channel.ts`), which reaches the app's other
+    tabs in the same browser, with no server. It's the client's alone:
+    `src/session/`'s index doesn't export it. Each tab has one channel
     object, made on first use, for announcing and listening: an object
     doesn't receive its own messages, but every other object of the name
     does, in the same tab too. Only the kind of change crosses,
     `{ kind: "logged-in" }` or `{ kind: "logged-out" }`: no user data, no
     session ID. A message of any other shape is ignored.
-  - **Who announces**: `useLogIn` and `useRegister` announce `logged-in`
-    in their `onSuccess`, after the reset, a renewal from the
-    session-ending alert included; `useLogOut` announces `logged-out`, and
-    so does `useWatchSession` on a 401, after its reset, so every tab
-    leaves together when a session times out. The stream's
-    `session.ended` reaches every tab through the event relay, and each
-    leaves on its own, so it announces nothing: the channel carries a
-    user's logout and login in one tab, and a tab's own 401.
-  - **Who follows**: `useWatchSession` too, which hears the other tabs'
-    announcements in the same effect as the 401s. On `logged-out`, a tab
-    that shows a user does what it does on a 401, with the same local
-    function: it resets the cache and goes to the login page with
+  - **Who announces**: the session client, after its listeners, and only
+    what this tab alone knows: `logged-in` on its login or registration,
+    a renewal from the session-ending alert included, and `logged-out`
+    on its logout's success, and on an end from the source
+    `api-request`, the tab's own 401, so every tab leaves together when
+    a session times out. The stream's `session.ended` reaches every
+    tab through the event relay, and each leaves on its own, so it
+    announces nothing.
+  - **Who hears**: the session client too, which listens to the other
+    tabs while the listener runs. `logged-out` is an end from the source
+    `other-tab`: a logged-in tab does what it does on a 401, without
+    announcing it: it resets the cache and goes to the login page with
     `redirect` and `reason=session-ended`, replacing the page in the
-    history. The session did end, so the notice is true. A tab with no
-    user ignores it. On `logged-in`, the tab resets
-    the cache the same way, then calls `router.invalidate()`, so the route
-    checks and loaders run again with the new session: the login page goes
-    on to its `redirect`, a page loads again for the new user, who may be
-    another account, and the session-ending alert reads the new session.
-  - **Followers never announce**: they call `replaceCurrentSession` and the
-    router directly, not the mutation hooks, which announce, and only a
-    401, the tab's own finding, announces `logged-out`. Otherwise each
-    follower would announce back, and the tabs would follow each other's
-    echoes.
+    history. The session did end, so the notice is true. A tab that
+    isn't logged in ignores it. On `logged-in`, the tab's state is
+    `unknown`, and the listener clears the last user's data the same way,
+    asks for the new user itself with `currentUserOrNone`, whether or not
+    the navigation's query of the user is enabled, since a page whose
+    route has no check that asks, such as "Page not found" or the login
+    page with `reason=renew`, has nobody else to ask, then calls
+    `router.invalidate()`, so the route checks and loaders run again with
+    the new session, a route check that asks joining its request: the
+    login page goes on to its `redirect`, a page loads again for the new
+    user, who may be another account, and the session-ending alert reads
+    the new session. A failure shows to the query's watchers.
+  - **A tab that hears never announces**: announcing what another tab said
+    would have each tab that hears it announce back, and the tabs apply
+    each other's echoes.
   - **A missed announcement**: a tab that misses another's logout still
-    learns of it from its next request's 401, which `useWatchSession`
-    handles.
+    learns of it from its next request's 401, which the listener reports.
+    A logged-out tab that misses another's login learns of it when it
+    opens a page behind the login, whose check still asks (below); until
+    then, its login and register pages show.
 - **The session-ending alert** warns before the session's absolute end, which no
   use of the session moves ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
@@ -1367,7 +1443,7 @@ session's absolute end.
     "tomorrow" from `Intl.RelativeTimeFormat`, the time from
     `Intl.DateTimeFormat`'s short style (`formatDayAndTime` in
     `src/shared/lib/format-day-and-time.ts`). A failed session query
-    shows nothing: a 401 is the session-end watcher's.
+    shows nothing: a 401 is the session's listener's.
   - **Why `useNow`**: `useSessionEndingAlert`
     (`session-ending-alert.state.ts`) reads the time from `useNow`, which
     re-renders every minute from the device's clock, so the alert shows
@@ -1404,13 +1480,20 @@ session's absolute end.
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
-  it on a preload, when the visitor hovers a link to them: the check is
-  for the visit, and while logged out each check asks the server, since
-  a 401 isn't cached. The router doesn't follow a redirect thrown during
-  a preload, and runs `beforeLoad` again on the visit. `_authenticated`
-  keeps its check on a preload, which stops the pages' loaders from
-  running for a visitor nobody is logged in as, and reads the cache for
-  a logged-in user.
+  it while the tab is logged out (`sessionClient.isLoggedOut()`), after the
+  first load's 401, a logout or a session's end: nobody is logged in, so the
+  page shows without asking. They skip it on a preload too, when the visitor
+  hovers a link to them: the check is for the visit, and while the tab
+  doesn't know who is logged in, such as after a failed first load, each
+  check asks the server, since only a user is cached. The router doesn't
+  follow a redirect thrown during a preload, and runs `beforeLoad` again on
+  the visit. `_authenticated` keeps its check on a preload, which stops the
+  pages' loaders from running for a visitor nobody is logged in as, and
+  reads the cache for a logged-in user. It still asks while the tab is
+  logged out: a logout or an end never runs it, since both lead to the login
+  page, and it's how a tab that missed another tab's login finds out. A 401
+  leads to the login page, and a user opens the page and has the client
+  `logged-in`.
 - **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
   in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
   URL parser against the app's origin and returns its path, query string
@@ -1422,33 +1505,34 @@ session's absolute end.
   raw string, and `redirectOrHome` (`src/shared/lib/safe-redirect.ts`),
   `safeRedirect` with home as the fallback, decides where it leads: one
   rule for any page that takes a `redirect`.
-- **The navigation has three states**, from the current user query:
-  - a user: its links, and on its right the user's email, truncated when
-    long, and "Log out";
-  - `401 unauthenticated`: the app's name, "Ludus Studii", and on its
-    right "Log in" and "Register", without a `redirect`, the current
-    page's link marked (`aria-current="page"`); the library's links
-    would all lead back to the login page. A 401 caches nothing, so
-    each later check, such as a route's, leaves the query without an
-    answer while it asks again; the ways in stay until a check answers
-    otherwise, rather than disappearing for its length;
-  - anything else: the app's name alone. That is the first load, while
-    it asks who is logged in, so the ways in don't flash for a logged-in
-    user, the moment a logout succeeds, until the server confirms the
-    401, and a failing server. A user is never kept through a check:
-    after a logout, the last answer was a user, so there are no ways in
-    to keep.
+- **The navigation has three states**, from the session client's state,
+  with the user from the current user query:
+  - a user, while the tab is logged in or logging out: its links, and on
+    its right the user's email, truncated when long, and "Log out";
+  - nobody, while the tab is logged out: the app's name, "Ludus Studii",
+    and on its right "Log in" and "Register", without a `redirect`, the
+    current page's link marked (`aria-current="page"`); the library's
+    links would all lead back to the login page. They show the moment a
+    logout succeeds or a session ends, without asking the server to
+    confirm the 401, and stay until a page's check behind the login finds
+    a user, whatever else it answers, a failure included;
+  - anything else: the app's name alone. That is the first load, and
+    after another tab's login, while the tab asks who is logged in, so
+    the ways in don't flash for a logged-in user; a failing server on the
+    first load, where the ways in would lead nowhere; and a logged-in tab
+    whose user the query doesn't hold yet.
 
   `useVisitor` (`src/app/session/use-visitor.ts`) gives the state as one
   `Visitor`, of kind `user`, `nobody` or `unknown`, which the layout
-  renders with an exhaustive switch: the query's answer when it has one,
-  and while it asks, `nobody` if that was the last answer it had, kept in
-  state set during render, since an effect would render a frame without
-  the ways in. `isUnauthenticated` (`src/api/http.ts`) tells that 401
-  apart, for the navigation and for `currentUserOrNone`. `useVisitor`
-  reads the current user with `useQuery`, the one exception to the API
-  layer's `useSuspenseQuery` rule, since a 401 must not throw to the
-  error page.
+  renders with an exhaustive switch. It reads the client's state with
+  `useSyncExternalStore`, and the user from the current user query, which
+  it observes, so a page with no route check of its own still asks. Its
+  observer is disabled while the tab is logged out, so mounting it asks
+  nothing then.
+  `useVisitor` reads the current user with `useQuery`, the one exception
+  to the API layer's `useSuspenseQuery` rule, since a 401 must not throw
+  to the error page. `isUnauthenticated` (`src/api/http.ts`) tells that
+  401 apart, for the query's report, the listener and `currentUserOrNone`.
 
 #### The event stream
 
@@ -1560,10 +1644,10 @@ reload.
   status: the holder closes its stream at once, so `EventSource` doesn't
   reconnect into a `401`, tells the tabs they're disconnected, opens no
   stream again, and relays `session-ended`. Every tab, the holder
-  included, follows it by calling the function the root layout gives
-  `useEventStream`, the session watcher's: it leads to the login page
-  saying the session ended, and announces nothing on the session channel
-  (see [Logging in and out](#logging-in-and-out)).
+  included, reports it to the session client (`follow.ts`), as an end
+  from the source `event-stream`, whose listener leads to the login page
+  saying the session ended; the client announces nothing on the session
+  channel for it (see [Logging in and out](#logging-in-and-out)).
 - **The fake** (`src/api/events/fake/`) serves the stream with MSW's `sse`
   handler, behind an openapi-msw handler that answers `401
   unauthenticated` when nobody is logged in. The card fake publishes each
@@ -1606,8 +1690,8 @@ The server's side is [Client error reports](#client-error-reports).
   which `startErrorReporter` (`src/app/telemetry/start.ts`) makes in
   `main.tsx` before the app renders, and `App` provides through
   `ErrorReporterContext`. Only the hooks in `src/app/telemetry/` read it:
-  `useReportFailedRequests`, `useReportRouteError` and `useRecordSession`,
-  which the rest of the app calls. It owns the `app_load_id`, a random UUID
+  `useReportFailedRequests` and `useReportRouteError`, which the rest of
+  the app calls. It owns the `app_load_id`, a random UUID
   kept in memory only, so a reload makes a new one, and the app's version,
   `import.meta.env.APP_VERSION`, the commit's short hash that
   `vite.config.ts` sets at build time (`dev` outside a Git checkout). Its
@@ -1624,7 +1708,7 @@ The server's side is [Client error reports](#client-error-reports).
     is a browser extension's;
   - `server` and `contract`: a query or mutation that fails after its
     retries, which `useReportFailedRequests`, a sibling of
-    `useWatchSession` in the root layout, hears from the query and
+    `useApplySessionChanges` in the root layout, hears from the query and
     mutation caches, a background refetch and a later page of the
     overview included. `failureKind` (`model/failure.ts`) decides: a
     status from 500 is `server`; `bind_error`, `method_not_allowed`,
@@ -1663,13 +1747,17 @@ The server's side is [Client error reports](#client-error-reports).
   (`src/api/http.ts`) emits each response's method, path template
   (openapi-fetch's `schemaPath`), status, or none for a network failure,
   and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
-  error toast's message; and `sessionReplacements` (`src/api/identity/`)
-  each reset of the cache for a new session, with whether a user follows.
-  Each is a `Subscribable` (`src/kit/listeners.ts`), which the reporter
-  listens to with `.on(...)`; only the code that owns the event emits it.
-  Navigations come from the router's `onResolved`, by route pattern and
-  params, a splat's as `_splat` only; `useWatchSession` records a session
-  that ended, and another tab's login.
+  error toast's message; and `sessionClient.changes` (`src/session/`)
+  each change of the tab's session. Each is a `Subscribable`
+  (`src/kit/listeners.ts`), which the reporter listens to with
+  `.on(...)`; only the code that owns the event emits it. Navigations come
+  from the router's `onResolved`, by route pattern and params, a splat's
+  as `_splat` only. On a change of session that clears the cache for the
+  next one, a login, a registration, a logout, an end or another tab's
+  login, the reporter starts over, then records the change, as
+  `sessionTrail` (`model/trail.ts`) says: another session starting, after
+  a login or another tab's, or the session ending; a logout records
+  nothing.
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -1677,8 +1765,8 @@ The server's side is [Client error reports](#client-error-reports).
   0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
   The report request's own client is unobserved
   (`createApiClient(…, { observed: false })`), so reporting never shows
-  in a trail. A change of user, where `replaceCurrentSession` runs, sends
-  at once what can go, one request's worth unless a send is in flight or
+  in a trail. A change of session that clears the cache sends at once
+  what can go, one request's worth unless a send is in flight or
   a wait runs, drops the rest and empties the trail, so nothing queued
   before the change is sent after it, under the next user's session
   ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
@@ -1919,8 +2007,9 @@ decides how the client app reports outcomes and waits.
 - A page file exports only its component (`react/only-export-components`),
   which keeps its load function in its own `.load.ts` file. That a load
   file imports no UI is checked in review.
-- `src/shared/` imports nothing from `src/app/`, `src/routes/` or
-  `src/modules/`, and from the API layer only `@/api/http`. One override,
+- `src/shared/` imports nothing from `src/app/`, `src/routes/`,
+  `src/modules/` or `src/session/`, and from the API layer only
+  `@/api/http`. One override,
   `src/shared/**`, covers all three of its folders: `lib/` (helpers, hooks
   and rules), `components/` (the app's own components) and `ui/`
   (shadcn's).
@@ -1929,6 +2018,15 @@ decides how the client app reports outcomes and waits.
   out of it, nor a `..` after a folder name (ADR 0061). Its tests keep the
   same rule. `src/kit/` has no folders, so any `..` climbs out; a folder in
   it would need the rule to change.
+- `src/session/` imports only `src/kit/` from `src/`, by alias, and its
+  own files relatively: a gitignore group, `@/**` but `@/kit/**`, and no
+  relative path that climbs out of it, nor a `..` after a folder name
+  (ADR 0067). Its tests may also import the helpers in `src/test/`. Like
+  `src/kit/`, it has no folders, so any `..` climbs out. Every other
+  layer but `src/shared/` imports it only through `@/session`, so its
+  index, which doesn't export the session channel, keeps the rest of the
+  app off the channel. That rule checks the alias alone: from
+  `src/app/`, `../session/` is the shell's own folder.
 - `src/api/` imports nothing from the layers above it: `src/shared/`,
   `src/modules/`, `src/app/` or `src/routes/`, by alias or relative path,
   and no `..` after a folder name (ADR 0061). Its production files, its
@@ -1939,8 +2037,8 @@ decides how the client app reports outcomes and waits.
   failure with `notifyError` (ADR 0041).
 - Only `src/app/telemetry/` and `src/app/app.tsx`, which provides it,
   import the error reporter's context (`error-reporter-context`); the rest
-  of the app reports through the folder's hooks, `useReportRouteError`,
-  `useRecordSession` and `useReportFailedRequests` (ADR 0057). Tests may
+  of the app reports through the folder's hooks, `useReportRouteError`
+  and `useReportFailedRequests` (ADR 0057). Tests may
   import it, to provide a reporter of their own. An override for
   `src/app/app.tsx` and `src/app/telemetry/**` lifts the rule there.
 - The API layer's boundaries apply everywhere outside `src/api/`: a service
@@ -2155,7 +2253,8 @@ disabled states and errors from given props. The pages still import
 | Widget | `src/modules/<module>/widgets/`, created with the first one: data the page shouldn't wait for, with its own query, loading and failure | A relative path by a page, or `@/modules/<module>` by `src/app/` |
 | Route | A module's page that needs a logged-in user: `src/routes/_authenticated/<module>/`, a file named after its URL (`_authenticated/library/cards/new.tsx` is `/library/cards/new`): path, params, a loader that calls the page's load function, and the page. A page open to anyone, like login: `src/routes/<module>/` (`account/login.tsx`). A route that belongs to no module stays at the top of `src/routes/`, next to `__root.tsx` (the root layout), `_authenticated.tsx` (the layout that requires a user) and `index.tsx` (home's redirect) | Generated into `routeTree.gen.ts` |
 | Layout component | The frame drawn around every page, such as the header and the navigation as they're split out of the root layout: `src/app/layout/` | A relative path inside `src/app/`, or `@/app/layout/root-layout` by `__root.tsx` |
-| Shell process | A process the app shell starts with no page of its own, such as the session watcher, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
+| Shell process | A process the app shell starts with no page of its own, such as the session's listener, the error reporter and the event stream: `src/app/<name>/`, one file per step of its work. Its requests and cache reads and writes: `src/api/<service>/`, as an API call | A relative path, by the root layout or `app.tsx` |
+| Way to learn of a session change | Where it's learned, a report to `sessionClient` by name, with a new source for a new way to learn of an end; a new report, its transitions and their tests in `src/session/session-client.ts` and beside it; what the app does about a change the tab is told of, in the one listener, `src/app/session/apply-session-changes.ts` ([Logging in and out](#logging-in-and-out)) | `@/session` |
 | API call | `src/api/<service>/`: the request, its query options or mutation hook, exported from the service's `index.ts`; the fake's handler in `src/api/<service>/fake/` | `@/api/<service>` |
 | Shared component | The app's own, for every module: `src/shared/components/`. A shadcn component: `src/shared/ui/`, with `npx shadcn@latest add` ([UI components](#ui-components)) | `@/shared/components/<name>` or `@/shared/ui/<name>` |
 | Wording | A failure every module shares: `src/shared/lib/error-message.ts`. Anything about one module's resources: that module's `model/` | `@/shared/lib/error-message`, or a relative path |
@@ -2380,10 +2479,11 @@ others and opens, changes and deletes there; a card a page's scenario
 seeded stays that page's. The pages agree on whose cards they are because
 every scenario's sample user has the same ID. The session isn't shared: a
 login or a logout in one tab still reaches the others on the session
-channel ([Logging in and out](#logging-in-and-out)), but a tab that follows
+channel ([Logging in and out](#logging-in-and-out)), but a tab that applies
 it asks its own fake, which hasn't changed. After another tab's logout, it
-finds its fake still logged in, and the login page sends it back. Tabs
-following each other's session are tested end to end only
+goes to the login page, which asks nothing, and its fake, still logged in,
+lets it open the library again. Tabs
+applying each other's session are tested end to end only
 (`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
 see the last write win, open a card's editor, change the card from the
 browser console, then save: the form's values replace the change.
@@ -2748,8 +2848,12 @@ Test files and `src/test/` may import the fakes and MSW, except in
 next to them applies ([Boundaries](#boundaries)).
 
 **Each test is isolated.** After every test the fake's stores are emptied, the
-handlers a test added are removed, and TanStack Query takes the browser to be
-online again (`goOffline` in `src/test/online.ts` takes it offline).
+handlers a test added are removed, the session client goes back to `unknown`,
+and TanStack Query takes the browser to be online again (`goOffline` in
+`src/test/online.ts` takes it offline). A test of what the session's
+listener does, a session's end or another tab's login, starts it with
+`startSessionListener` (`src/test/session.ts`), as the root layout does in
+the app; a form or a mutation needs no listener.
 `renderWithProviders(ui, { url })` and `renderHookWithProviders(hook)` in
 `src/test/render.tsx` render with a new query client with the app's defaults
 (retries without the delay), and, given a `url`, in a router, for a component
@@ -3065,7 +3169,11 @@ Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
 the shared files directly in `src/api/`), doesn't call `fetch` or import
 `openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only
 `src/mock/` imports the fakes. Modules, `src/shared/` and the code around them
-keep the boundaries of ADR 0035 ([Client app → Boundaries](#boundaries)). Inside
+keep the boundaries of ADR 0035, and the layers those of ADR 0061 and ADR 0067:
+`src/kit/` imports nothing from `src/`, `src/session/` only `src/kit/`, which
+the rest of the app imports through `@/session` but `src/shared/` not at all,
+and `src/api/` none of the layers above it
+([Client app → Boundaries](#boundaries)). Inside
 `src/api/`, only the fakes themselves (`src/api/fake.ts` and the `fake/`
 folders) import the fakes, `msw` or `openapi-msw`, which keeps them out of the
 production bundle (ADR 0032). Everywhere, Phosphor icons come from their own

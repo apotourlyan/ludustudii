@@ -40,7 +40,7 @@ export type SessionEndingAlertState =
 //
 // It shows when all of these hold:
 // - the current session has loaded. A failed query shows nothing: a 401 is
-//   the session-end watcher's, and any other failure isn't the alert's to
+//   the session's listener's, and any other failure isn't the alert's to
 //   report;
 // - now is within the last 24 hours before the session's ends_at;
 // - the session's alert wasn't dismissed;

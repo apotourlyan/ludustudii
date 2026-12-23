@@ -1,9 +1,9 @@
-// Tabs following each other's session changes, against the real backend
+// Tabs applying each other's session changes, against the real backend
 // (ADR 0054): two pages of one browser context share the session cookie,
 // as a browser's tabs do, and the channel the app announces changes on.
 // A logout in one sends the other to the login page, and a login in one
 // sends the other's login page on to its redirect, without any action on
-// it; the tab that made the change doesn't follow its own announcement.
+// it; the tab that made the change doesn't apply its own announcement.
 // Each test logs in through the UI as a freshAccount of its own, without
 // the worker's saved session (tests/support/accounts.ts).
 //
