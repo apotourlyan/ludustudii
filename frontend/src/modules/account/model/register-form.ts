@@ -1,7 +1,7 @@
 // The register form beyond its fields' checks (register-fields.ts): what
-// each field's label, hint and error show, and what a failed registration
-// means (ADR 0038, 0054). The form's state hook applies these. Nothing
-// here loads React or the form library.
+// each field's label, hint and error show, and what a failed registration,
+// or a failed login after one, means (ADR 0038, 0054, 0068). The form's
+// state hook applies these. Nothing here loads React or the form library.
 
 import type { ApiFieldError } from "@/api/http";
 import { errorMessage } from "@/shared/lib/error-message";
@@ -69,5 +69,23 @@ export function registerFailure(error: unknown): RegisterFailure {
     form: undefined,
     notice: placed.leftover ? errorMessage(error, "register") : undefined,
     log: failureLog(error, placed),
+  };
+}
+
+// What the form does when the login after a registration fails. The login
+// page says the account was created and to log in (ADR 0068), so nothing
+// shows here, whatever the failure: no field error, since the registration
+// accepted the values, and no toast. A bug or a contract mismatch is
+// logged, as any form logs it, and field errors are always a mismatch: a
+// login that refuses the values a registration accepted.
+export function loginAfterRegisterFailure(error: unknown): RegisterFailure {
+  return {
+    fields: {},
+    form: undefined,
+    notice: undefined,
+    log: failureLog(
+      error,
+      placeFieldErrors(error, [], () => undefined),
+    ),
   };
 }

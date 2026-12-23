@@ -1,12 +1,17 @@
 import type { SearchSchemaInput } from "@tanstack/react-router";
 
 // Why the login page was opened, for a notice above the form (ADR 0054):
-// a session that ended while the app was open, or a logged-in user who
-// comes from the session-ending alert to start a new session before theirs
-// ends.
-export type LoginPageReason = "session-ended" | "renew";
+// a session that ended while the app was open, a logged-in user who comes
+// from the session-ending alert to start a new session before theirs ends,
+// or a registration that created the account but couldn't log in to it
+// (ADR 0068).
+export type LoginPageReason = "session-ended" | "renew" | "registered";
 
-const REASONS: readonly unknown[] = ["session-ended", "renew"] satisfies LoginPageReason[];
+const REASONS: readonly unknown[] = [
+  "session-ended",
+  "renew",
+  "registered",
+] satisfies LoginPageReason[];
 
 function isLoginPageReason(value: unknown): value is LoginPageReason {
   return REASONS.includes(value);

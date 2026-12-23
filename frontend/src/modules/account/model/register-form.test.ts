@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { registerFailure, registerFieldDisplay } from "./register-form";
+import { loginAfterRegisterFailure, registerFailure, registerFieldDisplay } from "./register-form";
 
 const httpError = (
   status: number,
@@ -130,6 +130,49 @@ describe("a failed registration", () => {
       fields: {},
       form: undefined,
       notice: SERVER_ERROR,
+      log: [bug],
+    });
+  });
+});
+
+// The login page says what to do (ADR 0068), so the form shows none of it.
+describe("a login that fails after the registration", () => {
+  test.each([
+    ["on the network", new ApiError({ kind: "network" })],
+    ["with invalid_credentials", httpError(401, "invalid_credentials")],
+    ["after too many attempts", httpError(429, "too_many_requests", { retryAfterSeconds: 120 })],
+    ["with a server error", httpError(500, "unexpected_error")],
+  ])("%s shows and logs nothing", (_, error) => {
+    expect(loginAfterRegisterFailure(error)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
+      log: [],
+    });
+  });
+
+  // The registration accepted these values, so a login that refuses one
+  // disagrees with it, even on a field the form has.
+  test("with a field error is logged, and shows nothing", () => {
+    const error = httpError(400, "validation_error", {
+      fieldErrors: [{ field: "email", code: "required" }],
+    });
+
+    expect(loginAfterRegisterFailure(error)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
+      log: [expect.stringContaining("the form can't place")],
+    });
+  });
+
+  test("with an error that isn't an API failure is logged as a bug, and shows nothing", () => {
+    const bug = new TypeError("x is undefined");
+
+    expect(loginAfterRegisterFailure(bug)).toEqual({
+      fields: {},
+      form: undefined,
+      notice: undefined,
       log: [bug],
     });
   });

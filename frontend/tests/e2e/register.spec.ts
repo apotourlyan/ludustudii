@@ -1,7 +1,7 @@
 // Registering against the real backend (ADR 0054). These tests start
 // logged out, without the worker's saved session: one registers an
-// account nobody has registered yet through the UI, which logs it in, and
-// one tries a freshAccount's email, which is taken.
+// account nobody has registered yet through the UI, whose form logs it in
+// (ADR 0068), and one tries a freshAccount's email, which is taken.
 
 import { expect, test, uniqueAccount } from "../support/accounts";
 

@@ -9,7 +9,7 @@ import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
-import { useRegisterForm } from "./register-form.state";
+import { useRegisterForm, type RegisterFormProps } from "./register-form.state";
 
 // Toasts aren't the network: the test checks what the form reports.
 vi.mock("@/shared/lib/notify", () => ({ notifyError: vi.fn(() => () => {}) }));
@@ -33,14 +33,15 @@ afterEach(() => {
 // The hook with its fields mounted as the view mounts them, with their
 // validators, so the form validates and holds field errors as in the app.
 async function renderForm() {
-  const onRegistered = vi.fn<() => void>();
+  const onLoggedIn = vi.fn<RegisterFormProps["onLoggedIn"]>();
+  const onLogInFailed = vi.fn<RegisterFormProps["onLogInFailed"]>();
   const rendered = await renderHookWithProviders(() => {
-    const state = useRegisterForm({ onRegistered });
+    const state = useRegisterForm({ onLoggedIn, onLogInFailed });
     useField({ form: state.form, name: "email", validators: state.email.validators });
     useField({ form: state.form, name: "password", validators: state.password.validators });
     return state;
   });
-  return { ...rendered, onRegistered };
+  return { ...rendered, onLoggedIn, onLogInFailed };
 }
 
 type Rendered = Awaited<ReturnType<typeof renderForm>>;
@@ -52,18 +53,29 @@ async function fill({ act, result }: Rendered, email: string, password: string) 
   });
 }
 
+// The registrations and logins sent from now on, in order, with what each
+// sent, which the fake answers.
+function recordSent(): { path: string; body: unknown }[] {
+  const sent: { path: string; body: unknown }[] = [];
+  const record = async ({ request }: { request: Request }) => {
+    sent.push({ path: new URL(request.url).pathname, body: await request.clone().json() });
+  };
+  fakeBackend.use(http.post("/api/users", record), http.post("/api/sessions", record));
+  return sent;
+}
+
 async function submit({ act, result }: Rendered) {
   await act(() => result.current.form.handleSubmit());
 }
 
 describe("a registration that succeeds", () => {
-  test("registers, makes the new user current, and calls onRegistered", async () => {
+  test("registers, logs in as the new user, and calls onLoggedIn", async () => {
     const form = await renderForm();
     await fill(form, NEW_EMAIL, NEW_PASSWORD);
 
     await submit(form);
 
-    expect(form.onRegistered).toHaveBeenCalledOnce();
+    expect(form.onLoggedIn).toHaveBeenCalledOnce();
     expect(identityStore.currentUser()).toMatchObject({ email: NEW_EMAIL });
     expect(form.queryClient.getQueryData(identityQueries.currentUser().queryKey)).toMatchObject({
       email: NEW_EMAIL,
@@ -71,18 +83,93 @@ describe("a registration that succeeds", () => {
     expect(notifyError).not.toHaveBeenCalled();
   });
 
-  test("sends the email as typed, which the server canonicalizes", async () => {
+  test("sends the values as typed, which the server canonicalizes, to register and then to log in", async () => {
+    const sent = recordSent();
     const form = await renderForm();
     await fill(form, "  NEW@Example.com ", NEW_PASSWORD);
 
     await submit(form);
 
-    expect(form.onRegistered).toHaveBeenCalledOnce();
+    const body = { email: "  NEW@Example.com ", password: NEW_PASSWORD };
+    expect(sent).toEqual([
+      { path: "/api/users", body },
+      { path: "/api/sessions", body },
+    ]);
+
+    expect(form.onLoggedIn).toHaveBeenCalledOnce();
     expect(identityStore.currentUser()).toMatchObject({ email: NEW_EMAIL });
   });
 });
 
+// The account exists by then, so the page leads to the login page, which
+// says so (ADR 0068).
+describe("a login that fails after the registration", () => {
+  test.each([
+    [
+      "a rate limit",
+      () =>
+        HttpResponse.json(
+          { code: "too_many_requests" },
+          { status: 429, headers: { "Retry-After": "120" } },
+        ),
+    ],
+    ["a server error", () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 })],
+    ["a network failure", () => HttpResponse.error()],
+  ])(
+    "for %s calls onLogInFailed, without an error or a second registration",
+    async (_, respond) => {
+      fakeBackend.use(http.post("/api/sessions", respond));
+      const sent = recordSent();
+      const form = await renderForm();
+      await fill(form, NEW_EMAIL, NEW_PASSWORD);
+
+      await submit(form);
+
+      expect(form.onLogInFailed).toHaveBeenCalledOnce();
+      expect(form.onLoggedIn).not.toHaveBeenCalled();
+      expect(sent.map(({ path }) => path)).toEqual(["/api/users", "/api/sessions"]);
+      expect(notifyError).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(form.result.current.email.invalid).toBe(false);
+      expect(form.result.current.password.invalid).toBe(false);
+    },
+  );
+
+  test("for values the registration accepted logs the mismatch", async () => {
+    fakeBackend.use(
+      http.post("/api/sessions", () =>
+        HttpResponse.json(
+          { code: "validation_error", errors: [{ field: "email", code: "required" }] },
+          { status: 400 },
+        ),
+      ),
+    );
+    const form = await renderForm();
+    await fill(form, NEW_EMAIL, NEW_PASSWORD);
+
+    await submit(form);
+
+    expect(form.onLogInFailed).toHaveBeenCalledOnce();
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("the form can't place"),
+    );
+    expect(form.result.current.email.invalid).toBe(false);
+  });
+});
+
 describe("a registration the server rejects", () => {
+  test("sends no login", async () => {
+    const sent = recordSent();
+    const form = await renderForm();
+    await fill(form, SAMPLE_EMAIL, NEW_PASSWORD);
+
+    await submit(form);
+
+    expect(sent.map(({ path }) => path)).toEqual(["/api/users"]);
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
+    expect(form.onLogInFailed).not.toHaveBeenCalled();
+  });
+
   test("for a taken email shows it on the email field, without a toast", async () => {
     const form = await renderForm();
     await fill(form, SAMPLE_EMAIL, NEW_PASSWORD);
@@ -96,7 +183,7 @@ describe("a registration the server rejects", () => {
     expect(form.result.current.password.invalid).toBe(false);
     expect(notifyError).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
-    expect(form.onRegistered).not.toHaveBeenCalled();
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("clears the taken email's error when the email changes", async () => {
@@ -148,7 +235,7 @@ describe("a registration the server rejects", () => {
       "Too many attempts. Try again in 2 minutes.",
     );
     expect(form.result.current.email.invalid).toBe(false);
-    expect(form.onRegistered).not.toHaveBeenCalled();
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("on a server error toasts the shared wording", async () => {
@@ -185,7 +272,7 @@ describe("the form's own checks", () => {
       invalid: true,
     });
     expect(identityStore.currentUser()).toBeUndefined();
-    expect(form.onRegistered).not.toHaveBeenCalled();
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("stop a password of 14 characters", async () => {
@@ -198,7 +285,7 @@ describe("the form's own checks", () => {
       { message: "Password must be at least 15 characters" },
     ]);
     expect(identityStore.currentUser()).toBeUndefined();
-    expect(form.onRegistered).not.toHaveBeenCalled();
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("let a password of 15 characters through", async () => {
@@ -208,7 +295,7 @@ describe("the form's own checks", () => {
     await submit(form);
 
     expect(form.result.current.password.invalid).toBe(false);
-    expect(form.onRegistered).toHaveBeenCalledOnce();
+    expect(form.onLoggedIn).toHaveBeenCalledOnce();
   });
 
   test("stop an email without an @", async () => {
@@ -220,7 +307,7 @@ describe("the form's own checks", () => {
     expect(form.result.current.email.errors).toEqual([
       { message: "Email must be an address such as name@example.com" },
     ]);
-    expect(form.onRegistered).not.toHaveBeenCalled();
+    expect(form.onLoggedIn).not.toHaveBeenCalled();
   });
 
   test("stop a password with a control character", async () => {
@@ -242,30 +329,41 @@ test("the password's hint is always there", async () => {
   expect(form.result.current.email.hint).toBeUndefined();
 });
 
-// Holds every registration until release() is called, then lets the fake
-// answer.
-function holdRegistrations() {
+// Holds every request to `path` until release() is called, then lets the
+// fake answer.
+function hold(path: string) {
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  const received = vi.fn<() => void>();
   fakeBackend.use(
-    http.post("/api/users", async () => {
+    http.post(path, async () => {
+      received();
       await held;
     }),
   );
-  return release;
+  return { release, received };
 }
 
-test("the button reads Registering… and is disabled while registering", async () => {
-  const release = holdRegistrations();
+test("the button reads Registering… and is disabled until the page's callback settles", async () => {
+  const registration = hold("/api/users");
+  const login = hold("/api/sessions");
+  const page = Promise.withResolvers<void>();
   const form = await renderForm();
+  form.onLoggedIn.mockReturnValue(page.promise);
   await fill(form, NEW_EMAIL, NEW_PASSWORD);
   expect(form.result.current).toMatchObject({ submitLabel: "Register", submitDisabled: false });
+  const registering = { submitLabel: "Registering…", submitDisabled: true };
 
   const submitted = form.act(() => form.result.current.form.handleSubmit());
 
-  await expect
-    .poll(() => form.result.current)
-    .toMatchObject({ submitLabel: "Registering…", submitDisabled: true });
-  release();
+  await expect.poll(() => registration.received.mock.calls.length).toBe(1);
+  await expect.poll(() => form.result.current).toMatchObject(registering);
+  registration.release();
+  await expect.poll(() => login.received.mock.calls.length).toBe(1);
+  expect(form.result.current).toMatchObject(registering);
+  login.release();
+  await expect.poll(() => form.onLoggedIn.mock.calls.length).toBe(1);
+  expect(form.result.current).toMatchObject(registering);
+  page.resolve();
   await submitted;
-  expect(form.onRegistered).toHaveBeenCalledOnce();
+  await expect.poll(() => form.result.current.submitDisabled).toBe(false);
 });

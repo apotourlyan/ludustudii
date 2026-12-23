@@ -1,3 +1,4 @@
+import { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { HourglassLowIcon } from "@phosphor-icons/react/dist/csr/HourglassLow";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
@@ -13,8 +14,9 @@ import type { LoginPageReason } from "./login-page.search";
 // instead, which keeps the redirect, so a visitor sent to log in from a
 // page can register and still land there. A notice above the form says
 // why the user is here, when the URL's reason says (ADR 0054): their
-// session ended while the app was open, or it ends soon and they came to
-// start a new one.
+// session ended while the app was open, it ends soon and they came to
+// start a new one, or they registered and the login after it failed (ADR
+// 0068).
 // Reads the search params validateLoginPageSearch, in
 // login-page.search.ts, checks.
 export function LoginPage() {
@@ -62,29 +64,42 @@ export function LoginPage() {
   );
 }
 
+interface Notice {
+  icon: typeof HourglassLowIcon;
+  title: string;
+  description: string;
+}
+
 // What the notice says for each reason.
-const NOTICES: Record<LoginPageReason, { title: string; description: string }> = {
+const NOTICES: Record<LoginPageReason, Notice> = {
   "session-ended": {
+    icon: HourglassLowIcon,
     title: "Your session ended",
     description: "Log in again to continue where you left off.",
   },
   renew: {
+    icon: HourglassLowIcon,
     title: "Start a new session",
     description: "Your session ends soon. Log in again to keep going without interruption.",
+  },
+  registered: {
+    icon: CheckCircleIcon,
+    title: "Your account was created",
+    description: "Log in to continue.",
   },
 };
 
 // Says why the user is here, at a glance: an alert, so a screen reader
 // announces it as the page renders, while the focus still goes to the
-// email field. The default variant, not the destructive one, since a
-// session's end isn't the user's error. The alert's own text is smaller
+// email field. The default variant, not the destructive one, since none of
+// the reasons is the user's error. The alert's own text is smaller
 // and fainter than the form's, so the title is set larger than the
 // labels, and the description in the card's text color.
-function LoginNotice({ title, description }: { title: string; description: string }) {
+function LoginNotice({ icon: NoticeIcon, title, description }: Notice) {
   return (
     <Alert>
       {/* Centered on the title's line, which is taller than the icon. */}
-      <HourglassLowIcon aria-hidden="true" className="mt-0.5" />
+      <NoticeIcon aria-hidden="true" className="mt-0.5" />
       <AlertTitle className="text-sm">{title}</AlertTitle>
       <AlertDescription className="text-card-foreground">{description}</AlertDescription>
     </Alert>

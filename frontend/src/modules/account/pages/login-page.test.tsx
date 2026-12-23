@@ -1,7 +1,7 @@
 // The login page as its route renders it: the notice that the session
-// ended or ends soon, and the link to register, which keeps the redirect
-// but not the reason (ADR 0054). Logging in and where it leads are the
-// Playwright integration tests'.
+// ended or ends soon, or that the account was created, and the link to
+// register, which keeps the redirect but not the reason (ADR 0054). Logging
+// in and where it leads are the Playwright integration tests'.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -73,6 +73,15 @@ test("a session that ends soon shows the notice to renew it, and the focus is on
   await expect.element(page.getByLabelText("Email")).toHaveFocus();
 });
 
+test("a registration whose login failed shows the notice, and the focus is on the email", async () => {
+  await renderLoginPage("/account/login?reason=registered&redirect=%2Flibrary%2Fcards");
+
+  await expect.element(notice).toBeVisible();
+  await expect.element(notice.getByText("Your account was created", { exact: true })).toBeVisible();
+  await expect.element(notice.getByText("Log in to continue.", { exact: true })).toBeVisible();
+  await expect.element(page.getByLabelText("Email")).toHaveFocus();
+});
+
 test("without a reason, there is no notice", async () => {
   await renderLoginPage("/account/login?redirect=%2Flibrary%2Fcards");
 
@@ -88,7 +97,7 @@ test("an unknown reason shows no notice", async () => {
   expect(notice.elements()).toHaveLength(0);
 });
 
-test.each(["session-ended", "renew"])(
+test.each(["session-ended", "renew", "registered"])(
   "the link to register keeps the redirect, and leaves the reason %s",
   async (reason) => {
     await renderLoginPage(`/account/login?reason=${reason}&redirect=%2Flibrary%2Fcards`);

@@ -11,8 +11,8 @@
 // misses hearing that a session ended still learns it from its next
 // request's 401.
 
-// A login or a registration, which renewing a session is too: a session
-// started. A logout, or a session that ended: none is left.
+// A login, which renewing a session is too: a session started. A logout, or
+// a session that ended: none is left.
 export type SessionAnnouncement = "logged-in" | "logged-out";
 
 // The channel as the session client uses it: announcing this tab's

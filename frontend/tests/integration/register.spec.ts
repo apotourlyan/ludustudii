@@ -1,16 +1,18 @@
 // Registering in the client app against the fake backend (ADR 0054): where a
-// registration leads, the links between the login and register pages, a taken
-// email, the register page for a user who is already logged in, and the
-// navigation's ways in for a visitor who isn't. The logged-out scenario has the
-// sample user, with nobody logged in.
+// registration leads, and one whose login fails (ADR 0068), the links
+// between the login and register pages, a taken email, the register page
+// for a user who is already logged in, and the navigation's ways in for a
+// visitor who isn't. The logged-out scenario has the sample user, with
+// nobody logged in.
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { fastForwardUntil } from "../support/clock";
 import { interceptFetch } from "../support/fetch";
-import { SAMPLE_EMAIL } from "../support/login";
+import { logInThroughUi, SAMPLE_EMAIL } from "../support/login";
 import { recordRemoval, wasRemoved } from "../support/removal";
 import { recordApiRequests } from "../support/requests";
+import { toasts } from "../support/toasts";
 
 const REGISTER = "/account/register?scenario=logged-out";
 const NEW_EMAIL = "new@example.com";
@@ -82,6 +84,48 @@ test("registering from the login page keeps its redirect, and lands on the card"
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(CARD.title);
   expect(new URL(page.url()).pathname).toBe(cardPath);
+});
+
+// The account exists, and only its login failed, as when login's rate limit
+// is reached: the login page says so, and leads where registering would have.
+test("registering when the login fails leads to log in, keeping the redirect", async ({ page }) => {
+  await interceptFetch(page);
+  await page.addInitScript(() => {
+    let answered = false;
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (answered || method !== "POST" || url.pathname !== "/api/sessions") {
+        return undefined;
+      }
+      answered = true;
+      return Promise.resolve(
+        Response.json(
+          { code: "too_many_requests" },
+          { status: 429, headers: { "Retry-After": "120" } },
+        ),
+      );
+    });
+  });
+  await page.goto(`${REGISTER}&redirect=${encodeURIComponent("/library/cards/new")}`);
+
+  await registerThroughUi(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === "/account/login" &&
+      url.searchParams.get("redirect") === "/library/cards/new" &&
+      url.searchParams.get("reason") === "registered",
+  );
+  const notice = page.getByRole("alert").filter({ hasText: "Your account was created" });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Log in to continue.");
+  await expect(toasts(page)).toHaveCount(0);
+
+  await logInThroughUi(page, { email: NEW_EMAIL, password: NEW_PASSWORD });
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
+  expect(new URL(page.url()).pathname).toBe("/library/cards/new");
+  await expect(page.getByRole("navigation").getByText(NEW_EMAIL, { exact: true })).toBeVisible();
 });
 
 test("the register page links to the login page, keeping its redirect", async ({ page }) => {
