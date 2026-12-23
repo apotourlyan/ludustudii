@@ -7,7 +7,9 @@
   whether the tab has a session, where 0054 inferred it from the current
   user query and ruled out an authentication store; the current user query
   still says who the user is; the handler in `src/app/` reacts to every
-  change of session, not only to an end) and
+  change of session, not only to an end; the login and registration pages
+  don't ask who is logged in while the tab is logged out, where 0054 had
+  them ask once per visit) and
   [0061](0061-generic-client-code-in-kit-and-layered-imports.md) (a
   `src/session/` layer between `src/kit/` and `src/api/`)
 
@@ -96,10 +98,21 @@ logout is under way, or that this tab already left.
     ([0036](0036-pages-read-route-data-components-take-props.md));
   - an end: reset it, and go to the login page, which says the session ended,
     with the current URL as `redirect`;
-  - another tab's login: reset it, and run the route checks and loaders again.
+  - another tab's login: reset it, ask for the new user, and run the route
+    checks and loaders again. A page without a route check has only the
+    navigation's observer of the user to ask.
 
   The same process reports the 401s it sees in the query and mutation
   caches. The error reporter subscribes on its own, for its trail.
+- **The `logged-out` state is trusted.** A logout's or an end's reset drops
+  the current user and the current session without a request: the answer
+  could only be a 401. While the tab is logged out, the login and
+  registration pages' checks don't ask, since nobody is logged in, and the
+  navigation's observer of the user is disabled. The check of the pages
+  behind the login (`_authenticated`) still asks in that state. A logout
+  or an end never runs it, since both lead to the login page, and it's how
+  a tab that missed another tab's login finds out: a 401 leads to the
+  login page, and a user opens the page and has the client `logged-in`.
 - **React reads the state with `useSyncExternalStore`.** A user's data comes
   from the current user query, and is shown in `logged-in` and
   `logging-out`.
@@ -133,6 +146,10 @@ logout is under way, or that this tab already left.
 - **Asking the server on every change.** It gives one path for all of them,
   but costs a request per tab, and can't tell a session that ended from one
   that never was.
+- **Confirming the 401 after a logout or an end**, and asking on the login
+  and registration pages while logged out. It costs a request on every
+  logout, end and visit to either page, to catch another tab's login that
+  this tab missed, which the pages behind the login still catch.
 
 ## Consequences
 
@@ -142,10 +159,15 @@ logout is under way, or that this tab already left.
 - `useWatchSession`, `isLoggingOut`, `sessionReplacements` and the last answer
   `useVisitor` keeps go away. No session handler passes through the event
   code.
-- After a logout or an end, the navigation shows the ways in at once, without
-  waiting for the server to confirm the 401.
-- A failure of the current user request while logged out leaves the ways in
-  on screen, where the navigation used to show the app's name alone.
+- After a logout or an end, the navigation shows the ways in at once, and
+  nothing asks the server to confirm the 401: neither costs a request.
+- While logged out, only a page behind the login asks who is logged in. Its
+  failure shows that page's error, with the ways in on screen, where the
+  navigation used to show the app's name alone.
+- A tab that missed another tab's login, such as one without
+  `BroadcastChannel`, shows the login and registration pages to a logged-in
+  user until it opens a page behind the login or reloads. Logging in there
+  again only starts a new session.
 - The state and the query cache can disagree: the client may say `logged-in`
   while no user is cached. The code that changes the cached user is the
   current user query, the login's and the registration's mutations, and the
