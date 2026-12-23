@@ -9,14 +9,19 @@ backend source paths and `PKG` values below are relative to `backend/`.
 
 ## Definition of done
 
-- Every commit must pass `make check`. Verify it once, before pushing, with
-  `git rebase -x 'make check' origin/main` (see "Commits"). `make check` needs
-  `DB_TEST_CONNECTION` (set in the devcontainer).
+- Every commit must pass `make check-commit`: `make check-static`, which runs
+  no test suite, for a `docs` commit, and the whole `make check` for any
+  other. Verify it once, before pushing, with
+  `git rebase -x 'make check-commit' origin/main` (see "Commits").
+  `make check` needs `DB_TEST_CONNECTION` (set in the devcontainer).
 - Before each push, review fixes included, run the self-review skill
   (`.claude/skills/self-review`) on the branch, and fix what it finds
   before verifying.
-- CI runs `make check` on every push and pull request
-  (`.github/workflows/ci.yml`). A failing CI run means the change isn't done.
+- CI runs the whole `make check` on every push to a pull request or to
+  `main`, whatever the commits' types (`.github/workflows/ci.yml`), so it
+  stays the gate of
+  [ADR 0020](docs/adr/0020-pinned-tooling-and-single-quality-gate.md). A
+  failing CI run means the change isn't done.
 - While iterating, use focused tests, for example:
 
   ```sh
@@ -81,15 +86,23 @@ reader can follow in order, one feature at a time.
 - **Subjects use the pull request title format**: `type: summary`, with a
   type from "Git workflow" and the same rules, such as a lowercase start and
   no trailing period. The body, when there is one, says why.
-- **Every commit passes `make check`.** Verify each commit once, before
-  pushing it. For the first push, run
-  `git rebase -x 'make check' origin/main`, which runs `make check` on every
-  commit of the branch. For later pushes, such as review fixes, run it from
-  the pushed branch instead (`git rebase -x 'make check' origin/<branch>`),
-  so only the new commits are checked; the pushed ones were checked before
-  and haven't changed. A merge of `main` into the branch is the exception;
-  see "Git workflow". Don't also run `make check` after each commit while
-  working; use focused tests for that (see "Definition of done").
+- **A commit that changes only Markdown or code comments has the type
+  `docs`, and a `docs` commit changes nothing else.** `make check-commit`
+  trusts the type and runs no test suite for it. A comment that a tool
+  reads, such as `//go:build`, `//go:embed`, `//nolint`, `oxlint-disable` or
+  `@ts-expect-error`, is code, and so is the API spec's text, which is built
+  into the bundle.
+- **Every commit passes `make check-commit`.** Verify each commit once,
+  before pushing it. For the first push, run
+  `git rebase -x 'make check-commit' origin/main`, which checks every commit
+  of the branch by its type. For later pushes, such as review fixes, run it
+  from the pushed branch instead
+  (`git rebase -x 'make check-commit' origin/<branch>`), so only the new
+  commits are checked; the pushed ones were checked before and haven't
+  changed. A merge of `main` into the branch is the exception, verified with
+  one `make check`; see "Git workflow". Don't also run `make check-commit` or
+  `make check` after each commit while working; use focused tests for that
+  (see "Definition of done").
 - **No fixup commits before review.** Fold a fix into the commit it belongs
   to while the branch is still yours. Once the pull request is open, fixes
   requested in review go on as new commits (see "Git workflow").
