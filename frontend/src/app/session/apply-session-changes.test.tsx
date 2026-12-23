@@ -430,7 +430,7 @@ test("another tab's login resets the cache, and the route checks run again", asy
 // who is logged in goes on to where the redirect leads, and while the tab
 // is logged out, the page shows without asking.
 const loginRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
-  if (location.pathname !== "/account/login" || sessionClient.state() === "logged-out") {
+  if (location.pathname !== "/account/login" || sessionClient.isLoggedOut()) {
     return;
   }
   if (await currentUserOrNone(queryClient)) {

@@ -24,7 +24,7 @@ export const Route = createFileRoute("/account/register")({
     }
     // Logged out, after the first load's 401, a logout or a session's end,
     // nobody is logged in, and the page shows without asking (ADR 0067).
-    if (sessionClient.state() === "logged-out") {
+    if (sessionClient.isLoggedOut()) {
       return;
     }
     if (await currentUserOrNone(queryClient)) {

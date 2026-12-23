@@ -66,6 +66,12 @@ export interface SessionClient {
   // The state now: a function of its own, which needs no client to call
   // it, as useSyncExternalStore does.
   readonly state: () => SessionState;
+  // Whether the state is logged-out now, for code that asks once, such as
+  // a route's check. false doesn't mean logged in: the state may be
+  // unknown or logging-out. A component that renders by the state reads it
+  // with useSyncExternalStore instead, since a call while rendering
+  // doesn't follow later changes.
+  isLoggedOut(): boolean;
   // Each change, until the returned function is called.
   readonly changes: Subscribable<SessionChange>;
 
@@ -151,6 +157,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
 
   return {
     state: () => current.state,
+    isLoggedOut: () => current.state === "logged-out",
     changes: listeners,
 
     authenticated() {

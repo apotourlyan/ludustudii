@@ -30,7 +30,7 @@ export function useLogOutButton({ onLoggedOut }: LogOutButtonProps) {
     try {
       await logOut.mutateAsync();
     } catch (error) {
-      if (sessionClient.state() === "logged-out") {
+      if (sessionClient.isLoggedOut()) {
         // The request failed, but the session ended meanwhile: the user is
         // logged out, as they asked, and the login page says so.
         return;

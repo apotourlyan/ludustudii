@@ -1317,9 +1317,10 @@ the app does about each change in one listener.
   wording ("Something went wrong while trying to log out."), and the user
   stays logged in and on the page; pressing the button again closes it.
   Unless the session ended while the logout ran: the tab has left it, for
-  the login page that says so, and the button, which asks the client's
-  state, shows no toast. `useLogOut()` reports the logout's start, then
-  its success or failure, to the session client. On success, the
+  the login page that says so, and the button, which asks the client
+  whether the tab is logged out (`isLoggedOut()`), shows no toast.
+  `useLogOut()` reports the logout's start, then its success or failure,
+  to the session client. On success, the
   listener resets the cache with `resetSessionCache`, which clears it as
   above and resets the current user query and the current session query
   instead of seeding them, without a request: the answer could only be a
@@ -1468,20 +1469,20 @@ the app does about each change in one listener.
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
-  it while the session client's state is `logged-out`, after the first
-  load's 401, a logout or a session's end: nobody is logged in, so the
-  page shows without asking. They skip it on a preload too, when the
-  visitor hovers a link to them: the check is for the visit, and while
-  the tab doesn't know who is logged in, such as after a failed first
-  load, each check asks the server, since only a user is cached. The
-  router doesn't follow a redirect thrown during a preload, and runs
-  `beforeLoad` again on the visit. `_authenticated` keeps its check on a
-  preload, which stops the pages' loaders from running for a visitor
-  nobody is logged in as, and reads the cache for a logged-in user. It
-  still asks while the tab is logged out: a logout or an end never runs
-  it, since both lead to the login page, and it's how a tab that missed
-  another tab's login finds out. A 401 leads to the login page, and a
-  user opens the page and has the client `logged-in`.
+  it while the tab is logged out (`sessionClient.isLoggedOut()`), after the
+  first load's 401, a logout or a session's end: nobody is logged in, so the
+  page shows without asking. They skip it on a preload too, when the visitor
+  hovers a link to them: the check is for the visit, and while the tab
+  doesn't know who is logged in, such as after a failed first load, each
+  check asks the server, since only a user is cached. The router doesn't
+  follow a redirect thrown during a preload, and runs `beforeLoad` again on
+  the visit. `_authenticated` keeps its check on a preload, which stops the
+  pages' loaders from running for a visitor nobody is logged in as, and
+  reads the cache for a logged-in user. It still asks while the tab is
+  logged out: a logout or an end never runs it, since both lead to the login
+  page, and it's how a tab that missed another tab's login finds out. A 401
+  leads to the login page, and a user opens the page and has the client
+  `logged-in`.
 - **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
   in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
   URL parser against the app's origin and returns its path, query string

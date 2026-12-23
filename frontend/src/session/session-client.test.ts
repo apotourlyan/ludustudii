@@ -213,6 +213,20 @@ test.each(stays)("$report, in $state, changes nothing", ({ make, state }) => {
   expect(tab.announced).toEqual([]);
 });
 
+test.each([
+  { state: "unknown", loggedOut: false },
+  { state: "logged-in", loggedOut: false },
+  { state: "logging-out", loggedOut: false },
+  { state: "logged-out", loggedOut: true },
+] satisfies { state: SessionState; loggedOut: boolean }[])(
+  "in $state, isLoggedOut is $loggedOut",
+  ({ state, loggedOut }) => {
+    const { client } = clientIn(state);
+
+    expect(client.isLoggedOut()).toBe(loggedOut);
+  },
+);
+
 // A second report of the same end, from any source, finds the tab
 // logged out.
 test("a second end changes nothing, whatever said it", () => {
