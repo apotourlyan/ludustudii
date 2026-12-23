@@ -13,7 +13,7 @@ import {
 } from "../model/register-fields";
 import {
   isAlreadyLoggedIn,
-  loginFailure,
+  registerLoginFailure,
   registerFailure,
   registerFieldDisplay,
 } from "../model/register-form";
@@ -105,7 +105,7 @@ export function useRegisterForm({ onLoggedIn, onLogInFailed }: RegisterFormProps
     try {
       await logIn.mutateAsync(value);
     } catch (error) {
-      failure.report(loginFailure(error));
+      failure.report(registerLoginFailure(error));
       await onLogInFailed();
       return;
     }

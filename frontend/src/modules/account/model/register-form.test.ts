@@ -4,7 +4,7 @@ import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
 import {
   isAlreadyLoggedIn,
-  loginFailure,
+  registerLoginFailure,
   registerFailure,
   registerFieldDisplay,
 } from "./register-form";
@@ -161,7 +161,7 @@ describe("a login that fails after the registration", () => {
     ["after too many attempts", httpError(429, "too_many_requests", { retryAfterSeconds: 120 })],
     ["with a server error", httpError(500, "unexpected_error")],
   ])("%s shows and logs nothing", (_, error) => {
-    expect(loginFailure(error)).toEqual({
+    expect(registerLoginFailure(error)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
@@ -176,7 +176,7 @@ describe("a login that fails after the registration", () => {
       fieldErrors: [{ field: "email", code: "required" }],
     });
 
-    expect(loginFailure(error)).toEqual({
+    expect(registerLoginFailure(error)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
@@ -187,7 +187,7 @@ describe("a login that fails after the registration", () => {
   test("with an error that isn't an API failure is logged as a bug, and shows nothing", () => {
     const bug = new TypeError("x is undefined");
 
-    expect(loginFailure(bug)).toEqual({
+    expect(registerLoginFailure(bug)).toEqual({
       fields: {},
       form: undefined,
       notice: undefined,
