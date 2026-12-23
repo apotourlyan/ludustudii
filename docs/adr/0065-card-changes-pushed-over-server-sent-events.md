@@ -1,6 +1,8 @@
 # 0065. Card changes pushed over server-sent events
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0068](0068-registration-creates-an-account-and-no-session.md) (a
+  registration deletes no session, so it ends no stream)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the

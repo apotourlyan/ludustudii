@@ -2,7 +2,9 @@
 
 - Status: Accepted, Amended by
   [0049](0049-email-addresses-checked-against-rfc-5322-syntax.md) (an email is
-  checked against RFC 5322 address syntax, not only for one `@`), path renamed
+  checked against RFC 5322 address syntax, not only for one `@`),
+  [0068](0068-registration-creates-an-account-and-no-session.md) (registering
+  doesn't log the new user in, and is refused while logged in), path renamed
   2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current)
 - Date: 2026-11-28

@@ -2,7 +2,9 @@
 
 - Status: Accepted, Amended by
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (background
-  routes, which require a session without extending it)
+  routes, which require a session without extending it),
+  [0068](0068-registration-creates-an-account-and-no-session.md) (a
+  registration replaces no session: it's refused when it carries one)
 - Date: 2026-12-12
 - Tags: back-end, architecture, api
 - Amends: [0029](0029-http-surfaces-composed-in-one-place.md) (the shared
