@@ -15,8 +15,8 @@
 //   both tabs share, as the server is: the test changes it as the other
 //   tab's login or logout does, then announces it.
 // - a logout and an end ask nobody who is logged in, the login page's
-//   check included, and another tab's login asks once, also on a page
-//   without a check (ADR 0067).
+//   check included, and another tab's login asks once, on any page,
+//   whether the tab was logged in or logged out (ADR 0067).
 
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, redirect } from "@tanstack/react-router";
@@ -428,14 +428,19 @@ test("another tab's login resets the cache, and the route checks run again", asy
 
 // The login route's check, as src/routes/account/login.tsx has it: a user
 // who is logged in goes on to where the redirect leads, and while the tab
-// is logged out, the page shows without asking.
+// is logged out, or with reason=renew, the page shows without asking.
 const loginRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
-  if (location.pathname !== "/account/login" || sessionClient.isLoggedOut()) {
+  const search = new URLSearchParams(location.searchStr);
+  if (
+    location.pathname !== "/account/login" ||
+    search.get("reason") === "renew" ||
+    sessionClient.isLoggedOut()
+  ) {
     return;
   }
   if (await currentUserOrNone(queryClient)) {
     throw redirect({
-      href: redirectOrHome(new URLSearchParams(location.searchStr).get("redirect")),
+      href: redirectOrHome(search.get("redirect")),
     });
   }
 };
@@ -538,20 +543,59 @@ test("a logout, and then the login page, ask nobody who is logged in", async () 
   expect(userRequests()).toBe(0);
 });
 
-// A page without a route check, such as the one for a URL the app doesn't
-// know, has only the navigation's observer to ask for the new user.
-test("another tab's login asks for the new user once, on a page without a check", async () => {
-  const { queryClient, result } = await renderWatchingVisitor();
-  await loggedIn(queryClient);
-  await expect.poll(() => result.current.visitor.kind).toBe("user");
-  const userRequests = countCurrentUserRequests();
+// The check of the pages behind the login, as src/routes/_authenticated.tsx
+// has it: it asks in any state, and with nobody logged in leads to the
+// login page.
+const authenticatedRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
+  if (location.pathname === "/account/login") {
+    return;
+  }
+  if (!(await currentUserOrNone(queryClient))) {
+    throw redirect({ to: "/account/login", search: { redirect: location.href } });
+  }
+};
 
-  anotherTab().post({ kind: "logged-in" });
+// The pages whose route has no check that asks have only the listener to
+// ask for the new user; a page behind the login has its check too, which
+// joins the listener's request. A logged-out tab's navigation doesn't
+// observe the user until the state changes. The tab logs out here without
+// leaving the page, which the logout's caller would.
+test.each(
+  [
+    { page: "a page without a check", url: START, check: undefined },
+    {
+      page: "the login page with reason=renew",
+      url: "/account/login?redirect=%2Flibrary%2Fcards&reason=renew",
+      check: loginRouteCheck,
+    },
+    { page: "a page behind the login", url: START, check: authenticatedRouteCheck },
+  ].flatMap((page) => [
+    { ...page, state: "logged in" },
+    { ...page, state: "logged out" },
+  ]),
+)(
+  "another tab's login asks for the new user once, on $page, $state",
+  async ({ url, check, state }) => {
+    logInSampleUser();
+    const { act, result, router } = await renderWatchingVisitor(url, check);
+    await expect.poll(() => result.current.visitor.kind).toBe("user");
+    if (state === "logged out") {
+      await act(() => result.current.logOut.mutateAsync());
+      expect(result.current.visitor).toEqual({ kind: "nobody" });
+    }
+    const userRequests = countCurrentUserRequests();
+    logInSampleUser();
+    const done = received();
 
-  await expect.poll(() => userRequests()).toBe(1);
-  await expect
-    .poll(() => result.current.visitor)
-    .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
-  expect(sessionClient.state()).toBe("logged-in");
-  expect(userRequests()).toBe(1);
-});
+    anotherTab().post({ kind: "logged-in" });
+
+    await done;
+    await expect
+      .poll(() => result.current.visitor)
+      .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
+    await expect.poll(() => router.state.status).toBe("idle");
+    expect(router.state.location.href).toBe(url);
+    expect(sessionClient.state()).toBe("logged-in");
+    expect(userRequests()).toBe(1);
+  },
+);

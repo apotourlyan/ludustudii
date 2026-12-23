@@ -4,7 +4,7 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { identityQueries } from "@/api/identity";
+import { currentUserOrNone, identityQueries } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
@@ -34,11 +34,11 @@ export function useApplySessionChanges(): void {
 // - this tab's logout clears it, with nobody as the current user, and
 //   where to go next stays the logout's caller's (ADR 0036);
 // - a session's end clears it, and leads to the login page (sendToLogin);
-// - another tab's login clears it, asks for the new user, and has the
-//   router run its route checks and loaders again, which ask for the new
-//   session. The login page goes on to its redirect, a page loads again
-//   for the new user, who may be another account, and the session-ending
-//   alert reads the new session.
+// - another tab's login clears it, asks for the new user
+//   (askForCurrentUser), and has the router run its route checks and
+//   loaders again, which ask for the new session. The login page goes on
+//   to its redirect, a page loads again for the new user, who may be
+//   another account, and the session-ending alert reads the new session.
 // A logout and an end ask the server nothing: the tab is logged out, and
 // whatever asks who is logged in trusts that state, but the check of the
 // pages behind the login (ADR 0067).
@@ -101,15 +101,12 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
-      // Clearing comes first, so the route checks ask for the new user
-      // rather than read the last one from the cache. The navigation's
-      // observer of the user asks too, since a page without a route check,
-      // such as the one for a URL the app doesn't know, has nobody else to
-      // ask; a route check joins its request. A failure shows on the
-      // route's error page, or leaves the visitor unknown, so nothing waits
-      // for either.
+      // Clearing comes first, so the request asks for the new user rather
+      // than read the last one from the cache, and the route checks that
+      // ask join it. A failure shows on the route's error page, or leaves
+      // the visitor unknown, so nothing waits for either.
       clearUserData(queryClient);
-      void queryClient.refetchQueries({ queryKey: currentUserKey, exact: true, type: "active" });
+      askForCurrentUser(queryClient);
       void router.invalidate();
       return;
     case "authenticated":
@@ -146,6 +143,15 @@ function clearUserData(queryClient: QueryClient): void {
   const queries = queryClient.getQueryCache();
   queries.find({ queryKey: currentUserKey, exact: true })?.reset();
   queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
+}
+
+// Asks for the new user after another tab's login, for the pages whose
+// route has no check that asks, such as "Page not found" and the login page
+// with reason=renew. It asks whether or not the navigation's query of the
+// user is enabled, and the route checks that ask join its request. A
+// failure is ignored here, since the query's watchers show it.
+function askForCurrentUser(queryClient: QueryClient): void {
+  void currentUserOrNone(queryClient).catch(() => {});
 }
 
 // Leads to the login page, which says the session ended, with where the

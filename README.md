@@ -1410,13 +1410,15 @@ the app does about each change in one listener.
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
     `unknown`, and the listener clears the last user's data the same way,
-    refetches the current user for its observers, since a page without a
-    route check, such as the not-found page, has nobody else to ask, then
-    calls `router.invalidate()`, so the route checks and loaders run again
-    with the new session, a route check joining the refetch: the login
-    page goes on to its `redirect`, a page loads again for the new user,
-    who may be another account, and the session-ending alert reads the new
-    session.
+    asks for the new user itself (`askForCurrentUser`), whether or not the
+    navigation's query of the user is enabled, since a page whose route
+    has no check that asks, such as "Page not found" or the login page
+    with `reason=renew`, has nobody else to ask, then calls
+    `router.invalidate()`, so the route checks and loaders run again with
+    the new session, a route check that asks joining its request: the
+    login page goes on to its `redirect`, a page loads again for the new
+    user, who may be another account, and the session-ending alert reads
+    the new session. A failure shows to the query's watchers.
   - **A tab that hears never announces**: announcing what another tab said
     would have each tab that hears it announce back, and the tabs apply
     each other's echoes.

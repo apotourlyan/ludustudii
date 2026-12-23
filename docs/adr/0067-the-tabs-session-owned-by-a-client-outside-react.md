@@ -99,8 +99,11 @@ logout is under way, or that this tab already left.
   - an end: reset it, and go to the login page, which says the session ended,
     with the current URL as `redirect`;
   - another tab's login: reset it, ask for the new user, and run the route
-    checks and loaders again. A page without a route check has only the
-    navigation's observer of the user to ask.
+    checks and loaders again. The listener asks itself, whether or not the
+    navigation observes the user, since a page whose route has no check
+    that asks, such as "Page not found" or the login page that renews the
+    session, has nobody else to ask; a route check that asks joins its
+    request.
 
   The reset is the same for every change. The current user and the current
   session, which mounted components watch, go back to no data rather than
