@@ -76,8 +76,9 @@ export class IdentityStore {
 
   // Adds a user with this email, in canonical form, and password, as
   // given, without logging them in, as the backend's registration does:
-  // the current session, if any, is left alone. An email that already has
-  // an account, in canonical form, is taken.
+  // the current session, if any, is left alone, and refusing one is the
+  // handler's. An email that already has an account, in canonical form, is
+  // taken.
   register(email: string, password: string): RegisterResult {
     const canonical = canonicalEmail(email);
     if (this.#users.has(canonical)) {

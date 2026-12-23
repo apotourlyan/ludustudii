@@ -7,6 +7,7 @@ import (
 
 // Machine-readable error codes sent in ErrorResponse.Code.
 const (
+	CodeAlreadyLoggedIn      = "already_logged_in"
 	CodeBinding              = "bind_error"
 	CodeCrossOriginRequest   = "cross_origin_request"
 	CodeInvalidCredentials   = "invalid_credentials" // #nosec G101 -- An error code, not a credential.
@@ -34,6 +35,15 @@ type ErrorResponse struct {
 func New(code string) ErrorResponse {
 	return ErrorResponse{
 		Code: code,
+	}
+}
+
+// AlreadyLoggedIn returns the response for a request that only a visitor who
+// isn't logged in can make, such as a registration, and that carries a valid
+// session.
+func AlreadyLoggedIn() ErrorResponse {
+	return ErrorResponse{
+		Code: CodeAlreadyLoggedIn,
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/sanitizer"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
@@ -65,19 +66,28 @@ func NewHandler(s creator, h hasher, ipLimit limiter) *Handler {
 // with Retry-After (ADR 0048). Every attempt counts, malformed ones and taken
 // emails too, so probing which emails have accounts can't avoid the limit.
 //
+// Then, still before reading the body, it returns 403 already_logged_in when
+// the request carries a valid session: only a visitor who isn't logged in can
+// register. The session stays as it was, and the answer says nothing about
+// the email or the password sent. An expired session, or a cookie no session
+// matches, is no session (authn.CurrentSession).
+//
 // It canonicalizes and validates the JSON email and password (400 for
 // invalid ones, including an email that has an account), stores the user
 // with its password hash, and responds 201 with the user in the body. It
-// sends no Location, since the user has no URL of its own, sets no cookie,
-// and leaves the session the request carries, if any, alone. An oversized
-// body (413) or an unsupported Content-Type (415) is returned for the
-// router's error handler to report, as are hashing and store errors, such
-// as the request ending while it waits for a hashing slot.
+// sends no Location, since the user has no URL of its own, and sets no
+// cookie. An oversized body (413) or an unsupported Content-Type (415) is
+// returned for the router's error handler to report, as are hashing and
+// store errors, such as the request ending while it waits for a hashing
+// slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
 	if ok, wait := h.ipLimit.Allow(httpkit.ClientNetwork(r), h.now()); !ok {
 		return httpkit.TooManyRequests(wait)
+	}
+	if _, ok := authn.CurrentSession(ctx); ok {
+		return httpkit.ErrAlreadyLoggedIn
 	}
 
 	var req request

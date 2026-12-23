@@ -334,11 +334,14 @@ export interface paths {
         /**
          * Register a user
          * @description Creates an account, without logging it in: the response sets no
-         *     cookie, and POST /api/sessions logs in to the account. A session the
-         *     request's cookie carries is left alone.
+         *     cookie, and POST /api/sessions logs in to the account.
          *     The response reveals whether an email has an account (taken).
          *     Registrations are limited per client IP, and the limit slows down
          *     probing for which emails have accounts.
+         *     Only a visitor who isn't logged in can register: a request with a
+         *     valid session gets 403 with code already_logged_in, whatever its body,
+         *     and counts against the limit too. A cookie whose session expired or
+         *     doesn't exist doesn't stop a registration.
          */
         post: operations["registerUser"];
         delete?: never;
@@ -607,7 +610,7 @@ export interface components {
         Email: string;
         ErrorResponse: {
             /** @enum {string} */
-            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
+            code: "bind_error" | "validation_error" | "unauthenticated" | "invalid_credentials" | "cross_origin_request" | "already_logged_in" | "not_found" | "method_not_allowed" | "payload_too_large" | "unsupported_media_type" | "too_many_requests" | "too_many_streams" | "server_busy" | "unexpected_error";
             /**
              * @description Per-field failures, included only for validation_error responses:
              *     at most 50, the first in the order of the request's fields.
@@ -1104,6 +1107,22 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["ProbeStatus"];
+            };
+        };
+        /**
+         * @description The request carries a valid session (already_logged_in): only a visitor
+         *     who isn't logged in can register, and the session stays as it was. Or a
+         *     browser sent the request from another origin (cross_origin_request), as
+         *     for every unsafe request.
+         */
+        RegistrationForbidden: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
             };
         };
         /**
@@ -2016,7 +2035,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRegistrationInput"];
-            403: components["responses"]["CrossOriginRequest"];
+            403: components["responses"]["RegistrationForbidden"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];

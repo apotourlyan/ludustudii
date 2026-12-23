@@ -49,6 +49,7 @@ test.each([
   [400, "validation_error"],
   [401, "unauthenticated"],
   [401, "invalid_credentials"],
+  [403, "already_logged_in"],
   [404, "not_found"],
   [429, "too_many_requests"],
   [429, "too_many_streams"],

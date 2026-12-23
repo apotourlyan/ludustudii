@@ -14,7 +14,7 @@ import (
 
 // RegisterRoutes registers the identity endpoints on api:
 //
-//	POST   /api/users             register (register), public
+//	POST   /api/users             register (register), public, logged out only
 //	GET    /api/users/current     the current user (currentuser)
 //	POST   /api/sessions          log in (login), public
 //	GET    /api/sessions/current  the current session (currentsession)

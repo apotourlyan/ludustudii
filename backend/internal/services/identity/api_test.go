@@ -267,21 +267,66 @@ func countSessions(t *testing.T, db *sql.DB) int {
 	return n
 }
 
-// A registration leaves the session its request carried alone, whoever it
-// belongs to.
-func TestRegister_KeepsCarriedSession(t *testing.T) {
+// A registration that carries a valid session is refused with 403
+// already_logged_in, before validation, so an invalid or malformed body gets
+// it too. It creates no account and leaves the session as it was.
+func TestRegister_LoggedIn(t *testing.T) {
 	t.Parallel()
 	srv, db := newServer(t)
-	owner := newAccount(t, srv)
+	u := newAccount(t, srv)
+	const pw = "correct horse battery staple"
 
-	resp := register(t, srv, credentials("new@example.com", "correct horse battery staple"), owner.Session)
-	testkit.AssertStatus(t, resp, http.StatusCreated)
-	assertNoCookie(t, resp)
-	if !hasSession(t, db, owner.Session) {
-		t.Errorf("the carried session of %s was deleted", owner.Email)
+	for _, tt := range []struct{ name, body string }{
+		{"new email", credentials("new@example.com", pw)},
+		{"taken email", credentials(u.Email, pw)},
+		{"invalid body", credentials("nope", "short")},
+		{"malformed body", `{"email":`},
+	} {
+		resp := register(t, srv, tt.body, u.Session)
+		assertCode(t, resp, http.StatusForbidden, `{"code":"already_logged_in"}`)
+		assertNoCookie(t, resp)
+	}
+
+	var users int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM users`).Scan(&users); err != nil {
+		t.Fatal(err)
+	}
+	if users != 1 {
+		t.Errorf("users: got %d, want only the one logged in", users)
 	}
 	if n := countSessions(t, db); n != 1 {
 		t.Errorf("sessions: got %d, want only the carried one", n)
+	}
+	testkit.AssertStatus(t, currentUser(t, srv, u.Session), http.StatusOK)
+}
+
+// A cookie that carries no valid session, whether its session expired, was
+// logged out or never existed, or its value isn't a token, doesn't stop a
+// registration.
+func TestRegister_WithoutValidSession(t *testing.T) {
+	t.Parallel()
+	srv, db := newServer(t)
+	expired, loggedOut := newAccount(t, srv), newAccount(t, srv)
+	if _, err := db.ExecContext(t.Context(), `UPDATE sessions
+		SET last_seen_at = now() - interval '2 hours', expires_at = now() - interval '1 hour', updated_at = now()
+		WHERE token_hash = $1`, cookieTokenHash(t, expired.Session)); err != nil {
+		t.Fatal(err)
+	}
+	assertLoggedOut(t, logout(t, srv, loggedOut.Session))
+
+	for name, value := range map[string]string{
+		"expired":    expired.Session.Value,
+		"logged-out": loggedOut.Session.Value,
+		"unknown":    token.New().Value,
+		"malformed":  "not-a-token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp := register(t, srv, credentials(name+"@example.com", "correct horse battery staple"),
+				&http.Cookie{Name: expired.Session.Name, Value: value})
+			testkit.AssertStatus(t, resp, http.StatusCreated)
+			assertNoCookie(t, resp)
+		})
 	}
 }
 
@@ -556,6 +601,20 @@ func TestRegister_IPLimitCountsTaken(t *testing.T) {
 	resp := register(t, srv, credentials(u.Email, "another long password"))
 	assertCode(t, resp, http.StatusBadRequest, `{"code":"validation_error","errors":[{"field":"email","code":"taken"}]}`)
 	assertTooManyRequests(t, register(t, srv, credentials(u.Email, "another long password")), 30*60)
+}
+
+// A registration refused because it carries a session counts against the
+// per-IP limit, and past the limit the answer is 429, with a session or
+// without one.
+func TestRegister_IPLimitCountsLoggedIn(t *testing.T) {
+	t.Parallel()
+	srv := newRegisterLimitedServer(t)
+	u := newAccount(t, srv)
+	body := credentials("new@example.com", "correct horse battery staple")
+
+	assertCode(t, register(t, srv, body, u.Session), http.StatusForbidden, `{"code":"already_logged_in"}`)
+	assertTooManyRequests(t, register(t, srv, body, u.Session), 30*60)
+	assertTooManyRequests(t, register(t, srv, body), 30*60)
 }
 
 // Only failed logins count against an account's limit, by its canonical

@@ -8,14 +8,17 @@ users:
     summary: Register a user
     description: |
       Creates an account, without logging it in: the response sets no
-      cookie, and POST /api/sessions logs in to the account. A session the
-      request's cookie carries is left alone.
+      cookie, and POST /api/sessions logs in to the account.
       The response reveals whether an email has an account (taken).
       Registrations are limited per client IP, and the limit slows down
       probing for which emails have accounts.
+      Only a visitor who isn't logged in can register: a request with a
+      valid session gets 403 with code already_logged_in, whatever its body,
+      and counts against the limit too. A cookie whose session expired or
+      doesn't exist doesn't stop a registration.
     requestBody:
       $ref: '../components/requestBodies.yml#/RegisterRequest'
-    security: []
+    security: [{}, {sessionCookie: []}]
     responses:
       '201':
         description: |
@@ -33,7 +36,7 @@ users:
       '400':
         $ref: '../components/responses/errors.yml#/InvalidRegistrationInput'
       '403':
-        $ref: '../components/responses/errors.yml#/CrossOriginRequest'
+        $ref: '../components/responses/errors.yml#/RegistrationForbidden'
       '413':
         $ref: '../components/responses/errors.yml#/PayloadTooLarge'
       '415':

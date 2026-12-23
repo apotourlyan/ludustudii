@@ -409,13 +409,13 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 is the source of truth; the notes below summarize it. The document's
 default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
-`security: []`, as the open ones do: registration, login, and the probes,
-which are outside `/api`. Every learning card route requires a session, and
+`security: []`, as the open ones do: login, and the probes, which are
+outside `/api`. Every learning card route requires a session, and
 so does the event stream, which doesn't extend it (see
 [Event stream](#event-stream)). An
 operation that uses a session when one is present but doesn't need it
-declares `security: [{}, {sessionCookie: []}]` (logout and client error
-reports), and counts as open.
+declares `security: [{}, {sessionCookie: []}]` (logout, client error reports
+and registration, which refuses one), and counts as open.
 
 - **Paths**: learning material lives under `/api/library/`, mirroring the
   client app's `/library` routes. Identity stays at the top level
@@ -487,6 +487,7 @@ reports), and counts as open.
   | `unauthenticated` | 401 | The request carries no valid session: no session cookie, or one whose session is unknown, ended or expired |
   | `invalid_credentials` | 401 | A login whose email has no account or whose password is wrong; the response doesn't say which |
   | `cross_origin_request` | 403 | An unsafe method (POST, PUT, PATCH, DELETE) sent by a browser from another origin |
+  | `already_logged_in` | 403 | A registration that carries a valid session: only a visitor who isn't logged in can register |
   | `not_found` | 404 | Unknown card, or a card of another user's, or unknown `/api` path |
   | `method_not_allowed` | 405 | Unsupported method, with an `Allow` header |
   | `payload_too_large` | 413 | Body over 1 MiB, or over 64 KiB for client error reports |
@@ -534,12 +535,17 @@ Routing). The public routes are `POST /api/users` (register),
   hashes run at once; a request past the cap waits for a free slot, or fails
   if it ends first.
 - **Registering** (`POST /api/users`) creates the user and answers with it,
-  and logs nobody in: it starts no session, sets no cookie and leaves the
-  session its request carried alone, so logging in to the new account is a
-  request of its own ([ADR
+  and logs nobody in: it starts no session and sets no cookie, so logging in
+  to the new account is a request of its own ([ADR
   0068](docs/adr/0068-registration-creates-an-account-and-no-session.md)).
   It sends no `Location`, since a user has no URL of its own. A failed
-  registration, a taken email included, stores nothing.
+  registration, a taken email included, stores nothing. Only a visitor who
+  isn't logged in can register: a request that carries a valid session gets
+  `403 already_logged_in`, and the session stays as it was. The handler
+  finds the session with `authn.CurrentSession`, after the per-IP limit and
+  before it reads the body, so a refused attempt counts against the limit
+  and gets the same answer whatever its body. An expired session, or a
+  cookie no session matches, is no session, and doesn't stop a registration.
 - **Logging in** (`POST /api/sessions`) canonicalizes the email and the
   password as registration does, and checks only that both are present and
   within their maximum lengths, so tightening the password rules never locks
@@ -635,9 +641,9 @@ Routing). The public routes are `POST /api/users` (register),
   records its use, which extends its idle expiry up to the absolute limit,
   and a session at its absolute limit counts as expired on every route.
   Public routes resolve the session without extending it: registration
-  leaves it alone, login replaces it, logout deletes it, and client error
-  reports only name who sent them, so a tab that reports failures on its
-  own doesn't keep an idle session alive
+  refuses to run with one, login replaces it, logout deletes it, and client
+  error reports only name who sent them, so a tab that reports failures on
+  its own doesn't keep an idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   The event stream requires a session without extending it: it's a
   background route (`HandleBackgroundFunc`), so it runs `Protected` and
@@ -1224,6 +1230,13 @@ whatever the failure, it goes to the login page with `reason=registered` and
 the same `redirect`, where a notice says "Your account was created" and "Log
 in to continue." There is no toast, and the form sends neither request again.
 A failed registration sends no login.
+
+A registration refused with `403 already_logged_in` isn't a failure to the
+form (`isAlreadyLoggedIn` in `src/api/identity/`): another tab logged in, and
+this one missed it. The form sends no login and shows no error, and calls
+`onLoggedIn` as after a success. The page behind the login that it leads to
+asks who is logged in, even while the tab is logged out, and opens as that
+user.
 
 #### Logging in and out
 
@@ -3065,8 +3078,9 @@ Every record written for a request carries its `request_id`, and, when the
 request carries a valid session, its `user_id` and `session_id`, the summary
 included: the API adds them to the request's log attribute set right after
 authentication, and the summary, written last, has what was added
-([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). Login
-and registration start without a session, so their records have neither.
+([ADR 0056](docs/adr/0056-the-user-and-session-in-request-logs.md)). A visitor
+logs in and registers without a session, so those records have neither; a
+registration refused because it carries one has both.
 A client error report is one `ERROR` record with the message `client error`
 and the reporting request's IDs (see
 [Client error reports](#client-error-reports)).

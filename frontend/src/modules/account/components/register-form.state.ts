@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form";
 import { useRef, type SubmitEvent } from "react";
 
-import { useLogIn, useRegister } from "@/api/identity";
+import { isAlreadyLoggedIn, useLogIn, useRegister } from "@/api/identity";
 import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur";
 import { useFormFailure } from "@/shared/lib/use-form-failure";
 
@@ -23,7 +23,10 @@ export interface RegisterFormProps {
   // one of these, and awaits it: the button reads "Registering…" until it
   // settles.
   //
-  // Called once the user is registered and logged in.
+  // Called once the user is registered and logged in, and when the server
+  // refuses the registration because the browser is already logged in,
+  // which this tab missed: what the page leads to asks who that is
+  // (ADR 0068).
   onLoggedIn: () => void | Promise<void>;
   // Called when the account was created but logging in to it failed: the
   // user has to log in, and the form reports nothing, so the page says so
@@ -83,13 +86,18 @@ export function useRegisterForm({ onLoggedIn, onLogInFailed }: RegisterFormProps
   // canonicalizes the email, and a password is kept as it is, spaces
   // included. Each request is sent once: without an account there is
   // nothing to log in to, and once there is one, registering again would
-  // only find the email taken.
+  // only find the email taken. A browser that is already logged in has
+  // nothing left to do here either, and keeps its session.
   async function submit(value: Record<RegisterField, string>) {
     // Trying again replaces what the last attempt reported.
     failure.clear();
     try {
       await register.mutateAsync(value);
     } catch (error) {
+      if (isAlreadyLoggedIn(error)) {
+        await onLoggedIn();
+        return;
+      }
       failure.report(registerFailure(error));
       return;
     }

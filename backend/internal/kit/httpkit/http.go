@@ -55,6 +55,7 @@ func (e *StatusError) Unwrap() error { return e.Err }
 
 // Shared errors carry their HTTP statuses and response bodies.
 var (
+	ErrAlreadyLoggedIn      = &StatusError{Code: http.StatusForbidden, Response: erresp.AlreadyLoggedIn()}
 	ErrCrossOriginRequest   = &StatusError{Code: http.StatusForbidden, Response: erresp.CrossOriginRequest()}
 	ErrInvalidCredentials   = &StatusError{Code: http.StatusUnauthorized, Response: erresp.InvalidCredentials()}
 	ErrNotFound             = &StatusError{Code: http.StatusNotFound, Response: erresp.NotFound()}

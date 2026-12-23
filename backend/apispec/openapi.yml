@@ -15,10 +15,11 @@ info:
     response body. Every operation requires a valid session, and answers 401
     with code unauthenticated without one, unless it is open: it declares
     security: [], or security: [{}, {sessionCookie: []}] when it uses a session
-    if one is present but doesn't need it. A failed login answers 401 with code
-    invalid_credentials. Neither sends WWW-Authenticate, since cookie sessions
-    have no registered scheme. The open operations are registration (POST
-    /api/users), login (POST /api/sessions), logout (DELETE
+    if one is present but doesn't need it. Registration is one: with a valid
+    session, it answers 403 with code already_logged_in. A failed login answers
+    401 with code invalid_credentials. Neither sends WWW-Authenticate, since
+    cookie sessions have no registered scheme. The open operations are
+    registration (POST /api/users), login (POST /api/sessions), logout (DELETE
     /api/sessions/current) and client error reports (POST /api/client-errors),
     which use the session when one is present, and the probes (/livez and
     /readyz). Every learning card operation requires a session. Unknown paths
@@ -219,6 +220,8 @@ components:
       $ref: './components/responses/errors.yml#/InvalidCredentials'
     CrossOriginRequest:
       $ref: './components/responses/errors.yml#/CrossOriginRequest'
+    RegistrationForbidden:
+      $ref: './components/responses/errors.yml#/RegistrationForbidden'
     TooManyRequests:
       $ref: './components/responses/errors.yml#/TooManyRequests'
     TooManyStreams:

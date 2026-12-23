@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
@@ -193,7 +194,8 @@ func TestHandler_Handle(t *testing.T) {
 
 // Over the per-IP limit, a registration is refused with 429 and the wait in
 // Retry-After before its body is read: the hasher and store aren't called,
-// even for a body that wouldn't bind or validate.
+// even for a body that wouldn't bind or validate. A session the request
+// carries doesn't change the answer.
 func TestHandler_OverIPLimit(t *testing.T) {
 	t.Parallel()
 
@@ -206,6 +208,7 @@ func TestHandler_OverIPLimit(t *testing.T) {
 			t.Parallel()
 
 			r, rec := testContext(t, tt.body)
+			r = withSession(r)
 			var limit *fakeLimiter
 			h := testHandler(t, func(h *Handler, m *mocks) {
 				m.ipLimit.allow, m.ipLimit.wait = false, 6500*time.Millisecond
@@ -225,6 +228,47 @@ func TestHandler_OverIPLimit(t *testing.T) {
 			}
 			if len(limit.times) != 1 || !limit.times[0].Equal(start) {
 				t.Errorf("limit asked at %v, want once at the handler's clock, %v", limit.times, start)
+			}
+		})
+	}
+}
+
+// withSession returns r as authentication passes it on when its cookie
+// carries a valid session.
+func withSession(r *http.Request) *http.Request {
+	return r.WithContext(authn.WithSession(r.Context(), authn.Session{
+		ID: "019a0000-0000-7000-8000-000000000003", UserID: "019a0000-0000-7000-8000-000000000004",
+	}))
+}
+
+// A request with a session is refused with 403 already_logged_in before its
+// body is read, whatever the body, and counts against the per-IP limit: the
+// hasher and store aren't called, and nothing is written.
+func TestHandler_LoggedIn(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, body string }{
+		{"valid body", `{"email":"user@example.com","password":"correct horse battery staple"}`},
+		{"malformed body", `{"email":`},
+		{"invalid body", `{"email":"","password":""}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, rec := testContext(t, tt.body)
+			var limit *fakeLimiter
+			h := testHandler(t, func(h *Handler, m *mocks) {
+				limit = m.ipLimit
+				h.bind, h.validate = bind, validate
+			})
+			if err := h.Handle(rec, withSession(r)); err != httpkit.ErrAlreadyLoggedIn { //nolint:errorlint // The error must be the sentinel itself.
+				t.Fatalf("returned error: got %v, want httpkit.ErrAlreadyLoggedIn", err)
+			}
+			if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+				t.Errorf("response written: %v %s", rec.Header(), rec.Body.String())
+			}
+			if len(limit.times) != 1 {
+				t.Errorf("limit asked %d times, want once", len(limit.times))
 			}
 		})
 	}
@@ -299,8 +343,9 @@ func TestHandler_HashError(t *testing.T) {
 	}
 }
 
-// A session cookie the request carries changes nothing: the user is stored,
-// and the response sets no cookie.
+// A session cookie that authentication resolved to no session, such as an
+// expired one's, changes nothing: the user is stored, and the response sets
+// no cookie.
 func TestHandler_CarriedCookie(t *testing.T) {
 	t.Parallel()
 

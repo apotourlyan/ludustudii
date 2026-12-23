@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { identityQueries } from "@/api/identity";
-import { SAMPLE_EMAIL, sampleUser } from "@/api/identity/fake/factories";
+import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
@@ -155,6 +155,25 @@ describe("a login that fails after the registration", () => {
     );
     expect(form.result.current.email.invalid).toBe(false);
   });
+});
+
+// Another tab logged in, and this one missed it (ADR 0068).
+test("a registration refused because the browser is logged in calls onLoggedIn, without an error or a login", async () => {
+  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  const sent = recordSent();
+  const form = await renderForm();
+  await fill(form, NEW_EMAIL, NEW_PASSWORD);
+
+  await submit(form);
+
+  expect(form.onLoggedIn).toHaveBeenCalledOnce();
+  expect(form.onLogInFailed).not.toHaveBeenCalled();
+  expect(sent.map(({ path }) => path)).toEqual(["/api/users"]);
+  expect(identityStore.currentUser()).toMatchObject({ email: SAMPLE_EMAIL });
+  expect(notifyError).not.toHaveBeenCalled();
+  expect(consoleError).not.toHaveBeenCalled();
+  expect(form.result.current.email.invalid).toBe(false);
+  expect(form.result.current.password.invalid).toBe(false);
 });
 
 describe("a registration the server rejects", () => {

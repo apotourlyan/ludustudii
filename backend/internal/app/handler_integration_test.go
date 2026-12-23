@@ -591,8 +591,9 @@ func TestHandler_APIIgnoresInvalidSessionCookie(t *testing.T) {
 
 // Every record of an API request that carries a session names the session
 // and its user, by their IDs alone: the summary, the record of a handler's
-// error and the logout's. A request without one, such as a login or a
-// registration, names neither (ADR 0056).
+// error, a refused registration's among them, and the logout's. A request
+// without one, such as a visitor's login or registration, names neither (ADR
+// 0056).
 func TestHandler_APILogsTheSession(t *testing.T) {
 	t.Parallel()
 	var logs syncBuffer
@@ -643,6 +644,9 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 	do("missing-card", testkit.DoOpts{
 		Method: http.MethodGet, Path: "/api/library/cards/019a0000-0000-7000-8000-000000000001", Cookies: withSession,
 	}, http.StatusNotFound)
+	do("refused-register", testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: creds, Cookies: withSession,
+	}, http.StatusForbidden)
 	do("anonymous", testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"}, http.StatusUnauthorized)
 	do("logout", testkit.DoOpts{Method: http.MethodDelete, Path: sessionlessPath, Cookies: withSession}, http.StatusNoContent)
 	srv.Close() // waits for the handlers to return, so every record is written
@@ -653,12 +657,13 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 		session bool
 		msgs    []string
 	}{
-		"register":     {false, []string{"request"}},
-		"login":        {false, []string{"request"}},
-		"current":      {true, []string{"request"}},
-		"missing-card": {true, []string{"Request failed", "request"}},
-		"anonymous":    {false, []string{"Request failed", "request"}},
-		"logout":       {true, []string{"request"}},
+		"register":         {false, []string{"request"}},
+		"refused-register": {true, []string{"Request failed", "request"}},
+		"login":            {false, []string{"request"}},
+		"current":          {true, []string{"request"}},
+		"missing-card":     {true, []string{"Request failed", "request"}},
+		"anonymous":        {false, []string{"Request failed", "request"}},
+		"logout":           {true, []string{"request"}},
 	}
 	got := map[string][]string{}
 	for line := range strings.Lines(logs.String()) {
