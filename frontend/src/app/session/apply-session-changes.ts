@@ -1,5 +1,5 @@
 // oxlint-disable-next-line no-restricted-imports -- the hook reads no data: it subscribes to the query client's caches and resets them, which only the client gives access to
-import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, noop, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -31,11 +31,11 @@ export function useApplySessionChanges(): void {
 // does nothing. For what the tab was told, it clears the last user's data
 // (clearUserData):
 // - a session's end clears it, and leads to the login page (sendToLogin);
-// - another tab's login clears it, asks for the new user
-//   (askForCurrentUser), and has the router run its route checks and
-//   loaders again, which ask for the new session. The login page goes on
-//   to its redirect, a page loads again for the new user, who may be
-//   another account, and the session-ending alert reads the new session.
+// - another tab's login clears it, asks for the new user, and has the
+//   router run its route checks and loaders again, which ask for the new
+//   session. The login page goes on to its redirect, a page loads again
+//   for the new user, who may be another account, and the session-ending
+//   alert reads the new session.
 // A logout and an end ask the server nothing: the tab is logged out, and
 // whatever asks who is logged in trusts that state, but the check of the
 // pages behind the login (ADR 0067).
@@ -95,11 +95,15 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       return;
     case "other-tab-logged-in":
       // Clearing comes first, so the request asks for the new user rather
-      // than read the last one from the cache, and the route checks that
-      // ask join it. A failure shows on the route's error page, or leaves
-      // the visitor unknown, so nothing waits for either.
+      // than read the last one from the cache. The listener asks itself,
+      // for the pages whose route has no check that asks, such as "Page
+      // not found" and the login page with reason=renew, whether or not
+      // the navigation's query of the user is enabled, and the route
+      // checks that ask join its request. A failure is the query's
+      // watchers' to show, on the route's error page or as a visitor left
+      // unknown, so nothing waits for either.
       clearUserData(queryClient);
-      askForCurrentUser(queryClient);
+      void currentUserOrNone(queryClient).catch(noop);
       void router.invalidate();
       return;
     case "logged-in":
@@ -115,15 +119,6 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
     default:
       change satisfies never;
   }
-}
-
-// Asks for the new user after another tab's login, for the pages whose
-// route has no check that asks, such as "Page not found" and the login page
-// with reason=renew. It asks whether or not the navigation's query of the
-// user is enabled, and the route checks that ask join its request. A
-// failure is ignored here, since the query's watchers show it.
-function askForCurrentUser(queryClient: QueryClient): void {
-  void currentUserOrNone(queryClient).catch(() => {});
 }
 
 // Leads to the login page, which says the session ended, with where the

@@ -1410,10 +1410,10 @@ the app does about each change in one listener.
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
     `unknown`, and the listener clears the last user's data the same way,
-    asks for the new user itself (`askForCurrentUser`), whether or not the
-    navigation's query of the user is enabled, since a page whose route
-    has no check that asks, such as "Page not found" or the login page
-    with `reason=renew`, has nobody else to ask, then calls
+    asks for the new user itself with `currentUserOrNone`, whether or not
+    the navigation's query of the user is enabled, since a page whose
+    route has no check that asks, such as "Page not found" or the login
+    page with `reason=renew`, has nobody else to ask, then calls
     `router.invalidate()`, so the route checks and loaders run again with
     the new session, a route check that asks joining its request: the
     login page goes on to its `redirect`, a page loads again for the new
