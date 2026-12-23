@@ -10,12 +10,22 @@ help:
 	@awk '/^##@ /{ printf "%s%s (%s)\n", (n++ ? "\n" : ""), substr($$0, 5), FILENAME; next } \
 		/^## /{ print "  " substr($$0, 4) }' $(MAKEFILE_LIST)
 
-.PHONY: check
+.PHONY: check check-static check-commit
 
 ## check: Runs every gate a change must pass (fast to slow). Agents and CI run this.
 # Separate recursive calls preserve order and stop on failure, including with
 # -j.
 check:
+	$(MAKE) check-static
+	$(MAKE) fe-test-unit
+	$(MAKE) fe-test-integration
+	$(MAKE) be-test-unit
+	$(MAKE) be-test-integration
+
+## check-static: Runs every step of check before the test suites
+# The linters are part of it: they read comments too (godot, revive, oxlint's
+# unused disable directives).
+check-static:
 	$(MAKE) versions-check
 	$(MAKE) be-fmt-check
 	$(MAKE) fe-fmt-check
@@ -31,10 +41,13 @@ check:
 	$(MAKE) fe-api-types-check
 	$(MAKE) fe-typecheck
 	$(MAKE) fe-lint
-	$(MAKE) fe-test-unit
-	$(MAKE) fe-test-integration
-	$(MAKE) be-test-unit
-	$(MAKE) be-test-integration
+
+## check-commit: Runs the gate the last commit needs: check-static for a docs commit, check for any other
+# A docs commit changes only Markdown or comments, which no test suite reads
+# (AGENTS.md: Commits). The subject's first word decides, and a subject that
+# can't be read gets the whole gate.
+check-commit:
+	$(MAKE) $(if $(filter docs:,$(firstword $(shell git log -1 --format=%s))),check-static,check)
 
 .PHONY: build clean
 
