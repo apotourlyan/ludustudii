@@ -59,7 +59,7 @@ logout is under way, or that this tab already left.
   | This tab logged in or registered | any | `logged-in` | yes |
   | This tab's logout started | `logged-in` | `logging-out` | no |
   | This tab's logout succeeded | any | `logged-out` | yes |
-  | This tab's logout failed | `logging-out` | `logged-in`, or below | no |
+  | This tab's logout failed | `logging-out` | `logged-in`, or below | no, or below |
   | A request's 401 said it ended | `logged-in` | `logged-out` | yes |
   | The stream said it ended | `logged-in` | `logged-out` | no |
   | Another tab said it ended | `logged-in` | `logged-out` | no |
@@ -74,7 +74,9 @@ logout is under way, or that this tab already left.
   knows who said the session ended, not why it did.
 - **An end during a logout is remembered.** The logout's success makes it
   moot. If the logout fails, the tab leaves with that end and its source,
-  rather than show a user whose session is gone.
+  rather than show a user whose session is gone, and tells the other tabs
+  as that end's own row says: for an `api-request` end, and not for the
+  others.
 - **The current user query reports its own answer**, a user or 401
   unauthenticated, whoever asked: the route guards, or the navigation on a
   page that has no guard. Any other failure says nothing about the session
