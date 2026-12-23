@@ -14,6 +14,9 @@
 //   tab (src/test/session-channel.ts). Each test's fake is the session
 //   both tabs share, as the server is: the test changes it as the other
 //   tab's login or logout does, then announces it.
+// - a logout and an end ask nobody who is logged in, the login page's
+//   check included, and another tab's login asks once, also on a page
+//   without a check (ADR 0067).
 
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, redirect } from "@tanstack/react-router";
@@ -21,7 +24,7 @@ import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 
 import { currentUserOrNone, identityQueries, useLogOut } from "@/api/identity";
-import { logInSampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, SAMPLE_EMAIL } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
@@ -33,6 +36,7 @@ import { renderHookWithProviders, type RouteCheck } from "@/test/render";
 import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
 import { useApplySessionChanges } from "./apply-session-changes";
+import { useVisitor } from "./use-visitor";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 
@@ -45,13 +49,34 @@ const START = "/library/cards?view=grid";
 // mutation's 401, and the logout mutation, for a test of a logout under
 // way.
 async function renderWatching(url = START, beforeLoad?: RouteCheck) {
-  const rendered = await renderHookWithProviders(
-    () => {
-      useApplySessionChanges();
-      return { deletion: useDeleteLearningCard(), logOut: useLogOut() };
-    },
-    { url, beforeLoad },
+  return countingChanges(
+    await renderHookWithProviders(
+      () => {
+        useApplySessionChanges();
+        return { deletion: useDeleteLearningCard(), logOut: useLogOut() };
+      },
+      { url, beforeLoad },
+    ),
   );
+}
+
+// As renderWatching, with the visitor shown as the navigation shows it,
+// whose observer of the current user asks on a page without a check.
+async function renderWatchingVisitor(url = START, beforeLoad?: RouteCheck) {
+  return countingChanges(
+    await renderHookWithProviders(
+      () => {
+        useApplySessionChanges();
+        return { logOut: useLogOut(), visitor: useVisitor() };
+      },
+      { url, beforeLoad },
+    ),
+  );
+}
+
+// The rendered hook, with the router's navigations and the tab's
+// announcements counted from now on.
+function countingChanges<Rendered extends { router: AnyRouter }>(rendered: Rendered) {
   return {
     ...rendered,
     navigations: countNavigations(rendered.router),
@@ -402,27 +427,36 @@ test("another tab's login resets the cache, and the route checks run again", asy
 });
 
 // The login route's check, as src/routes/account/login.tsx has it: a user
-// who is logged in goes on to where the redirect leads.
+// who is logged in goes on to where the redirect leads, and while the tab
+// is logged out, the page shows without asking.
 const loginRouteCheck: RouteCheck = async ({ context: { queryClient }, location }) => {
-  if (location.pathname === "/account/login" && (await currentUserOrNone(queryClient))) {
+  if (location.pathname !== "/account/login" || sessionClient.state() === "logged-out") {
+    return;
+  }
+  if (await currentUserOrNone(queryClient)) {
     throw redirect({
       href: redirectOrHome(new URLSearchParams(location.searchStr).get("redirect")),
     });
   }
 };
 
+// The check asked on the first load, whose 401 has the tab logged out.
+// The navigation's observer and the check ask together, once.
 test("another tab's login sends the login page on to its redirect", async () => {
-  const { router, announced } = await renderWatching(
+  const { router, announced } = await renderWatchingVisitor(
     "/account/login?redirect=%2Flibrary%2Fcards",
     loginRouteCheck,
   );
   expect(router.state.location.pathname).toBe("/account/login");
+  await expect.poll(() => sessionClient.state()).toBe("logged-out");
+  const userRequests = countCurrentUserRequests();
   logInSampleUser();
 
   anotherTab().post({ kind: "logged-in" });
 
   await expect.poll(() => router.state.location.href).toBe("/library/cards");
   expect(announced()).toEqual([]);
+  expect(userRequests()).toBe(1);
 });
 
 test("after the listener stops, another tab's logout does nothing", async () => {
@@ -438,4 +472,86 @@ test("after the listener stops, another tab's logout does nothing", async () => 
   await done;
   expectStayed(watching);
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
+});
+
+// Who asks who is logged in. The tab trusts its logged-out state: a logout
+// and an end ask nothing, the login page's check included, while another
+// tab's login asks for the new user once.
+
+// Counts the requests for the current user from now on, and lets the
+// fake answer them.
+function countCurrentUserRequests(): () => number {
+  let count = 0;
+  fakeBackend.use(
+    http.get("/api/users/current", () => {
+      count += 1;
+      return undefined;
+    }),
+  );
+  return () => count;
+}
+
+test.each([
+  { source: "a 401", end: fetchFailing },
+  {
+    source: "the stream's session.ended",
+    end: async () => sessionClient.ended("event-stream"),
+  },
+  {
+    source: "another tab's logout",
+    end: async () => {
+      const done = received();
+      anotherTab().post({ kind: "logged-out" });
+      await done;
+    },
+  },
+])("$source leads to the login page without asking who is logged in", async ({ end }) => {
+  const { act, queryClient, result, router } = await renderWatchingVisitor(START, loginRouteCheck);
+  await loggedIn(queryClient);
+  await expect.poll(() => result.current.visitor.kind).toBe("user");
+  const userRequests = countCurrentUserRequests();
+  identityStore.logOut();
+
+  await act(() => end(queryClient));
+
+  await expect.poll(() => router.state.location.pathname).toBe("/account/login");
+  await expect.poll(() => router.state.status).toBe("idle");
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
+  expect(queryClient.isFetching({ queryKey: currentUserKey })).toBe(0);
+  expect(userRequests()).toBe(0);
+});
+
+// Where to go after a logout is its caller's, which leads to the login
+// page.
+test("a logout, and then the login page, ask nobody who is logged in", async () => {
+  const { act, queryClient, result, router } = await renderWatchingVisitor(START, loginRouteCheck);
+  await loggedIn(queryClient);
+  await expect.poll(() => result.current.visitor.kind).toBe("user");
+  const userRequests = countCurrentUserRequests();
+
+  await act(() => result.current.logOut.mutateAsync());
+  await act(() => router.navigate({ to: "/account/login" }));
+
+  expect(router.state.location.pathname).toBe("/account/login");
+  expect(result.current.visitor).toEqual({ kind: "nobody" });
+  expect(queryClient.isFetching({ queryKey: currentUserKey })).toBe(0);
+  expect(userRequests()).toBe(0);
+});
+
+// A page without a route check, such as the one for a URL the app doesn't
+// know, has only the navigation's observer to ask for the new user.
+test("another tab's login asks for the new user once, on a page without a check", async () => {
+  const { queryClient, result } = await renderWatchingVisitor();
+  await loggedIn(queryClient);
+  await expect.poll(() => result.current.visitor.kind).toBe("user");
+  const userRequests = countCurrentUserRequests();
+
+  anotherTab().post({ kind: "logged-in" });
+
+  await expect.poll(() => userRequests()).toBe(1);
+  await expect
+    .poll(() => result.current.visitor)
+    .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
+  expect(sessionClient.state()).toBe("logged-in");
+  expect(userRequests()).toBe(1);
 });

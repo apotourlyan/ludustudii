@@ -1,7 +1,7 @@
 // What registering, logging in and logging out do to the query cache, against
 // the fake backend (ADR 0043): the session changes, and the user may, so
 // nothing cached for the last one stays, and the current user and session are
-// the new ones at once, or nobody, which the server confirms (ADR 0054). Each
+// the new ones at once, or nobody, without asking the server (ADR 0054). Each
 // tells the session client, whose listener clears the cache and which tells
 // the app's other tabs once it succeeds (ADR 0067); each test runs the
 // listener, as the root layout does in the app.
@@ -17,7 +17,7 @@ import { startSessionListener } from "@/test/session";
 import { watchAnnouncements } from "@/test/session-channel";
 
 import { requestIdHeader } from "../fake/http";
-import { ApiError, isUnauthenticated } from "../http";
+import { ApiError } from "../http";
 import { lcardKeys } from "../lcards";
 import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
@@ -34,17 +34,22 @@ async function renderListening<Result>(hook: () => Result) {
   return rendered;
 }
 
-// Counts the requests for the current session from now on, and lets the
-// fake answer them.
-function countSessionRequests(): () => number {
+// Counts the requests to `path` from now on, and lets the fake answer
+// them.
+function countRequests(path: string): () => number {
   let count = 0;
   fakeBackend.use(
-    http.get("/api/sessions/current", () => {
+    http.get(path, () => {
       count += 1;
       return undefined;
     }),
   );
   return () => count;
+}
+
+// The requests for the current session from now on.
+function countSessionRequests(): () => number {
+  return countRequests("/api/sessions/current");
 }
 
 test("a login empties the cache of the last user's data, and seeds the current user", async () => {
@@ -256,8 +261,11 @@ async function renderLoggedIn() {
   return { ...rendered, seen };
 }
 
-test("a logout empties the cache, and leaves the current user a 401 with no data", async () => {
+// The session client says the tab is logged out, so asking for the user
+// again could only answer 401 (ADR 0067).
+test("a logout empties the cache, and drops the current user without asking for it", async () => {
   const { act, queryClient, result } = await renderLoggedIn();
+  const userRequests = countRequests("/api/users/current");
 
   await act(() => result.current.logOut.mutateAsync());
 
@@ -267,25 +275,28 @@ test("a logout empties the cache, and leaves the current user a 401 with no data
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
   expect(sessionClient.state()).toBe("logged-out");
   const currentUser = identityQueries.currentUser().queryKey;
-  await expect.poll(() => queryClient.getQueryState(currentUser)?.status).toBe("error");
-  expect(queryClient.getQueryData(currentUser)).toBeUndefined();
-  expect(isUnauthenticated(queryClient.getQueryState(currentUser)?.error)).toBe(true);
+  expect(queryClient.getQueryState(currentUser)).toMatchObject({
+    status: "pending",
+    fetchStatus: "idle",
+    data: undefined,
+  });
+  expect(userRequests()).toBe(0);
 });
 
 // The navigation observes the current user, and drops the user's links
-// once its data is gone, before the server answers.
-test("a logout shows nobody to an observer of the current user, then the 401", async () => {
+// once its data is gone. The observer here stays enabled, as the
+// navigation's isn't while logged out, so the reset alone asks nothing.
+test("a logout shows nobody to an observer of the current user, without asking the server", async () => {
   const { act, result, seen } = await renderLoggedIn();
+  const userRequests = countRequests("/api/users/current");
   const before = seen.length;
 
   await act(() => result.current.logOut.mutateAsync());
 
-  await expect.poll(() => result.current.user.isError).toBe(true);
-  expect(result.current.user.data).toBeUndefined();
-  expect(isUnauthenticated(result.current.user.error)).toBe(true);
-  const after = seen.slice(before);
-  const firstError = after.findIndex((state) => state.isError);
-  expect(after.slice(0, firstError)).toContainEqual({ data: undefined, isError: false });
+  await expect.poll(() => result.current.user.data).toBeUndefined();
+  expect(result.current.user.isError).toBe(false);
+  expect(seen.slice(before)).toContainEqual({ data: undefined, isError: false });
+  expect(userRequests()).toBe(0);
 });
 
 // The session-ending alert observes the session, and goes with the user,

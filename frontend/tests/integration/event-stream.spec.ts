@@ -288,10 +288,10 @@ test("a session.ended during the page's own logout, which then fails, leads to t
 // stream. The page that holds the stream closes it and relays the
 // session's end, and both pages lead to the login page at once, with
 // nothing on the session channel: neither asks for a card, so neither
-// learns it from a request's 401, and neither opens a stream again. The
+// learns it from a request's 401, neither asks who is logged in, since
+// both are logged out (ADR 0067), and neither opens a stream again. The
 // pages' fakes don't share the session: the follower's expires first, as
-// the shared session cookie's would, so its own check after the reset
-// finds nobody logged in.
+// the shared session cookie's would.
 test("a session that expires leads both pages to the login page, without a request of their own", async ({
   context,
 }) => {
@@ -305,6 +305,7 @@ test("a session that expires leads both pages to the login page, without a reque
   await expectSessionEnded(follower);
   for (const pageRequests of requests) {
     expect(pageRequests.filter((request) => request.includes("/api/library/"))).toEqual([]);
+    expect(pageRequests).not.toContain("GET /api/users/current");
   }
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   expect(await unclosedStreams(follower)).toBe(0);

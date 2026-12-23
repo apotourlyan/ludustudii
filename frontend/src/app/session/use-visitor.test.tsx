@@ -8,7 +8,7 @@ import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { isUnauthenticated } from "@/api/http";
-import { identityQueries, useLogIn, useLogOut } from "@/api/identity";
+import { currentUserOrNone, identityQueries, useLogIn, useLogOut } from "@/api/identity";
 import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { sessionClient } from "@/session";
@@ -22,14 +22,20 @@ import { useVisitor, type Visitor } from "./use-visitor";
 const currentUser = identityQueries.currentUser().queryKey;
 
 // Holds the requests for the current user from hold() until release(),
-// and lets the fake answer them then, and every later one at once. The
-// tests wait for the query to be fetching rather than counting requests:
-// React mounts the hook twice in development, and the first mount's
-// request is cancelled and sent again.
-function holdCurrentUserRequests(): { hold: () => void; release: () => void } {
+// and lets the fake answer them then, and every later one at once, and
+// counts them. The tests wait for the query to be fetching rather than
+// counting the first load's requests: React mounts the hook twice in
+// development, and the first mount's request is cancelled and sent again.
+function holdCurrentUserRequests(): {
+  hold: () => void;
+  release: () => void;
+  requests: () => number;
+} {
   let held: PromiseWithResolvers<void> | undefined;
+  let count = 0;
   fakeBackend.use(
     http.get("/api/users/current", async () => {
+      count += 1;
       await held?.promise;
       return undefined;
     }),
@@ -42,6 +48,7 @@ function holdCurrentUserRequests(): { hold: () => void; release: () => void } {
       held?.resolve();
       held = undefined;
     },
+    requests: () => count,
   };
 }
 
@@ -125,12 +132,25 @@ test("is unknown when the server fails", async () => {
   expect(result.current.visitor).toEqual({ kind: "unknown" });
 });
 
+// The navigation asks nothing while nobody is logged in: the one check
+// that still asks is a page's behind the login (currentUserOrNone).
+test("mounted while the tab is logged out, is nobody without asking", async () => {
+  const { requests } = holdCurrentUserRequests();
+  sessionClient.unauthenticated();
+
+  const { queryClient, result } = await renderHookWithProviders(() => useVisitor());
+
+  expect(result.current).toEqual({ kind: "nobody" });
+  expect(queryClient.getQueryState(currentUser)?.fetchStatus).toBe("idle");
+  expect(requests()).toBe(0);
+});
+
 test("stays nobody while a later check runs, and is nobody when the 401 returns", async () => {
   const { hold, queryClient, result, release, seen } = await renderNobody();
   const before = seen.length;
   hold();
 
-  void queryClient.refetchQueries({ queryKey: currentUser, exact: true });
+  void currentUserOrNone(queryClient);
   await expect.poll(() => result.current.fetching).toBe(true);
 
   // The new request has cleared the 401: the query has no answer.
@@ -151,7 +171,7 @@ test("stays nobody once a later check while nobody finds the server failing", as
   const before = seen.length;
   failCurrentUserRequests();
 
-  await queryClient.refetchQueries({ queryKey: currentUser, exact: true });
+  await currentUserOrNone(queryClient).catch(() => {});
 
   expect(queryClient.getQueryState(currentUser)?.status).toBe("error");
   expect(result.current.visitor).toEqual({ kind: "nobody" });
@@ -201,39 +221,38 @@ test("is the user while the logout runs", async () => {
   release();
 });
 
-// The server confirms the 401 afterwards, and the ways in don't wait.
-test("after a logout, is nobody at once, while its check runs", async () => {
-  const { act, hold, queryClient, result, release } = await renderUser();
-  hold();
+// The server isn't asked to confirm the 401: the tab is logged out.
+test("after a logout, is nobody at once, without asking who is logged in", async () => {
+  const { act, queryClient, requests, result } = await renderUser();
+  const before = requests();
 
   await act(() => result.current.logOut.mutateAsync());
-  await expect.poll(() => result.current.fetching).toBe(true);
 
   expect(queryClient.getQueryState(currentUser)).toMatchObject({ data: undefined, error: null });
   expect(result.current.visitor).toEqual({ kind: "nobody" });
-
-  release();
-
-  await expect.poll(() => result.current.fetching).toBe(false);
-  expect(result.current.visitor).toEqual({ kind: "nobody" });
+  expect(result.current.fetching).toBe(false);
+  expect(requests()).toBe(before);
 });
 
-test("after the session ends, is nobody at once, while its check runs", async () => {
-  const { act, hold, result, release } = await renderUser();
+test("after the session ends, is nobody at once, without asking who is logged in", async () => {
+  const { act, requests, result } = await renderUser();
+  const before = requests();
   identityStore.logOut();
-  hold();
 
   await act(() => sessionClient.ended("event-stream"));
 
   expect(result.current.visitor).toEqual({ kind: "nobody" });
-  release();
+  expect(result.current.fetching).toBe(false);
+  expect(requests()).toBe(before);
 });
 
 // The other tab may have logged in as another account: the user isn't
 // known until the server says, so neither the last user nor the ways in
 // show.
+// The hook asks itself, as on a page without a route check.
 test("after another tab's login, is unknown until the server answers, then the user", async () => {
-  const { hold, result, release } = await renderNobody();
+  const { hold, requests, result, release } = await renderNobody();
+  const before = requests();
   identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
   hold();
 
@@ -244,4 +263,5 @@ test("after another tab's login, is unknown until the server answers, then the u
   await expect
     .poll(() => result.current.visitor)
     .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
+  expect(requests()).toBe(before + 1);
 });

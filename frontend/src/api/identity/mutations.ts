@@ -29,22 +29,22 @@ export function clearSessionCache(queryClient: QueryClient): void {
   queryClient.getMutationCache().clear();
 }
 
-// Clears the cache as clearSessionCache does, then resets the current user
+// Clears the cache as clearSessionCache does, then drops the current user
 // and the current session, for a change that no answer follows: a logout,
 // a session's end, or another tab's login, whose user the next request
 // tells.
 //
-// A reset drops the last data at once, and refetches for the observers
-// still watching: the server confirms nobody's 401, or tells another tab's
-// new user, with one request, which the next page's own read joins. It
-// isn't awaited: the change is done once the last user's data is gone,
-// whatever the refetch answers. The session is reset without asking again:
-// it can only be a 401, and its observer, the session-ending alert, goes
-// with the user, until a user shows again and the alert asks for it.
+// Both are reset without a request: after a logout or an end, the answer
+// can only be a 401, which the session client's logged-out state already
+// says, and the observers of either, the navigation's of the user and the
+// session-ending alert's of the session, ask nothing in that state, or go
+// with the user (ADR 0067). After another tab's login, the session's
+// listener asks for the new user itself.
 export function resetSessionCache(queryClient: QueryClient): void {
   clearSessionCache(queryClient);
-  void queryClient.resetQueries({ queryKey: currentUserKey, exact: true });
-  queryClient.getQueryCache().find({ queryKey: currentSessionKey, exact: true })?.reset();
+  const queries = queryClient.getQueryCache();
+  queries.find({ queryKey: currentUserKey, exact: true })?.reset();
+  queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
 }
 
 // What a login or a registration tells of the new session: a login, the

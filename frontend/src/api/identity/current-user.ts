@@ -7,7 +7,9 @@ import type { User } from "./requests";
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
 // (ADR 0054). After the first load it reads the cache, since the query
-// never goes stale; while logged out, nothing is cached, so it asks again.
+// never goes stale; while logged out, nothing is cached, so it asks again,
+// which only the check of the pages behind the login does in that state
+// (ADR 0067).
 // Only 401 unauthenticated means nobody is logged in; any other failure is
 // rethrown, for the route's error page.
 //

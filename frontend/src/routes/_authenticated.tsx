@@ -8,6 +8,12 @@ import { currentUserOrNone } from "@/api/identity";
 // load. With nobody logged in, it sends the user to the login page, with
 // the URL they were going to, its query string and fragment included, as
 // where to return. Any other failure goes to the route's error page.
+//
+// Unlike the login and register pages' checks, it asks even while the tab
+// is logged out (ADR 0067). A logout or a session's end never runs it,
+// since both lead to the login page, and it's how a tab that missed
+// another tab's login finds out: opening a page here asks, and a user
+// opens the page and has the session client logged in.
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ context: { queryClient }, location }) => {
     if (!(await currentUserOrNone(queryClient))) {

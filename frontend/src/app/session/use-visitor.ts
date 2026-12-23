@@ -13,8 +13,8 @@ import { sessionClient, type SessionState } from "@/session";
 // - nobody: the tab is logged out, for the app's name, then the links to
 //   log in and to register, since the library's links would only lead back
 //   to the login page. It shows the moment a logout succeeds or a session
-//   ends, without waiting for the server to confirm the 401, and stays
-//   whatever a later check answers;
+//   ends, without asking the server to confirm the 401, and stays until
+//   a page's check behind the login finds a user;
 // - unknown: anything else, for the app's name alone. That is the first
 //   load, and after another tab's login, while the tab asks who is logged
 //   in, so the ways in don't flash for a logged-in user; a failing server
@@ -28,10 +28,14 @@ const UNKNOWN: Visitor = { kind: "unknown" };
 // Who the visitor is now. It reads the client's state on every change,
 // and observes the current user query, which asks for the user on a page
 // that has no route check of its own, and whose answer the query reports
-// to the client.
+// to the client. While the tab is logged out, the query is disabled:
+// nobody is logged in, so mounting the hook asks nothing (ADR 0067).
 export function useVisitor(): Visitor {
   const state = useSyncExternalStore(onSessionChange, sessionClient.state);
-  const { data: user } = useQuery(identityQueries.currentUser());
+  const { data: user } = useQuery({
+    ...identityQueries.currentUser(),
+    enabled: state !== "logged-out",
+  });
   return visitorOf(state, user);
 }
 

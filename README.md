@@ -1229,7 +1229,9 @@ the app does about each change in one listener.
   is never collected, and doesn't refetch on focus, reconnect or mount, so
   the app asks once per load, and checking it on each navigation reads the
   cache. A 401 is an error, so nothing is cached for it, and a logged-out
-  visitor's next check asks again. Its query function reports each answer
+  visitor's next check would ask again: only the check of the pages
+  behind the login does, since the rest trust the session client's
+  `logged-out` state (below). Its query function reports each answer
   to the session client, whoever asked, a route's check or the navigation:
   a user, or the 401. Any other failure, a cancelled request included,
   says nothing about the session and reports nothing.
@@ -1282,8 +1284,9 @@ the app does about each change in one listener.
   or registration clears it, and the mutation then writes the new user;
   this tab's logout resets it, and where to go next stays the logout's
   caller's; a session's end resets it, and leads to the login page; and
-  another tab's login resets it, and has the router run its route checks
-  and loaders again. In one effect, it has the client listen to the
+  another tab's login resets it, asks for the new user, and has the router
+  run its route checks and loaders again. A logout and an end ask the
+  server nothing. In one effect, it has the client listen to the
   other tabs, and subscribes to the query cache's and the mutation cache's
   events, rather than setting `onError` on them, so the query client
   stays as `createQueryClient` builds it, and stops all three on cleanup.
@@ -1318,13 +1321,14 @@ the app does about each change in one listener.
   state, shows no toast. `useLogOut()` reports the logout's start, then
   its success or failure, to the session client. On success, the
   listener resets the cache with `resetSessionCache`, which clears it as
-  above and resets the current user query to the server's 401 instead of
-  seeding it: the reset drops the user's data at once, and refetches for
-  the navigation, which still observes it, so the login route's check
-  joins that one request. It resets the current session query without
-  asking again, since the answer can only be a 401 and its observer, the
-  session-ending alert, goes with the user. The reset runs before the
-  button calls back, so the login route finds nobody logged in.
+  above and resets the current user query and the current session query
+  instead of seeding them, without a request: the answer could only be a
+  401, which the client's `logged-out` state already says. The reset
+  drops the user's data at once, and neither the navigation, whose
+  observer is disabled while logged out, nor the login route's check
+  asks who is logged in; the session-ending alert goes with the user.
+  The reset runs before the button calls back, so the login page finds
+  nothing of the user's.
 - **A session that ends** while the app is open, at its idle or absolute
   timeout or on a logout in another tab, surfaces in every tab as the
   event stream's `session.ended`, which the tab that holds the stream
@@ -1343,13 +1347,13 @@ the app does about each change in one listener.
     client's to say: only a `logged-in` tab leaves, and a tab that logs
     out leaves once its logout answers (above).
   - **The reset, then the navigation**: the listener resets the cache
-    with `resetSessionCache`, as a logout does, so the login route's
-    check finds nobody logged in. Then it navigates to `/account/login`,
-    replacing the page in the history, with `reason=session-ended` and
-    the router's `latestLocation` as `redirect`: where a navigation under
-    way is going, such as the page whose loader found the 401, and
-    otherwise where the user is. After logging in, the user is back
-    there.
+    with `resetSessionCache`, as a logout does, without a request. Then
+    it navigates to `/account/login`, whose check asks nothing, since the
+    tab is logged out, replacing the page in the history, with
+    `reason=session-ended` and the router's `latestLocation` as
+    `redirect`: where a navigation under way is going, such as the page
+    whose loader found the 401, and otherwise where the user is. After
+    logging in, the user is back there.
   - **The notice**: the login page shows an alert above the form, "Your
     session ended" and "Log in again to continue where you left off.",
     in the default variant, since it isn't the user's error, with its
@@ -1395,16 +1399,22 @@ the app does about each change in one listener.
     `redirect` and `reason=session-ended`, replacing the page in the
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
-    `unknown`, and the listener resets the cache the same way, then calls
+    `unknown`, and the listener resets the cache the same way, refetches
+    the current user for its observers, since a page without a route
+    check, such as the not-found page, has nobody else to ask, then calls
     `router.invalidate()`, so the route checks and loaders run again with
-    the new session: the login page goes on to its `redirect`, a page
-    loads again for the new user, who may be another account, and the
-    session-ending alert reads the new session.
+    the new session, a route check joining the refetch: the login page
+    goes on to its `redirect`, a page loads again for the new user, who
+    may be another account, and the session-ending alert reads the new
+    session.
   - **A tab that hears never announces**: announcing what another tab said
     would have each tab that hears it announce back, and the tabs apply
     each other's echoes.
   - **A missed announcement**: a tab that misses another's logout still
     learns of it from its next request's 401, which the listener reports.
+    A logged-out tab that misses another's login learns of it when it
+    opens a page behind the login, whose check still asks (below); until
+    then, its login and register pages show.
 - **The session-ending alert** warns before the session's absolute end, which no
   use of the session moves ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
@@ -1458,13 +1468,20 @@ the app does about each change in one listener.
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
-  it on a preload, when the visitor hovers a link to them: the check is
-  for the visit, and while logged out each check asks the server, since
-  a 401 isn't cached. The router doesn't follow a redirect thrown during
-  a preload, and runs `beforeLoad` again on the visit. `_authenticated`
-  keeps its check on a preload, which stops the pages' loaders from
-  running for a visitor nobody is logged in as, and reads the cache for
-  a logged-in user.
+  it while the session client's state is `logged-out`, after the first
+  load's 401, a logout or a session's end: nobody is logged in, so the
+  page shows without asking. They skip it on a preload too, when the
+  visitor hovers a link to them: the check is for the visit, and while
+  the tab doesn't know who is logged in, such as after a failed first
+  load, each check asks the server, since only a user is cached. The
+  router doesn't follow a redirect thrown during a preload, and runs
+  `beforeLoad` again on the visit. `_authenticated` keeps its check on a
+  preload, which stops the pages' loaders from running for a visitor
+  nobody is logged in as, and reads the cache for a logged-in user. It
+  still asks while the tab is logged out: a logout or an end never runs
+  it, since both lead to the login page, and it's how a tab that missed
+  another tab's login finds out. A 401 leads to the login page, and a
+  user opens the page and has the client `logged-in`.
 - **A redirect stays in the app**: `safeRedirect(value, origin, fallback)`
   in `src/shared/lib/safe-redirect.ts` parses the value with the browser's
   URL parser against the app's origin and returns its path, query string
@@ -1484,9 +1501,9 @@ the app does about each change in one listener.
     and on its right "Log in" and "Register", without a `redirect`, the
     current page's link marked (`aria-current="page"`); the library's
     links would all lead back to the login page. They show the moment a
-    logout succeeds or a session ends, without waiting for the server to
-    confirm the 401, and stay whatever a later check answers, a failure
-    included;
+    logout succeeds or a session ends, without asking the server to
+    confirm the 401, and stay until a page's check behind the login finds
+    a user, whatever else it answers, a failure included;
   - anything else: the app's name alone. That is the first load, and
     after another tab's login, while the tab asks who is logged in, so
     the ways in don't flash for a logged-in user; a failing server on the
@@ -1497,7 +1514,9 @@ the app does about each change in one listener.
   `Visitor`, of kind `user`, `nobody` or `unknown`, which the layout
   renders with an exhaustive switch. It reads the client's state with
   `useSyncExternalStore`, and the user from the current user query, which
-  it observes, so a page with no route check of its own still asks.
+  it observes, so a page with no route check of its own still asks. Its
+  observer is disabled while the tab is logged out, so mounting it asks
+  nothing then.
   `useVisitor` reads the current user with `useQuery`, the one exception
   to the API layer's `useSuspenseQuery` rule, since a 401 must not throw
   to the error page. `isUnauthenticated` (`src/api/http.ts`) tells that
@@ -2450,7 +2469,8 @@ every scenario's sample user has the same ID. The session isn't shared: a
 login or a logout in one tab still reaches the others on the session
 channel ([Logging in and out](#logging-in-and-out)), but a tab that applies
 it asks its own fake, which hasn't changed. After another tab's logout, it
-finds its fake still logged in, and the login page sends it back. Tabs
+goes to the login page, which asks nothing, and its fake, still logged in,
+lets it open the library again. Tabs
 applying each other's session are tested end to end only
 (`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
 see the last write win, open a card's editor, change the card from the

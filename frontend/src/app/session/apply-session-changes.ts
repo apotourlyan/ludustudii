@@ -7,6 +7,8 @@ import { isUnauthenticated } from "@/api/http";
 import { clearSessionCache, identityQueries, resetSessionCache } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
+const currentUserKey = identityQueries.currentUser().queryKey;
+
 // Runs the session's one listener (applySessionChanges) for as long as the
 // component that calls it stays mounted: the root layout, the one
 // component inside both the router and the query client that stays
@@ -30,10 +32,14 @@ export function useApplySessionChanges(): void {
 // - this tab's logout resets it, with nobody as the current user, and
 //   where to go next stays the logout's caller's (ADR 0036);
 // - a session's end resets it, and leads to the login page (sendToLogin);
-// - another tab's login resets it, and has the router run its route checks
-//   and loaders again, which ask for the new session. The login page goes
-//   on to its redirect, a page loads again for the new user, who may be
-//   another account, and the session-ending alert reads the new session.
+// - another tab's login resets it, asks for the new user, and has the
+//   router run its route checks and loaders again, which ask for the new
+//   session. The login page goes on to its redirect, a page loads again
+//   for the new user, who may be another account, and the session-ending
+//   alert reads the new session.
+// A logout and an end ask the server nothing: the tab is logged out, and
+// whatever asks who is logged in trusts that state, but the check of the
+// pages behind the login (ADR 0067).
 // The error reporter hears the changes on its own, for its trail (ADR
 // 0057).
 //
@@ -48,7 +54,7 @@ export function useApplySessionChanges(): void {
 // Whether the session existed, so that it can end, and whether this end
 // is the first, is the client's to say.
 export function applySessionChanges(queryClient: QueryClient, router: AnyRouter): () => void {
-  const currentUserHash = hashKey(identityQueries.currentUser().queryKey);
+  const currentUserHash = hashKey(currentUserKey);
 
   function failed(error: unknown, queryHash?: string) {
     if (isUnauthenticated(error) && queryHash !== currentUserHash) {
@@ -89,16 +95,21 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       resetSessionCache(queryClient);
       return;
     case "ended":
-      // The reset comes first, so the login route's beforeLoad finds nobody
-      // logged in and doesn't send the user back.
+      // The reset comes first, so nothing of the user's is left when the
+      // login page loads. Its check asks nothing: the tab is logged out.
       resetSessionCache(queryClient);
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
       // The reset comes first, so the route checks ask for the new user
-      // rather than read the last one from the cache. A failure shows on
-      // the route's error page, so nothing waits for the checks.
+      // rather than read the last one from the cache. The navigation's
+      // observer of the user asks too, since a page without a route check,
+      // such as the one for a URL the app doesn't know, has nobody else to
+      // ask; a route check joins its request. A failure shows on the
+      // route's error page, or leaves the visitor unknown, so nothing waits
+      // for either.
       resetSessionCache(queryClient);
+      void queryClient.refetchQueries({ queryKey: currentUserKey, exact: true, type: "active" });
       void router.invalidate();
       return;
     case "authenticated":
