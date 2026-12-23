@@ -2,7 +2,12 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { loginFailure, registerFailure, registerFieldDisplay } from "./register-form";
+import {
+  isAlreadyLoggedIn,
+  loginFailure,
+  registerFailure,
+  registerFieldDisplay,
+} from "./register-form";
 
 const httpError = (
   status: number,
@@ -36,6 +41,19 @@ test("a field's display is its label, its hint, and its errors with wording, onc
     errors: [],
     invalid: false,
   });
+});
+
+test("already_logged_in is a registration refused because the browser is logged in", () => {
+  expect(isAlreadyLoggedIn(httpError(403, "already_logged_in"))).toBe(true);
+});
+
+test.each([
+  ["a cross-origin request, a 403 too", httpError(403, "cross_origin_request")],
+  ["a 403 whose body isn't the API's shape", httpError(403, undefined)],
+  ["a network failure", new ApiError({ kind: "network" })],
+  ["an error that isn't an API failure", new TypeError("x is undefined")],
+])("%s isn't", (_, error) => {
+  expect(isAlreadyLoggedIn(error)).toBe(false);
 });
 
 describe("a failed registration", () => {

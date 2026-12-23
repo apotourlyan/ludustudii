@@ -1,11 +1,12 @@
 // The register form beyond its fields' checks (register-fields.ts): what
 // each field's label, hint and error show, and what a failed registration,
-// or a failed login after one, means (ADR 0038, 0054, 0068). The form's
-// state hook applies these. Nothing here loads React or the form library.
+// one refused because the browser is logged in, or a failed login after a
+// registration means (ADR 0038, 0054, 0068). The form's state hook applies
+// these. Nothing here loads React or the form library.
 
 import type { ApiFieldError } from "@/api/http";
 import { errorMessage } from "@/shared/lib/error-message";
-import { failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
+import { failureCode, failureLog, placeFieldErrors } from "@/shared/lib/field-errors";
 import type { FormFailure } from "@/shared/lib/use-form-failure";
 
 import {
@@ -50,6 +51,13 @@ export function registerFieldDisplay(
     }),
     invalid: codes.length > 0,
   };
+}
+
+// Whether a registration was refused because the browser is logged in,
+// already_logged_in: another tab logged in and this one missed it. It isn't
+// a failure to show: the form moves on as after a success (ADR 0068).
+export function isAlreadyLoggedIn(error: unknown): boolean {
+  return failureCode(error) === "already_logged_in";
 }
 
 // What the form does with a failed registration; useFormFailure applies

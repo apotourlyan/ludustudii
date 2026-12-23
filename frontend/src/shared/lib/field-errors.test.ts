@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError, type ApiErrorCode, type ApiFieldError } from "@/api/http";
 
-import { failureLog, placeFieldErrors, type FormErrors } from "./field-errors";
+import { failureCode, failureLog, placeFieldErrors, type FormErrors } from "./field-errors";
 
 const FIELDS = ["title", "description"] as const;
 type Field = (typeof FIELDS)[number];
@@ -37,6 +37,20 @@ const httpError = (status: number, code: ApiErrorCode | undefined) =>
     requestId: "req-1",
     retryAfterSeconds: undefined,
   });
+
+describe("failureCode", () => {
+  test("is the API's code of a failed request", () => {
+    expect(failureCode(httpError(404, "not_found"))).toBe("not_found");
+  });
+
+  test.each([
+    ["a network failure", new ApiError({ kind: "network" })],
+    ["a response that isn't in the API's error shape", httpError(502, undefined)],
+    ["an error that isn't an ApiError", new TypeError("x is undefined")],
+  ])("is undefined for %s", (_, error) => {
+    expect(failureCode(error)).toBeUndefined();
+  });
+});
 
 describe("a validation error", () => {
   test("whose field errors all match goes on the fields and leaves nothing over", () => {

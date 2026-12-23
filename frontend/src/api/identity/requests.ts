@@ -1,5 +1,5 @@
 import { apiBaseUrls } from "../config";
-import { ApiError, createApiClient, unwrap } from "../http";
+import { createApiClient, unwrap } from "../http";
 import type { components, paths } from "../schema.gen";
 
 type Schemas = components["schemas"];
@@ -32,18 +32,6 @@ export function getCurrentSession(signal?: AbortSignal): Promise<Session> {
 // Fails with 403 already_logged_in when the request carries a session.
 export function register(body: RegisterRequest): Promise<User> {
   return unwrap(client.POST("/api/users", { body }));
-}
-
-// Whether the error is the 403 already_logged_in a registration gets when
-// the browser is logged in (ADR 0068). A cross-origin request is a 403 too,
-// but not this one.
-export function isAlreadyLoggedIn(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.failure.kind === "http" &&
-    error.failure.status === 403 &&
-    error.failure.code === "already_logged_in"
-  );
 }
 
 // Logs in, which sets the session's cookie, and returns the session with

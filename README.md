@@ -1232,8 +1232,8 @@ in to continue." There is no toast, and the form sends neither request again.
 A failed registration sends no login.
 
 A registration refused with `403 already_logged_in` isn't a failure to the
-form (`isAlreadyLoggedIn` in `src/api/identity/`): another tab logged in, and
-this one missed it. The form sends no login and shows no error, and calls
+form (`isAlreadyLoggedIn` in `model/register-form.ts`): another tab logged in,
+and this one missed it. The form sends no login and shows no error, and calls
 `onLoggedIn` as after a success. The page behind the login that it leads to
 asks who is logged in, even while the tab is logged out, and opens as that
 user.

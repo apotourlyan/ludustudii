@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form";
 import { useRef, type SubmitEvent } from "react";
 
-import { isAlreadyLoggedIn, useLogIn, useRegister } from "@/api/identity";
+import { useLogIn, useRegister } from "@/api/identity";
 import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur";
 import { useFormFailure } from "@/shared/lib/use-form-failure";
 
@@ -11,7 +11,12 @@ import {
   validateRegisterPassword,
   type RegisterField,
 } from "../model/register-fields";
-import { loginFailure, registerFailure, registerFieldDisplay } from "../model/register-form";
+import {
+  isAlreadyLoggedIn,
+  loginFailure,
+  registerFailure,
+  registerFieldDisplay,
+} from "../model/register-form";
 import { useRegisterFormInstance, type RegisterFormInstance } from "./register-form-hook";
 
 export interface RegisterFormProps {

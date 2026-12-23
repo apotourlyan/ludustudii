@@ -47,6 +47,15 @@ export interface PlaceOptions<Field extends string> {
   formErrors?: FormErrors<Field>;
 }
 
+// The API's error code of a failed request. Undefined for a network
+// failure, for a response that isn't in the API's error shape, and for an
+// error that isn't an ApiError.
+export function failureCode(error: unknown): ApiErrorCode | undefined {
+  return error instanceof ApiError && error.failure.kind === "http"
+    ? error.failure.code
+    : undefined;
+}
+
 // Splits a failed request into the field errors the form can show on its
 // fields, its form-level message, and the rest. A field error is matched
 // by name and code: `fields` are the form's field names, `wording` returns
@@ -67,7 +76,8 @@ export function placeFieldErrors<Field extends string>(
   }
   const { failure } = error;
   if (failure.kind !== "http" || failure.code !== "validation_error") {
-    const form = failure.kind === "http" && failure.code ? formErrors[failure.code] : undefined;
+    const code = failureCode(error);
+    const form = code ? formErrors[code] : undefined;
     return { ...nothing, form, leftover: form === undefined, unexpected: false };
   }
   const unplaced: ApiFieldError[] = [];
