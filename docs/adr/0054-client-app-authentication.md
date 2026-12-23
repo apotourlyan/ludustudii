@@ -6,11 +6,9 @@
   request's 401),
   [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (a
   session client says whether the tab has a session, which the current
-  user query no longer implies, the handler in `src/app/` reacts to every
-  change of session, not only to an end, and the login and registration
-  pages don't ask who is logged in while the tab is logged out), path
-  renamed 2026-12-07
-  (GET /api/users/me is now GET /api/users/current, to match
+  user query no longer implies, and the login and registration pages don't
+  ask who is logged in while the tab is logged out), path renamed
+  2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current), amended 2026-12-07 (the login page stays open to a
   logged-in user who comes to renew their session)
 - Date: 2026-12-05

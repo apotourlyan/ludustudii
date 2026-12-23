@@ -6,10 +6,9 @@
 - Amends: [0054](0054-client-app-authentication.md) (the session client says
   whether the tab has a session, where 0054 inferred it from the current
   user query and ruled out an authentication store; the current user query
-  still says who the user is; the handler in `src/app/` reacts to every
-  change of session, not only to an end; the login and registration pages
-  don't ask who is logged in while the tab is logged out, where 0054 had
-  them ask once per visit) and
+  still says who the user is; the login and registration pages don't ask
+  who is logged in while the tab is logged out, where 0054 had them ask
+  once per visit) and
   [0061](0061-generic-client-code-in-kit-and-layered-imports.md) (a
   `src/session/` layer between `src/kit/` and `src/api/`)
 
