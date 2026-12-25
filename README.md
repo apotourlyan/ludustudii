@@ -2306,6 +2306,9 @@ tooling (Air, Delve, goose, golangci-lint) and two PostgreSQL 18 instances:
 | `db` | `5432` | Development database (persistent volume) |
 | `db_test` | `5433` | Test server (tmpfs, fsync off, for speed) |
 
+These host ports, and the app's below, are defaults that a
+[second clone](#running-two-clones-at-once) changes.
+
 The `app` container runs Docker's init as PID 1 (`init: true`), which reaps
 the processes that tools such as the browser tests leave orphaned; without
 it they would stay as zombies until the container stops.
@@ -2385,6 +2388,52 @@ API, while the client app uses TypeScript 7, so it lives in its own package,
 The XML parser of the CI test summary script (`frontend/tools/junit-summary.ts`,
 [Test summaries](#test-summaries)) is pinned there too.
 `make fe-deps` installs the locked dependencies of both packages.
+
+### Running two clones at once
+
+Two clones of the repository can run their devcontainers side by side, for
+example to work on two branches. Each has its own containers and volumes, so
+its own databases, `node_modules` and Claude Code state. To set up the
+second:
+
+1. Clone the repository into a folder with another name, such as
+   `ludustudii-2`. Dev Containers derives the Compose project's name, which
+   prefixes the names of the containers and volumes, from the folder's name
+   alone: two clones in folders of the same name, even under different
+   parents, would share them.
+2. In the new clone, before opening it in a container, copy the example host
+   ports. Git ignores the copy, and the first clone needs none:
+
+   ```sh
+   cp .devcontainer/.env.example .devcontainer/.env
+   ```
+
+3. Open the clone in its devcontainer and run `make db-migrate-up`, since its
+   database starts empty.
+4. Log in to Claude Code there once, with `/login`: its config is on the
+   clone's own volume
+   ([Claude Code in the devcontainer](#claude-code-in-the-devcontainer)).
+
+| Variable | Default | `.env.example` | Host port of |
+| --- | --- | --- | --- |
+| `LUDUS_APP_PORT` | `8080` | `8081` | Go backend |
+| `LUDUS_VITE_PORT` | `5173` | `5174` | Vite dev server |
+| `LUDUS_DB_PORT` | `5432` | `5442` | `db` |
+| `LUDUS_DB_TEST_PORT` | `5433` | `5443` | `db_test` |
+
+Only the host's ports change, so after changing `.env`, rebuild the
+container. Inside the containers the ports stay the same: Vite still prints
+http://localhost:5173, but the second clone's client app is at
+http://localhost:5174 on the host.
+
+**Use a separate browser profile for the second clone.** Browsers don't
+separate cookies by port, so the two apps on `localhost` share the session
+cookie, and logging in to one replaces the other's session.
+
+**Use a clone, not a Git worktree.** A worktree's `.git` is a file that
+points to the main checkout's `.git` folder by its path on the host. The
+devcontainer mounts only the folder it opens, so that path doesn't exist in
+it, and Git commands fail there.
 
 ### Makefile and scripts
 
@@ -2631,11 +2680,12 @@ in once with `/login` after the first build.
 
 To start over, remove the container and then the volume. Docker won't remove
 a volume that any container references, even a stopped one, and the next
-rebuild recreates the container. Compose prefixes the volume name with the
-project name; `docker volume ls` shows it:
+rebuild recreates the container. Compose prefixes both names with the
+project name, the clone's folder name followed by `_devcontainer`;
+`docker ps -a` and `docker volume ls` show them:
 
 ```sh
-docker rm -f ludustudii
+docker rm -f <project>-app-1
 docker volume rm <project>_claude-config
 ```
 
