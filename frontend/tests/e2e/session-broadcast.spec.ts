@@ -3,17 +3,22 @@
 // as a browser's tabs do, and the channel the app announces changes on.
 // A logout in one sends the other to the login page, and a login in one
 // sends the other's login page on to its redirect, without any action on
-// it; the tab that made the change doesn't apply its own announcement.
+// it; the tab that made the change doesn't apply its own announcement. A
+// login as someone else has the other tab's list follow the new user (ADR
+// 0069).
 // Each test logs in through the UI as a freshAccount of its own, without
 // the worker's saved session (tests/support/accounts.ts).
 //
-// The integration tests can't cover this: each tab runs its own fake
-// backend, so a logout in one doesn't log out another's.
+// The integration tests can't cover a shared session: each tab runs its own
+// fake backend, so a logout in one doesn't log out another's, and a test of
+// a login has to log each fake in (tests/integration/other-tab-login.spec.ts).
 
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/accounts";
 import { logInThroughUi } from "../support/login";
+import { cardItem, cardItems } from "../support/overview";
+import { createCardThroughUi } from "../support/recent-changes";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -68,4 +73,33 @@ test("a login in one tab sends another tab's login page on to its redirect", asy
   await expectLibrary(tabB);
   expect(tabA.url()).toBe(tabAAfterLogin);
   await expect(tabA.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+});
+
+// The stream and the list's refetch are the real server's, in whichever
+// order they answer: the list ends up the new user's alone, and follows
+// their stream.
+test("a login as another user in one tab turns another tab's list into the new user's", async ({
+  page: tabA,
+  context,
+  freshAccount,
+  secondFreshAccount,
+}) => {
+  await tabA.goto("/account/login");
+  await logInThroughUi(tabA, freshAccount);
+  await expectLibrary(tabA);
+  await createCardThroughUi(tabA, "Krebs cycle");
+  await expect(cardItem(tabA, "Krebs cycle")).toBeVisible();
+  const tabB = await context.newPage();
+  await tabB.goto("/account/login?reason=renew");
+
+  await logInThroughUi(tabB, secondFreshAccount);
+  await expectLibrary(tabB);
+  await expect(
+    tabA.getByRole("navigation").getByText(secondFreshAccount.email, { exact: true }),
+  ).toBeVisible();
+  await expect(cardItems(tabA)).toHaveCount(0);
+  await createCardThroughUi(tabB, "Glycolysis");
+
+  await expect(cardItem(tabA, "Glycolysis")).toBeVisible();
+  await expect(cardItems(tabA)).toHaveCount(1);
 });

@@ -7,9 +7,16 @@
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { cardIdFromPath, deleteCardElsewhere } from "../support/cards";
+import {
+  cardIdFromPath,
+  deleteCard,
+  deleteCardElsewhere,
+  loseCard,
+  NOT_FOUND_TEXT,
+  openCardFromList,
+} from "../support/cards";
 import { relayedEvents, streamOpenings, watchEventRelay } from "../support/event-streams";
-import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../support/fetch";
+import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
 import {
   logInFake,
@@ -18,19 +25,26 @@ import {
   SAMPLE_PASSWORD,
   SECOND_USER,
 } from "../support/login";
-import { cardItem } from "../support/overview";
+import {
+  cardItem,
+  cardItems,
+  failListRequests,
+  passListRequests,
+  watchListRequests,
+} from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
+import { toast } from "../support/toasts";
 
 const SAME_USER = { email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
 
 const SCENARIO = "scenario=second-user";
 
 // A page of the context showing the overview, with a card of the sample
-// user's, "Krebs cycle", whose event relay and requests a test can follow.
+// user's, "Krebs cycle", whose event relay and list requests are watched.
 async function openOverview(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await watchEventRelay(page);
-  await interceptFetch(page);
+  await watchListRequests(page);
   await page.goto(`/library/cards?${SCENARIO}`);
   await createCardThroughUi(page, "Krebs cycle");
   await expect(cardItem(page, "Krebs cycle")).toBeVisible();
@@ -44,6 +58,19 @@ async function openEditPage(context: BrowserContext): Promise<Page> {
   await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
   await page.getByLabel("Title").fill("Citric acid cycle");
   return page;
+}
+
+// As openOverview, with the card's page open.
+async function openCardPage(context: BrowserContext): Promise<Page> {
+  const page = await openOverview(context);
+  await openCardFromList(page, cardItem(page, "Krebs cycle"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
+  return page;
+}
+
+// The ID of the card whose page or edit page the page shows.
+function shownCardId(page: Page): string {
+  return cardIdFromPath(new URL(page.url()).pathname);
 }
 
 // Logs in as the user in another page of the context, on the login page
@@ -62,6 +89,113 @@ async function logInElsewhere(
   await expect(page.getByRole("navigation").getByText(user.email, { exact: true })).toBeVisible();
   return other;
 }
+
+// The list follows whoever is logged in: it refetches for them, and then
+// shows the changes the event stream brings.
+
+test("after another user's login, the list shows only their cards, one created afterwards included", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  const other = await logInElsewhere(context, page, SECOND_USER);
+  await expect(cardItems(page)).toHaveCount(0);
+
+  await createCardThroughUi(other, "Glycolysis");
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(1);
+});
+
+test("after the same user's login, the list shows a card created afterwards", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  const other = await logInElsewhere(context, page, SAME_USER);
+
+  await createCardThroughUi(other, "Glycolysis");
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(2);
+});
+
+// The refetch for the new user fails, so the cache still holds the first
+// user's list. The event of a card the new user creates is written into it,
+// and must not make it pass for fresh.
+test("after another user's login, a list refetch that fails leaves none of the first user's cards, nor does an event after it", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  await failListRequests(page);
+  const other = await logInElsewhere(context, page, SECOND_USER);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page couldn't load");
+  await expect(page.getByText("Krebs cycle")).toHaveCount(0);
+
+  await createCardThroughUi(other, "Glycolysis");
+  await expect
+    .poll(async () => (await relayedEvents(page)).filter((name) => name === "card.created"))
+    .toHaveLength(2);
+  await passListRequests(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(1);
+});
+
+test("after another user's login, an open card page shows the card as gone, without the error page", async ({
+  context,
+}) => {
+  const page = await openCardPage(context);
+  await recordHeadings(page);
+
+  await logInElsewhere(context, page, SECOND_USER);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Card not found"]);
+});
+
+test("after another user's login, an open edit page shows the card as gone, without the error page", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  await recordHeadings(page);
+
+  await logInElsewhere(context, page, SECOND_USER);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
+});
+
+// A save or a delete of a card that is gone answers 404, and the page shows
+// it as gone once its refetch answers 404 too, after a login elsewhere as
+// before one.
+
+test("after the same user's login, saving a card that is gone shows it as gone", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  const refetched = page.waitForResponse(`**/api/library/cards/${shownCardId(page)}`);
+  await logInElsewhere(context, page, SAME_USER);
+  await refetched;
+  await loseCard(page, shownCardId(page));
+
+  await page.getByRole("button", { name: "Save card" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+});
+
+test("after the same user's login, deleting a card that is gone shows it as gone", async ({
+  context,
+}) => {
+  const page = await openCardPage(context);
+  const refetched = page.waitForResponse(`**/api/library/cards/${shownCardId(page)}`);
+  await logInElsewhere(context, page, SAME_USER);
+  await refetched;
+  await loseCard(page, shownCardId(page));
+
+  await deleteCard(page, page.getByRole("main"));
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+});
 
 // A slow request: the page's request for its card is held until after the
 // event stream has opened again for the login, which invalidates the card
@@ -115,10 +249,42 @@ test("a card deleted elsewhere during a slow request after the same user's login
   await recordHeadings(page);
   await logInElsewhereWhileHeld(context, page, SAME_USER);
 
-  await deleteCardElsewhere(page, cardIdFromPath(new URL(page.url()).pathname));
+  await deleteCardElsewhere(page, shownCardId(page));
   await expect.poll(() => relayedEvents(page)).toContain("card.deleted");
   await releaseRequests(page);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
   expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
+});
+
+test("saving a card that is gone during a slow request after the same user's login shows it as gone, without the error page", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  await recordHeadings(page);
+  await logInElsewhereWhileHeld(context, page, SAME_USER);
+  await loseCard(page, shownCardId(page));
+
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
+});
+
+test("deleting a card that is gone during a slow request after the same user's login shows it as gone, without the error page", async ({
+  context,
+}) => {
+  const page = await openCardPage(context);
+  await recordHeadings(page);
+  await logInElsewhereWhileHeld(context, page, SAME_USER);
+  await loseCard(page, shownCardId(page));
+
+  await deleteCard(page, page.getByRole("main"));
+  await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Card not found"]);
 });

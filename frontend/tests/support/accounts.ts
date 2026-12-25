@@ -17,7 +17,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
-import { test as base, type APIRequestContext } from "@playwright/test";
+import { test as base, type APIRequest, type APIRequestContext } from "@playwright/test";
 
 export { expect } from "@playwright/test";
 
@@ -57,9 +57,23 @@ async function post(request: APIRequestContext, path: string, account: Account):
   }
 }
 
+// Registers a new account from a request client of its own, apart from the
+// test's page and its worker's session.
+async function registerAlone(clients: APIRequest, baseURL: string | undefined): Promise<Account> {
+  const request = await clients.newContext({ baseURL });
+  const account = uniqueAccount();
+  try {
+    await register(request, account);
+  } finally {
+    await request.dispose();
+  }
+  return account;
+}
+
 export const test = base.extend<
-  // A registered user of the test's own, logged in nowhere.
-  { freshAccount: Account },
+  // Registered users of the test's own, logged in nowhere: the second is
+  // for a test of a change of user.
+  { freshAccount: Account; secondFreshAccount: Account },
   // The file holding the worker's logged-in browser state.
   { workerStorageState: string }
 >({
@@ -91,16 +105,10 @@ export const test = base.extend<
     { scope: "worker" },
   ],
 
-  // Registered from a request client of its own, apart from the test's
-  // page and its worker's session.
   freshAccount: async ({ playwright, baseURL }, provide) => {
-    const request = await playwright.request.newContext({ baseURL });
-    const account = uniqueAccount();
-    try {
-      await register(request, account);
-    } finally {
-      await request.dispose();
-    }
-    await provide(account);
+    await provide(await registerAlone(playwright.request, baseURL));
+  },
+  secondFreshAccount: async ({ playwright, baseURL }, provide) => {
+    await provide(await registerAlone(playwright.request, baseURL));
   },
 });

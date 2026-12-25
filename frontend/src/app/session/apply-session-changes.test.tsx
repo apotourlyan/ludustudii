@@ -8,11 +8,11 @@
 //   every tab hears, tells none. Anything else does nothing. While the tab
 //   logs out, either waits for the logout's answer: its success makes the
 //   end moot, and its failure leaves the session as on any end.
-// - another tab's logout leads a logged-in tab to the login page, and
-//   another tab's login has the router check the new session; the tab
-//   never announces either back. A second channel stands in for the other
-//   tab (src/test/session-channel.ts). Each test's fake is the session
-//   both tabs share, as the server is: the test changes it as the other
+// - another tab's logout leads a logged-in tab to the login page, and another
+//   tab's login refreshes the cache (ADR 0069), and has the router check the
+//   new session; the tab never announces either back. A second channel stands
+//   in for the other tab (src/test/session-channel.ts). Each test's fake is the
+//   session both tabs share, as the server is: the test changes it as the other
 //   tab's login or logout does, then announces it.
 // - a logout and an end ask nobody who is logged in, the login page's
 //   check included, and another tab's login asks once, on any page,
@@ -412,7 +412,7 @@ test("another tab's logout, before the tab is logged in, does nothing", async ()
   expect(announced()).toEqual([]);
 });
 
-test("another tab's login resets the cache, and the route checks run again", async () => {
+test("another tab's login drops the queries nothing watches, and the route checks run again", async () => {
   const check = vi.fn<RouteCheck>();
   const { queryClient, router, announced } = await renderWatching(START, check);
   await loggedIn(queryClient);

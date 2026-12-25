@@ -3,7 +3,7 @@
 // such as a route's check or the session's listener. Hooks are in
 // mutations.ts, and keys and options in queries.ts.
 
-import { CancelledError, hashKey, type QueryClient } from "@tanstack/react-query";
+import { CancelledError, hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { isUnauthenticated } from "../http";
 import { identityQueries } from "./queries";
@@ -14,14 +14,52 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Clears the last user's data for a change of session, so none of it shows
 // for the next user, or for nobody (ADR 0054). A mutation calls it for what
-// this tab did, a login or a logout, and the session's listener for what
-// the tab was told, a session's end or another tab's login (ADR 0067). The
-// current user and the current session are reset, to no data, without a
-// request: after a logout or an end the answer could only be a 401, which
-// the session client's logged-out state already says, after a login the
-// mutation writes the new ones, and after another tab's login the listener
-// asks for the new user. Every other query is removed, and the mutations
-// are cleared, since their variables are the last user's input.
+// this tab did, a login or a logout, and the session's listener for a
+// session's end (ADR 0067). The current user and the current session are
+// reset without a request (resetSession): after a logout or an end the
+// answer could only be a 401, which the session client's logged-out state
+// already says, and after a login the mutation writes the new ones. Every
+// other query is removed: the page that shows next is another one, so
+// nothing on screen still watches them.
+export function clearUserData(queryClient: QueryClient): void {
+  queryClient.removeQueries({ predicate: isUserData });
+  resetSession(queryClient);
+}
+
+// Refreshes the cache for another tab's login, which leaves this tab's
+// page on screen (ADR 0069). The session's listener calls it, and then asks
+// for the new user. As clearUserData does, it resets the current user and
+// the current session, and removes the other queries, but those a mounted
+// component watches: a watcher isn't told of a removal, so it would keep
+// the last user's data and miss every later change. Those are invalidated,
+// and fetch for whoever is logged in now. Until the fetch succeeds, a
+// watched query keeps the data it had.
+//
+// It's the one invalidation that doesn't go through invalidateKey, which
+// lets a fetch under way finish: this one has to cancel it, since it was
+// sent for the last user, and its answer must not pass for the new one's.
+// The page's load that waited for it starts again, since the listener has
+// the router load the page after this.
+export function refreshUserData(queryClient: QueryClient): void {
+  queryClient.removeQueries({
+    predicate: (query) => isUserData(query) && query.getObserversCount() === 0,
+  });
+  resetSession(queryClient);
+  // oxlint-disable-next-line no-restricted-properties -- the exception ADR 0069 names: a request under way was sent for the last user, so it has to be cancelled
+  void queryClient.invalidateQueries({ predicate: isUserData });
+}
+
+// Whether the query holds a user's data: any query but the current user's
+// and the current session's, which say who is logged in.
+function isUserData(query: Query): boolean {
+  return (
+    query.queryHash !== hashKey(currentUserKey) && query.queryHash !== hashKey(currentSessionKey)
+  );
+}
+
+// Resets the current user and the current session, to no data, without a
+// request, and clears the mutations, whose variables are the last user's
+// input: what every change of session does.
 //
 // The two are reset rather than removed, as queryClient.clear() would:
 // mounted components watch them, the navigation the user and the
@@ -30,9 +68,7 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 // login that renews the session, the alert would keep the old one's end.
 // Resetting also cancels a request for either that is under way, so its
 // late answer for the last user can't overwrite the new one.
-export function clearUserData(queryClient: QueryClient): void {
-  const kept = new Set([hashKey(currentUserKey), hashKey(currentSessionKey)]);
-  queryClient.removeQueries({ predicate: (query) => !kept.has(query.queryHash) });
+function resetSession(queryClient: QueryClient): void {
   queryClient.getMutationCache().clear();
   const queries = queryClient.getQueryCache();
   queries.find({ queryKey: currentUserKey, exact: true })?.reset();

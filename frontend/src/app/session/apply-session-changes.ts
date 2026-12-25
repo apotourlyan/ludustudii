@@ -4,7 +4,7 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { clearUserData, currentUserOrNone, identityQueries } from "@/api/identity";
+import { clearUserData, currentUserOrNone, identityQueries, refreshUserData } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
@@ -28,9 +28,11 @@ export function useApplySessionChanges(): void {
 // function stops it. It applies each change the session client reports, in
 // every tab alike. For what this tab did, a login or a logout, the mutation
 // has already changed the cache, and the listener does nothing. For what
-// the tab was told, it clears the last user's data (clearUserData):
-// - a session's end clears it, and leads to the login page (sendToLogin);
-// - another tab's login clears it, asks for the new user, and has the
+// the tab was told:
+// - a session's end clears the last user's data (clearUserData), and leads
+//   to the login page (sendToLogin);
+// - another tab's login refreshes the cache for whoever logged in
+//   (refreshUserData, ADR 0069), asks for the new user, and has the
 //   router run its route checks and loaders again, which ask for the new
 //   session. The login page goes on to its redirect, a page loads again
 //   for the new user, who may be another account, and the session-ending
@@ -93,9 +95,9 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
-      // Clearing comes first, so the request asks for the new user rather
+      // Refreshing comes first, so the request asks for the new user rather
       // than read the last one from the cache.
-      clearUserData(queryClient);
+      refreshUserData(queryClient);
       // For the pages whose route has no check that asks, such as "Page not
       // found" and the login page with reason=renew. It asks whether or not
       // the navigation's query of the user is enabled, and the route checks
