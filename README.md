@@ -900,8 +900,11 @@ must run once per schedule waits for it.
 ### Configuration
 
 The server reads its configuration from environment variables at startup and
-reports every missing or invalid variable at once. The devcontainer sets the
-required ones.
+reports every missing or invalid variable at once. `internal/infra/env` checks
+each value first, its range included, with an error that names the variable.
+The constructors in `kit/` and in a service's `domain/` check what they are
+given again, as a guard, since any code can call them. The devcontainer sets
+the required variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
