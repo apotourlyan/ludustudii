@@ -3,6 +3,7 @@
 package env
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,6 +101,41 @@ func TestLoad_ErrorsFromAllAreasJoined(t *testing.T) {
 	for _, name := range []string{EnvDBConnectionString, EnvAppReadTimeout, EnvLogLevel, EnvAuthArgon2Iterations} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error %q does not mention %s", err, name)
+		}
+	}
+}
+
+// Load reports every variable out of range, from every area, together, and no
+// rule across variables, since each one's variables failed on their own.
+func TestLoad_RangeErrorsFromAllAreasJoined(t *testing.T) {
+	setRequired(t)
+	names := slices.Concat([]string{
+		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
+		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
+		EnvAppPort, EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
+		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay,
+	}, authNames, telemetryNames, eventsNames)
+	for _, name := range names {
+		value := "0"
+		if name == EnvDBStatementTimeout || name == EnvAppShutdownDrainDelay {
+			value = "-1ns" // They accept 0.
+		}
+		t.Setenv(name, value)
+	}
+
+	v, err := Load()
+	if err == nil {
+		t.Fatalf("expected error, got vars %+v", v)
+	}
+	lines := strings.Split(err.Error(), "\n")
+	if len(lines) != len(names) {
+		t.Errorf("got %d errors, want one for each of %d variables:\n%v", len(lines), len(names), err)
+	}
+	for _, name := range names {
+		if !slices.ContainsFunc(lines, func(line string) bool {
+			return strings.HasPrefix(line, "parse env "+name+": must be ")
+		}) {
+			t.Errorf("no range error names %s:\n%v", name, err)
 		}
 	}
 }

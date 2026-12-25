@@ -24,8 +24,8 @@ const (
 
 // EventsVars holds the EVENTS_ variables, which are optional. The server
 // may have EVENTS_STREAM_LIMIT event streams open at once, and a user
-// EVENTS_STREAM_LIMIT_PER_USER (ADR 0065); both are decimal integers, and
-// Load doesn't check that they are positive.
+// EVENTS_STREAM_LIMIT_PER_USER (ADR 0065); both are decimal integers of
+// at least 1.
 type EventsVars struct {
 	EventsStreamLimit        int
 	EventsStreamLimitPerUser int
@@ -38,10 +38,10 @@ func loadEvents() (EventsVars, []error) {
 	var errs []error
 	var err error
 
-	v.EventsStreamLimit, err = getEnvInt(EnvEventsStreamLimit, DefaultEventsStreamLimit)
+	v.EventsStreamLimit, err = getEnvPositiveInt(EnvEventsStreamLimit, DefaultEventsStreamLimit)
 	errs = append(errs, err)
 
-	v.EventsStreamLimitPerUser, err = getEnvInt(
+	v.EventsStreamLimitPerUser, err = getEnvPositiveInt(
 		EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser)
 	errs = append(errs, err)
 
