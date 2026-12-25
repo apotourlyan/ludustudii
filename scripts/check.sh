@@ -19,11 +19,19 @@ set -euo pipefail
 if [ -n "${CHECK_LOCK-}" ]; then
 	# Opened for reading and writing, which keeps the holder's name in it.
 	exec 9<>"$CHECK_LOCK"
-	if ! flock -n 9; then
+	# Each second without the lock, a look at who holds it: with several
+	# clones waiting, another one can get it first.
+	waiting_for=
+	SECONDS=0
+	until flock -w 1 9; do
 		read -r holder <"$CHECK_LOCK" || true
-		echo "==> Waiting for ${holder:-another clone}'s make check to finish..."
-		SECONDS=0
-		flock 9
+		holder=${holder:-another clone}
+		if [ "$holder" != "$waiting_for" ]; then
+			echo "==> Waiting for $holder's make check to finish..."
+			waiting_for=$holder
+		fi
+	done
+	if [ -n "$waiting_for" ]; then
 		echo "==> Starting make check after waiting $SECONDS s"
 	fi
 	echo "${LUDUS_NAME-}" >"$CHECK_LOCK"
