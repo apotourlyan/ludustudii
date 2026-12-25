@@ -2434,6 +2434,9 @@ Inside the containers the ports stay the same: Vite still prints
 http://localhost:5173, but on the host a clone's client app is at its own
 `LUDUS_VITE_PORT`, such as http://localhost:5174.
 
+VS Code's window titles show each clone's folder name, as in
+`workspace [Dev Container: ludustudii-2 @ …]`.
+
 **Use a separate browser profile for each clone.** Browsers don't separate
 cookies by port, so the clones' apps on `localhost` share the session cookie,
 and logging in to one replaces the others' session.

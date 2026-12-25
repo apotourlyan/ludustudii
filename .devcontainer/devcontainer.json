@@ -1,5 +1,7 @@
 {
-  "name": "ludustudii",
+  // The clone's folder name, which VS Code shows in the window's title, so
+  // the windows of several clones can be told apart.
+  "name": "${localWorkspaceFolderBasename}",
   "dockerComposeFile": "docker-compose.yml",
   "service": "app",
   "workspaceFolder": "/workspace",
