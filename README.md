@@ -926,7 +926,7 @@ required ones.
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
 | `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
-| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
+| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive; above `AUTH_SESSION_ABSOLUTE_TIMEOUT`, it means there is no idle limit |
 | `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `AUTH_LOGIN_IP_LIMIT_COUNT` | `10` | Login attempts allowed per client IP each `AUTH_LOGIN_IP_LIMIT_PERIOD`, at least 1 |
 | `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |

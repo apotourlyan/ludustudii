@@ -83,6 +83,19 @@ func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
 	return uint32(value), nil // #nosec G115 -- Parsed with a 32-bit limit.
 }
 
+// getEnvUint32Range is getEnvUint32 for a variable that must be from lowest
+// to highest.
+func getEnvUint32Range(key string, defaultValue, lowest, highest uint32) (uint32, error) {
+	value, err := getEnvUint32(key, defaultValue)
+	if err != nil {
+		return 0, err
+	}
+	if value < lowest || value > highest {
+		return 0, invalidError(key, fmt.Errorf("must be %d to %d, got %d", lowest, highest, value))
+	}
+	return value, nil
+}
+
 func getEnvUint8(key string, defaultValue uint8) (uint8, error) {
 	valueStr := os.Getenv(key)
 	if valueStr == "" {

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // Vars holds the configuration read by Load, one embedded struct per variable
@@ -73,6 +75,9 @@ func failedVars(errs []error) map[string]bool {
 // DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT: a
 // request whose statement is cancelled must still be able to write its 500
 // before the write deadline.
+//
+// AUTH_ARGON2_MEMORY must be at least password.MinMemory KiB for each of the
+// AUTH_ARGON2_PARALLELISM lanes.
 func checkAcross(v *Vars, failed map[string]bool) []error {
 	var errs []error
 	if !failed[EnvDBMaxIdleConns] && !failed[EnvDBMaxOpenConns] &&
@@ -86,6 +91,13 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
 			EnvDBStatementTimeout, EnvAppWriteTimeout, EnvDBStatementTimeout, EnvAppWriteTimeout,
 			v.DBStatementTimeout, v.AppWriteTimeout))
+	}
+	if !failed[EnvAuthArgon2Memory] && !failed[EnvAuthArgon2Parallelism] &&
+		v.AuthArgon2Memory < password.MinMemory*uint32(v.AuthArgon2Parallelism) {
+		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be at least %d for each of %s, got %d and %d",
+			EnvAuthArgon2Memory, EnvAuthArgon2Parallelism, EnvAuthArgon2Memory,
+			password.MinMemory, EnvAuthArgon2Parallelism,
+			v.AuthArgon2Memory, v.AuthArgon2Parallelism))
 	}
 	return errs
 }
