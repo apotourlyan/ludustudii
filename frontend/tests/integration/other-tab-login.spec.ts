@@ -1,0 +1,124 @@
+// A page that stays open while another tab logs in (ADR 0069), against the
+// fake backend: two pages of one browser context stand in for two tabs.
+// The other tab logs in as another user, or as the same one, who renews the
+// session. Each page runs a fake of its own, whose session a test changes
+// with logInFake; they share the changes to cards (src/api/fake.ts). A
+// test creates the first user's card itself, before the login.
+
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+import { cardIdFromPath, deleteCardElsewhere } from "../support/cards";
+import { relayedEvents, streamOpenings, watchEventRelay } from "../support/event-streams";
+import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../support/fetch";
+import { recordHeadings, shownHeadings } from "../support/headings";
+import {
+  logInFake,
+  logInThroughUi,
+  SAMPLE_EMAIL,
+  SAMPLE_PASSWORD,
+  SECOND_USER,
+} from "../support/login";
+import { cardItem } from "../support/overview";
+import { createCardThroughUi } from "../support/recent-changes";
+
+const SAME_USER = { email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
+
+const SCENARIO = "scenario=second-user";
+
+// A page of the context showing the overview, with a card of the sample
+// user's, "Krebs cycle", whose event relay and requests a test can follow.
+async function openOverview(context: BrowserContext): Promise<Page> {
+  const page = await context.newPage();
+  await watchEventRelay(page);
+  await interceptFetch(page);
+  await page.goto(`/library/cards?${SCENARIO}`);
+  await createCardThroughUi(page, "Krebs cycle");
+  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+  return page;
+}
+
+// As openOverview, with the card's edit page open and a new title typed.
+async function openEditPage(context: BrowserContext): Promise<Page> {
+  const page = await openOverview(context);
+  await cardItem(page, "Krebs cycle").getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  return page;
+}
+
+// Logs in as the user in another page of the context, on the login page
+// that renews a session, and returns it, on the overview. `page` hears of
+// it, and its navigation shows the user once it knows who logged in.
+async function logInElsewhere(
+  context: BrowserContext,
+  page: Page,
+  user: { email: string; password: string },
+): Promise<Page> {
+  const other = await context.newPage();
+  await other.goto(`/account/login?reason=renew&${SCENARIO}`);
+  await logInFake(page, user);
+  await logInThroughUi(other, user);
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await expect(page.getByRole("navigation").getByText(user.email, { exact: true })).toBeVisible();
+  return other;
+}
+
+// A slow request: the page's request for its card is held until after the
+// event stream has opened again for the login, which invalidates the card
+// while the page's load waits for it.
+
+// Logs in as the user in another page while the card's request is held,
+// and waits until the page has heard the stream open again.
+async function logInElsewhereWhileHeld(
+  context: BrowserContext,
+  page: Page,
+  user: { email: string; password: string },
+): Promise<void> {
+  await holdRequests(page, "GET", /^\/api\/library\/cards\/[^/]+$/);
+  const openings = await streamOpenings(page);
+  await logInElsewhere(context, page, user);
+  await expect.poll(() => heldRequests(page)).toBeGreaterThan(0);
+  await expect.poll(() => streamOpenings(page)).toBeGreaterThan(openings);
+}
+
+test("a slow request after another user's login shows no error page on the way", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  await recordHeadings(page);
+  await logInElsewhereWhileHeld(context, page, SECOND_USER);
+
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
+});
+
+test("a slow request after the same user's login shows no error page, and the edit form keeps its text", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  await recordHeadings(page);
+  await logInElsewhereWhileHeld(context, page, SAME_USER);
+
+  await releaseRequests(page);
+  await page.getByRole("button", { name: "Save card" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+});
+
+test("a card deleted elsewhere during a slow request after the same user's login shows as gone, without the error page", async ({
+  context,
+}) => {
+  const page = await openEditPage(context);
+  await recordHeadings(page);
+  await logInElsewhereWhileHeld(context, page, SAME_USER);
+
+  await deleteCardElsewhere(page, cardIdFromPath(new URL(page.url()).pathname));
+  await expect.poll(() => relayedEvents(page)).toContain("card.deleted");
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
+});

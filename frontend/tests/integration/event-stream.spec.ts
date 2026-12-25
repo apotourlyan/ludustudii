@@ -26,7 +26,7 @@ import {
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
-import { logInThroughUi, SECOND_USER } from "../support/login";
+import { logInFake, logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
   cardItems,
@@ -324,15 +324,7 @@ test("a change of user closes the first user's stream, and opens one for the new
 }) => {
   const url = "/library/cards?scenario=second-user";
   const { leader, follower } = await openTwoOverviews(context, url);
-  const status = await leader.evaluate(async ({ email, password }) => {
-    const response = await fetch("/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    return response.status;
-  }, SECOND_USER);
-  expect(status, "the leader's fake's login").toBe(201);
+  await logInFake(leader, SECOND_USER);
   await follower.goto("/account/login?reason=renew&scenario=second-user");
 
   await logInThroughUi(follower, SECOND_USER);
