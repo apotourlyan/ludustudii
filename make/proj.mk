@@ -14,10 +14,15 @@ help:
 
 ## check: Runs every gate a change must pass (fast to slow). Agents and CI run this.
 ## ---- With several clones' devcontainers on one machine, waits while another clone runs it
-# The script runs each gate with a make of its own, which preserves their
-# order and stops on failure, including with -j.
+# The script runs each gate it's given with a make of its own, which preserves
+# their order and stops on failure, including with -j.
 check:
-	@MAKE='$(MAKE_COMMAND)' scripts/check.sh
+	@MAKE='$(MAKE_COMMAND)' scripts/check.sh \
+		check-static \
+		fe-test-unit \
+		fe-test-integration \
+		be-test-unit \
+		be-test-integration
 
 ## check-static: Runs every step of check before the test suites
 # The linters are part of it: they read comments too (godot, revive, oxlint's
