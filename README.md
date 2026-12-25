@@ -2398,11 +2398,12 @@ second:
 
 1. Clone the repository into a folder with another name, such as
    `ludustudii-2`. Dev Containers derives the Compose project's name, which
-   prefixes the names of the containers and volumes, from the folder's name
-   alone: two clones in folders of the same name, even under different
-   parents, would share them.
-2. In the new clone, before opening it in a container, copy the example host
-   ports. Git ignores the copy, and the first clone needs none:
+   prefixes the volumes' names, from the folder's name alone: two clones in
+   folders of the same name, even under different parents, would be one
+   project and share its volumes.
+2. In the new clone, before opening it in a container, copy the example
+   container names and host ports. Git ignores the copy, and the first clone
+   needs none:
 
    ```sh
    cp .devcontainer/.env.example .devcontainer/.env
@@ -2414,15 +2415,19 @@ second:
    clone's own volume
    ([Claude Code in the devcontainer](#claude-code-in-the-devcontainer)).
 
-| Variable | Default | `.env.example` | Host port of |
+| Variable | Default | `.env.example` | Sets |
 | --- | --- | --- | --- |
-| `LUDUS_APP_PORT` | `8080` | `8081` | Go backend |
-| `LUDUS_VITE_PORT` | `5173` | `5174` | Vite dev server |
-| `LUDUS_DB_PORT` | `5432` | `5442` | `db` |
-| `LUDUS_DB_TEST_PORT` | `5433` | `5443` | `db_test` |
+| `LUDUS_NAME` | `ludustudii` | `ludustudii2` | Container names: `app`'s, and with `_db` and `_db_test` added, the databases' |
+| `LUDUS_APP_PORT` | `8080` | `8081` | Host port of the Go backend |
+| `LUDUS_VITE_PORT` | `5173` | `5174` | Host port of the Vite dev server |
+| `LUDUS_DB_PORT` | `5432` | `5442` | Host port of `db` |
+| `LUDUS_DB_TEST_PORT` | `5433` | `5443` | Host port of `db_test` |
 
-Only the host's ports change, so after changing `.env`, rebuild the
-container. Inside the containers the ports stay the same: Vite still prints
+After changing `.env`, rebuild the container. Don't set
+`COMPOSE_PROJECT_NAME` there: it would rename the volumes, so the clone would
+start with an empty database and without Claude Code's config.
+
+Inside the containers the ports stay the same: Vite still prints
 http://localhost:5173, but the second clone's client app is at
 http://localhost:5174 on the host.
 
@@ -2680,12 +2685,12 @@ in once with `/login` after the first build.
 
 To start over, remove the container and then the volume. Docker won't remove
 a volume that any container references, even a stopped one, and the next
-rebuild recreates the container. Compose prefixes both names with the
-project name, the clone's folder name followed by `_devcontainer`;
-`docker ps -a` and `docker volume ls` show them:
+rebuild recreates the container. The container is `ludustudii`, or the
+clone's `LUDUS_NAME`. Compose prefixes the volume name with the project name;
+`docker volume ls` shows it:
 
 ```sh
-docker rm -f <project>-app-1
+docker rm -f ludustudii
 docker volume rm <project>_claude-config
 ```
 

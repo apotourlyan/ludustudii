@@ -1,5 +1,9 @@
+# A second clone sets its own container names and host ports in
+# .devcontainer/.env (.env.example). The project has no name here: the volumes
+# are named after it, so a new one would start with empty volumes.
 services:
   app:
+    container_name: ${LUDUS_NAME:-ludustudii}
     image: golang:1.27.5
     # Docker's init (tini) runs as PID 1 in front of the command and reaps
     # orphaned processes, which sleep infinity never does. The browser tests
@@ -29,13 +33,12 @@ services:
       # Where Playwright installs its browser, on a volume so a rebuild keeps
       # it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-    # A second clone sets other host ports in .devcontainer/.env
-    # (.env.example).
     ports:
       - "127.0.0.1:${LUDUS_APP_PORT:-8080}:8080"
       - "127.0.0.1:${LUDUS_VITE_PORT:-5173}:5173"
 
   db:
+    container_name: ${LUDUS_NAME:-ludustudii}_db
     image: postgres:18-alpine
     restart: unless-stopped
     volumes:
@@ -55,6 +58,7 @@ services:
       retries: 30
   
   db_test:
+    container_name: ${LUDUS_NAME:-ludustudii}_db_test
     image: postgres:18-alpine
     restart: unless-stopped
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
