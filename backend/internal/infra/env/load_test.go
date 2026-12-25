@@ -12,11 +12,47 @@ import (
 func setRequired(t *testing.T) {
 	t.Helper()
 	t.Setenv(EnvDBConnectionString, "postgres://user:secret@localhost:5432/db")
+	for _, name := range []string{
+		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
+		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
+	} {
+		t.Setenv(name, "")
+	}
 	t.Setenv(EnvAppPort, "8080")
 	t.Setenv(EnvAppAPIDocs, "")
 	t.Setenv(EnvAppShutdownDrainDelay, "")
 	t.Setenv(EnvLogLevel, "")
 	t.Setenv(EnvLogFormat, "")
+}
+
+// rangeCase is a value on one side of a bound of the variable name. reason is
+// why Load rejects it, empty when Load accepts it.
+type rangeCase struct{ name, value, reason string }
+
+// testRanges loads each case's variable, with the required variables set and
+// the others as the caller left them, and checks that Load accepts the value,
+// or rejects it with that one error, which names the variable.
+func testRanges(t *testing.T, cases []rangeCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
+			t.Setenv(tt.name, tt.value)
+
+			v, err := Load()
+			if tt.reason == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			if want := "parse env " + tt.name + ": " + tt.reason; err.Error() != want {
+				t.Errorf("error: got %q, want %q", err, want)
+			}
+		})
+	}
 }
 
 func TestVars_LogAttrs(t *testing.T) {

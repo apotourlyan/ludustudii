@@ -37,9 +37,10 @@ const (
 // rdb.CheckConnectionString checks: its port and its parameters, such as
 // sslmode, included. pgx also reads the PG* environment variables, for what
 // the URL leaves out, and the files its parameters name. The others are
-// optional: the pool sizes are decimal integers, and the lifetimes and the
-// statement timeout use time.ParseDuration syntax. DB_STATEMENT_TIMEOUT must
-// be 0 or at least 1ms.
+// optional: the pool sizes are decimal integers of at least 1, and the
+// lifetimes and the statement timeout use time.ParseDuration syntax. The
+// lifetimes must be positive, and DB_STATEMENT_TIMEOUT 0 or at least 1ms.
+// checkAcross holds the rules between these and other variables.
 type DBVars struct {
 	DBConnectionString string
 	DBMaxOpenConns     int
@@ -69,16 +70,16 @@ func loadDB() (DBVars, []error) {
 	}
 
 	var err error
-	v.DBMaxOpenConns, err = getEnvInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
+	v.DBMaxOpenConns, err = getEnvPositiveInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
 	errs = append(errs, err)
 
-	v.DBMaxIdleConns, err = getEnvInt(EnvDBMaxIdleConns, DefaultDBMaxIdleConns)
+	v.DBMaxIdleConns, err = getEnvPositiveInt(EnvDBMaxIdleConns, DefaultDBMaxIdleConns)
 	errs = append(errs, err)
 
-	v.DBConnMaxLifetime, err = getEnvDuration(EnvDBConnMaxLifetime, DefaultDBConnMaxLifetime)
+	v.DBConnMaxLifetime, err = getEnvPositiveDuration(EnvDBConnMaxLifetime, DefaultDBConnMaxLifetime)
 	errs = append(errs, err)
 
-	v.DBConnMaxIdleTime, err = getEnvDuration(EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime)
+	v.DBConnMaxIdleTime, err = getEnvPositiveDuration(EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime)
 	errs = append(errs, err)
 
 	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
