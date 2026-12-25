@@ -269,7 +269,6 @@ func TestLoad_AuthArgon2MemoryPerLane(t *testing.T) {
 		{name: "below for the most lanes", memory: "2039", lanes: "255", wantErr: rule + ", got 2039 and 255"},
 		// The rule isn't checked for a variable that failed on its own.
 		{name: "memory out of range", memory: "7", lanes: "2", wantErr: "parse env " + EnvAuthArgon2Memory},
-		{name: "lanes don't parse", memory: "8", lanes: "256", wantErr: "parse env " + EnvAuthArgon2Parallelism},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)

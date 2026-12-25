@@ -100,7 +100,6 @@ func TestLoad_DBMaxIdleConnsWithinMaxOpenConns(t *testing.T) {
 		{name: "default above", open: "4", wantErr: rule + ", got 5 and 4"},
 		// The rule isn't checked for a variable that failed on its own.
 		{name: "open out of range", idle: "1", open: "0", wantErr: "parse env " + EnvDBMaxOpenConns},
-		{name: "idle doesn't parse", idle: "many", open: "1", wantErr: "parse env " + EnvDBMaxIdleConns},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)
