@@ -2322,8 +2322,8 @@ make dev             # Go backend with Air live reload + Vite dev server
 
 | URL | What |
 | --- | --- |
-| http://localhost:5173 | Client app via Vite (proxies `/api` and `/docs` to the backend) |
-| http://localhost:8080 | Backend directly: `/api/...`, `/docs`, and embedded client assets |
+| http://ludus.localhost:5173 | Client app via Vite (proxies `/api` and `/docs` to the backend) |
+| http://ludus.localhost:8080 | Backend directly: `/api/...`, `/docs`, and embedded client assets |
 
 On a fresh checkout, `make dev` embeds a placeholder page in the backend; use
 port 5173 for the client app. To serve a real embedded client build on port
@@ -2402,15 +2402,15 @@ first clone needs no setup; for each further one:
    folders of the same name, even under different parents, would be one
    project and share its volumes.
 2. In the new clone, before opening it in a container, copy the example
-   container names and host ports. Git ignores the copy:
+   container names, host name and host ports. Git ignores the copy:
 
    ```sh
    cp .devcontainer/.env.example .devcontainer/.env
    ```
 
    The example's values suit a second clone. For a third or later one, change
-   all five to values no other clone uses, such as `ludustudii3`, `8082`,
-   `5175`, `5452` and `5453`.
+   all six to values no other clone uses, such as `ludustudii3`,
+   `ludus3.localhost`, `8082`, `5175`, `5452` and `5453`.
 
 3. Open the clone in its devcontainer and run `make db-migrate-up`, since its
    database starts empty.
@@ -2421,6 +2421,7 @@ first clone needs no setup; for each further one:
 | Variable | Default | `.env.example` | Sets |
 | --- | --- | --- | --- |
 | `LUDUS_NAME` | `ludustudii` | `ludustudii2` | Container names: `app`'s, and with `_db` and `_db_test` added, the databases' |
+| `LUDUS_HOST` | `ludus.localhost` | `ludus2.localhost` | Host name in the address Vite prints |
 | `LUDUS_APP_PORT` | `8080` | `8081` | Host port of the Go backend |
 | `LUDUS_VITE_PORT` | `5173` | `5174` | Host port of the Vite dev server |
 | `LUDUS_DB_PORT` | `5432` | `5442` | Host port of `db` |
@@ -2430,16 +2431,29 @@ After changing `.env`, rebuild the container. Don't set
 `COMPOSE_PROJECT_NAME` there: it would rename the volumes, so the clone would
 start with an empty database and without Claude Code's config.
 
-Inside the containers the ports stay the same: Vite still prints
-http://localhost:5173, but on the host a clone's client app is at its own
-`LUDUS_VITE_PORT`, such as http://localhost:5174.
+Open each clone's client app at the address Vite prints when it starts, its
+`LUDUS_HOST` and `LUDUS_VITE_PORT`:
+
+| Clone | Client app |
+| --- | --- |
+| First | http://ludus.localhost:5173 |
+| Second | http://ludus2.localhost:5174 |
+| Third | http://ludus3.localhost:5175 |
+
+Browsers such as Chrome resolve every name under `.localhost` to your own
+machine, so the names need no setup. **They keep the clones' sessions
+apart.** Browsers separate cookies by host name but not by port, so on plain
+`localhost` the clones would share the session cookie, and logging in to one
+would replace the others' session. Use the clone's host name for its backend
+as well, such as http://ludus2.localhost:8081/docs. In a browser that doesn't
+resolve these names, use `localhost` with a separate browser profile for each
+clone.
+
+Inside the containers the ports stay the same, so Vite still listens on 5173
+in every clone.
 
 VS Code's window titles show each clone's folder name, as in
 `workspace [Dev Container: ludustudii-2 @ …]`.
-
-**Use a separate browser profile for each clone.** Browsers don't separate
-cookies by port, so the clones' apps on `localhost` share the session cookie,
-and logging in to one replaces the others' session.
 
 **Use a clone, not a Git worktree.** A worktree's `.git` is a file that
 points to the main checkout's `.git` folder by its path on the host. The
@@ -2501,7 +2515,7 @@ fails if a tracked `*.sh` file isn't `100755` in git.
 make dev-mock     # Vite dev server only; a fake backend answers /api in the browser
 ```
 
-Open http://localhost:5173. [MSW](https://mswjs.io) intercepts the client
+Open http://ludus.localhost:5173. [MSW](https://mswjs.io) intercepts the client
 app's API requests and answers them from in-memory fakes in
 `frontend/src/api/<service>/fake/`, so no Go server, database or migrations
 are needed. The fake implements only what the client app's flows depend on:
