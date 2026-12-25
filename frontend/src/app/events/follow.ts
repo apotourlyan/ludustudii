@@ -92,17 +92,27 @@ function handleStatus(connected: boolean): void {
 // query's fetchNextPage builds its pages from the data it started with.
 // So each query under the binding's key that is fetching, and whose data
 // the event changed, is marked stale once its fetch ends.
+//
+// A write makes its query fresh, but an event says what one card is now,
+// not that the rest is current. So a query that was invalidated before the
+// event, such as one whose refetch failed, is marked again after it (ADR
+// 0069). Marking sends no request, so a failing server doesn't get one per
+// event: the query's next read asks.
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);
   if (binding === undefined) {
     return;
   }
-  const underWay = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: binding.queryKey, fetchStatus: "fetching" })
+  const queries = queryClient.getQueryCache().findAll({ queryKey: binding.queryKey });
+  const invalidated = queries.filter((query) => query.state.isInvalidated);
+  const underWay = queries
+    .filter((query) => query.state.fetchStatus === "fetching")
     .map((query) => ({ query, data: query.state.data }));
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
   binding.handle(queryClient, event as never);
+  for (const query of invalidated) {
+    query.invalidate();
+  }
   for (const { query, data } of underWay) {
     if (query.state.data !== data) {
       invalidateWhenFetched(queryClient, query);

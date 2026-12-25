@@ -1630,8 +1630,13 @@ reload.
   unloaded. A query whose data an event changes while it's fetching is
   invalidated once its fetch ends (`follow.ts`): the fetch would write over
   the event, as `fetchNextPage` does, building its pages from the data it
-  started with. An event whose data isn't JSON is a bug, which
-  `reportError` reports naming the event, never its data.
+  started with. A query that was invalidated before an event, such as one
+  whose refetch failed, stays invalidated after it, without a request: the
+  event says what one card is now, not that the rest is current, so the next
+  read still asks the server ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  An event whose data isn't JSON is a bug, which `reportError` reports naming
+  the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
   failure, waiting the `retry: 3000` the server sends. It gives up on an
   answer that isn't a `200` event stream, such as `401`, `429
