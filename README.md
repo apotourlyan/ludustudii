@@ -2306,8 +2306,8 @@ tooling (Air, Delve, goose, golangci-lint) and two PostgreSQL 18 instances:
 | `db` | `5432` | Development database (persistent volume) |
 | `db_test` | `5433` | Test server (tmpfs, fsync off, for speed) |
 
-These host ports, and the app's below, are defaults that a
-[second clone](#running-two-clones-at-once) changes.
+These host ports, and the app's below, are defaults that
+[further clones](#running-several-clones-at-once) change.
 
 The `app` container runs Docker's init as PID 1 (`init: true`), which reaps
 the processes that tools such as the browser tests leave orphaned; without
@@ -2389,25 +2389,28 @@ The XML parser of the CI test summary script (`frontend/tools/junit-summary.ts`,
 [Test summaries](#test-summaries)) is pinned there too.
 `make fe-deps` installs the locked dependencies of both packages.
 
-### Running two clones at once
+### Running several clones at once
 
-Two clones of the repository can run their devcontainers side by side, for
-example to work on two branches. Each has its own containers and volumes, so
-its own databases, `node_modules` and Claude Code state. To set up the
-second:
+Several clones of the repository can run their devcontainers side by side,
+for example to work on a branch in each. Each has its own containers and
+volumes, so its own databases, `node_modules` and Claude Code state. The
+first clone needs no setup; for each further one:
 
-1. Clone the repository into a folder with another name, such as
+1. Clone the repository into a folder with a name of its own, such as
    `ludustudii-2`. Dev Containers derives the Compose project's name, which
    prefixes the volumes' names, from the folder's name alone: two clones in
    folders of the same name, even under different parents, would be one
    project and share its volumes.
 2. In the new clone, before opening it in a container, copy the example
-   container names and host ports. Git ignores the copy, and the first clone
-   needs none:
+   container names and host ports. Git ignores the copy:
 
    ```sh
    cp .devcontainer/.env.example .devcontainer/.env
    ```
+
+   The example's values suit a second clone. For a third or later one, change
+   all five to values no other clone uses, such as `ludustudii3`, `8082`,
+   `5175`, `5452` and `5453`.
 
 3. Open the clone in its devcontainer and run `make db-migrate-up`, since its
    database starts empty.
@@ -2428,12 +2431,12 @@ After changing `.env`, rebuild the container. Don't set
 start with an empty database and without Claude Code's config.
 
 Inside the containers the ports stay the same: Vite still prints
-http://localhost:5173, but the second clone's client app is at
-http://localhost:5174 on the host.
+http://localhost:5173, but on the host a clone's client app is at its own
+`LUDUS_VITE_PORT`, such as http://localhost:5174.
 
-**Use a separate browser profile for the second clone.** Browsers don't
-separate cookies by port, so the two apps on `localhost` share the session
-cookie, and logging in to one replaces the other's session.
+**Use a separate browser profile for each clone.** Browsers don't separate
+cookies by port, so the clones' apps on `localhost` share the session cookie,
+and logging in to one replaces the others' session.
 
 **Use a clone, not a Git worktree.** A worktree's `.git` is a file that
 points to the main checkout's `.git` folder by its path on the host. The

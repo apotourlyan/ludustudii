@@ -1,4 +1,4 @@
-# A second clone sets its own container names and host ports in
+# Each further clone sets its own container names and host ports in
 # .devcontainer/.env (.env.example). The project has no name here: the volumes
 # are named after it, so a new one would start with empty volumes.
 services:
