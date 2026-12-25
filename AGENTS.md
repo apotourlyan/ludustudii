@@ -14,6 +14,9 @@ backend source paths and `PKG` values below are relative to `backend/`.
   other. Verify it once, before pushing, with
   `git rebase -x 'make check-commit' origin/main` (see "Commits").
   `make check` needs `DB_TEST_CONNECTION` (set in the devcontainer).
+- `make check` waits while another clone on the machine runs it, and says so;
+  let it wait. Run it as one command rather than its suites on their own,
+  which don't wait and slow the other clone's tests until they time out.
 - Before each push, review fixes included, run the self-review skill
   (`.claude/skills/self-review`) on the branch, and fix what it finds
   before verifying.

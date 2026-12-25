@@ -1,6 +1,9 @@
+# Each further clone sets its own container names, host name and host ports in
+# .devcontainer/.env (.env.example). The project has no name here: the volumes
+# are named after it, so a new one would start with empty volumes.
 services:
   app:
-    container_name: ludustudii
+    container_name: ${LUDUS_NAME:-ludustudii}
     image: golang:1.27.5
     # Docker's init (tini) runs as PID 1 in front of the command and reaps
     # orphaned processes, which sleep infinity never does. The browser tests
@@ -13,9 +16,18 @@ services:
       - spa-node-modules:/workspace/frontend/node_modules
       - claude-config:/root/.claude
       - playwright-browsers:/ms-playwright
+      - check-lock:/run/check-lock
     working_dir: /workspace
     environment:
       - APP_PORT=8080
+      # The client app's address on the host, which Vite prints
+      # (frontend/vite.config.ts).
+      - LUDUS_VITE_URL=http://${LUDUS_HOST:-ludus.localhost}:${LUDUS_VITE_PORT:-5173}/
+      # The lock that lets one clone at a time run make check
+      # (scripts/check.sh), and the clone's name, which the others show while
+      # they wait.
+      - CHECK_LOCK=/run/check-lock/lock
+      - LUDUS_NAME=${LUDUS_NAME:-ludustudii}
       - DB_CONNECTION=postgres://ludus:ludus@db:5432/ludustudii_db?sslmode=disable
       - DB_TEST_CONNECTION=postgres://tester:tester@db_test:5432/ludustudii_db_test?sslmode=disable
       # Cheap password hashing and generous login and registration limits for
@@ -31,11 +43,11 @@ services:
       # it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
     ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${LUDUS_APP_PORT:-8080}:8080"
+      - "127.0.0.1:${LUDUS_VITE_PORT:-5173}:5173"
 
   db:
-    container_name: ludustudii_db
+    container_name: ${LUDUS_NAME:-ludustudii}_db
     image: postgres:18-alpine
     restart: unless-stopped
     volumes:
@@ -45,7 +57,7 @@ services:
       POSTGRES_PASSWORD: ludus
       POSTGRES_DB: ludustudii_db
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${LUDUS_DB_PORT:-5432}:5432"
     # Ready once Postgres accepts TCP connections. -h skips the socket-only
     # server the image runs while it initializes, so `up --wait` waits for init.
     healthcheck:
@@ -55,7 +67,7 @@ services:
       retries: 30
   
   db_test:
-    container_name: ludustudii_db_test
+    container_name: ${LUDUS_NAME:-ludustudii}_db_test
     image: postgres:18-alpine
     restart: unless-stopped
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
@@ -65,8 +77,9 @@ services:
       POSTGRES_USER: tester
       POSTGRES_PASSWORD: tester
       POSTGRES_DB: ludustudii_db_test
+    # CI connects to the default port (.github/workflows/ci.yml).
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${LUDUS_DB_TEST_PORT:-5433}:5432"
     # Ready once Postgres accepts TCP connections. -h skips the socket-only
     # server the image runs while it initializes, so `up --wait` waits for init.
     healthcheck:
@@ -80,3 +93,7 @@ volumes:
   spa-node-modules:
   claude-config:
   playwright-browsers:
+  # One volume for all clones: its fixed name isn't prefixed with the
+  # project's. Compose warns that another project created it, harmlessly.
+  check-lock:
+    name: ludustudii-check-lock

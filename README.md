@@ -2306,6 +2306,9 @@ tooling (Air, Delve, goose, golangci-lint) and two PostgreSQL 18 instances:
 | `db` | `5432` | Development database (persistent volume) |
 | `db_test` | `5433` | Test server (tmpfs, fsync off, for speed) |
 
+These host ports, and the app's below, are defaults that
+[further clones](#running-several-clones-at-once) change.
+
 The `app` container runs Docker's init as PID 1 (`init: true`), which reaps
 the processes that tools such as the browser tests leave orphaned; without
 it they would stay as zombies until the container stops.
@@ -2319,8 +2322,8 @@ make dev             # Go backend with Air live reload + Vite dev server
 
 | URL | What |
 | --- | --- |
-| http://localhost:5173 | Client app via Vite (proxies `/api` and `/docs` to the backend) |
-| http://localhost:8080 | Backend directly: `/api/...`, `/docs`, and embedded client assets |
+| http://ludus.localhost:5173 | Client app via Vite (proxies `/api` and `/docs` to the backend) |
+| http://ludus.localhost:8080 | Backend directly: `/api/...`, `/docs`, and embedded client assets |
 
 On a fresh checkout, `make dev` embeds a placeholder page in the backend; use
 port 5173 for the client app. To serve a real embedded client build on port
@@ -2386,6 +2389,86 @@ The XML parser of the CI test summary script (`frontend/tools/junit-summary.ts`,
 [Test summaries](#test-summaries)) is pinned there too.
 `make fe-deps` installs the locked dependencies of both packages.
 
+### Running several clones at once
+
+Several clones of the repository can run their devcontainers side by side,
+for example to work on a branch in each. Each has its own containers and
+volumes, so its own databases, `node_modules` and Claude Code state. The
+first clone needs no setup; for each further one:
+
+1. Clone the repository into a folder with a name of its own, such as
+   `ludustudii-2`. Dev Containers derives the Compose project's name, which
+   prefixes the volumes' names, from the folder's name alone: two clones in
+   folders of the same name, even under different parents, would be one
+   project and share its volumes.
+2. In the new clone, before opening it in a container, copy the example
+   container names, host name and host ports. Git ignores the copy:
+
+   ```sh
+   cp .devcontainer/.env.example .devcontainer/.env
+   ```
+
+   The example's values suit a second clone. For a third or later one, change
+   all six to values no other clone uses, such as `ludustudii3`,
+   `ludus3.localhost`, `8082`, `5175`, `5452` and `5453`.
+
+3. Open the clone in its devcontainer and run `make db-migrate-up`, since its
+   database starts empty.
+4. Log in to Claude Code there once, with `/login`: its config is on the
+   clone's own volume
+   ([Claude Code in the devcontainer](#claude-code-in-the-devcontainer)).
+
+| Variable | Default | `.env.example` | Sets |
+| --- | --- | --- | --- |
+| `LUDUS_NAME` | `ludustudii` | `ludustudii2` | Container names: `app`'s, and with `_db` and `_db_test` added, the databases' |
+| `LUDUS_HOST` | `ludus.localhost` | `ludus2.localhost` | Host name in the address Vite prints |
+| `LUDUS_APP_PORT` | `8080` | `8081` | Host port of the Go backend |
+| `LUDUS_VITE_PORT` | `5173` | `5174` | Host port of the Vite dev server |
+| `LUDUS_DB_PORT` | `5432` | `5442` | Host port of `db` |
+| `LUDUS_DB_TEST_PORT` | `5433` | `5443` | Host port of `db_test` |
+
+After changing `.env`, rebuild the container. Don't set
+`COMPOSE_PROJECT_NAME` there: it would rename the volumes, so the clone would
+start with an empty database and without Claude Code's config.
+
+Open each clone's client app at the address Vite prints when it starts, its
+`LUDUS_HOST` and `LUDUS_VITE_PORT`:
+
+| Clone | Client app |
+| --- | --- |
+| First | http://ludus.localhost:5173 |
+| Second | http://ludus2.localhost:5174 |
+| Third | http://ludus3.localhost:5175 |
+
+Browsers such as Chrome resolve every name under `.localhost` to your own
+machine, so the names need no setup. **They keep the clones' sessions
+apart.** Browsers separate cookies by host name but not by port, so on plain
+`localhost` the clones would share the session cookie, and logging in to one
+would replace the others' session. Use the clone's host name for its backend
+as well, such as http://ludus2.localhost:8081/docs. In a browser that doesn't
+resolve these names, use `localhost` with a separate browser profile for each
+clone.
+
+Inside the containers the ports stay the same, so Vite still listens on 5173
+in every clone.
+
+VS Code's window titles show each clone's folder name, as in
+`workspace [Dev Container: ludustudii-2 @ …]`.
+
+**One clone at a time runs `make check`; the others wait for it.** Its test
+suites use every core and several GB of memory, so running it in several
+clones at once makes tests time out. The clones take turns through a lock on
+a file (`CHECK_LOCK`) in a volume they share, `ludustudii-check-lock`, which
+is released however a run ends. Several waiting clones don't go in any set
+order. Only `make check` waits, also when `make check-commit` runs it: the
+targets it runs, focused tests and `make dev` start at once. Compose warns
+that another project created the volume, which is harmless.
+
+**Use a clone, not a Git worktree.** A worktree's `.git` is a file that
+points to the main checkout's `.git` folder by its path on the host. The
+devcontainer mounts only the folder it opens, so that path doesn't exist in
+it, and Git commands fail there.
+
 ### Makefile and scripts
 
 The Makefile is split by area. `make help` lists the targets of each file
@@ -2441,7 +2524,7 @@ fails if a tracked `*.sh` file isn't `100755` in git.
 make dev-mock     # Vite dev server only; a fake backend answers /api in the browser
 ```
 
-Open http://localhost:5173. [MSW](https://mswjs.io) intercepts the client
+Open http://ludus.localhost:5173. [MSW](https://mswjs.io) intercepts the client
 app's API requests and answers them from in-memory fakes in
 `frontend/src/api/<service>/fake/`, so no Go server, database or migrations
 are needed. The fake implements only what the client app's flows depend on:
@@ -2631,8 +2714,9 @@ in once with `/login` after the first build.
 
 To start over, remove the container and then the volume. Docker won't remove
 a volume that any container references, even a stopped one, and the next
-rebuild recreates the container. Compose prefixes the volume name with the
-project name; `docker volume ls` shows it:
+rebuild recreates the container. The container is `ludustudii`, or the
+clone's `LUDUS_NAME`. Compose prefixes the volume name with the project name;
+`docker volume ls` shows it:
 
 ```sh
 docker rm -f ludustudii
@@ -3115,7 +3199,7 @@ tooling is kept out of `go.mod`.
 
 | Command | Purpose |
 | --- | --- |
-| `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. |
+| `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. Waits while another clone runs it ([Running several clones at once](#running-several-clones-at-once)). |
 | `make check-static` | Run every step of `make check` before the test suites. |
 | `make check-commit` | Run `make check-static` when the last commit's type is `docs`, and `make check` otherwise; verifies a branch commit by commit (`AGENTS.md`, Commits). |
 | `make versions-check` | Fail if the devcontainer or tool module Go version, or the installed golangci-lint, differs from its single source. |
