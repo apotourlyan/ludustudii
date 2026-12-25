@@ -70,9 +70,9 @@ func failedVars(errs []error) map[string]bool {
 // DB_MAX_IDLE_CONNS must be at most DB_MAX_OPEN_CONNS: database/sql would
 // silently lower it to that.
 //
-// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT, when that
-// is positive: a request whose statement is cancelled must still be able to
-// write its 500 before the write deadline.
+// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT: a
+// request whose statement is cancelled must still be able to write its 500
+// before the write deadline.
 func checkAcross(v *Vars, failed map[string]bool) []error {
 	var errs []error
 	if !failed[EnvDBMaxIdleConns] && !failed[EnvDBMaxOpenConns] &&
@@ -82,8 +82,7 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 			v.DBMaxIdleConns, v.DBMaxOpenConns))
 	}
 	if !failed[EnvDBStatementTimeout] && !failed[EnvAppWriteTimeout] &&
-		v.DBStatementTimeout > 0 && v.AppWriteTimeout > 0 &&
-		v.DBStatementTimeout >= v.AppWriteTimeout {
+		v.DBStatementTimeout > 0 && v.DBStatementTimeout >= v.AppWriteTimeout {
 		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
 			EnvDBStatementTimeout, EnvAppWriteTimeout, EnvDBStatementTimeout, EnvAppWriteTimeout,
 			v.DBStatementTimeout, v.AppWriteTimeout))

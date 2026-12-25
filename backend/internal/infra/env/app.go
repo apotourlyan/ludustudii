@@ -1,6 +1,7 @@
 package env
 
 import (
+	"fmt"
 	"log/slog"
 	"time"
 )
@@ -28,8 +29,10 @@ const (
 
 // AppVars holds the APP_ variables. APP_PORT is required and must be a
 // decimal port from 1 to 65535. The others are optional: the timeouts and
-// the drain delay use time.ParseDuration syntax, and APP_API_DOCS uses
-// strconv.ParseBool syntax (such as "true" or "0").
+// the drain delay use time.ParseDuration syntax, the timeouts must be
+// positive and the drain delay 0 or more, and APP_API_DOCS uses
+// strconv.ParseBool syntax (such as "true" or "0"). checkAcross holds the
+// rule between APP_WRITE_TIMEOUT and DB_STATEMENT_TIMEOUT.
 type AppVars struct {
 	AppPort               string
 	AppReadTimeout        time.Duration
@@ -50,19 +53,23 @@ func loadApp() (AppVars, []error) {
 	v.AppPort, err = getEnvPort(EnvAppPort)
 	errs = append(errs, err)
 
-	v.AppReadTimeout, err = getEnvDuration(EnvAppReadTimeout, DefaultAppReadTimeout)
+	v.AppReadTimeout, err = getEnvPositiveDuration(EnvAppReadTimeout, DefaultAppReadTimeout)
 	errs = append(errs, err)
 
-	v.AppWriteTimeout, err = getEnvDuration(EnvAppWriteTimeout, DefaultAppWriteTimeout)
+	v.AppWriteTimeout, err = getEnvPositiveDuration(EnvAppWriteTimeout, DefaultAppWriteTimeout)
 	errs = append(errs, err)
 
-	v.AppIdleTimeout, err = getEnvDuration(EnvAppIdleTimeout, DefaultAppIdleTimeout)
+	v.AppIdleTimeout, err = getEnvPositiveDuration(EnvAppIdleTimeout, DefaultAppIdleTimeout)
 	errs = append(errs, err)
 
-	v.AppShutdownTimeout, err = getEnvDuration(EnvAppShutdownTimeout, DefaultAppShutdownTimeout)
+	v.AppShutdownTimeout, err = getEnvPositiveDuration(EnvAppShutdownTimeout, DefaultAppShutdownTimeout)
 	errs = append(errs, err)
 
 	v.AppShutdownDrainDelay, err = getEnvDuration(EnvAppShutdownDrainDelay, DefaultAppShutdownDrainDelay)
+	if err == nil && v.AppShutdownDrainDelay < 0 {
+		err = invalidError(EnvAppShutdownDrainDelay,
+			fmt.Errorf("must be 0 or more, got %v", v.AppShutdownDrainDelay))
+	}
 	errs = append(errs, err)
 
 	v.AppAPIDocs, err = getEnvBool(EnvAppAPIDocs, DefaultAppAPIDocs)

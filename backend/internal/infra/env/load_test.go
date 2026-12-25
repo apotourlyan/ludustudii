@@ -15,12 +15,12 @@ func setRequired(t *testing.T) {
 	for _, name := range []string{
 		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
 		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
+		EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
+		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay, EnvAppAPIDocs,
 	} {
 		t.Setenv(name, "")
 	}
 	t.Setenv(EnvAppPort, "8080")
-	t.Setenv(EnvAppAPIDocs, "")
-	t.Setenv(EnvAppShutdownDrainDelay, "")
 	t.Setenv(EnvLogLevel, "")
 	t.Setenv(EnvLogFormat, "")
 }
@@ -123,7 +123,6 @@ func TestLoad_StatementTimeoutBelowWriteTimeout(t *testing.T) {
 		{name: "equal", statement: "1s", write: "1s", wantErr: true},
 		{name: "above", statement: "2s", write: "1s", wantErr: true},
 		{name: "no statement timeout", statement: "0", write: "1s", wantErr: false},
-		{name: "no write timeout", statement: "5s", write: "0", wantErr: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)
@@ -171,6 +170,7 @@ func TestLoad_RuleAcrossSkippedForFailedVariable(t *testing.T) {
 		failed    string
 	}{
 		{name: "write timeout doesn't parse", statement: "5s", write: "soon", failed: EnvAppWriteTimeout},
+		{name: "write timeout out of range", statement: "5s", write: "0", failed: EnvAppWriteTimeout},
 		{name: "statement timeout doesn't parse", statement: "later", write: "1ms", failed: EnvDBStatementTimeout},
 		{name: "statement timeout out of range", statement: "500us", write: "100us", failed: EnvDBStatementTimeout},
 	} {
