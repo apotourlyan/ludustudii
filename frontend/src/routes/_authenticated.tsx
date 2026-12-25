@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { currentUserOrNone } from "@/api/identity";
 
@@ -14,10 +14,25 @@ import { currentUserOrNone } from "@/api/identity";
 // since both lead to the login page, and it's how a tab that missed
 // another tab's login finds out: opening a page here asks, and a user
 // opens the page and has the session client logged in.
+//
+// It gives the user's ID to the layout below, through the route's context.
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ context: { queryClient }, location }) => {
-    if (!(await currentUserOrNone(queryClient))) {
+    const user = await currentUserOrNone(queryClient);
+    if (!user) {
       throw redirect({ to: "/account/login", search: { redirect: location.href } });
     }
+    return { userId: user.id };
   },
+  component: AuthenticatedLayout,
 });
+
+// The page, keyed by the user's ID (ADR 0069). When another tab logs in as
+// someone else, the page mounts again, so nothing it holds itself, such as
+// a half-written card, is left for the new user. When the same user renews
+// their session, the page stays, with what's typed in it.
+function AuthenticatedLayout() {
+  const userId = Route.useRouteContext({ select: (context) => context.userId });
+
+  return <Outlet key={userId} />;
+}

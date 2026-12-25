@@ -33,6 +33,7 @@ import {
   watchListRequests,
 } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
+import { recordRemoval, wasRemoved } from "../support/removal";
 import { toast } from "../support/toasts";
 
 const SAME_USER = { email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
@@ -65,6 +66,14 @@ async function openCardPage(context: BrowserContext): Promise<Page> {
   const page = await openOverview(context);
   await openCardFromList(page, cardItem(page, "Krebs cycle"));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
+  return page;
+}
+
+// As openOverview, with the "Add card" form open and a title typed.
+async function openNewCardForm(context: BrowserContext): Promise<Page> {
+  const page = await openOverview(context);
+  await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
+  await page.getByLabel("Title").fill("Half-written card");
   return page;
 }
 
@@ -164,6 +173,46 @@ test("after another user's login, an open edit page shows the card as gone, with
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
   expect(await shownHeadings(page)).toEqual(["Edit card", "Card not found"]);
 });
+
+// What's typed in a form is its user's: another user doesn't find it, and
+// the same one, who only renewed the session, does.
+
+test("after another user's login, the \"Add card\" form is empty, and saves the new user's card", async ({
+  context,
+}) => {
+  const page = await openNewCardForm(context);
+  await logInElsewhere(context, page, SECOND_USER);
+  await expect(page.getByLabel("Title")).toHaveValue("");
+
+  await page.getByLabel("Title").fill("Glycolysis");
+  await page.getByLabel("Description").fill("Typed by the new user.");
+  await page.getByRole("button", { name: "Create card" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Glycolysis");
+});
+
+// The form itself stays, rather than one like it coming back.
+for (const { form, open, title } of [
+  { form: '"Add card"', open: openNewCardForm, title: "Half-written card" },
+  { form: "edit", open: openEditPage, title: "Citric acid cycle" },
+]) {
+  test(`after the same user's login, the ${form} form stays, with what was typed`, async ({
+    context,
+  }) => {
+    const page = await open(context);
+    await recordRemoval(page, "main form");
+
+    const other = await logInElsewhere(context, page, SAME_USER);
+    // A change that reaches the page only once it follows the new stream.
+    await createCardThroughUi(other, "Glycolysis");
+    await expect
+      .poll(async () => (await relayedEvents(page)).filter((name) => name === "card.created"))
+      .toHaveLength(2);
+
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    expect(await wasRemoved(page)).toBe(false);
+  });
+}
 
 // A save or a delete of a card that is gone answers 404, and the page shows
 // it as gone once its refetch answers 404 too, after a login elsewhere as

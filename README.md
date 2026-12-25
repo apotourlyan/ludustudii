@@ -1511,8 +1511,13 @@ the app does about each change in one listener.
   (`src/api/identity/cache.ts`) for the user and, with none,
   redirects to `/account/login` with the URL the visitor was going to, its
   query string and fragment included, as `redirect`. Any other failure
-  goes to the route's error page. The login and register routes use the
-  same check the other way round: a
+  goes to the route's error page. It returns the user's ID, which its
+  component gives the `Outlet` as its key: when another tab logs in as
+  someone else, the page mounts again, so a half-written card isn't left for
+  the new user, and when the same user renews the session, it stays, with
+  what's typed in it ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  The login and register routes use the same check the other way round: a
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
