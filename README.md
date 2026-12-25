@@ -2455,6 +2455,15 @@ in every clone.
 VS Code's window titles show each clone's folder name, as in
 `workspace [Dev Container: ludustudii-2 @ …]`.
 
+**One clone at a time runs `make check`; the others wait for it.** Its test
+suites use every core and several GB of memory, so running it in several
+clones at once makes tests time out. The clones take turns through a lock on
+a file (`CHECK_LOCK`) in a volume they share, `ludustudii-check-lock`, which
+is released however a run ends. Several waiting clones don't go in any set
+order. Only `make check` waits, also when `make check-commit` runs it: the
+targets it runs, focused tests and `make dev` start at once. Compose warns
+that another project created the volume, which is harmless.
+
 **Use a clone, not a Git worktree.** A worktree's `.git` is a file that
 points to the main checkout's `.git` folder by its path on the host. The
 devcontainer mounts only the folder it opens, so that path doesn't exist in
@@ -3190,7 +3199,7 @@ tooling is kept out of `go.mod`.
 
 | Command | Purpose |
 | --- | --- |
-| `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. |
+| `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. Waits while another clone runs it ([Running several clones at once](#running-several-clones-at-once)). |
 | `make check-static` | Run every step of `make check` before the test suites. |
 | `make check-commit` | Run `make check-static` when the last commit's type is `docs`, and `make check` otherwise; verifies a branch commit by commit (`AGENTS.md`, Commits). |
 | `make versions-check` | Fail if the devcontainer or tool module Go version, or the installed golangci-lint, differs from its single source. |
