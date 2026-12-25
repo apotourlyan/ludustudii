@@ -1,6 +1,5 @@
 services:
   app:
-    container_name: ludustudii
     image: golang:1.27.5
     # Docker's init (tini) runs as PID 1 in front of the command and reaps
     # orphaned processes, which sleep infinity never does. The browser tests
@@ -30,12 +29,13 @@ services:
       # Where Playwright installs its browser, on a volume so a rebuild keeps
       # it.
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+    # A second clone sets other host ports in .devcontainer/.env
+    # (.env.example).
     ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${LUDUS_APP_PORT:-8080}:8080"
+      - "127.0.0.1:${LUDUS_VITE_PORT:-5173}:5173"
 
   db:
-    container_name: ludustudii_db
     image: postgres:18-alpine
     restart: unless-stopped
     volumes:
@@ -45,7 +45,7 @@ services:
       POSTGRES_PASSWORD: ludus
       POSTGRES_DB: ludustudii_db
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${LUDUS_DB_PORT:-5432}:5432"
     # Ready once Postgres accepts TCP connections. -h skips the socket-only
     # server the image runs while it initializes, so `up --wait` waits for init.
     healthcheck:
@@ -55,7 +55,6 @@ services:
       retries: 30
   
   db_test:
-    container_name: ludustudii_db_test
     image: postgres:18-alpine
     restart: unless-stopped
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
@@ -65,8 +64,9 @@ services:
       POSTGRES_USER: tester
       POSTGRES_PASSWORD: tester
       POSTGRES_DB: ludustudii_db_test
+    # CI connects to the default port (.github/workflows/ci.yml).
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${LUDUS_DB_TEST_PORT:-5433}:5432"
     # Ready once Postgres accepts TCP connections. -h skips the socket-only
     # server the image runs while it initializes, so `up --wait` waits for init.
     healthcheck:
