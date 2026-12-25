@@ -10,7 +10,10 @@
   ask who is logged in while the tab is logged out),
   [0068](0068-registration-creates-an-account-and-no-session.md) (registering
   doesn't log in: the register form logs in after it, and a login that fails
-  then leads to the login page with `reason=registered`), path renamed
+  then leads to the login page with `reason=registered`),
+  [0069](0069-another-tabs-login-refreshes-the-pages-on-screen.md) (another
+  tab's login refreshes the cache rather than clears it, and the pages that
+  need a user mount again when the user changes), path renamed
   2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current), amended 2026-12-07 (the login page stays open to a
   logged-in user who comes to renew their session)
