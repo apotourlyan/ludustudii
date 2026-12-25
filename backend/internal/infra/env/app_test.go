@@ -98,6 +98,28 @@ func TestLoad_APIDocsError(t *testing.T) {
 	}
 }
 
+func TestLoad_AppRanges(t *testing.T) {
+	setRequired(t)
+	// APP_WRITE_TIMEOUT must be above any other DB_STATEMENT_TIMEOUT.
+	t.Setenv(EnvDBStatementTimeout, "0")
+	testRanges(t, []rangeCase{
+		{EnvAppReadTimeout, "1ns", ""},
+		{EnvAppReadTimeout, "0", "must be positive, got 0s"},
+		{EnvAppReadTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAppWriteTimeout, "1ns", ""},
+		{EnvAppWriteTimeout, "0", "must be positive, got 0s"},
+		{EnvAppWriteTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAppIdleTimeout, "1ns", ""},
+		{EnvAppIdleTimeout, "0", "must be positive, got 0s"},
+		{EnvAppIdleTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAppShutdownTimeout, "1ns", ""},
+		{EnvAppShutdownTimeout, "0", "must be positive, got 0s"},
+		{EnvAppShutdownTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAppShutdownDrainDelay, "0", ""},
+		{EnvAppShutdownDrainDelay, "-1ns", "must be 0 or more, got -1ns"},
+	})
+}
+
 func TestLoad_ShutdownDrainDelay(t *testing.T) {
 	for _, tc := range []struct {
 		value string

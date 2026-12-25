@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // Vars holds the configuration read by Load, one embedded struct per variable
@@ -67,17 +69,35 @@ func failedVars(errs []error) map[string]bool {
 // is, when failed names none of them, so a variable's own problem isn't also
 // reported as a broken rule.
 //
-// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT, when that
-// is positive: a request whose statement is cancelled must still be able to
-// write its 500 before the write deadline.
+// DB_MAX_IDLE_CONNS must be at most DB_MAX_OPEN_CONNS: database/sql would
+// silently lower it to that.
+//
+// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT: a
+// request whose statement is cancelled must still be able to write its 500
+// before the write deadline.
+//
+// AUTH_ARGON2_MEMORY must be at least password.MinMemory KiB for each of the
+// AUTH_ARGON2_PARALLELISM lanes.
 func checkAcross(v *Vars, failed map[string]bool) []error {
 	var errs []error
+	if !failed[EnvDBMaxIdleConns] && !failed[EnvDBMaxOpenConns] &&
+		v.DBMaxIdleConns > v.DBMaxOpenConns {
+		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be at most %s, got %d and %d",
+			EnvDBMaxIdleConns, EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBMaxOpenConns,
+			v.DBMaxIdleConns, v.DBMaxOpenConns))
+	}
 	if !failed[EnvDBStatementTimeout] && !failed[EnvAppWriteTimeout] &&
-		v.DBStatementTimeout > 0 && v.AppWriteTimeout > 0 &&
-		v.DBStatementTimeout >= v.AppWriteTimeout {
+		v.DBStatementTimeout > 0 && v.DBStatementTimeout >= v.AppWriteTimeout {
 		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
 			EnvDBStatementTimeout, EnvAppWriteTimeout, EnvDBStatementTimeout, EnvAppWriteTimeout,
 			v.DBStatementTimeout, v.AppWriteTimeout))
+	}
+	if !failed[EnvAuthArgon2Memory] && !failed[EnvAuthArgon2Parallelism] &&
+		v.AuthArgon2Memory < password.MinMemory*uint32(v.AuthArgon2Parallelism) {
+		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be at least %d for each of %s, got %d and %d",
+			EnvAuthArgon2Memory, EnvAuthArgon2Parallelism, EnvAuthArgon2Memory,
+			password.MinMemory, EnvAuthArgon2Parallelism,
+			v.AuthArgon2Memory, v.AuthArgon2Parallelism))
 	}
 	return errs
 }

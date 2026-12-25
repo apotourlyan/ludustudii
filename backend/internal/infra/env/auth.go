@@ -1,9 +1,13 @@
 package env
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // Names of the AUTH_ environment variables.
@@ -53,19 +57,22 @@ const (
 var DefaultAuthHashConcurrency = runtime.NumCPU()
 
 // AuthVars holds the AUTH_ variables, which are optional. The AUTH_ARGON2_
-// variables are decimal integers within their field's type; Load doesn't
-// check them against argon2id's bounds. AUTH_HASH_CONCURRENCY, the cap on
-// concurrent password hashes, is a decimal integer; Load doesn't check that
-// it is at least 1. AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts
-// unused, and AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after
-// its creation, use time.ParseDuration syntax; Load doesn't check that they
-// are positive. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are allowed per
-// client IP every AUTH_LOGIN_IP_LIMIT_PERIOD, and
+// variables are decimal integers within argon2id's bounds, which
+// kit/password sets: the memory here from its minimum for one lane, and
+// checkAcross holds the minimum for every lane. AUTH_HASH_CONCURRENCY, the
+// cap on concurrent password hashes, is a decimal integer of at least 1.
+// AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts unused, and
+// AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after its
+// creation, use time.ParseDuration syntax; the idle one must be positive,
+// and the absolute one at least 1s, since it is the cookie's Max-Age, in
+// whole seconds. An idle timeout above the absolute one is accepted: it
+// means there is no idle limit. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are
+// allowed per client IP every AUTH_LOGIN_IP_LIMIT_PERIOD, and
 // AUTH_LOGIN_ACCOUNT_LIMIT_COUNT failed logins per account every
 // AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD, and AUTH_REGISTER_IP_LIMIT_COUNT
 // registrations per client IP every AUTH_REGISTER_IP_LIMIT_PERIOD (ADR
-// 0048); the counts are decimal integers and the periods use
-// time.ParseDuration syntax, and Load doesn't check that they are positive.
+// 0048); the counts are decimal integers of at least 1, and the periods use
+// time.ParseDuration syntax and must be positive.
 type AuthVars struct {
 	AuthArgon2Memory            uint32
 	AuthArgon2Iterations        uint32
@@ -90,46 +97,57 @@ func loadAuth() (AuthVars, []error) {
 	var errs []error
 	var err error
 
-	v.AuthArgon2Memory, err = getEnvUint32(EnvAuthArgon2Memory, DefaultAuthArgon2Memory)
+	v.AuthArgon2Memory, err = getEnvUint32Range(EnvAuthArgon2Memory, DefaultAuthArgon2Memory,
+		password.MinMemory, password.MaxMemory)
 	errs = append(errs, err)
 
-	v.AuthArgon2Iterations, err = getEnvUint32(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations)
+	v.AuthArgon2Iterations, err = getEnvUint32Range(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations,
+		1, password.MaxIterations)
 	errs = append(errs, err)
 
 	v.AuthArgon2Parallelism, err = getEnvUint8(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
+	if err == nil && v.AuthArgon2Parallelism < 1 {
+		err = invalidError(EnvAuthArgon2Parallelism, errors.New("must be at least 1, got 0"))
+	}
 	errs = append(errs, err)
 
-	v.AuthArgon2SaltLength, err = getEnvUint32(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength)
+	v.AuthArgon2SaltLength, err = getEnvUint32Range(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength,
+		password.MinSaltLength, password.MaxSaltLength)
 	errs = append(errs, err)
 
-	v.AuthArgon2KeyLength, err = getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
+	v.AuthArgon2KeyLength, err = getEnvUint32Range(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength,
+		password.MinKeyLength, password.MaxKeyLength)
 	errs = append(errs, err)
 
-	v.AuthHashConcurrency, err = getEnvInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
+	v.AuthHashConcurrency, err = getEnvPositiveInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
 	errs = append(errs, err)
 
-	v.AuthSessionIdleTimeout, err = getEnvDuration(EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout)
+	v.AuthSessionIdleTimeout, err = getEnvPositiveDuration(EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout)
 	errs = append(errs, err)
 
 	v.AuthSessionAbsoluteTimeout, err = getEnvDuration(EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout)
+	if err == nil && v.AuthSessionAbsoluteTimeout < time.Second {
+		err = invalidError(EnvAuthSessionAbsoluteTimeout,
+			fmt.Errorf("must be at least 1s, got %v", v.AuthSessionAbsoluteTimeout))
+	}
 	errs = append(errs, err)
 
-	v.AuthLoginIPLimitCount, err = getEnvInt(EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount)
+	v.AuthLoginIPLimitCount, err = getEnvPositiveInt(EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount)
 	errs = append(errs, err)
 
-	v.AuthLoginIPLimitPeriod, err = getEnvDuration(EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod)
+	v.AuthLoginIPLimitPeriod, err = getEnvPositiveDuration(EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod)
 	errs = append(errs, err)
 
-	v.AuthLoginAccountLimitCount, err = getEnvInt(EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount)
+	v.AuthLoginAccountLimitCount, err = getEnvPositiveInt(EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount)
 	errs = append(errs, err)
 
-	v.AuthLoginAccountLimitPeriod, err = getEnvDuration(EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod)
+	v.AuthLoginAccountLimitPeriod, err = getEnvPositiveDuration(EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod)
 	errs = append(errs, err)
 
-	v.AuthRegisterIPLimitCount, err = getEnvInt(EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount)
+	v.AuthRegisterIPLimitCount, err = getEnvPositiveInt(EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount)
 	errs = append(errs, err)
 
-	v.AuthRegisterIPLimitPeriod, err = getEnvDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
+	v.AuthRegisterIPLimitPeriod, err = getEnvPositiveDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
 	errs = append(errs, err)
 
 	return v, errs

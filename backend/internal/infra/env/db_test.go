@@ -64,6 +64,68 @@ func TestLoad_DBStatementTimeoutErrors(t *testing.T) {
 	}
 }
 
+func TestLoad_DBPoolRanges(t *testing.T) {
+	setRequired(t)
+	// The lowest DB_MAX_OPEN_CONNS allows no more idle connections.
+	t.Setenv(EnvDBMaxIdleConns, "1")
+	testRanges(t, []rangeCase{
+		{EnvDBMaxOpenConns, "1", ""},
+		{EnvDBMaxOpenConns, "0", "must be at least 1, got 0"},
+		{EnvDBMaxOpenConns, "-1", "must be at least 1, got -1"},
+		{EnvDBMaxIdleConns, "1", ""},
+		{EnvDBMaxIdleConns, "0", "must be at least 1, got 0"},
+		{EnvDBMaxIdleConns, "-1", "must be at least 1, got -1"},
+		{EnvDBConnMaxLifetime, "1ns", ""},
+		{EnvDBConnMaxLifetime, "0", "must be positive, got 0s"},
+		{EnvDBConnMaxLifetime, "-1ns", "must be positive, got -1ns"},
+		{EnvDBConnMaxIdleTime, "1ns", ""},
+		{EnvDBConnMaxIdleTime, "0", "must be positive, got 0s"},
+		{EnvDBConnMaxIdleTime, "-1ns", "must be positive, got -1ns"},
+	})
+}
+
+func TestLoad_DBMaxIdleConnsWithinMaxOpenConns(t *testing.T) {
+	const rule = EnvDBMaxIdleConns + " must be at most " + EnvDBMaxOpenConns
+	for _, tt := range []struct {
+		name       string
+		idle, open string
+		// wantErr is part of the error Load returns, empty when it accepts
+		// the values.
+		wantErr string
+	}{
+		{name: "defaults"},
+		{name: "below", idle: "2", open: "3"},
+		{name: "equal", idle: "3", open: "3"},
+		{name: "above", idle: "4", open: "3", wantErr: rule + ", got 4 and 3"},
+		{name: "default above", open: "4", wantErr: rule + ", got 5 and 4"},
+		// The rule isn't checked for a variable that failed on its own.
+		{name: "open out of range", idle: "1", open: "0", wantErr: "parse env " + EnvDBMaxOpenConns},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(EnvDBMaxIdleConns, tt.idle)
+			t.Setenv(EnvDBMaxOpenConns, tt.open)
+
+			v, err := Load()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error %q does not contain %q", err, tt.wantErr)
+			}
+			if !strings.HasPrefix(tt.wantErr, rule) && strings.Contains(err.Error(), rule) {
+				t.Errorf("error %q reports the rule for a variable that failed", err)
+			}
+		})
+	}
+}
+
 func TestLoad_DBConnection(t *testing.T) {
 	for _, scheme := range []string{"postgres", "postgresql"} {
 		t.Run(scheme, func(t *testing.T) {

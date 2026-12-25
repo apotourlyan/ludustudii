@@ -900,23 +900,26 @@ must run once per schedule waits for it.
 ### Configuration
 
 The server reads its configuration from environment variables at startup and
-reports every missing or invalid variable at once. The devcontainer sets the
-required ones.
+reports every missing or invalid variable at once. `internal/infra/env` checks
+each value first, its range included, with an error that names the variable.
+The constructors in `kit/` and in a service's `domain/` check what they are
+given again, as a guard, since any code can call them. The devcontainer sets
+the required variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DB_CONNECTION` | **required** | PostgreSQL URL (`postgres://` or `postgresql://`). The server checks at start that pgx can parse the whole value, its port and parameters, such as `sslmode`, included; `PG*` environment variables fill in what it leaves out |
 | `APP_PORT` | **required** | Decimal HTTP port, 1–65535 |
-| `DB_MAX_OPEN_CONNS` | `10` | Connection pool size |
-| `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool |
-| `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime |
-| `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time |
-| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below a positive `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
-| `APP_READ_TIMEOUT` | `5s` | HTTP read timeout |
-| `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout |
-| `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout |
-| `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM |
-| `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown |
+| `DB_MAX_OPEN_CONNS` | `10` | Connection pool size, at least 1 |
+| `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool, from 1 to `DB_MAX_OPEN_CONNS`, as the server checks at start; a `DB_MAX_OPEN_CONNS` below `5` needs this one set too |
+| `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime, positive |
+| `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time, positive |
+| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
+| `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
+| `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
+| `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
+| `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
+| `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |
 | `APP_API_DOCS` | `false` | Serve the API reference at `/docs` (`make dev` sets `true`) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
@@ -926,7 +929,7 @@ required ones.
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
 | `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
-| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
+| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive; above `AUTH_SESSION_ABSOLUTE_TIMEOUT`, it means there is no idle limit |
 | `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `AUTH_LOGIN_IP_LIMIT_COUNT` | `10` | Login attempts allowed per client IP each `AUTH_LOGIN_IP_LIMIT_PERIOD`, at least 1 |
 | `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |

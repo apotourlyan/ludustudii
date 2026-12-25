@@ -59,6 +59,18 @@ func getEnvInt(key string, defaultValue int) (int, error) {
 	return value, nil
 }
 
+// getEnvPositiveInt is getEnvInt for a variable that must be at least 1.
+func getEnvPositiveInt(key string, defaultValue int) (int, error) {
+	value, err := getEnvInt(key, defaultValue)
+	if err != nil {
+		return 0, err
+	}
+	if value < 1 {
+		return 0, invalidError(key, fmt.Errorf("must be at least 1, got %d", value))
+	}
+	return value, nil
+}
+
 func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
 	valueStr := os.Getenv(key)
 	if valueStr == "" {
@@ -69,6 +81,19 @@ func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
 		return 0, invalidError(key, err)
 	}
 	return uint32(value), nil // #nosec G115 -- Parsed with a 32-bit limit.
+}
+
+// getEnvUint32Range is getEnvUint32 for a variable that must be from lowest
+// to highest.
+func getEnvUint32Range(key string, defaultValue, lowest, highest uint32) (uint32, error) {
+	value, err := getEnvUint32(key, defaultValue)
+	if err != nil {
+		return 0, err
+	}
+	if value < lowest || value > highest {
+		return 0, invalidError(key, fmt.Errorf("must be %d to %d, got %d", lowest, highest, value))
+	}
+	return value, nil
 }
 
 func getEnvUint8(key string, defaultValue uint8) (uint8, error) {
@@ -91,6 +116,19 @@ func getEnvDuration(key string, defaultValue time.Duration) (time.Duration, erro
 	value, err := time.ParseDuration(valueStr)
 	if err != nil {
 		return 0, invalidError(key, err)
+	}
+	return value, nil
+}
+
+// getEnvPositiveDuration is getEnvDuration for a variable that must be
+// positive.
+func getEnvPositiveDuration(key string, defaultValue time.Duration) (time.Duration, error) {
+	value, err := getEnvDuration(key, defaultValue)
+	if err != nil {
+		return 0, err
+	}
+	if value <= 0 {
+		return 0, invalidError(key, fmt.Errorf("must be positive, got %v", value))
 	}
 	return value, nil
 }

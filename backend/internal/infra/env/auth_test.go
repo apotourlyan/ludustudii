@@ -108,11 +108,11 @@ func TestLoad_Auth(t *testing.T) {
 		EnvAuthArgon2KeyLength:         "64",
 		EnvAuthHashConcurrency:         "3",
 		EnvAuthSessionIdleTimeout:      "1h",
-		EnvAuthSessionAbsoluteTimeout:  "0s",
-		EnvAuthLoginIPLimitCount:       "0",
+		EnvAuthSessionAbsoluteTimeout:  "2h",
+		EnvAuthLoginIPLimitCount:       "7",
 		EnvAuthLoginIPLimitPeriod:      "30s",
 		EnvAuthLoginAccountLimitCount:  "3",
-		EnvAuthLoginAccountLimitPeriod: "-1h",
+		EnvAuthLoginAccountLimitPeriod: "20m",
 		EnvAuthRegisterIPLimitCount:    "50",
 		EnvAuthRegisterIPLimitPeriod:   "1s",
 	} {
@@ -127,12 +127,9 @@ func TestLoad_Auth(t *testing.T) {
 	if got := v.AuthHashConcurrency; got != 3 {
 		t.Errorf("hash concurrency: got %d, want 3", got)
 	}
-	// A zero timeout loads: domain.NewSessionPolicy rejects it at startup.
-	assertSessionTimeouts(t, v, time.Hour, 0)
-	// So does a zero count: ratelimit.NewKeyed rejects it at startup.
-	assertLoginIPLimit(t, v, 0, 30*time.Second)
-	// And a negative period.
-	assertLoginAccountLimit(t, v, 3, -time.Hour)
+	assertSessionTimeouts(t, v, time.Hour, 2*time.Hour)
+	assertLoginIPLimit(t, v, 7, 30*time.Second)
+	assertLoginAccountLimit(t, v, 3, 20*time.Minute)
 	assertRegisterIPLimit(t, v, 50, time.Second)
 
 	attrs := map[string]string{}
@@ -141,9 +138,9 @@ func TestLoad_Auth(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		EnvAuthArgon2Memory: "64", EnvAuthArgon2KeyLength: "64", EnvAuthHashConcurrency: "3",
-		EnvAuthSessionIdleTimeout: "1h0m0s", EnvAuthSessionAbsoluteTimeout: "0s",
-		EnvAuthLoginIPLimitCount: "0", EnvAuthLoginIPLimitPeriod: "30s",
-		EnvAuthLoginAccountLimitCount: "3", EnvAuthLoginAccountLimitPeriod: "-1h0m0s",
+		EnvAuthSessionIdleTimeout: "1h0m0s", EnvAuthSessionAbsoluteTimeout: "2h0m0s",
+		EnvAuthLoginIPLimitCount: "7", EnvAuthLoginIPLimitPeriod: "30s",
+		EnvAuthLoginAccountLimitCount: "3", EnvAuthLoginAccountLimitPeriod: "20m0s",
 		EnvAuthRegisterIPLimitCount: "50", EnvAuthRegisterIPLimitPeriod: "1s",
 	} {
 		if attrs[name] != want {
@@ -183,6 +180,117 @@ func TestLoad_AuthErrors(t *testing.T) {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q does not mention %s", err, want)
 				}
+			}
+		})
+	}
+}
+
+// An AUTH_ARGON2_PARALLELISM above the highest, 255, doesn't parse, which
+// TestLoad_AuthErrors covers.
+func TestLoad_AuthRanges(t *testing.T) {
+	setRequired(t)
+	clearAuth(t)
+	testRanges(t, []rangeCase{
+		{EnvAuthArgon2Memory, "7", "must be 8 to 4194304, got 7"},
+		{EnvAuthArgon2Memory, "8", ""},
+		{EnvAuthArgon2Memory, "4194304", ""},
+		{EnvAuthArgon2Memory, "4194305", "must be 8 to 4194304, got 4194305"},
+		{EnvAuthArgon2Iterations, "0", "must be 1 to 1024, got 0"},
+		{EnvAuthArgon2Iterations, "1", ""},
+		{EnvAuthArgon2Iterations, "1024", ""},
+		{EnvAuthArgon2Iterations, "1025", "must be 1 to 1024, got 1025"},
+		{EnvAuthArgon2Parallelism, "0", "must be at least 1, got 0"},
+		{EnvAuthArgon2Parallelism, "1", ""},
+		{EnvAuthArgon2Parallelism, "255", ""},
+		{EnvAuthArgon2SaltLength, "7", "must be 8 to 64, got 7"},
+		{EnvAuthArgon2SaltLength, "8", ""},
+		{EnvAuthArgon2SaltLength, "64", ""},
+		{EnvAuthArgon2SaltLength, "65", "must be 8 to 64, got 65"},
+		{EnvAuthArgon2KeyLength, "15", "must be 16 to 64, got 15"},
+		{EnvAuthArgon2KeyLength, "16", ""},
+		{EnvAuthArgon2KeyLength, "64", ""},
+		{EnvAuthArgon2KeyLength, "65", "must be 16 to 64, got 65"},
+		{EnvAuthHashConcurrency, "1", ""},
+		{EnvAuthHashConcurrency, "0", "must be at least 1, got 0"},
+		{EnvAuthHashConcurrency, "-1", "must be at least 1, got -1"},
+		{EnvAuthSessionIdleTimeout, "1ns", ""},
+		{EnvAuthSessionIdleTimeout, "0", "must be positive, got 0s"},
+		{EnvAuthSessionIdleTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAuthSessionAbsoluteTimeout, "1s", ""},
+		{EnvAuthSessionAbsoluteTimeout, "999ms", "must be at least 1s, got 999ms"},
+		{EnvAuthSessionAbsoluteTimeout, "-1s", "must be at least 1s, got -1s"},
+		{EnvAuthLoginIPLimitCount, "1", ""},
+		{EnvAuthLoginIPLimitCount, "0", "must be at least 1, got 0"},
+		{EnvAuthLoginIPLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvAuthLoginIPLimitPeriod, "1ns", ""},
+		{EnvAuthLoginIPLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvAuthLoginIPLimitPeriod, "-1ns", "must be positive, got -1ns"},
+		{EnvAuthLoginAccountLimitCount, "1", ""},
+		{EnvAuthLoginAccountLimitCount, "0", "must be at least 1, got 0"},
+		{EnvAuthLoginAccountLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvAuthLoginAccountLimitPeriod, "1ns", ""},
+		{EnvAuthLoginAccountLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvAuthLoginAccountLimitPeriod, "-1ns", "must be positive, got -1ns"},
+		{EnvAuthRegisterIPLimitCount, "1", ""},
+		{EnvAuthRegisterIPLimitCount, "0", "must be at least 1, got 0"},
+		{EnvAuthRegisterIPLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvAuthRegisterIPLimitPeriod, "1ns", ""},
+		{EnvAuthRegisterIPLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvAuthRegisterIPLimitPeriod, "-1ns", "must be positive, got -1ns"},
+	})
+}
+
+// An idle timeout above the absolute one means there is no idle limit.
+func TestLoad_AuthIdleTimeoutAboveAbsolute(t *testing.T) {
+	setRequired(t)
+	clearAuth(t)
+	t.Setenv(EnvAuthSessionIdleTimeout, "2h")
+	t.Setenv(EnvAuthSessionAbsoluteTimeout, "1h")
+
+	v, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertSessionTimeouts(t, v, 2*time.Hour, time.Hour)
+}
+
+func TestLoad_AuthArgon2MemoryPerLane(t *testing.T) {
+	const rule = EnvAuthArgon2Memory + " must be at least 8 for each of " + EnvAuthArgon2Parallelism
+	for _, tt := range []struct {
+		name          string
+		memory, lanes string
+		// wantErr is part of the error Load returns, empty when it accepts
+		// the values.
+		wantErr string
+	}{
+		{name: "lowest for two lanes", memory: "16", lanes: "2"},
+		{name: "below for two lanes", memory: "15", lanes: "2", wantErr: rule + ", got 15 and 2"},
+		{name: "lowest for the most lanes", memory: "2040", lanes: "255"},
+		{name: "below for the most lanes", memory: "2039", lanes: "255", wantErr: rule + ", got 2039 and 255"},
+		// The rule isn't checked for a variable that failed on its own.
+		{name: "memory out of range", memory: "7", lanes: "2", wantErr: "parse env " + EnvAuthArgon2Memory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			clearAuth(t)
+			t.Setenv(EnvAuthArgon2Memory, tt.memory)
+			t.Setenv(EnvAuthArgon2Parallelism, tt.lanes)
+
+			v, err := Load()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error %q does not contain %q", err, tt.wantErr)
+			}
+			if !strings.HasPrefix(tt.wantErr, rule) && strings.Contains(err.Error(), rule) {
+				t.Errorf("error %q reports the rule for a variable that failed", err)
 			}
 		})
 	}
