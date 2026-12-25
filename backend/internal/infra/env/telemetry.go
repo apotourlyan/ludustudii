@@ -35,8 +35,8 @@ const (
 // without a session, every TELEMETRY_CLIENT_ERRORS_IP_LIMIT_PERIOD, and
 // TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_COUNT for the whole server every
 // TELEMETRY_CLIENT_ERRORS_SERVER_LIMIT_PERIOD (ADR 0057); the counts are
-// decimal integers and the periods use time.ParseDuration syntax, and Load
-// doesn't check that they are positive.
+// decimal integers of at least 1, and the periods use time.ParseDuration
+// syntax and must be positive.
 type TelemetryVars struct {
 	TelemetryClientErrorsUserLimitCount    int
 	TelemetryClientErrorsUserLimitPeriod   time.Duration
@@ -53,27 +53,27 @@ func loadTelemetry() (TelemetryVars, []error) {
 	var errs []error
 	var err error
 
-	v.TelemetryClientErrorsUserLimitCount, err = getEnvInt(
+	v.TelemetryClientErrorsUserLimitCount, err = getEnvPositiveInt(
 		EnvTelemetryClientErrorsUserLimitCount, DefaultTelemetryClientErrorsUserLimitCount)
 	errs = append(errs, err)
 
-	v.TelemetryClientErrorsUserLimitPeriod, err = getEnvDuration(
+	v.TelemetryClientErrorsUserLimitPeriod, err = getEnvPositiveDuration(
 		EnvTelemetryClientErrorsUserLimitPeriod, DefaultTelemetryClientErrorsUserLimitPeriod)
 	errs = append(errs, err)
 
-	v.TelemetryClientErrorsIPLimitCount, err = getEnvInt(
+	v.TelemetryClientErrorsIPLimitCount, err = getEnvPositiveInt(
 		EnvTelemetryClientErrorsIPLimitCount, DefaultTelemetryClientErrorsIPLimitCount)
 	errs = append(errs, err)
 
-	v.TelemetryClientErrorsIPLimitPeriod, err = getEnvDuration(
+	v.TelemetryClientErrorsIPLimitPeriod, err = getEnvPositiveDuration(
 		EnvTelemetryClientErrorsIPLimitPeriod, DefaultTelemetryClientErrorsIPLimitPeriod)
 	errs = append(errs, err)
 
-	v.TelemetryClientErrorsServerLimitCount, err = getEnvInt(
+	v.TelemetryClientErrorsServerLimitCount, err = getEnvPositiveInt(
 		EnvTelemetryClientErrorsServerLimitCount, DefaultTelemetryClientErrorsServerLimitCount)
 	errs = append(errs, err)
 
-	v.TelemetryClientErrorsServerLimitPeriod, err = getEnvDuration(
+	v.TelemetryClientErrorsServerLimitPeriod, err = getEnvPositiveDuration(
 		EnvTelemetryClientErrorsServerLimitPeriod, DefaultTelemetryClientErrorsServerLimitPeriod)
 	errs = append(errs, err)
 
