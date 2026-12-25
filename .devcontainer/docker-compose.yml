@@ -1,4 +1,4 @@
-# Each further clone sets its own container names and host ports in
+# Each further clone sets its own container names, host name and host ports in
 # .devcontainer/.env (.env.example). The project has no name here: the volumes
 # are named after it, so a new one would start with empty volumes.
 services:
@@ -19,6 +19,9 @@ services:
     working_dir: /workspace
     environment:
       - APP_PORT=8080
+      # The client app's address on the host, which Vite prints
+      # (frontend/vite.config.ts).
+      - LUDUS_VITE_URL=http://${LUDUS_HOST:-ludus.localhost}:${LUDUS_VITE_PORT:-5173}/
       - DB_CONNECTION=postgres://ludus:ludus@db:5432/ludustudii_db?sslmode=disable
       - DB_TEST_CONNECTION=postgres://tester:tester@db_test:5432/ludustudii_db_test?sslmode=disable
       # Cheap password hashing and generous login and registration limits for

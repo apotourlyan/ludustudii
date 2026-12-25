@@ -1,15 +1,18 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { styleText } from "node:util";
 
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 // The mode of `npm run dev:mock`, where a fake backend answers the client
 // app's API requests in the browser (ADR 0032).
 const MOCK_MODE = "mock";
+
+const PORT = 5173;
 
 // The app's version, which its error reports carry (ADR 0057): the short
 // hash of the commit it's built from, or "dev" where Git or the checkout
@@ -26,6 +29,34 @@ function appVersion(): string {
   }
 }
 
+// Prints the client app's address on the host, which the devcontainer passes
+// in LUDUS_VITE_URL, instead of the container's own: each clone has its own
+// host name and port there (README: Running several clones at once). It leads
+// to PORT, so a server on another port, such as the browser tests', prints
+// Vite's addresses, as does one without the variable.
+function hostUrl(): Plugin {
+  return {
+    name: "host-url",
+    configureServer(server) {
+      const url = process.env.LUDUS_VITE_URL;
+      if (!url) {
+        return;
+      }
+      const printUrls = server.printUrls.bind(server);
+      server.printUrls = () => {
+        const local = server.resolvedUrls?.local[0];
+        if (local === undefined || new URL(local).port !== String(PORT)) {
+          printUrls();
+          return;
+        }
+        server.config.logger.info(
+          `  ${styleText("green", "➜")}  ${styleText("bold", "Local")}:   ${styleText("cyan", url)}`,
+        );
+      };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   define: {
     "import.meta.env.APP_VERSION": JSON.stringify(appVersion()),
@@ -39,6 +70,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     // Serves MSW's worker and its virtual:msw module, only in the mock mode.
     mode === MOCK_MODE && msw(),
+    hostUrl(),
   ],
   resolve: {
     alias: {
@@ -57,7 +89,7 @@ export default defineConfig(({ mode }) => ({
       : { exclude: ["virtual:msw", "msw", "openapi-msw"] },
   server: {
     host: "0.0.0.0", // Listen on all network interfaces inside devcontainer
-    port: 5173,
+    port: PORT,
     // No proxy in the mock mode, so even a request MSW lets through (while
     // HMR swaps modules, say) never reaches a backend.
     proxy:
