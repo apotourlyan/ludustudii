@@ -16,12 +16,18 @@ services:
       - spa-node-modules:/workspace/frontend/node_modules
       - claude-config:/root/.claude
       - playwright-browsers:/ms-playwright
+      - check-lock:/run/check-lock
     working_dir: /workspace
     environment:
       - APP_PORT=8080
       # The client app's address on the host, which Vite prints
       # (frontend/vite.config.ts).
       - LUDUS_VITE_URL=http://${LUDUS_HOST:-ludus.localhost}:${LUDUS_VITE_PORT:-5173}/
+      # The lock that lets one clone at a time run make check
+      # (scripts/check.sh), and the clone's name, which the others show while
+      # they wait.
+      - CHECK_LOCK=/run/check-lock/lock
+      - LUDUS_NAME=${LUDUS_NAME:-ludustudii}
       - DB_CONNECTION=postgres://ludus:ludus@db:5432/ludustudii_db?sslmode=disable
       - DB_TEST_CONNECTION=postgres://tester:tester@db_test:5432/ludustudii_db_test?sslmode=disable
       # Cheap password hashing and generous login and registration limits for
@@ -87,3 +93,7 @@ volumes:
   spa-node-modules:
   claude-config:
   playwright-browsers:
+  # One volume for all clones: its fixed name isn't prefixed with the
+  # project's. Compose warns that another project created it, harmlessly.
+  check-lock:
+    name: ludustudii-check-lock
