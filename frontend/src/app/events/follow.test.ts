@@ -3,11 +3,17 @@
 // event, so the query is refetched once the fetch ends. The list is the
 // cards', fetched through a query function that reads a server of the
 // test's own, one card a page, newest first, and that holds a later
-// page's fetch when the test says. And what it does with the end of the
-// stream's session: it reports it to the session client, on that message
-// alone (ADR 0067).
+// page's fetch, fails, or stalls, when the test says. An event written into
+// a list that was invalidated leaves it so, however a fetch under way ends
+// (ADR 0069). And what it does with the end of the stream's session: it
+// reports it to the session client, on that message alone (ADR 0067).
 
-import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  focusManager,
+  InfiniteQueryObserver,
+  QueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { lcardKeys, type LearningCard } from "@/api/lcards";
@@ -44,10 +50,15 @@ function tabRelay(): EventRelay {
 
 // The server's cards, newest first, a page of one at a time, each page
 // after the card that ends the one before. hold() makes the next fetch of
-// a later page wait until release().
+// a later page wait until release(), fail(true) every fetch fail until
+// fail(false), and stall(true) every fetch wait to be cancelled until
+// stall(false): the server uses each fetch's abort signal, as the app's
+// requests do, so TanStack Query cancels one whose last watcher leaves.
 function cardServer(cards: LearningCard[]) {
   let count = 0;
   let holding = false;
+  let failing = false;
+  let stalling = false;
   let { promise: held, resolve: release } = Promise.withResolvers<void>();
 
   function page(cursor: string | null): Page {
@@ -58,8 +69,16 @@ function cardServer(cards: LearningCard[]) {
   }
 
   return {
-    queryFn: async ({ pageParam }: { pageParam: string | null }) => {
+    queryFn: async ({ pageParam, signal }: { pageParam: string | null; signal: AbortSignal }) => {
       count += 1;
+      if (stalling) {
+        await new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
+      if (failing) {
+        throw new Error("the server is down");
+      }
       if (holding && pageParam !== null) {
         holding = false;
         await held;
@@ -71,6 +90,12 @@ function cardServer(cards: LearningCard[]) {
       ({ promise: held, resolve: release } = Promise.withResolvers<void>());
     },
     release: () => release(),
+    fail: (value: boolean) => {
+      failing = value;
+    },
+    stall: (value: boolean) => {
+      stalling = value;
+    },
     create: (card: LearningCard) => cards.unshift(card),
     count: () => count,
   };
@@ -87,23 +112,35 @@ afterEach(() => {
 });
 
 // A query client following the stream through the relay, and the card
-// list shown from the server.
-function shownList(server: ReturnType<typeof cardServer>) {
-  const queryClient = new QueryClient();
+// list shown from the server, until the test calls leave, or finishes. A
+// failed fetch is retried `retry` times, at once.
+function shownList(server: ReturnType<typeof cardServer>, { retry = 0 }: { retry?: number } = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry, retryDelay: 0 } },
+  });
   const relay = tabRelay();
   const stopFollowing = followEventStream(relay, queryClient);
-  const observer: ListObserver = new InfiniteQueryObserver(queryClient, {
+  const options = {
     queryKey: lcardKeys.lists(),
     queryFn: server.queryFn,
     initialPageParam: null as string | null,
     getNextPageParam: (page: Page) => page.next_cursor,
-  });
+  };
+  const observer: ListObserver = new InfiniteQueryObserver(queryClient, options);
   const unsubscribe = observer.subscribe(() => undefined);
   stop = () => {
     unsubscribe();
     stopFollowing();
   };
-  return { queryClient, relay, observer };
+  return {
+    queryClient,
+    relay,
+    observer,
+    leave: unsubscribe,
+    // Reads the list as a page's load does, which asks the server only when
+    // the list is stale: here, invalidated, and never by its age.
+    read: () => queryClient.infiniteQuery({ ...options, staleTime: Infinity }),
+  };
 }
 
 function listedIds(observer: ListObserver): string[] | undefined {
@@ -171,6 +208,122 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
   expect(listedIds(observer)).toEqual([newer!.id, older!.id]);
   expect(server.count()).toBe(2);
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+});
+
+// The refetch the opening starts fails, so the list lacks a card created
+// while the stream was down, whose event never arrives. An event that comes
+// afterwards is written into the list, but says nothing about that card.
+test("an event after a failed refetch leaves the list stale, without a request, and the next read asks", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { queryClient, relay, observer, read } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+  const missed = makeCard();
+  server.create(missed);
+  server.fail(true);
+  relay.send({ kind: "connected" });
+  await vi.waitFor(() => expect(observer.getCurrentResult().isRefetchError).toBe(true));
+  server.fail(false);
+  const requests = server.count();
+
+  const created = makeCard();
+  server.create(created);
+  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  // Lets a request the event caused start.
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(listedIds(observer)).toEqual([created.id, older!.id]);
+  expect(server.count()).toBe(requests);
+  expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(true);
+  await read();
+  expect(server.count()).toBeGreaterThan(requests);
+  await observer.fetchNextPage();
+  expect(listedIds(observer)).toEqual([created.id, missed.id]);
+});
+
+test("an event leaves a list that wasn't invalidated fresh", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { relay, observer, read } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+
+  const created = makeCard();
+  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  await read();
+
+  expect(listedIds(observer)).toEqual([created.id, older!.id]);
+  expect(server.count()).toBe(1);
+});
+
+// The list is invalidated and refetching when the event lands, and leaving
+// cancels the refetch: TanStack Query then restores the state the event
+// wrote, in which the list isn't invalidated.
+test.each<[string, (held: LearningCard) => EventRelayMessage]>([
+  ["that changes it", () => ({ kind: "event", event: { name: "card.created", data: makeCard() } })],
+  [
+    "equal to what it holds",
+    (held) => ({ kind: "event", event: { name: "card.updated", data: { ...held } } }),
+  ],
+])(
+  "an event %s, into an invalidated list whose refetch is then cancelled leaves the list stale",
+  async (_, event) => {
+    const [older] = makeCards(1);
+    const server = cardServer([older!]);
+    const { queryClient, relay, observer, leave, read } = shownList(server);
+    await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+    server.stall(true);
+    relay.send({ kind: "connected" });
+    await vi.waitFor(() => expect(server.count()).toBe(2));
+
+    relay.send(event(older!));
+    leave();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(queryClient.getQueryState(lcardKeys.lists())).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: "idle",
+    });
+    expect(server.count()).toBe(2);
+    server.stall(false);
+    await read();
+    expect(server.count()).toBe(3);
+  },
+);
+
+// While the tab is hidden, a failed refetch waits to be retried: it's
+// paused, and goes on once the tab shows again, which a mounted client
+// hears.
+test("an event into an invalidated list whose paused refetch goes on and is then cancelled leaves the list stale", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { queryClient, relay, observer, leave, read } = shownList(server, { retry: 1 });
+  queryClient.mount();
+  onTestFinished(() => {
+    queryClient.unmount();
+    focusManager.setFocused(undefined);
+  });
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+  focusManager.setFocused(false);
+  server.fail(true);
+  relay.send({ kind: "connected" });
+  await vi.waitFor(() => expect(observer.getCurrentResult().fetchStatus).toBe("paused"));
+  server.fail(false);
+  server.stall(true);
+
+  relay.send({ kind: "event", event: { name: "card.created", data: makeCard() } });
+  focusManager.setFocused(true);
+  await vi.waitFor(() => expect(server.count()).toBe(3));
+  leave();
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(queryClient.getQueryState(lcardKeys.lists())).toMatchObject({
+    isInvalidated: true,
+    fetchStatus: "idle",
+  });
+  expect(server.count()).toBe(3);
+  server.stall(false);
+  await read();
+  expect(server.count()).toBe(4);
 });
 
 // The reports the session client hears, until the test finishes.

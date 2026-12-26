@@ -1,6 +1,7 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
 import { defineStreamBinding } from "../events";
+import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
 import { lcardKeys } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -155,7 +156,7 @@ function updateDetail(queryClient: QueryClient, card: LearningCard): void {
 // and the card's page, about to leave, would fetch the card into a 404.
 function invalidateDetail(queryClient: QueryClient, id: string): void {
   if (!isDeleting(queryClient, id)) {
-    void queryClient.invalidateQueries({ queryKey: lcardKeys.detail(id) });
+    invalidateKey(queryClient, lcardKeys.detail(id));
   }
 }
 

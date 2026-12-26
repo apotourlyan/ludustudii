@@ -40,6 +40,19 @@ const fetchOutsideApi: DummyRuleMap["no-restricted-globals"] = [
   },
 ];
 
+// TanStack Query's own invalidation cancels a fetch under way, and with it
+// a page's load that waits for it. Off in the helper's own file; the
+// refresh after another tab's login, which has to cancel, disables the rule
+// on its line.
+const invalidateThroughHelper: DummyRuleMap["no-restricted-properties"] = [
+  "error",
+  {
+    property: "invalidateQueries",
+    message:
+      "Invalidate with invalidateKey from src/api/invalidate.ts, which lets a fetch under way finish: cancelling it would fail a page's load that waits for it (ADR 0069).",
+  },
+];
+
 const queryHooksOutsideApi: RestrictedPath = {
   name: "@tanstack/react-query",
   importNames: ["useQuery", "useQueryClient", "useQueries", "useInfiniteQuery", "useMutation"],
@@ -438,6 +451,7 @@ export default defineConfig({
       toastEntryOutsideShell,
       toastOutsideShell,
     ),
+    "no-restricted-properties": invalidateThroughHelper,
     // Side-effect imports of style sheets are how CSS is loaded.
     "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
   },
@@ -448,6 +462,14 @@ export default defineConfig({
       files: ["src/routes/**"],
       rules: {
         "react/only-export-components": "off",
+      },
+    },
+    {
+      // The one place that calls TanStack Query's invalidateQueries (ADR
+      // 0069).
+      files: ["src/api/invalidate.ts"],
+      rules: {
+        "no-restricted-properties": "off",
       },
     },
     {

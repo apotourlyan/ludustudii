@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { StreamEvent } from "@/api/events";
+import { invalidateAfterFetch, invalidateKey, isFetchUnderWay } from "@/api/invalidate";
 import { sessionClient } from "@/session";
 
 import { streamBindings } from "./bindings";
-import { invalidateKey, invalidateWhenFetched } from "./invalidate";
 import type { EventRelay, EventRelayMessage } from "./relay";
 import { setStreamConnected } from "./status";
 
@@ -90,22 +90,34 @@ function handleStatus(connected: boolean): void {
 // A fetch under way when the event lands would store data without it: a
 // refetch may have read the server before the change, and an infinite
 // query's fetchNextPage builds its pages from the data it started with.
-// So each query under the binding's key that is fetching, and whose data
-// the event changed, is marked stale once its fetch ends.
+// So each query under the binding's key with a fetch under way that the
+// event was written into is marked stale once its fetch ends, however it
+// ends (invalidateAfterFetch). A write counts even when it leaves the data
+// equal: it too makes the query fresh.
+//
+// A write makes its query fresh, but an event says what one card is now,
+// not that the rest is current. So a query that was invalidated before the
+// event, such as one whose refetch failed, is marked again after it (ADR
+// 0069). Marking sends no request, so a failing server doesn't get one per
+// event: the query's next read asks.
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);
   if (binding === undefined) {
     return;
   }
-  const underWay = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: binding.queryKey, fetchStatus: "fetching" })
-    .map((query) => ({ query, data: query.state.data }));
+  const queries = queryClient.getQueryCache().findAll({ queryKey: binding.queryKey });
+  const invalidated = queries.filter((query) => query.state.isInvalidated);
+  const underWay = queries
+    .filter(isFetchUnderWay)
+    .map((query) => ({ query, updateCountBefore: query.state.dataUpdateCount }));
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
   binding.handle(queryClient, event as never);
-  for (const { query, data } of underWay) {
-    if (query.state.data !== data) {
-      invalidateWhenFetched(queryClient, query);
+  for (const query of invalidated) {
+    query.invalidate();
+  }
+  for (const { query, updateCountBefore } of underWay) {
+    if (query.state.dataUpdateCount !== updateCountBefore) {
+      invalidateAfterFetch(queryClient, query);
     }
   }
 }

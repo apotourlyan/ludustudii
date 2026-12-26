@@ -3,7 +3,9 @@
 - Status: Accepted, Amended by
   [0068](0068-registration-creates-an-account-and-no-session.md) (a
   registration changes neither the tab's session nor its cache: only a login
-  does)
+  does),
+  [0069](0069-another-tabs-login-refreshes-the-pages-on-screen.md) (another
+  tab's login refreshes the queries on screen, rather than removing them)
 - Date: 2026-12-22
 - Tags: front-end, architecture, security
 - Amends: [0054](0054-client-app-authentication.md) (the session client says

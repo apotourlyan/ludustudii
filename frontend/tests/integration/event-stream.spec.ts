@@ -26,7 +26,7 @@ import {
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
-import { logInThroughUi, SECOND_USER } from "../support/login";
+import { logInFake, logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
   cardItems,
@@ -193,10 +193,11 @@ test("a deletion in one page shows the other's open edit page that the card is g
   await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
 });
 
-test("logging out in one page closes the stream, and no page opens another", async ({
+test("logging out in one page closes the stream, and no page opens another or asks for a card", async ({
   context,
 }) => {
   const { leader, follower } = await openTwoOverviews(context);
+  const requests = [recordApiRequests(leader), recordApiRequests(follower)];
   // The pages' fakes don't share the session: the follower's is ended too,
   // as the shared session cookie would be.
   await follower.evaluate(() => fetch("/api/sessions/current", { method: "DELETE" }));
@@ -211,6 +212,11 @@ test("logging out in one page closes the stream, and no page opens another", asy
   // it: the recorder hears the app's announcements, so the expiry test's
   // empty check means something.
   expect(await sessionChannelMessages(follower)).toEqual([{ kind: "logged-out" }]);
+  // The recorders hear the pages' requests, such as each one's logout.
+  for (const pageRequests of requests) {
+    expect(pageRequests).toContain("DELETE /api/sessions/current");
+    expect(pageRequests.filter((request) => request.includes("/api/library/"))).toEqual([]);
+  }
 });
 
 // The server ends the session as the logout asks, and says so on the
@@ -316,23 +322,15 @@ test("a session that expires leads both pages to the login page, without a reque
 // The follower logs in as the second user from the login page, as the
 // session-ending alert's renewal opens it, which a logged-in user can
 // reach. The leader's fake logs them in first, as the shared session
-// cookie would; the leader then applies the login from the session channel.
-// Only the follower's overview is checked: the leader's, which stays
-// mounted through the login, keeps the first user's queries (#203).
+// cookie would; the leader then applies the login from the session channel,
+// and its overview, which stays on screen, follows the new user's stream
+// (other-tab-login.spec.ts).
 test("a change of user closes the first user's stream, and opens one for the new user", async ({
   context,
 }) => {
   const url = "/library/cards?scenario=second-user";
   const { leader, follower } = await openTwoOverviews(context, url);
-  const status = await leader.evaluate(async ({ email, password }) => {
-    const response = await fetch("/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    return response.status;
-  }, SECOND_USER);
-  expect(status, "the leader's fake's login").toBe(201);
+  await logInFake(leader, SECOND_USER);
   await follower.goto("/account/login?reason=renew&scenario=second-user");
 
   await logInThroughUi(follower, SECOND_USER);
@@ -343,6 +341,7 @@ test("a change of user closes the first user's stream, and opens one for the new
     .toEqual([SECOND_USER.id]);
   await createCardThroughUi(follower, "Krebs cycle");
   await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
+  await expect(cardItem(leader, "Krebs cycle")).toBeVisible();
 });
 
 // The stream fails after it opened: the fake drops it, and refuses the

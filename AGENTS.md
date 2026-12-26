@@ -297,6 +297,10 @@ Nothing else changes: the stream listens to the bindings' names, the relay
 carries their events, every tab dispatches each event to its binding, each
 opening invalidates every binding's key, and the query client sets each
 key's stale time and refetch on focus while the stream is connected.
+A handler or a mutation invalidates only through `invalidateKey`
+(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish;
+lint checks it
+([ADR 0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
 Nothing in `frontend/src/api/` reads whether the stream is connected: a
 mutation invalidates what it changes either way, until it writes the
 server's answer into the cache (#185).
@@ -355,7 +359,7 @@ own, such as the error reporter in `src/app/telemetry/` and the event
 stream in `src/app/events/`, groups its code by the steps of its work
 instead: one file per step, which reads as a unit, with its unit tests
 beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`;
-`relay.ts`, `connection.ts`, `backoff.ts` and `invalidate.ts`), rather
+`relay.ts`, `connection.ts`, `backoff.ts` and `follow.ts`), rather
 than one small file per helper. A step that a unit test can't run alone
 is covered by an integration test instead: holding the event stream and
 handing it over between tabs by `tests/integration/event-stream.spec.ts`.

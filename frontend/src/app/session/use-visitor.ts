@@ -20,6 +20,8 @@ import { sessionClient, type SessionState } from "@/session";
 //   in, so the ways in don't flash for a logged-in user; a failing server
 //   on the first load, where the ways in would lead nowhere; and a
 //   logged-in tab whose user the query doesn't hold yet.
+// The layout of the pages behind the login reads it too, to hide a page
+// loaded for another user (ADR 0069).
 export type Visitor = { kind: "user"; user: User } | { kind: "nobody" } | { kind: "unknown" };
 
 const NOBODY: Visitor = { kind: "nobody" };

@@ -1311,20 +1311,22 @@ the app does about each change in one listener.
   router and the query client that stays mounted for the whole app, and
   which runs alike in every tab. A mutation updates the cache for what
   this tab did, a login or a logout, and the listener does nothing for those;
-  it updates the cache for what the tab was told, clearing the last user's
-  data with `clearUserData`: after a session's end, it leads to the login
-  page; and after another tab's login, it asks for the new user, and has the
-  router run its route checks and loaders again. A logout and an end ask the
-  server nothing. In one effect, it has the client listen to the other tabs,
-  and subscribes to the query cache's and the mutation cache's events, rather
-  than setting `onError` on them, so the query client stays as
+  it updates the cache for what the tab was told: after a session's end, it
+  clears the last user's data with `clearUserData`, and leads to the login
+  page; and after another tab's login, it refreshes the cache with
+  `refreshUserData`, asks for the new user, and has the router run its route
+  checks and loaders again. A logout and an end ask the server nothing. In
+  one effect, it has the client listen to the other tabs, and subscribes to
+  the query cache's and the mutation cache's events, rather than setting
+  `onError` on them, so the query client stays as
   `createQueryClient` builds it, and stops all three on cleanup. A test of
   what it does without the root layout starts it with `startSessionListener`
   (`src/test/session.ts`).
 - **Clearing the last user's data**: `clearUserData`
-  (`src/api/identity/cache.ts`), which the identity mutations and
-  the listener call, resets the current user query and the current session
-  query, to no data and without a request, removes every other query, and
+  (`src/api/identity/cache.ts`), which the identity mutations call, and
+  the listener for a session's end, resets the current user query and the
+  current session query, to no data and without a request, removes every
+  other query, and
   clears the mutations, whose variables are the last user's input. It resets
   those two rather than removing them, as `queryClient.clear()` would:
   mounted components watch them, the navigation the user and the
@@ -1333,6 +1335,18 @@ the app does about each change in one listener.
   that renews the session, the alert would keep the old session's end. The
   reset also cancels a request for either that is under way, so its late
   answer for the last user can't overwrite the new one.
+- **Refreshing after another tab's login**: the page on screen stays, so
+  `refreshUserData`, beside `clearUserData`, keeps the queries that a mounted
+  component watches, which would otherwise watch a removed query and miss
+  every later change. It resets and clears the same things, removes the
+  queries nothing watches, and invalidates the watched ones, which cancels a
+  request sent for the last user and refetches for whoever is logged in now
+  ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  Until the refetch succeeds, a watched query holds the data it had: while
+  the page's load runs, the page stays as it was, hidden if another user
+  logged in (`_authenticated`, below), and a load that fails shows the error
+  page in its place.
 - **Logging in starts the new session**: in its `onSuccess`, `useLogIn()`
   (`src/api/identity/mutations.ts`) clears the last user's data, then puts the
   response, a session, in the current session query and its user in the
@@ -1435,8 +1449,8 @@ the app does about each change in one listener.
     `redirect` and `reason=session-ended`, replacing the page in the
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
-    `unknown`, and the listener clears the last user's data the same way,
-    asks for the new user itself with `currentUserOrNone`, whether or not
+    `unknown`, and the listener refreshes the cache (above), asks for the
+    new user itself with `currentUserOrNone`, whether or not
     the navigation's query of the user is enabled, since a page whose
     route has no check that asks, such as "Page not found" or the login
     page with `reason=renew`, has nobody else to ask, then calls
@@ -1501,8 +1515,18 @@ the app does about each change in one listener.
   (`src/api/identity/cache.ts`) for the user and, with none,
   redirects to `/account/login` with the URL the visitor was going to, its
   query string and fragment included, as `redirect`. Any other failure
-  goes to the route's error page. The login and register routes use the
-  same check the other way round: a
+  goes to the route's error page. It returns the user's ID, which its
+  component gives the `Outlet` as its key: when another tab logs in as
+  someone else, the page mounts again, so a half-written card isn't left for
+  the new user, and when the same user renews the session, it stays, with
+  what's typed in it ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  The key changes once the page has loaded for the new user. From the
+  moment the navigation shows them until then, the component compares the ID
+  with `useVisitor`'s user and, while they differ, shows `RoutePending` and
+  hides the page. It hides it with CSS: unmounting it would cancel the
+  request its load waits for, and show the error page.
+  The login and register routes use the same check the other way round: a
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from
   the session-ending alert. They skip
@@ -1585,10 +1609,10 @@ reload.
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
   `backoff.ts` says how long to wait, `watchdog.ts` watches the stream for
   silence, `follow.ts` is what every tab does with each message,
-  dispatching each event to the binding of its name, `invalidate.ts`
-  invalidates a binding's key, and `status.ts` holds whether the tab is
-  connected, which nothing outside the process reads but the query
-  defaults it gives `src/app/query-client.ts` for each binding's key.
+  dispatching each event to the binding of its name, and `status.ts` holds
+  whether the tab is connected, which nothing outside the process reads but
+  the query defaults it gives `src/app/query-client.ts` for each binding's
+  key.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
@@ -1600,23 +1624,31 @@ reload.
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part, and a change of user starts the tab's part again.
-- **Connected or not**: each `connected` invalidates every binding's key
-  once in every tab (`invalidateKey`), since a change made before the stream
-  opened never arrives as an event; a fetch already under way, which may
-  have read the data before, is invalidated again once it ends. While the
-  tab is connected, the queries under a binding's key go stale only after 5
-  minutes, and don't refetch on focus: one that goes stale refetches only
-  when it's read again, mounted or navigated back to, not while it stays
-  on screen. Otherwise, before the first opening, after a failure and
+- **Connected or not**: each `connected` invalidates every binding's key once in
+  every tab, since a change made before the stream opened never arrives as an
+  event. While the tab is connected, the queries under a binding's key go stale
+  only after 5 minutes, and don't refetch on focus: one that goes stale
+  refetches only when it's read again, mounted or navigated back to, not while
+  it stays on screen. Otherwise, before the first opening, after a failure and
   while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
   (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
-  client's defaults for each binding's key, as functions that read the
-  status, so a service's queries carry no rule of the stream's. A create, an
-  edit or a delete invalidates what it changed, connected or not, until the
-  mutations write the server's answer into the cache (#185): its own event
-  reaches the tab too, and the event and the refetch are both idempotent. A
-  404 on an edit or a delete refetches the card's queries, since the card
-  has gone.
+  client's defaults for each binding's key, as functions that read the status,
+  so a service's queries carry no rule of the stream's. A create, an edit or a
+  delete invalidates what it changed, connected or not, until the mutations
+  write the server's answer into the cache (#185): its own event reaches the tab
+  too, and the event and the refetch are both idempotent. A 404 on an edit or a
+  delete refetches the card's queries, since the card has gone.
+- **An invalidation lets a fetch under way finish**: the stream's opening, an
+  event and a mutation all invalidate through `invalidateKey`
+  (`src/api/invalidate.ts`), which invalidates a query that is fetching again
+  once its fetch ends, since that fetch may have read the server before the
+  change. The mark also survives a fetch that fails or is cancelled, as when
+  the page that shows the query leaves, without a request: the query's next
+  read asks. A paused fetch, a retry waiting while the tab is hidden, counts
+  as under way. TanStack Query's own `invalidateQueries` would cancel it, and a
+  page's load that waits for it would show the error page, so lint forbids it
+  elsewhere ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
 - **A service's events** take its binding in `src/api/<service>/`, its
   queries' root key, its events' names and their handler, one entry in
   `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
@@ -1630,11 +1662,16 @@ reload.
   `LearningCardNotFoundPage`; a delete of the card in progress in the same
   tab removes the detail itself instead. An event that changes nothing
   leaves the query's state alone, and a list that isn't loaded stays
-  unloaded. A query whose data an event changes while it's fetching is
+  unloaded. A query an event is written into while it's fetching is
   invalidated once its fetch ends (`follow.ts`): the fetch would write over
   the event, as `fetchNextPage` does, building its pages from the data it
-  started with. An event whose data isn't JSON is a bug, which
-  `reportError` reports naming the event, never its data.
+  started with. A query that was invalidated before an event, such as one
+  whose refetch failed, stays invalidated after it, without a request: the
+  event says what one card is now, not that the rest is current, so the next
+  read still asks the server ([ADR
+  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  An event whose data isn't JSON is a bug, which `reportError` reports naming
+  the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
   failure, waiting the `retry: 3000` the server sends. It gives up on an
   answer that isn't a `200` event stream, such as `401`, `429
@@ -1692,10 +1729,10 @@ reload.
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts`, `backoff.ts`, `watchdog.ts`, `follow.ts` and
-  `invalidate.ts`, beside each binding's handler
-  (`src/api/lcards/events.ts`), and beside
-  `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
+  `connection.ts`, `backoff.ts`, `watchdog.ts` and `follow.ts`, beside each
+  binding's handler (`src/api/lcards/events.ts`), and beside
+  `src/api/invalidate.ts` and `src/kit/`'s `leadership.ts` and
+  `tab-relay.ts`. Holding the stream and
   handing it over between tabs (`lead.ts`) are covered by integration
   tests with two pages of one context, as two tabs
   (`tests/integration/event-stream.spec.ts`), which also has the fake
@@ -1778,11 +1815,11 @@ The server's side is [Client error reports](#client-error-reports).
   (`src/kit/listeners.ts`), which the reporter listens to with
   `.on(...)`; only the code that owns the event emits it. Navigations come
   from the router's `onResolved`, by route pattern and params, a splat's
-  as `_splat` only. On a change of session that clears the cache for the
-  next one, a login, a logout, an end or another tab's login, the reporter
-  starts over, then records the change, as `sessionTrail` (`model/trail.ts`)
-  says: another session starting, after a login or another tab's, or the
-  session ending; a logout records nothing.
+  as `_splat` only. On a change of session that clears or refreshes the
+  cache for the next one, a login, a logout, an end or another tab's login,
+  the reporter starts over, then records the change, as `sessionTrail`
+  (`model/trail.ts`) says: another session starting, after a login or another
+  tab's, or the session ending; a logout records nothing.
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -1790,10 +1827,10 @@ The server's side is [Client error reports](#client-error-reports).
   0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
   The report request's own client is unobserved
   (`createApiClient(…, { observed: false })`), so reporting never shows
-  in a trail. A change of session that clears the cache sends at once
-  what can go, one request's worth unless a send is in flight or
-  a wait runs, drops the rest and empties the trail, so nothing queued
-  before the change is sent after it, under the next user's session
+  in a trail. A change of session that clears or refreshes the cache sends
+  at once what can go, one request's worth unless a send is in flight or a
+  wait runs, drops the rest and empties the trail, so nothing queued before
+  the change is sent after it, under the next user's session
   ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
 - **Batches within the limits**: a report is fitted before it's queued
   (`fitReport`): every string cut to its spec limit in code points,
@@ -2590,11 +2627,13 @@ login or a logout in one tab still reaches the others on the session
 channel ([Logging in and out](#logging-in-and-out)), but a tab that applies
 it asks its own fake, which hasn't changed. After another tab's logout, it
 goes to the login page, which asks nothing, and its fake, still logged in,
-lets it open the library again. Tabs
-applying each other's session are tested end to end only
-(`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
-see the last write win, open a card's editor, change the card from the
-browser console, then save: the form's values replace the change.
+lets it open the library again. An integration test of a page that applies
+another tab's login logs the page's own fake in first (`logInFake` in
+`tests/support/login.ts`, `tests/integration/other-tab-login.spec.ts`); tabs
+that share one session are tested end to end
+(`tests/e2e/session-broadcast.spec.ts`). To see the last write win, open a
+card's editor, change the card from the browser console, then save: the form's
+values replace the change.
 
 ```js
 const id = location.pathname.split('/').at(-2) // /library/cards/<id>/edit
@@ -2620,8 +2659,13 @@ of the code. `frontend/components.json` configures the shadcn CLI: its
 aliases point at `src/shared/ui/` for components and `src/shared/lib/` for
 helpers and hooks, so the CLI writes there. `src/shared/ui/` holds only
 shadcn's components; the app's own shared components go in
-`src/shared/components/`. To add a component, run from
-`frontend/`:
+`src/shared/components/`. A component that renders outside the page, such as
+a dialog, a menu or a popover, is changed after it's copied: it reads
+`useIsPageHidden` (`src/shared/lib/page-hidden-context.ts`) and closes while
+the page is hidden, as `AlertDialog` does, since hiding the page doesn't hide
+it ([ADR
+0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)). To
+add a component, run from `frontend/`:
 
 ```sh
 npx shadcn@latest add <component>
@@ -3277,7 +3321,9 @@ later formatting-only commit adds its hash to the file.
 Oxlint lints the client app with type-aware rules, configured in
 `frontend/oxlint.config.ts` (ADR 0033, ADR 0037): the correctness and suspicious
 categories as errors, the promise and React hooks rules, `no-nested-ternary`
-(ADR 0042), and the module boundaries as `no-restricted-imports` per directory.
+(ADR 0042), the module boundaries as `no-restricted-imports` per directory, and
+`invalidateQueries` as a `no-restricted-properties` outside
+`src/api/invalidate.ts` (ADR 0069).
 Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
 the shared files directly in `src/api/`), doesn't call `fetch` or import
 `openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only

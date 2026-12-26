@@ -3,7 +3,7 @@
 // Playwright's routing sees them, so this wraps the page's fetch in an init
 // script, before the app's API client takes it.
 
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 // A request as interceptors see it.
 export interface InterceptedRequest {
@@ -23,6 +23,9 @@ declare global {
     // Set by interceptFetch. Interceptors run in order; the first that
     // returns an outcome decides it.
     fetchInterceptors?: FetchInterceptor[];
+    // Set by interceptFetch: the requests under way, intercepted or not,
+    // as "METHOD /path".
+    requestsUnderWay?: Set<{ request: string }>;
   }
 }
 
@@ -36,22 +39,60 @@ export async function interceptFetch(page: Page): Promise<void> {
     }
     const interceptors: FetchInterceptor[] = [];
     window.fetchInterceptors = interceptors;
+    const underWay = new Set<{ request: string }>();
+    window.requestsUnderWay = underWay;
     const original = window.fetch.bind(window);
-    window.fetch = (input, init) => {
-      const request = {
-        url: new URL(input instanceof Request ? input.url : String(input), location.href),
-        method: (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(),
-        pass: () => original(input, init),
-      };
+    const send = (request: InterceptedRequest) => {
       for (const interceptor of interceptors) {
         const outcome = interceptor(request);
         if (outcome) {
           return outcome;
         }
       }
-      return original(input, init);
+      return request.pass();
+    };
+    // Keeps the request under way until the app has read its response and
+    // sent what follows from it: a copy's body ends with the app's, and a
+    // timeout runs after what the app does then.
+    const track = async (request: string, outcome: Promise<Response>) => {
+      const entry = { request };
+      underWay.add(entry);
+      try {
+        await (await outcome).clone().arrayBuffer();
+      } catch {
+        // The request failed or was cancelled, which the app deals with.
+      }
+      await new Promise((resolve) => setTimeout(resolve));
+      underWay.delete(entry);
+    };
+    window.fetch = (input, init) => {
+      const request = {
+        url: new URL(input instanceof Request ? input.url : String(input), location.href),
+        method: (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(),
+        pass: () => original(input, init),
+      };
+      const outcome = send(request);
+      void track(`${request.method} ${request.url.pathname}`, outcome);
+      return outcome;
     };
   });
+}
+
+// Waits until none of the page's requests of this method to this path is
+// under way, nor one the app sends once it has read another's answer. Call
+// interceptFetch before page.goto.
+export async function waitForRequests(page: Page, method: string, path: string): Promise<void> {
+  const request = `${method} ${path}`;
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (wanted) => [...window.requestsUnderWay!].filter((entry) => entry.request === wanted),
+          request,
+        ),
+      { message: `${request} under way` },
+    )
+    .toHaveLength(0);
 }
 
 declare global {
@@ -63,7 +104,8 @@ declare global {
 
 // Runs in the page: holds the requests of this method whose path matches
 // the pattern's source until window.requestHold.release(), then passes
-// them on or, with `fail`, answers them with 500 unexpected_error.
+// them on or, with `fail`, answers them with 500 unexpected_error. It goes
+// before the interceptors already there, which don't see what it holds.
 function installHold({
   method,
   source,
@@ -80,7 +122,7 @@ function installHold({
   void released.then(() => {
     hold.released = true;
   });
-  window.fetchInterceptors!.push((request) => {
+  window.fetchInterceptors!.unshift((request) => {
     if (hold.released || request.method !== method || !pattern.test(request.url.pathname)) {
       return undefined;
     }
