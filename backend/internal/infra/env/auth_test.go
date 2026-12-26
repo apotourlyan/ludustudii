@@ -153,7 +153,11 @@ func TestLoad_AuthErrors(t *testing.T) {
 	for _, tt := range []struct{ name, value, mention string }{
 		{EnvAuthArgon2Memory, "lots", EnvAuthArgon2Memory},
 		{EnvAuthArgon2Memory, "4294967296", EnvAuthArgon2Memory},
+		// Cut to 32 bits, it would be 64, which is in range.
+		{EnvAuthArgon2Memory, "4294967360", EnvAuthArgon2Memory},
 		{EnvAuthArgon2Parallelism, "256", EnvAuthArgon2Parallelism},
+		// Cut to 8 bits, it would be 1, which is in range.
+		{EnvAuthArgon2Parallelism, "257", EnvAuthArgon2Parallelism},
 		{EnvAuthArgon2SaltLength, "-1", EnvAuthArgon2SaltLength},
 		{EnvAuthHashConcurrency, "many", EnvAuthHashConcurrency},
 		{EnvAuthSessionIdleTimeout, "7d", EnvAuthSessionIdleTimeout},
