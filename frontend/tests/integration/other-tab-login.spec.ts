@@ -5,7 +5,7 @@
 // with logInFake; they share the changes to cards (src/api/fake.ts). A
 // test creates the first user's card itself, before the login.
 
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import {
   cardIdFromPath,
@@ -28,17 +28,23 @@ import {
 import {
   cardItem,
   cardItems,
+  cardList,
   failListRequests,
   passListRequests,
   watchListRequests,
 } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 import { recordRemoval, wasRemoved } from "../support/removal";
+import { failRequestsFromNow } from "../support/server-errors";
+import { recordSightings, sightings, type Sighting } from "../support/sightings";
 import { toast } from "../support/toasts";
 
 const SAME_USER = { email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
 
 const SCENARIO = "scenario=second-user";
+
+// The requests for the list of cards and for one card.
+const CARD_REQUESTS = /^\/api\/library\/cards(\/[^/]+)?$/;
 
 // A page of the context showing the overview, with a card of the sample
 // user's, "Krebs cycle", whose event relay and list requests are watched.
@@ -98,6 +104,36 @@ async function logInElsewhere(
   await expect(page.getByRole("navigation").getByText(user.email, { exact: true })).toBeVisible();
   return other;
 }
+
+// What the page shows in place of another user's page.
+function loadingPage(page: Page): Locator {
+  return page.getByRole("main").getByRole("status").filter({ hasText: "Loading…" });
+}
+
+// The bar that shows while the page loads.
+function navigationProgress(page: Page): Locator {
+  return page.locator("[data-slot=navigation-progress]");
+}
+
+async function showsCardAsGone(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+}
+
+// The sightings of a page of the sample user's, from before a login
+// elsewhere: the page stays while the tab asks who logged in. Then, for
+// another user, it's hidden until it's gone.
+const LAST_USERS_PAGE_HIDDEN: Sighting[] = [
+  { email: SAMPLE_EMAIL, watched: "shown" },
+  { email: undefined, watched: "shown" },
+  { email: SECOND_USER.email, watched: "hidden" },
+  { email: SECOND_USER.email, watched: "gone" },
+];
+// For the same user, it's never hidden.
+const SAME_USERS_PAGE_SHOWN: Sighting[] = [
+  { email: SAMPLE_EMAIL, watched: "shown" },
+  { email: undefined, watched: "shown" },
+  { email: SAMPLE_EMAIL, watched: "shown" },
+];
 
 // The list follows whoever is logged in: it refetches for them, and then
 // shows the changes the event stream brings.
@@ -246,18 +282,18 @@ test("after the same user's login, deleting a card that is gone shows it as gone
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
 });
 
-// A slow request: the page's request for its card is held until after the
-// event stream has opened again for the login, which invalidates the card
-// while the page's load waits for it.
+// A slow request: the page's request for its card, or its cards, is held
+// until after the event stream has opened again for the login, which
+// invalidates them while the page's load waits for the request.
 
-// Logs in as the user in another page while the card's request is held,
+// Logs in as the user in another page while the page's request is held,
 // and waits until the page has heard the stream open again.
 async function logInElsewhereWhileHeld(
   context: BrowserContext,
   page: Page,
   user: { email: string; password: string },
 ): Promise<void> {
-  await holdRequests(page, "GET", /^\/api\/library\/cards\/[^/]+$/);
+  await holdRequests(page, "GET", CARD_REQUESTS);
   const openings = await streamOpenings(page);
   await logInElsewhere(context, page, user);
   await expect.poll(() => heldRequests(page)).toBeGreaterThan(0);
@@ -337,3 +373,76 @@ test("deleting a card that is gone during a slow request after the same user's l
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
   expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Card not found"]);
 });
+
+// The last user's page is hidden from the moment the navigation shows
+// another user until the page's load ends, however it ends. While the tab
+// asks who logged in, it stays, and the same user's is never hidden.
+
+for (const { name, open, watched, loaded } of [
+  {
+    name: "the list",
+    open: openOverview,
+    watched: "main li",
+    loaded: (page: Page) => expect(cardList(page)).toHaveCount(0),
+  },
+  { name: "a card", open: openCardPage, watched: "main h1", loaded: showsCardAsGone },
+  { name: "the edit form", open: openEditPage, watched: "main form", loaded: showsCardAsGone },
+]) {
+  test(`after another user's login, ${name} is hidden while a slow request runs`, async ({
+    context,
+  }) => {
+    const page = await open(context);
+    await recordSightings(page, watched);
+    await logInElsewhereWhileHeld(context, page, SECOND_USER);
+    await expect(loadingPage(page)).toBeVisible();
+
+    await releaseRequests(page);
+
+    await loaded(page);
+    await expect(loadingPage(page)).toHaveCount(0);
+    expect(await sightings(page)).toEqual(LAST_USERS_PAGE_HIDDEN);
+  });
+
+  test(`after another user's login, ${name} is hidden until a failing request shows the error page`, async ({
+    context,
+  }) => {
+    const page = await open(context);
+    await recordSightings(page, watched);
+    await failRequestsFromNow(page, "GET", CARD_REQUESTS);
+    await logInElsewhere(context, page, SECOND_USER);
+    await expect(loadingPage(page)).toBeVisible();
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page couldn't load");
+    await expect(loadingPage(page)).toHaveCount(0);
+    expect(await sightings(page)).toEqual(LAST_USERS_PAGE_HIDDEN);
+  });
+
+  test(`after the same user's login, ${name} is never hidden while a slow request runs`, async ({
+    context,
+  }) => {
+    const page = await open(context);
+    await recordSightings(page, watched);
+    await logInElsewhereWhileHeld(context, page, SAME_USER);
+    await expect(navigationProgress(page)).toBeVisible();
+
+    await releaseRequests(page);
+
+    await expect(navigationProgress(page)).toHaveCount(0);
+    expect(await sightings(page)).toEqual(SAME_USERS_PAGE_SHOWN);
+  });
+
+  test(`after the same user's login, ${name} is never hidden before a failing request shows the error page`, async ({
+    context,
+  }) => {
+    const page = await open(context);
+    await recordSightings(page, watched);
+    await failRequestsFromNow(page, "GET", CARD_REQUESTS);
+    await logInElsewhere(context, page, SAME_USER);
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page couldn't load");
+    expect(await sightings(page)).toEqual([
+      ...SAME_USERS_PAGE_SHOWN,
+      { email: SAMPLE_EMAIL, watched: "gone" },
+    ]);
+  });
+}

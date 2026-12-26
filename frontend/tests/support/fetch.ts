@@ -63,7 +63,8 @@ declare global {
 
 // Runs in the page: holds the requests of this method whose path matches
 // the pattern's source until window.requestHold.release(), then passes
-// them on or, with `fail`, answers them with 500 unexpected_error.
+// them on or, with `fail`, answers them with 500 unexpected_error. It goes
+// before the interceptors already there, which don't see what it holds.
 function installHold({
   method,
   source,
@@ -80,7 +81,7 @@ function installHold({
   void released.then(() => {
     hold.released = true;
   });
-  window.fetchInterceptors!.push((request) => {
+  window.fetchInterceptors!.unshift((request) => {
     if (hold.released || request.method !== method || !pattern.test(request.url.pathname)) {
       return undefined;
     }

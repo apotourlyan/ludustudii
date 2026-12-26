@@ -1340,8 +1340,9 @@ the app does about each change in one listener.
   request sent for the last user and refetches for whoever is logged in now
   ([ADR
   0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
-  Until the refetch succeeds, a watched query holds the data it had: the page
-  stays as it was while its load runs, and a load that fails shows the error
+  Until the refetch succeeds, a watched query holds the data it had: while
+  the page's load runs, the page stays as it was, hidden if another user
+  logged in (`_authenticated`, below), and a load that fails shows the error
   page in its place.
 - **Logging in starts the new session**: in its `onSuccess`, `useLogIn()`
   (`src/api/identity/mutations.ts`) clears the last user's data, then puts the
@@ -1517,6 +1518,11 @@ the app does about each change in one listener.
   the new user, and when the same user renews the session, it stays, with
   what's typed in it ([ADR
   0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  The key changes once the page has loaded for the new user. From the
+  moment the navigation shows them until then, the component compares the ID
+  with `useVisitor`'s user and, while they differ, shows `RoutePending` and
+  hides the page. It hides it with CSS: unmounting it would cancel the
+  request its load waits for, and show the error page.
   The login and register routes use the same check the other way round: a
   logged-in visitor is sent on to where its `redirect` leads, except on
   the login page with `reason=renew`, which a logged-in user reaches from

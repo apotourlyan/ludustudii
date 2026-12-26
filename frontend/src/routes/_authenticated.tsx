@@ -1,6 +1,9 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import * as React from "react";
 
 import { currentUserOrNone } from "@/api/identity";
+import { RoutePending } from "@/app/route-pending";
+import { useVisitor } from "@/app/session/use-visitor";
 
 // The pathless layout around every page that needs a logged-in user (ADR
 // 0054): it adds no URL segment, and before any page below it loads, it
@@ -31,8 +34,25 @@ export const Route = createFileRoute("/_authenticated")({
 // someone else, the page mounts again, so nothing it holds itself, such as
 // a half-written card, is left for the new user. When the same user renews
 // their session, the page stays, with what's typed in it.
+//
+// The key changes only once the page has loaded for the new user, and the
+// navigation shows them before that. Meanwhile the page is the last user's,
+// so it shows as loading. It's hidden rather than unmounted: its load waits
+// for the requests of the queries it watches, and when the last watcher
+// leaves, TanStack Query cancels the request, which would fail the load and
+// show the error page. While the tab asks who logged in, the page stays on
+// screen, since it may be the same user's.
 function AuthenticatedLayout() {
   const userId = Route.useRouteContext({ select: (context) => context.userId });
+  const visitor = useVisitor();
+  const isAnotherUsers = visitor.kind === "user" && visitor.user.id !== userId;
 
-  return <Outlet key={userId} />;
+  return (
+    <React.Fragment>
+      {isAnotherUsers && <RoutePending />}
+      <div hidden={isAnotherUsers}>
+        <Outlet key={userId} />
+      </div>
+    </React.Fragment>
+  );
 }
