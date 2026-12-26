@@ -300,17 +300,19 @@ test("after the same user's login, deleting a card that is gone shows it as gone
 // invalidates them while the page's load waits for the request.
 
 // Logs in as the user in another page while the page's request is held,
-// and waits until the page has heard the stream open again.
+// waits until the page has heard the stream open again, and returns the
+// other page, on the overview.
 async function logInElsewhereWhileHeld(
   context: BrowserContext,
   page: Page,
   user: { email: string; password: string },
-): Promise<void> {
+): Promise<Page> {
   await holdRequests(page, "GET", CARD_REQUESTS);
   const openings = await streamOpenings(page);
-  await logInElsewhere(context, page, user);
+  const other = await logInElsewhere(context, page, user);
   await expect.poll(() => heldRequests(page)).toBeGreaterThan(0);
   await expect.poll(() => streamOpenings(page)).toBeGreaterThan(openings);
+  return other;
 }
 
 test("a slow request after another user's login shows no error page on the way", async ({
@@ -385,6 +387,29 @@ test("deleting a card that is gone during a slow request after the same user's l
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
   expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Card not found"]);
+});
+
+// Leaving the list cancels its request, held here, after an event has been
+// written into the list the page still had: the list is asked for again
+// when it's next opened, rather than shown as it was.
+test("after another user's login, a list left while a slow request runs shows only their cards when it's opened again", async ({
+  context,
+}) => {
+  const page = await openOverview(context);
+  const other = await logInElsewhereWhileHeld(context, page, SECOND_USER);
+  await createCardThroughUi(other, "Glycolysis");
+  await expect
+    .poll(async () => (await relayedEvents(page)).filter((name) => name === "card.created"))
+    .toHaveLength(2);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("link", { name: "Add card" }).click();
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await releaseRequests(page);
+  await navigation.getByRole("link", { name: "Learning cards" }).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(1);
 });
 
 // The last user's page is hidden from the moment the navigation shows

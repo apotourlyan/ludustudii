@@ -14,27 +14,37 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 //
 // A fetch already under way finishes. It may have read the data before the
 // change, and what it stores would then pass for fresh, so its query is
-// marked stale again once it has stored its data (invalidateWhenFetched).
+// marked stale again once it has ended (invalidateAfterFetch).
 export function invalidateKey(queryClient: QueryClient, queryKey: QueryKey): void {
-  const underWay = queryClient.getQueryCache().findAll({ queryKey, fetchStatus: "fetching" });
+  const underWay = queryClient.getQueryCache().findAll({ queryKey, predicate: isFetchUnderWay });
   void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   for (const query of underWay) {
-    invalidateWhenFetched(queryClient, query);
+    invalidateAfterFetch(queryClient, query);
   }
 }
 
-// Marks the query stale once the fetch under way has stored its data,
-// which may be older than what the cache knows now: refetching it if it's
-// on screen, and otherwise when it's next read. Several changes during one
-// fetch share the refetch that follows it.
-export function invalidateWhenFetched(queryClient: QueryClient, query: Query): void {
+// Whether a fetch of the query is under way. A paused one is too: a retry
+// waits while the tab is hidden, and goes on once it shows again.
+export function isFetchUnderWay(query: Query): boolean {
+  return query.state.fetchStatus !== "idle";
+}
+
+// Marks the query stale once the fetch under way has ended, however it
+// ends. The data one that succeeds has stored may be older than what the
+// cache knows now: the query refetches if it's on screen, and otherwise
+// when it's next read. Several changes during one fetch share the refetch
+// that follows it.
+export function invalidateAfterFetch(queryClient: QueryClient, query: Query): void {
   query.promise?.then(
     () =>
       queryClient.invalidateQueries(
         { queryKey: query.queryKey, exact: true },
         { cancelRefetch: false },
       ),
-    // A failed fetch stores no data; the query's observers deal with it.
-    () => undefined,
+    // A failed or cancelled fetch stores no data. When a query's last
+    // watcher leaves, TanStack Query cancels the fetch and restores the
+    // state from before it, without the mark. Marking sends no request: the
+    // query's next read asks.
+    () => query.invalidate(),
   );
 }
