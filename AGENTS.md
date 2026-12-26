@@ -518,8 +518,9 @@ Surfaces and startup).
   ```
 
   `required` takes the same, without a default. The parser is any
-  `func(string) (T, error)`: the standard library's, or one in `parse.go`,
-  or in the area's file when only that area has the type. The checks are
+  `func(string) (T, error)`: the standard library's, a general one that any
+  area may use, such as `parseUint32`, in `parse.go`, or one of the area's
+  own values, such as `parsePort`, in the area's file. The checks are
   `func(T) error`: a range check comes from `kit/check`, and one that only
   a setting needs, such as `postgresURL`, goes in the area's file. When
   none fits, add a check with its unit test, rather than a helper that
