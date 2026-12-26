@@ -16,7 +16,7 @@ import {
   openCardFromList,
 } from "../support/cards";
 import { relayedEvents, streamOpenings, watchEventRelay } from "../support/event-streams";
-import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
+import { heldRequests, holdRequests, releaseRequests, waitForRequests } from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
 import {
   logInFake,
@@ -254,14 +254,26 @@ for (const { form, open, title } of [
 // it as gone once its refetch answers 404 too, after a login elsewhere as
 // before one.
 
+// Logs in as the same user in another page, then loses the page's card,
+// once the page has nothing left to ask about it: the stream opens again
+// for the login, and the page then refetches its card, unless the stream
+// opened before the page followed it again. A refetch sent after the card
+// is lost would answer 404, and could show the card as gone before the test
+// saves or deletes it.
+async function logInElsewhereThenLoseCard(context: BrowserContext, page: Page): Promise<void> {
+  const id = shownCardId(page);
+  const openings = await streamOpenings(page);
+  await logInElsewhere(context, page, SAME_USER);
+  await expect.poll(() => streamOpenings(page)).toBeGreaterThan(openings);
+  await waitForRequests(page, "GET", `/api/library/cards/${id}`);
+  await loseCard(page, id);
+}
+
 test("after the same user's login, saving a card that is gone shows it as gone", async ({
   context,
 }) => {
   const page = await openEditPage(context);
-  const refetched = page.waitForResponse(`**/api/library/cards/${shownCardId(page)}`);
-  await logInElsewhere(context, page, SAME_USER);
-  await refetched;
-  await loseCard(page, shownCardId(page));
+  await logInElsewhereThenLoseCard(context, page);
 
   await page.getByRole("button", { name: "Save card" }).click();
 
@@ -272,10 +284,7 @@ test("after the same user's login, deleting a card that is gone shows it as gone
   context,
 }) => {
   const page = await openCardPage(context);
-  const refetched = page.waitForResponse(`**/api/library/cards/${shownCardId(page)}`);
-  await logInElsewhere(context, page, SAME_USER);
-  await refetched;
-  await loseCard(page, shownCardId(page));
+  await logInElsewhereThenLoseCard(context, page);
 
   await deleteCard(page, page.getByRole("main"));
 
