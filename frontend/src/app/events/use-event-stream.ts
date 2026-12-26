@@ -18,10 +18,11 @@ import { setStreamConnected } from "./status";
 // client (ADR 0067).
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
-// and stops when the user logs out. A change of user, which every tab
-// follows (ADR 0054), stops it and starts it again, so the tab that holds
-// the stream closes it and the next opens a new one: a stream never carries
-// another user's changes. A tab that has stopped works as disconnected.
+// and stops when the user logs out. A change of user stops it in every tab:
+// the tab that logs in starts it again for the new user, and the others
+// reload (ADR 0070). So the tab that holds the stream closes it and the
+// next opens a new one: a stream never carries another user's changes. A
+// tab that has stopped works as disconnected.
 //
 // The root layout runs it, the one component inside the query client that
 // stays mounted for the whole app, as it runs the session's listener. The

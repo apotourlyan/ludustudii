@@ -16,10 +16,10 @@ import { sessionClient, type SessionState } from "@/session";
 //   ends, without asking the server to confirm the 401, and stays until
 //   a page's check behind the login finds a user;
 // - unknown: anything else, for the app's name alone. That is the first
-//   load, and after another tab's login, while the tab asks who is logged
-//   in, so the ways in don't flash for a logged-in user; a failing server
-//   on the first load, where the ways in would lead nowhere; and a
-//   logged-in tab whose user the query doesn't hold yet.
+//   load, while the tab asks who is logged in, so the ways in don't flash
+//   for a logged-in user; a failing server on the first load, where the
+//   ways in would lead nowhere; and a logged-in tab whose user the query
+//   doesn't hold.
 export type Visitor = { kind: "user"; user: User } | { kind: "nobody" } | { kind: "unknown" };
 
 const NOBODY: Visitor = { kind: "nobody" };

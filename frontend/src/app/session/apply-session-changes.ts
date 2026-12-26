@@ -1,13 +1,16 @@
 // oxlint-disable-next-line no-restricted-imports -- the hook reads no data: it subscribes to the query client's caches and resets them, which only the client gives access to
-import { hashKey, noop, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { clearUserData, currentUserOrNone, identityQueries } from "@/api/identity";
+import { clearUserData, identityQueries } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
+import { hideAndReload } from "./hide-and-reload";
+
 const currentUserKey = identityQueries.currentUser().queryKey;
+const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Runs the session's one listener (applySessionChanges) for as long as the
 // component that calls it stays mounted: the root layout, the one
@@ -28,13 +31,16 @@ export function useApplySessionChanges(): void {
 // function stops it. It applies each change the session client reports, in
 // every tab alike. For what this tab did, a login or a logout, the mutation
 // has already changed the cache, and the listener does nothing. For what
-// the tab was told, it clears the last user's data (clearUserData):
-// - a session's end clears it, and leads to the login page (sendToLogin);
-// - another tab's login clears it, asks for the new user, and has the
-//   router run its route checks and loaders again, which ask for the new
-//   session. The login page goes on to its redirect, a page loads again
-//   for the new user, who may be another account, and the session-ending
-//   alert reads the new session.
+// the tab was told:
+// - a session's end clears the last user's data (clearUserData), and leads
+//   to the login page (sendToLogin);
+// - another tab's login says whose it was (ADR 0070). The tab's own user,
+//   who renewed the session, keeps the page, the cache and the stream as
+//   they are, and only the current session is asked for again, for the
+//   session-ending alert. For anyone else, or when the tab knows no user,
+//   nothing on screen can be kept: the document is hidden and reloaded, and
+//   the new one asks who is logged in. A login page then goes on to its
+//   redirect.
 // A logout and an end ask the server nothing: the tab is logged out, and
 // whatever asks who is logged in trusts that state, but the check of the
 // pages behind the login (ADR 0067).
@@ -93,17 +99,11 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
-      // Clearing comes first, so the request asks for the new user rather
-      // than read the last one from the cache.
-      clearUserData(queryClient);
-      // For the pages whose route has no check that asks, such as "Page not
-      // found" and the login page with reason=renew. It asks whether or not
-      // the navigation's query of the user is enabled, and the route checks
-      // that ask join its request. A failure is the query's watchers' to
-      // show, on the route's error page or as a visitor left unknown, so
-      // nothing waits for it.
-      void currentUserOrNone(queryClient).catch(noop);
-      void router.invalidate();
+      if (queryClient.getQueryData(currentUserKey)?.id === change.userId) {
+        refetchCurrentSession(queryClient);
+      } else {
+        hideAndReload();
+      }
       return;
     case "logged-in":
     case "logged-out":
@@ -118,6 +118,16 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
     default:
       change satisfies never;
   }
+}
+
+// Asks for the current session again, which a login has replaced. A request
+// for it under way is cancelled first, since its answer would be the last
+// session's: a refetch alone would wait for it while there's no data yet.
+// Until the new one answers, the last session's data stays.
+function refetchCurrentSession(queryClient: QueryClient): void {
+  const filters = { queryKey: currentSessionKey, exact: true };
+  void queryClient.cancelQueries(filters);
+  void queryClient.refetchQueries(filters);
 }
 
 // Leads to the login page, which says the session ended, with where the

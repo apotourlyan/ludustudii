@@ -14,14 +14,14 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Clears the last user's data for a change of session, so none of it shows
 // for the next user, or for nobody (ADR 0054). A mutation calls it for what
-// this tab did, a login or a logout, and the session's listener for what
-// the tab was told, a session's end or another tab's login (ADR 0067). The
-// current user and the current session are reset, to no data, without a
-// request: after a logout or an end the answer could only be a 401, which
-// the session client's logged-out state already says, after a login the
-// mutation writes the new ones, and after another tab's login the listener
-// asks for the new user. Every other query is removed, and the mutations
-// are cleared, since their variables are the last user's input.
+// this tab did, a login or a logout, and the session's listener for a
+// session's end (ADR 0067); another user's login in another tab reloads the
+// document instead (ADR 0070). The current user and the current session are
+// reset, to no data, without a request: after a logout or an end the answer
+// could only be a 401, which the session client's logged-out state already
+// says, and after a login the mutation writes the new ones. Every other
+// query is removed, and the mutations are cleared, since their variables
+// are the last user's input.
 //
 // The two are reset rather than removed, as queryClient.clear() would:
 // mounted components watch them, the navigation the user and the

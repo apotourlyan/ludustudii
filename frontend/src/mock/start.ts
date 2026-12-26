@@ -30,10 +30,6 @@ declare global {
     // sends session.ended on its event streams, for the integration tests
     // of a session that expires while the app is open.
     fakeExpireSession?: () => void;
-    // Set in the mock mode: the ID of the user of each of the page's
-    // fake's open event streams, for the integration tests of a change of
-    // user.
-    fakeEventStreamUsers?: () => readonly string[];
     // Set in the mock mode: has the page's fake's open event streams send
     // nothing more, heartbeats included, while they stay open, for the
     // integration tests of a stream that died without an error.
@@ -82,7 +78,6 @@ export async function startFakeBackend(): Promise<void> {
   shareFakeChangesWithOtherPages();
   window.fakeClientErrorReports = () => clientErrorStore.reports();
   window.fakeDropEventStreams = () => eventStreamStore.drop();
-  window.fakeEventStreamUsers = () => eventStreamStore.openStreamUsers();
   window.fakeExpireSession = expireFakeSession;
   window.fakeSilenceEventStreams = () => eventStreamStore.silence();
 
