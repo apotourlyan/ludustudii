@@ -1343,7 +1343,7 @@ the app does about each change in one listener.
   queries nothing watches, and invalidates the watched ones, which cancels a
   request sent for the last user and refetches for whoever is logged in now
   ([ADR
-  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)).
   Until the refetch succeeds, a watched query holds the data it had: while
   the page's load runs, the page stays as it was, hidden if another user
   logged in (`_authenticated`, below), and a load that fails shows the error
@@ -1521,7 +1521,7 @@ the app does about each change in one listener.
   someone else, the page mounts again, so a half-written card isn't left for
   the new user, and when the same user renews the session, it stays, with
   what's typed in it ([ADR
-  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)).
   The key changes once the page has loaded for the new user. From the
   moment the navigation shows them until then, the component compares the ID
   with `useVisitor`'s user and, while they differ, shows `RoutePending` and
@@ -2671,7 +2671,7 @@ a dialog, a menu or a popover, is changed after it's copied: it reads
 `useIsPageHidden` (`src/shared/lib/page-hidden-context.ts`) and closes while
 the page is hidden, as `AlertDialog` does, since hiding the page doesn't hide
 it ([ADR
-0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)). To
+0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)). To
 add a component, run from `frontend/`:
 
 ```sh
