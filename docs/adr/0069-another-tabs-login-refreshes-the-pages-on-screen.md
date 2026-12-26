@@ -50,6 +50,11 @@ that one happened, and the answer about the current user comes later.
   logged in, the layout compares them with the user the page was loaded for,
   and shows it as loading while they differ. The page stays mounted, since
   its load waits for its requests.
+- **Hiding a page covers its dialogs.** A dialog renders outside the page, so
+  hiding the page doesn't hide it. The layout says through a context that the
+  page is hidden, and the shared dialog component is closed while it is. Any
+  new component that renders outside the page, such as a menu or a popover,
+  reads the same context in `src/shared/ui/`.
 - **An event never makes an invalidated query fresh.** Its write says what
   one card is now, not that the rest is current. A query that was
   invalidated before the write is marked again after it, without a request,
