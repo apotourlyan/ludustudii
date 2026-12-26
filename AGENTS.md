@@ -503,12 +503,28 @@ Surfaces and startup).
 
 - A setting is an environment variable, read only in `internal/infra/env`
   ([ADR 0018](docs/adr/0018-configuration-from-environment-variables.md)).
-  Its name, default, parse and log attr go in its area's file
+  Its name, default, loading and log attr go in its area's file
   (`db.go` for `DB_`), and its row, with its range, in the README's
   Configuration table.
-- `env` checks a value's range beside its parse, with an error that names
-  the variable, so `Load` reports every problem at once. A rule across
-  variables goes in the step at the end of `Load` (`checkAcross`).
+- It loads as one expression in its area's `Vars` literal, which gives the
+  collected errors, its name, its default, its parser and its checks:
+
+  ```go
+  AuthHashConcurrency: optional(&errs, EnvAuthHashConcurrency, DefaultAuthHashConcurrency,
+  	strconv.Atoi, atLeast(1)),
+  ```
+
+  `required` takes the same, without a default. The parser is any
+  `func(string) (T, error)`: the standard library's, or one in `parse.go`,
+  or in the area's file when only that area has the type. The checks are
+  `func(T) error`, in `check.go`; add one there when none fits, with its
+  unit test, rather than a helper that combines a type with a range. They
+  run in order up to the first that fails, on a default too, so a setting
+  reports one error, which names the variable, and `Load` reports every
+  problem at once. A check's message says what the value must be, without
+  the variable's name, and never quotes a secret.
+- A rule across variables goes in the step at the end of `Load`
+  (`checkAcross`), which skips the rules of a variable that failed.
 - Reject a value nobody could mean, even if the code would cope with it:
   a negative delay is a typo, and starting with it hides the mistake.
   Accept one that's only unusual, such as a very high limit, or that has

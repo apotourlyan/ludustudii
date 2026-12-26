@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 )
 
 // varError is a problem of one variable on its own: a required one isn't
@@ -115,57 +114,4 @@ func parseUint32(text string) (uint32, error) {
 func parseUint8(text string) (uint8, error) {
 	val, err := strconv.ParseUint(text, 10, 8)
 	return uint8(val), err // #nosec G115 -- Parsed with an 8-bit limit.
-}
-
-// The getEnv helpers below read one variable each. An optional variable
-// that is unset or empty yields its default; an invalid value yields a
-// varError.
-
-func getEnvInt(key string, defaultValue int) (int, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := strconv.Atoi(valueStr)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return value, nil
-}
-
-// getEnvPositiveInt is getEnvInt for a variable that must be at least 1.
-func getEnvPositiveInt(key string, defaultValue int) (int, error) {
-	value, err := getEnvInt(key, defaultValue)
-	if err != nil {
-		return 0, err
-	}
-	if value < 1 {
-		return 0, invalidError(key, fmt.Errorf("must be at least 1, got %d", value))
-	}
-	return value, nil
-}
-
-func getEnvDuration(key string, defaultValue time.Duration) (time.Duration, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := time.ParseDuration(valueStr)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return value, nil
-}
-
-// getEnvPositiveDuration is getEnvDuration for a variable that must be
-// positive.
-func getEnvPositiveDuration(key string, defaultValue time.Duration) (time.Duration, error) {
-	value, err := getEnvDuration(key, defaultValue)
-	if err != nil {
-		return 0, err
-	}
-	if value <= 0 {
-		return 0, invalidError(key, fmt.Errorf("must be positive, got %v", value))
-	}
-	return value, nil
 }
