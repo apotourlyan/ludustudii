@@ -44,7 +44,7 @@ backend/
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown, background tasks
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
-    │                      # httpkit, password (argon2id), token (opaque bearer tokens),
+    │                      # check (range checks of a value), httpkit, password (argon2id), token (opaque bearer tokens),
     │                      # authn (the authenticated user in a request's context, Require),
     │                      # jobs (the contract for declaring jobs, ADR 0051),
     │                      # ratelimit (token buckets per key or server-wide, ADR 0048),
@@ -900,23 +900,27 @@ must run once per schedule waits for it.
 ### Configuration
 
 The server reads its configuration from environment variables at startup and
-reports every missing or invalid variable at once. The devcontainer sets the
-required ones.
+reports every missing or invalid variable at once. `internal/infra/env` checks
+each value first, its range included, with an error that names the variable;
+the range checks come from `kit/check` and say only what is wrong with a value.
+The constructors in `kit/` and in a service's `domain/` check what they are
+given again, as a guard, since any code can call them. The devcontainer sets
+the required variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DB_CONNECTION` | **required** | PostgreSQL URL (`postgres://` or `postgresql://`). The server checks at start that pgx can parse the whole value, its port and parameters, such as `sslmode`, included; `PG*` environment variables fill in what it leaves out |
 | `APP_PORT` | **required** | Decimal HTTP port, 1–65535 |
-| `DB_MAX_OPEN_CONNS` | `10` | Connection pool size |
-| `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool |
-| `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime |
-| `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time |
-| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below a positive `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
-| `APP_READ_TIMEOUT` | `5s` | HTTP read timeout |
-| `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout |
-| `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout |
-| `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM |
-| `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown |
+| `DB_MAX_OPEN_CONNS` | `10` | Connection pool size, at least 1 |
+| `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool, from 1 to `DB_MAX_OPEN_CONNS`, as the server checks at start; a `DB_MAX_OPEN_CONNS` below `5` needs this one set too |
+| `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime, positive |
+| `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time, positive |
+| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
+| `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
+| `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
+| `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
+| `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
+| `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |
 | `APP_API_DOCS` | `false` | Serve the API reference at `/docs` (`make dev` sets `true`) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
@@ -926,7 +930,7 @@ required ones.
 | `AUTH_ARGON2_SALT_LENGTH` | `16` | Salt bytes, 8–64 |
 | `AUTH_ARGON2_KEY_LENGTH` | `32` | Hash bytes, 16–64 |
 | `AUTH_HASH_CONCURRENCY` | number of CPUs | Password hashes and verifications running at once, at least 1 |
-| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive |
+| `AUTH_SESSION_IDLE_TIMEOUT` | `168h` (7 days) | How long a session lasts unused, positive; above `AUTH_SESSION_ABSOLUTE_TIMEOUT`, it means there is no idle limit |
 | `AUTH_SESSION_ABSOLUTE_TIMEOUT` | `720h` (30 days) | How long a session lasts at most after login, at least `1s`; the cookie's `Max-Age` (whole seconds) |
 | `AUTH_LOGIN_IP_LIMIT_COUNT` | `10` | Login attempts allowed per client IP each `AUTH_LOGIN_IP_LIMIT_PERIOD`, at least 1 |
 | `AUTH_LOGIN_IP_LIMIT_PERIOD` | `1m` | Period of the per-IP login limit, positive |
@@ -1621,10 +1625,10 @@ reload.
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part, and a change of user starts the tab's part again.
-- **Connected or not**: each `connected` invalidates every binding's key once in
-  every tab, since a change made before the stream opened never arrives as an
-  event. While the tab is connected, the queries under a binding's key go stale
-  only after 5 minutes, and don't refetch on focus: one that goes stale
+- **Connected or not**: each `connected` invalidates every binding's key once
+  in every tab, since a change made before the stream opened never arrives as
+  an event. While the tab is connected, the queries under a binding's key go
+  stale only after 5 minutes, and don't refetch on focus: one that goes stale
   refetches only when it's read again, mounted or navigated back to, not while
   it stays on screen. Otherwise, before the first opening, after a failure and
   while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
@@ -1632,20 +1636,25 @@ reload.
   client's defaults for each binding's key, as functions that read the status,
   so a service's queries carry no rule of the stream's. A create, an edit or a
   delete invalidates what it changed, connected or not, until the mutations
-  write the server's answer into the cache (#185): its own event reaches the tab
-  too, and the event and the refetch are both idempotent. A 404 on an edit or a
-  delete refetches the card's queries, since the card has gone.
-- **An invalidation lets a fetch under way finish**: the stream's opening, an
-  event and a mutation all invalidate through `invalidateKey`
-  (`src/api/invalidate.ts`), which invalidates a query that is fetching again
-  once its fetch ends, since that fetch may have read the server before the
-  change. The mark also survives a fetch that fails or is cancelled, as when
+  write the server's answer into the cache (#185): its own event reaches the
+  tab too, and the event and the refetch are both idempotent. A 404 on an edit
+  or a delete refetches the card's queries, since the card has gone.
+- **An invalidation and a fetch under way**: the stream's opening, an event
+  and a mutation all invalidate through `invalidateKey`
+  (`src/api/invalidate.ts`). For what the tab is told, the stream's opening,
+  an event or a 404, it lets the fetch finish, and invalidates the query again
+  once it has, since that fetch may have read the server before the change.
+  For the tab's own change, a mutation that succeeded, it cancels the fetch of
+  a query on screen and fetches again (`cancelFetches`), so an answer from
+  before the change neither shows nor holds up the page that opens after a
+  save. The mark also survives a fetch that fails or is cancelled, as when
   the page that shows the query leaves, without a request: the query's next
-  read asks. A paused fetch, a retry waiting while the tab is hidden, counts
-  as under way. TanStack Query's own `invalidateQueries` would cancel it, and a
-  page's load that waits for it would show the error page, so lint forbids it
-  elsewhere ([ADR
-  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  read asks. So after a fetch that fails, a page on screen can stay outdated
+  until it's read again. A paused fetch, a retry waiting while the tab is
+  hidden, counts as under way. TanStack Query's own `invalidateQueries` always
+  cancels, and a page's load that waits for the fetch would show the error
+  page, so lint forbids it elsewhere ([ADR
+  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
 - **A service's events** take its binding in `src/api/<service>/`, its
   queries' root key, its events' names and their handler, one entry in
   `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
@@ -1666,7 +1675,7 @@ reload.
   whose refetch failed, stays invalidated after it, without a request: the
   event says what one card is now, not that the rest is current, so the next
   read still asks the server ([ADR
-  0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
+  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
   An event whose data isn't JSON is a bug, which `reportError` reports naming
   the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
@@ -1736,9 +1745,10 @@ reload.
   silence a stream, with the holder's page in front or hidden behind the
   other, and checks that it's reopened, and what being connected
   changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
-  for a stream the server refuses; and an end-to-end test with two browser
-  contexts as one user, against the real stream
-  (`tests/e2e/event-stream.spec.ts`).
+  for a stream the server refuses. An invalidation while a page's load waits
+  for a slow request, and a save or a delete during one, are covered by
+  `fetch-under-way.spec.ts`, and the real stream by an end-to-end test with
+  two browser contexts as one user (`tests/e2e/event-stream.spec.ts`).
 
 #### Error reports
 

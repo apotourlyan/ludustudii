@@ -3,7 +3,11 @@ package env
 import (
 	"log/slog"
 	"runtime"
+	"strconv"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
+	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
 // Names of the AUTH_ environment variables.
@@ -53,19 +57,22 @@ const (
 var DefaultAuthHashConcurrency = runtime.NumCPU()
 
 // AuthVars holds the AUTH_ variables, which are optional. The AUTH_ARGON2_
-// variables are decimal integers within their field's type; Load doesn't
-// check them against argon2id's bounds. AUTH_HASH_CONCURRENCY, the cap on
-// concurrent password hashes, is a decimal integer; Load doesn't check that
-// it is at least 1. AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts
-// unused, and AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after
-// its creation, use time.ParseDuration syntax; Load doesn't check that they
-// are positive. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are allowed per
-// client IP every AUTH_LOGIN_IP_LIMIT_PERIOD, and
+// variables are decimal integers within argon2id's bounds, which
+// kit/password sets: the memory here from its minimum for one lane, and
+// checkAcross holds the minimum for every lane. AUTH_HASH_CONCURRENCY, the
+// cap on concurrent password hashes, is a decimal integer of at least 1.
+// AUTH_SESSION_IDLE_TIMEOUT, how long a session lasts unused, and
+// AUTH_SESSION_ABSOLUTE_TIMEOUT, how long it lasts at most after its
+// creation, use time.ParseDuration syntax; the idle one must be positive,
+// and the absolute one at least 1s, since it is the cookie's Max-Age, in
+// whole seconds. An idle timeout above the absolute one is accepted: it
+// means there is no idle limit. AUTH_LOGIN_IP_LIMIT_COUNT login attempts are
+// allowed per client IP every AUTH_LOGIN_IP_LIMIT_PERIOD, and
 // AUTH_LOGIN_ACCOUNT_LIMIT_COUNT failed logins per account every
 // AUTH_LOGIN_ACCOUNT_LIMIT_PERIOD, and AUTH_REGISTER_IP_LIMIT_COUNT
 // registrations per client IP every AUTH_REGISTER_IP_LIMIT_PERIOD (ADR
-// 0048); the counts are decimal integers and the periods use
-// time.ParseDuration syntax, and Load doesn't check that they are positive.
+// 0048); the counts are decimal integers of at least 1, and the periods use
+// time.ParseDuration syntax and must be positive.
 type AuthVars struct {
 	AuthArgon2Memory            uint32
 	AuthArgon2Iterations        uint32
@@ -86,52 +93,37 @@ type AuthVars struct {
 // loadAuth reads the AUTH_ variables and returns an error for each invalid
 // one.
 func loadAuth() (AuthVars, []error) {
-	var v AuthVars
 	var errs []error
-	var err error
-
-	v.AuthArgon2Memory, err = getEnvUint32(EnvAuthArgon2Memory, DefaultAuthArgon2Memory)
-	errs = append(errs, err)
-
-	v.AuthArgon2Iterations, err = getEnvUint32(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations)
-	errs = append(errs, err)
-
-	v.AuthArgon2Parallelism, err = getEnvUint8(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
-	errs = append(errs, err)
-
-	v.AuthArgon2SaltLength, err = getEnvUint32(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength)
-	errs = append(errs, err)
-
-	v.AuthArgon2KeyLength, err = getEnvUint32(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength)
-	errs = append(errs, err)
-
-	v.AuthHashConcurrency, err = getEnvInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
-	errs = append(errs, err)
-
-	v.AuthSessionIdleTimeout, err = getEnvDuration(EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout)
-	errs = append(errs, err)
-
-	v.AuthSessionAbsoluteTimeout, err = getEnvDuration(EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout)
-	errs = append(errs, err)
-
-	v.AuthLoginIPLimitCount, err = getEnvInt(EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount)
-	errs = append(errs, err)
-
-	v.AuthLoginIPLimitPeriod, err = getEnvDuration(EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod)
-	errs = append(errs, err)
-
-	v.AuthLoginAccountLimitCount, err = getEnvInt(EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount)
-	errs = append(errs, err)
-
-	v.AuthLoginAccountLimitPeriod, err = getEnvDuration(EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod)
-	errs = append(errs, err)
-
-	v.AuthRegisterIPLimitCount, err = getEnvInt(EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount)
-	errs = append(errs, err)
-
-	v.AuthRegisterIPLimitPeriod, err = getEnvDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
-	errs = append(errs, err)
-
+	v := AuthVars{
+		AuthArgon2Memory: optional(&errs, EnvAuthArgon2Memory, DefaultAuthArgon2Memory,
+			parseUint32, check.Between[uint32](password.MinMemory, password.MaxMemory)),
+		AuthArgon2Iterations: optional(&errs, EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations,
+			parseUint32, check.Between[uint32](1, password.MaxIterations)),
+		AuthArgon2Parallelism: optional(&errs, EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism,
+			parseUint8, check.AtLeast[uint8](1)),
+		AuthArgon2SaltLength: optional(&errs, EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength,
+			parseUint32, check.Between[uint32](password.MinSaltLength, password.MaxSaltLength)),
+		AuthArgon2KeyLength: optional(&errs, EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength,
+			parseUint32, check.Between[uint32](password.MinKeyLength, password.MaxKeyLength)),
+		AuthHashConcurrency: optional(&errs, EnvAuthHashConcurrency, DefaultAuthHashConcurrency,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthSessionIdleTimeout: optional(&errs, EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout,
+			time.ParseDuration, check.Positive),
+		AuthSessionAbsoluteTimeout: optional(&errs, EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout,
+			time.ParseDuration, check.AtLeast(time.Second)),
+		AuthLoginIPLimitCount: optional(&errs, EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthLoginIPLimitPeriod: optional(&errs, EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod,
+			time.ParseDuration, check.Positive),
+		AuthLoginAccountLimitCount: optional(&errs, EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthLoginAccountLimitPeriod: optional(&errs, EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod,
+			time.ParseDuration, check.Positive),
+		AuthRegisterIPLimitCount: optional(&errs, EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthRegisterIPLimitPeriod: optional(&errs, EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod,
+			time.ParseDuration, check.Positive),
+	}
 	return v, errs
 }
 

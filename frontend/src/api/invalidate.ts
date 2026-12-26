@@ -1,9 +1,9 @@
 // How the client app marks queries stale. Every invalidation goes through
-// this file, which lint enforces, but for the refresh after another tab's
-// login: TanStack Query's own invalidateQueries cancels a fetch under way
-// for a query on screen, and fetches again. A page's load that waits for
-// that fetch would fail with it, and show the error page, though nothing
-// went wrong (ADR 0069).
+// this file, which lint enforces: TanStack Query's own invalidateQueries
+// cancels a fetch under way for a query on screen, and fetches again. A
+// page's load that waits for that fetch would fail with it, and show the
+// error page, though nothing went wrong. Only an invalidation that asks for
+// it cancels (ADR 0069).
 
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
@@ -15,12 +15,25 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 // A fetch already under way finishes. It may have read the data before the
 // change, and what it stores would then pass for fresh, so its query is
 // marked stale again once it has ended (invalidateAfterFetch).
-export function invalidateKey(queryClient: QueryClient, queryKey: QueryKey): void {
-  const underWay = queryClient.getQueryCache().findAll({ queryKey, predicate: isFetchUnderWay });
-  void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-  for (const query of underWay) {
+//
+// With cancelFetches, for this tab's own change once the server has
+// confirmed it, the fetch of a query on screen that has data is cancelled
+// and replaced instead: its answer may be from before the change, and would
+// undo it on screen, or hold up the page that opens after a save. The fetch
+// of any other query still finishes, as above.
+export function invalidateKey(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  { cancelFetches = false }: { cancelFetches?: boolean } = {},
+): void {
+  // Before invalidateQueries, which replaces a fetch it cancels: following
+  // the new fetch would cause one more after it.
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey, predicate: isFetchUnderWay })) {
     invalidateAfterFetch(queryClient, query);
   }
+  void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: cancelFetches });
 }
 
 // Whether a fetch of the query is under way. A paused one is too: a retry
@@ -44,7 +57,8 @@ export function invalidateAfterFetch(queryClient: QueryClient, query: Query): vo
     // A failed or cancelled fetch stores no data. When a query's last
     // watcher leaves, TanStack Query cancels the fetch and restores the
     // state from before it, without the mark. Marking sends no request: the
-    // query's next read asks.
+    // query's next read asks, or the fetch that replaced a cancelled one
+    // has.
     () => query.invalidate(),
   );
 }

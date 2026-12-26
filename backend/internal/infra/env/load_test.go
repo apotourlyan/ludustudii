@@ -3,6 +3,7 @@
 package env
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,11 +13,47 @@ import (
 func setRequired(t *testing.T) {
 	t.Helper()
 	t.Setenv(EnvDBConnectionString, "postgres://user:secret@localhost:5432/db")
+	for _, name := range []string{
+		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
+		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
+		EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
+		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay, EnvAppAPIDocs,
+	} {
+		t.Setenv(name, "")
+	}
 	t.Setenv(EnvAppPort, "8080")
-	t.Setenv(EnvAppAPIDocs, "")
-	t.Setenv(EnvAppShutdownDrainDelay, "")
 	t.Setenv(EnvLogLevel, "")
 	t.Setenv(EnvLogFormat, "")
+}
+
+// rangeCase is a value on one side of a bound of the variable name. reason is
+// why Load rejects it, empty when Load accepts it.
+type rangeCase struct{ name, value, reason string }
+
+// testRanges loads each case's variable, with the required variables set and
+// the others as the caller left them, and checks that Load accepts the value,
+// or rejects it with that one error, which names the variable.
+func testRanges(t *testing.T, cases []rangeCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
+			t.Setenv(tt.name, tt.value)
+
+			v, err := Load()
+			if tt.reason == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected error, got vars %+v", v)
+			}
+			if want := "parse env " + tt.name + ": " + tt.reason; err.Error() != want {
+				t.Errorf("error: got %q, want %q", err, want)
+			}
+		})
+	}
 }
 
 func TestVars_LogAttrs(t *testing.T) {
@@ -68,6 +105,41 @@ func TestLoad_ErrorsFromAllAreasJoined(t *testing.T) {
 	}
 }
 
+// Load reports every variable out of range, from every area, together, and no
+// rule across variables, since each one's variables failed on their own.
+func TestLoad_RangeErrorsFromAllAreasJoined(t *testing.T) {
+	setRequired(t)
+	names := slices.Concat([]string{
+		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
+		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
+		EnvAppPort, EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
+		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay,
+	}, authNames, telemetryNames, eventsNames)
+	for _, name := range names {
+		value := "0"
+		if name == EnvDBStatementTimeout || name == EnvAppShutdownDrainDelay {
+			value = "-1ns" // They accept 0.
+		}
+		t.Setenv(name, value)
+	}
+
+	v, err := Load()
+	if err == nil {
+		t.Fatalf("expected error, got vars %+v", v)
+	}
+	lines := strings.Split(err.Error(), "\n")
+	if len(lines) != len(names) {
+		t.Errorf("got %d errors, want one for each of %d variables:\n%v", len(lines), len(names), err)
+	}
+	for _, name := range names {
+		if !slices.ContainsFunc(lines, func(line string) bool {
+			return strings.HasPrefix(line, "parse env "+name+": must be ")
+		}) {
+			t.Errorf("no range error names %s:\n%v", name, err)
+		}
+	}
+}
+
 // brokenStatementTimeoutRule reports whether err reports the rule that
 // DB_STATEMENT_TIMEOUT is below APP_WRITE_TIMEOUT as broken.
 func brokenStatementTimeoutRule(err error) bool {
@@ -87,7 +159,6 @@ func TestLoad_StatementTimeoutBelowWriteTimeout(t *testing.T) {
 		{name: "equal", statement: "1s", write: "1s", wantErr: true},
 		{name: "above", statement: "2s", write: "1s", wantErr: true},
 		{name: "no statement timeout", statement: "0", write: "1s", wantErr: false},
-		{name: "no write timeout", statement: "5s", write: "0", wantErr: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)
@@ -135,6 +206,7 @@ func TestLoad_RuleAcrossSkippedForFailedVariable(t *testing.T) {
 		failed    string
 	}{
 		{name: "write timeout doesn't parse", statement: "5s", write: "soon", failed: EnvAppWriteTimeout},
+		{name: "write timeout out of range", statement: "5s", write: "0", failed: EnvAppWriteTimeout},
 		{name: "statement timeout doesn't parse", statement: "later", write: "1ms", failed: EnvDBStatementTimeout},
 		{name: "statement timeout out of range", statement: "500us", write: "100us", failed: EnvDBStatementTimeout},
 	} {

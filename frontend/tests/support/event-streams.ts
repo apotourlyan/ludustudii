@@ -95,6 +95,16 @@ export async function waitForStreamOpening(page: Page): Promise<void> {
   await waitForListRequests(page);
 }
 
+// Has the page, which holds the event stream, open it again, and waits until
+// the page has been told so: it reopens its stream when the browser goes
+// online. Call watchEventStreams and watchEventRelay before page.goto.
+export async function reopenStream(page: Page): Promise<void> {
+  await expect.poll(() => openStreams(page), { message: "open event streams" }).toBe(1);
+  const openings = await streamOpenings(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => streamOpenings(page)).toBe(openings + 1);
+}
+
 // Has the page's fake backend close its event streams, as a server that
 // drops its connections does, and refuse the next request for one with
 // 503 server_busy: the EventSource that reconnects then gives up, and the

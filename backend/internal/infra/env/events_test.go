@@ -45,9 +45,8 @@ func TestLoad_EventsDefaults(t *testing.T) {
 func TestLoad_Events(t *testing.T) {
 	setRequired(t)
 	clearEvents(t)
-	// Zero limits load: events.New rejects them at startup.
 	for name, value := range map[string]string{
-		EnvEventsStreamLimit:        "0",
+		EnvEventsStreamLimit:        "50",
 		EnvEventsStreamLimitPerUser: "3",
 	} {
 		t.Setenv(name, value)
@@ -57,14 +56,14 @@ func TestLoad_Events(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertStreamLimits(t, v, streamLimits{Server: 0, PerUser: 3})
+	assertStreamLimits(t, v, streamLimits{Server: 50, PerUser: 3})
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
 		attrs[a.Key] = a.Value.String()
 	}
 	for name, want := range map[string]string{
-		EnvEventsStreamLimit:        "0",
+		EnvEventsStreamLimit:        "50",
 		EnvEventsStreamLimitPerUser: "3",
 	} {
 		if attrs[name] != want {
@@ -98,4 +97,17 @@ func TestLoad_EventsErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoad_EventsRanges(t *testing.T) {
+	setRequired(t)
+	clearEvents(t)
+	testRanges(t, []rangeCase{
+		{EnvEventsStreamLimit, "1", ""},
+		{EnvEventsStreamLimit, "0", "must be at least 1, got 0"},
+		{EnvEventsStreamLimit, "-1", "must be at least 1, got -1"},
+		{EnvEventsStreamLimitPerUser, "1", ""},
+		{EnvEventsStreamLimitPerUser, "0", "must be at least 1, got 0"},
+		{EnvEventsStreamLimitPerUser, "-1", "must be at least 1, got -1"},
+	})
 }

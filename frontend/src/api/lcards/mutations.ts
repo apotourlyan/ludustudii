@@ -16,9 +16,10 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // The mutations don't wait for their invalidations: a mutation settles as soon
 // as the server answers, and the UI navigates or resets at once while the
 // invalidated queries refetch in the background (ADR 0030). A failed
-// refetch keeps the old data. An invalidation lets a fetch under way finish
-// first, since a page's load may be waiting for it (invalidateKey, ADR
-// 0069).
+// refetch keeps the old data. After a success, the refetch replaces a fetch
+// under way, whose answer may be from before the change. After a 404, that
+// fetch finishes first, since a page's load may be waiting for it
+// (invalidateKey, ADR 0069).
 
 export function useCreateLearningCard() {
   const queryClient = useQueryClient();
@@ -26,7 +27,7 @@ export function useCreateLearningCard() {
   return useMutation({
     mutationFn: createLearningCard,
     onSuccess: () => {
-      invalidateKey(queryClient, lcardKeys.lists());
+      invalidateKey(queryClient, lcardKeys.lists(), { cancelFetches: true });
     },
   });
 }
@@ -36,7 +37,7 @@ export function useUpdateLearningCard() {
 
   return useMutation({
     mutationFn: updateLearningCard,
-    onSuccess: (_data, { id }) => invalidateCard(queryClient, id),
+    onSuccess: (_data, { id }) => invalidateCard(queryClient, id, { cancelFetches: true }),
     onError: (error, { id }) => invalidateIfNotFound(queryClient, error, id),
   });
 }
@@ -50,16 +51,20 @@ export function useDeleteLearningCard() {
     onSuccess: (_data, { id }) => {
       // Drop the deleted card's cache entry so it is not refetched into a 404.
       queryClient.removeQueries({ queryKey: lcardKeys.detail(id), exact: true });
-      invalidateKey(queryClient, lcardKeys.lists());
+      invalidateKey(queryClient, lcardKeys.lists(), { cancelFetches: true });
     },
     onError: (error, { id }) => invalidateIfNotFound(queryClient, error, id),
   });
 }
 
 // Marks the card's list and detail queries stale, refetching those on screen.
-function invalidateCard(queryClient: QueryClient, id: string): void {
-  invalidateKey(queryClient, lcardKeys.lists());
-  invalidateKey(queryClient, lcardKeys.detail(id));
+function invalidateCard(
+  queryClient: QueryClient,
+  id: string,
+  options?: { cancelFetches: boolean },
+): void {
+  invalidateKey(queryClient, lcardKeys.lists(), options);
+  invalidateKey(queryClient, lcardKeys.detail(id), options);
 }
 
 // A 404 from a write means the card was deleted elsewhere. The mutation

@@ -100,40 +100,14 @@ func Run() (err error) {
 	// package holds: each takes the role it sends with.
 	dispatcher := dispatch.New(log)
 
-	identity, err := identity.New(db, dispatcher, identity.Config{
-		Argon2: password.Params{
-			Memory:      ev.AuthArgon2Memory,
-			Iterations:  ev.AuthArgon2Iterations,
-			Parallelism: ev.AuthArgon2Parallelism,
-			SaltLength:  ev.AuthArgon2SaltLength,
-			KeyLength:   ev.AuthArgon2KeyLength,
-		},
-		HashConcurrency:        ev.AuthHashConcurrency,
-		SessionIdleTimeout:     ev.AuthSessionIdleTimeout,
-		SessionAbsoluteTimeout: ev.AuthSessionAbsoluteTimeout,
-		LoginIPLimit: ratelimit.Limit{
-			Count: ev.AuthLoginIPLimitCount,
-			Per:   ev.AuthLoginIPLimitPeriod,
-		},
-		LoginAccountLimit: ratelimit.Limit{
-			Count: ev.AuthLoginAccountLimitCount,
-			Per:   ev.AuthLoginAccountLimitPeriod,
-		},
-		RegisterIPLimit: ratelimit.Limit{
-			Count: ev.AuthRegisterIPLimitCount,
-			Per:   ev.AuthRegisterIPLimitPeriod,
-		},
-	})
+	identity, err := identity.New(db, dispatcher, identityConfig(&ev.AuthVars))
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
 	cards := lcards.New(db, dispatcher)
 
-	events, err := events.New(log, dispatcher.Asker(), events.Config{
-		StreamLimit:        ev.EventsStreamLimit,
-		StreamLimitPerUser: ev.EventsStreamLimitPerUser,
-	})
+	events, err := events.New(log, dispatcher.Asker(), eventsConfig(&ev.EventsVars))
 	if err != nil {
 		return fmt.Errorf("create events service: %w", err)
 	}
@@ -146,20 +120,7 @@ func Run() (err error) {
 		return fmt.Errorf("check service interactions: %w", err)
 	}
 
-	telemetry, err := telemetry.New(log, telemetry.Config{
-		ClientErrorsUserLimit: ratelimit.Limit{
-			Count: ev.TelemetryClientErrorsUserLimitCount,
-			Per:   ev.TelemetryClientErrorsUserLimitPeriod,
-		},
-		ClientErrorsIPLimit: ratelimit.Limit{
-			Count: ev.TelemetryClientErrorsIPLimitCount,
-			Per:   ev.TelemetryClientErrorsIPLimitPeriod,
-		},
-		ClientErrorsServerLimit: ratelimit.Limit{
-			Count: ev.TelemetryClientErrorsServerLimitCount,
-			Per:   ev.TelemetryClientErrorsServerLimitPeriod,
-		},
-	})
+	telemetry, err := telemetry.New(log, telemetryConfig(&ev.TelemetryVars))
 	if err != nil {
 		return fmt.Errorf("create telemetry service: %w", err)
 	}
@@ -207,4 +168,61 @@ func newServer(vars *env.AppVars, handler http.Handler, closeStreams func()) *ht
 	}
 	srv.RegisterOnShutdown(closeStreams)
 	return srv
+}
+
+// identityConfig returns the identity service's configuration from the AUTH_
+// variables in vars.
+func identityConfig(vars *env.AuthVars) identity.Config {
+	return identity.Config{
+		Argon2: password.Params{
+			Memory:      vars.AuthArgon2Memory,
+			Iterations:  vars.AuthArgon2Iterations,
+			Parallelism: vars.AuthArgon2Parallelism,
+			SaltLength:  vars.AuthArgon2SaltLength,
+			KeyLength:   vars.AuthArgon2KeyLength,
+		},
+		HashConcurrency:        vars.AuthHashConcurrency,
+		SessionIdleTimeout:     vars.AuthSessionIdleTimeout,
+		SessionAbsoluteTimeout: vars.AuthSessionAbsoluteTimeout,
+		LoginIPLimit: ratelimit.Limit{
+			Count: vars.AuthLoginIPLimitCount,
+			Per:   vars.AuthLoginIPLimitPeriod,
+		},
+		LoginAccountLimit: ratelimit.Limit{
+			Count: vars.AuthLoginAccountLimitCount,
+			Per:   vars.AuthLoginAccountLimitPeriod,
+		},
+		RegisterIPLimit: ratelimit.Limit{
+			Count: vars.AuthRegisterIPLimitCount,
+			Per:   vars.AuthRegisterIPLimitPeriod,
+		},
+	}
+}
+
+// telemetryConfig returns the telemetry service's configuration from the
+// TELEMETRY_ variables in vars.
+func telemetryConfig(vars *env.TelemetryVars) telemetry.Config {
+	return telemetry.Config{
+		ClientErrorsUserLimit: ratelimit.Limit{
+			Count: vars.TelemetryClientErrorsUserLimitCount,
+			Per:   vars.TelemetryClientErrorsUserLimitPeriod,
+		},
+		ClientErrorsIPLimit: ratelimit.Limit{
+			Count: vars.TelemetryClientErrorsIPLimitCount,
+			Per:   vars.TelemetryClientErrorsIPLimitPeriod,
+		},
+		ClientErrorsServerLimit: ratelimit.Limit{
+			Count: vars.TelemetryClientErrorsServerLimitCount,
+			Per:   vars.TelemetryClientErrorsServerLimitPeriod,
+		},
+	}
+}
+
+// eventsConfig returns the events service's configuration from the EVENTS_
+// variables in vars.
+func eventsConfig(vars *env.EventsVars) events.Config {
+	return events.Config{
+		StreamLimit:        vars.EventsStreamLimit,
+		StreamLimitPerUser: vars.EventsStreamLimitPerUser,
+	}
 }

@@ -14,7 +14,12 @@
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { deleteCard, NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
+import {
+  createCardElsewhere,
+  deleteCard,
+  NOT_FOUND_TEXT,
+  openCardFromList,
+} from "../support/cards";
 import {
   dropStreams,
   expireSession,
@@ -66,21 +71,6 @@ async function openTwoOverviews(
   const follower = await openOverview(context, url);
   expect(await unclosedStreams(follower)).toBe(0);
   return { leader, follower };
-}
-
-// Creates a card the way another client would, with a request from inside
-// the page, so no mutation of the app's changes the cache: the page's fake
-// backend stores it and publishes its event.
-async function createCardElsewhere(page: Page, title: string): Promise<void> {
-  const status = await page.evaluate(async (cardTitle) => {
-    const response = await fetch("/api/library/cards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: cardTitle, description: "Created elsewhere." }),
-    });
-    return response.status;
-  }, title);
-  expect(status, "the create from inside the page").toBe(201);
 }
 
 test("only the first page holds the stream", async ({ context }) => {

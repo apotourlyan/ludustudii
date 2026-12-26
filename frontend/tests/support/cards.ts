@@ -40,6 +40,21 @@ export async function deleteCard(page: Page, scope: Locator): Promise<Locator> {
   return dialog;
 }
 
+// Creates a card the way another client would, with a request from inside
+// the page, so no mutation of the app's changes the cache: the page's fake
+// backend stores it and publishes its event.
+export async function createCardElsewhere(page: Page, title: string): Promise<void> {
+  const status = await page.evaluate(async (cardTitle) => {
+    const response = await fetch("/api/library/cards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: cardTitle, description: "Created elsewhere." }),
+    });
+    return response.status;
+  }, title);
+  expect(status, "the create from inside the page").toBe(201);
+}
+
 // Deletes a card the way another client would, with a request from inside
 // the page. In the mock mode the page's fake backend answers it, so this is
 // the only way to reach its state. The page still shows the card.

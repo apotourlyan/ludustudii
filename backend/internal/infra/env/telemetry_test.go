@@ -63,10 +63,10 @@ func TestLoad_Telemetry(t *testing.T) {
 	for name, value := range map[string]string{
 		EnvTelemetryClientErrorsUserLimitCount:    "20",
 		EnvTelemetryClientErrorsUserLimitPeriod:   "30s",
-		EnvTelemetryClientErrorsIPLimitCount:      "0",
+		EnvTelemetryClientErrorsIPLimitCount:      "5",
 		EnvTelemetryClientErrorsIPLimitPeriod:     "1h",
 		EnvTelemetryClientErrorsServerLimitCount:  "1000",
-		EnvTelemetryClientErrorsServerLimitPeriod: "-1m",
+		EnvTelemetryClientErrorsServerLimitPeriod: "2m",
 	} {
 		t.Setenv(name, value)
 	}
@@ -75,10 +75,8 @@ func TestLoad_Telemetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// A zero count and a negative period load: ratelimit.NewKeyed and
-	// ratelimit.NewGlobal reject them at startup.
 	assertClientErrorsLimits(t, v,
-		limit{20, 30 * time.Second}, limit{0, time.Hour}, limit{1000, -time.Minute})
+		limit{20, 30 * time.Second}, limit{5, time.Hour}, limit{1000, 2 * time.Minute})
 
 	attrs := map[string]string{}
 	for _, a := range v.LogAttrs() {
@@ -87,10 +85,10 @@ func TestLoad_Telemetry(t *testing.T) {
 	for name, want := range map[string]string{
 		EnvTelemetryClientErrorsUserLimitCount:    "20",
 		EnvTelemetryClientErrorsUserLimitPeriod:   "30s",
-		EnvTelemetryClientErrorsIPLimitCount:      "0",
+		EnvTelemetryClientErrorsIPLimitCount:      "5",
 		EnvTelemetryClientErrorsIPLimitPeriod:     "1h0m0s",
 		EnvTelemetryClientErrorsServerLimitCount:  "1000",
-		EnvTelemetryClientErrorsServerLimitPeriod: "-1m0s",
+		EnvTelemetryClientErrorsServerLimitPeriod: "2m0s",
 	} {
 		if attrs[name] != want {
 			t.Errorf("log attr %s: got %q, want %q", name, attrs[name], want)
@@ -124,4 +122,29 @@ func TestLoad_TelemetryErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoad_TelemetryRanges(t *testing.T) {
+	setRequired(t)
+	clearTelemetry(t)
+	testRanges(t, []rangeCase{
+		{EnvTelemetryClientErrorsUserLimitCount, "1", ""},
+		{EnvTelemetryClientErrorsUserLimitCount, "0", "must be at least 1, got 0"},
+		{EnvTelemetryClientErrorsUserLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvTelemetryClientErrorsUserLimitPeriod, "1ns", ""},
+		{EnvTelemetryClientErrorsUserLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvTelemetryClientErrorsUserLimitPeriod, "-1ns", "must be positive, got -1ns"},
+		{EnvTelemetryClientErrorsIPLimitCount, "1", ""},
+		{EnvTelemetryClientErrorsIPLimitCount, "0", "must be at least 1, got 0"},
+		{EnvTelemetryClientErrorsIPLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvTelemetryClientErrorsIPLimitPeriod, "1ns", ""},
+		{EnvTelemetryClientErrorsIPLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvTelemetryClientErrorsIPLimitPeriod, "-1ns", "must be positive, got -1ns"},
+		{EnvTelemetryClientErrorsServerLimitCount, "1", ""},
+		{EnvTelemetryClientErrorsServerLimitCount, "0", "must be at least 1, got 0"},
+		{EnvTelemetryClientErrorsServerLimitCount, "-1", "must be at least 1, got -1"},
+		{EnvTelemetryClientErrorsServerLimitPeriod, "1ns", ""},
+		{EnvTelemetryClientErrorsServerLimitPeriod, "0", "must be positive, got 0s"},
+		{EnvTelemetryClientErrorsServerLimitPeriod, "-1ns", "must be positive, got -1ns"},
+	})
 }

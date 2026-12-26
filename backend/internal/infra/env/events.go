@@ -2,6 +2,9 @@ package env
 
 import (
 	"log/slog"
+	"strconv"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the EVENTS_ environment variables.
@@ -24,8 +27,8 @@ const (
 
 // EventsVars holds the EVENTS_ variables, which are optional. The server
 // may have EVENTS_STREAM_LIMIT event streams open at once, and a user
-// EVENTS_STREAM_LIMIT_PER_USER (ADR 0065); both are decimal integers, and
-// Load doesn't check that they are positive.
+// EVENTS_STREAM_LIMIT_PER_USER (ADR 0065); both are decimal integers of
+// at least 1.
 type EventsVars struct {
 	EventsStreamLimit        int
 	EventsStreamLimitPerUser int
@@ -34,17 +37,13 @@ type EventsVars struct {
 // loadEvents reads the EVENTS_ variables and returns an error for each
 // invalid one.
 func loadEvents() (EventsVars, []error) {
-	var v EventsVars
 	var errs []error
-	var err error
-
-	v.EventsStreamLimit, err = getEnvInt(EnvEventsStreamLimit, DefaultEventsStreamLimit)
-	errs = append(errs, err)
-
-	v.EventsStreamLimitPerUser, err = getEnvInt(
-		EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser)
-	errs = append(errs, err)
-
+	v := EventsVars{
+		EventsStreamLimit: optional(&errs, EnvEventsStreamLimit, DefaultEventsStreamLimit,
+			strconv.Atoi, check.AtLeast(1)),
+		EventsStreamLimitPerUser: optional(&errs, EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser,
+			strconv.Atoi, check.AtLeast(1)),
+	}
 	return v, errs
 }
 

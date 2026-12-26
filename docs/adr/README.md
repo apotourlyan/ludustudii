@@ -126,8 +126,8 @@ Records in force. Superseded records are kept as history in
 | [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) | Errors the client app throws carry no user input | Accepted | front-end, observability, security |
 | [0063](0063-error-reports-wait-out-a-rate-limit.md) | Error reports wait out a rate limit | Accepted | front-end, observability |
 | [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md) | Query and mutation failures that aren't API errors are reported | Accepted | front-end, back-end, observability |
-| [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | Accepted, Amended by [0068](0068-registration-creates-an-account-and-no-session.md), [0069](0069-another-tabs-login-refreshes-the-pages-on-screen.md) | back-end, front-end, api, architecture |
+| [0065](0065-card-changes-pushed-over-server-sent-events.md) | Card changes pushed over server-sent events | Accepted, Amended by [0068](0068-registration-creates-an-account-and-no-session.md), [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) | back-end, front-end, api, architecture |
 | [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) | Modules talk through contracts and a dispatcher | Accepted | back-end, architecture |
 | [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | Accepted, Amended by [0068](0068-registration-creates-an-account-and-no-session.md), [0069](0069-another-tabs-login-refreshes-the-pages-on-screen.md) | front-end, architecture, security |
 | [0068](0068-registration-creates-an-account-and-no-session.md) | Registration creates an account and no session | Accepted | back-end, front-end, security, api |
-| [0069](0069-another-tabs-login-refreshes-the-pages-on-screen.md) | Another tab's login refreshes the pages on screen | Accepted | front-end, architecture, security |
+| [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) | An invalidated query stays stale until a later fetch | Accepted | front-end, architecture |

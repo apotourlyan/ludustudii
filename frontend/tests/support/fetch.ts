@@ -159,6 +159,55 @@ export async function holdRequests(
   }
 }
 
+declare global {
+  interface Window {
+    // Set by holdNextAnswer.
+    answerHold?: { requests: number; read: boolean; release: () => void };
+  }
+}
+
+// Holds the answer to the page's next GET of this path until releaseAnswer.
+// The fake backend gives it at once, as answerHeld says, so it's from before
+// what the test does meanwhile, where holdRequests holds the request itself.
+// Later requests aren't held. Call interceptFetch before page.goto.
+export async function holdNextAnswer(page: Page, path: string): Promise<void> {
+  await page.evaluate((pathname) => {
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const hold = { requests: 0, read: false, release };
+    window.answerHold = hold;
+    window.fetchInterceptors!.push(({ url, method, pass }) => {
+      if (method !== "GET" || url.pathname !== pathname) {
+        return undefined;
+      }
+      hold.requests += 1;
+      if (hold.requests > 1) {
+        return undefined;
+      }
+      return pass().then(async (response) => {
+        hold.read = true;
+        await released;
+        return response;
+      });
+    });
+  }, path);
+}
+
+// Whether the fake backend has given the answer that holdNextAnswer holds.
+export function answerHeld(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.answerHold!.read);
+}
+
+// How many requests for the path the page has made since holdNextAnswer,
+// the held one included.
+export function requestsSinceHold(page: Page): Promise<number> {
+  return page.evaluate(() => window.answerHold!.requests);
+}
+
+// Lets the held answer arrive.
+export async function releaseAnswer(page: Page): Promise<void> {
+  await page.evaluate(() => window.answerHold!.release());
+}
+
 // How many requests holdRequests holds.
 export async function heldRequests(page: Page): Promise<number> {
   return page.evaluate(() => window.requestHold?.held ?? 0);

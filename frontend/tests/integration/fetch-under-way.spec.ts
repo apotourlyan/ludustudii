@@ -1,0 +1,254 @@
+// An invalidation while a page's load waits for a slow request (ADR 0069),
+// against the fake backend: it lets the request finish, rather than cancel
+// it and fail the load. The card on screen is being refetched, since the
+// event stream opened again, and the request is held. The page that opens
+// next waits for the same request, while the page on screen stays. Then
+// the card is invalidated: by the stream opening again, by the card's
+// deletion elsewhere, or by a save or a delete that finds it gone. A list
+// invalidated during a request that leaving it cancels stays stale. A save
+// or a delete that succeeds replaces the request instead: its answer, from
+// before the change, is held until after it, and never shows.
+
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  createCardElsewhere,
+  deleteCard,
+  deleteCardElsewhere,
+  loseCard,
+  NOT_FOUND_TEXT,
+  openCardFromList,
+} from "../support/cards";
+import {
+  relayedEvents,
+  reopenStream,
+  silenceStreams,
+  watchEventRelay,
+  watchEventStreams,
+} from "../support/event-streams";
+import {
+  answerHeld,
+  heldRequests,
+  holdNextAnswer,
+  holdRequests,
+  interceptFetch,
+  releaseAnswer,
+  releaseRequests,
+  requestsSinceHold,
+} from "../support/fetch";
+import { recordHeadings, shownHeadings } from "../support/headings";
+import { cardItem, cardItems } from "../support/overview";
+import { createCardThroughUi } from "../support/recent-changes";
+import { toast } from "../support/toasts";
+
+const ERROR_PAGE_HEADING = "This page couldn't load";
+
+// Opens the overview, with one card, "Krebs cycle".
+async function openOverview(page: Page): Promise<void> {
+  await interceptFetch(page);
+  await watchEventStreams(page);
+  await watchEventRelay(page);
+  await page.goto("/library/cards?scenario=empty");
+  await createCardThroughUi(page, "Krebs cycle");
+  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+}
+
+// Opens the page of a new card, "Krebs cycle", and returns the card's ID.
+async function openCardPage(page: Page): Promise<string> {
+  await openOverview(page);
+  const id = await openCardFromList(page, cardItem(page, "Krebs cycle"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
+  return id;
+}
+
+// Has the page refetch the card it shows, with a request held until
+// releaseRequests, follows the link to another page of the card, whose load
+// waits for that request, and records the headings from then on.
+async function followLinkDuringRefetch(page: Page, id: string, link: string): Promise<void> {
+  await holdRequests(page, "GET", new RegExp(`^/api/library/cards/${id}$`));
+  await reopenStream(page);
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await page.getByRole("main").getByRole("link", { name: link }).click();
+  await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
+  await recordHeadings(page);
+}
+
+async function expectCardGoneWithoutErrorPage(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  expect(await shownHeadings(page)).not.toContain(ERROR_PAGE_HEADING);
+}
+
+test("the stream opening again during a page's load shows no error page", async ({ page }) => {
+  const id = await openCardPage(page);
+  await followLinkDuringRefetch(page, id, "Edit");
+
+  await reopenStream(page);
+  await releaseRequests(page);
+
+  await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
+  expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Edit card"]);
+});
+
+test("a card deleted elsewhere during a page's load shows as gone, without the error page", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await followLinkDuringRefetch(page, id, "Edit");
+
+  await deleteCardElsewhere(page, id);
+  await expect.poll(() => relayedEvents(page)).toContain("card.deleted");
+  await releaseRequests(page);
+
+  await expectCardGoneWithoutErrorPage(page);
+});
+
+test("saving a card that is gone during a page's load shows it as gone, without the error page", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await followLinkDuringRefetch(page, id, "Cancel");
+  await loseCard(page, id);
+
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
+  await releaseRequests(page);
+
+  await expectCardGoneWithoutErrorPage(page);
+});
+
+test("deleting a card that is gone during a page's load shows it as gone, without the error page", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await followLinkDuringRefetch(page, id, "Edit");
+  await loseCard(page, id);
+
+  await deleteCard(page, page.getByRole("main"));
+  await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
+  await releaseRequests(page);
+
+  await expectCardGoneWithoutErrorPage(page);
+});
+
+// The stream carries nothing of the first card created elsewhere, so only a
+// refetch shows it. The opening starts one, and the second card's event is
+// written into the list meanwhile. Leaving the list cancels the refetch.
+test("a list left during its refetch, after an event, is asked for again when it's next opened", async ({
+  page,
+}) => {
+  await openOverview(page);
+  await silenceStreams(page);
+  await createCardElsewhere(page, "Glycolysis");
+  await holdRequests(page, "GET", /^\/api\/library\/cards$/);
+  await reopenStream(page);
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await createCardElsewhere(page, "Fermentation");
+  await expect(cardItem(page, "Fermentation")).toBeVisible();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("link", { name: "Add card" }).click();
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await releaseRequests(page);
+  await navigation.getByRole("link", { name: "Learning cards" }).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(3);
+});
+
+// Has the page refetch what it shows from this path, with an answer from
+// before what the test does next, held until releaseAnswer.
+async function refetchWithHeldAnswer(page: Page, path: string): Promise<void> {
+  await holdNextAnswer(page, path);
+  await reopenStream(page);
+  await expect.poll(() => answerHeld(page)).toBe(true);
+}
+
+// Lets the held answer arrive, once the page has asked again. A page that
+// waited for it asks only after storing it, so by then it has shown it.
+async function releaseReplacedAnswer(page: Page): Promise<void> {
+  await releaseAnswer(page);
+  await expect.poll(() => requestsSinceHold(page)).toBeGreaterThan(1);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+test("a save opens the card's page without waiting for an older request, or showing its answer", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await refetchWithHeldAnswer(page, `/api/library/cards/${id}`);
+  await recordHeadings(page);
+
+  await page.getByRole("button", { name: "Save card" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseReplacedAnswer(page);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+});
+
+// Cancel's page load waits for the older request, which the save cancels.
+test("Cancel during a save that succeeds opens the card's page, without the error page or the old title", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  const path = `/api/library/cards/${id}`;
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await refetchWithHeldAnswer(page, path);
+  await holdRequests(page, "PUT", new RegExp(`^${path}$`));
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await page.getByRole("main").getByRole("link", { name: "Cancel" }).click();
+  await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
+  await recordHeadings(page);
+
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseReplacedAnswer(page);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+});
+
+// From now on, records each time a card with this title appears in the page
+// or goes, starting with whether it shows now. Returns what it recorded.
+async function recordPresence(page: Page, title: string): Promise<() => Promise<boolean[]>> {
+  const record = await page.evaluateHandle((text) => {
+    const shown: boolean[] = [];
+    const look = () => {
+      const present = document.querySelector("main")?.textContent.includes(text) ?? false;
+      if (present !== shown.at(-1)) {
+        shown.push(present);
+      }
+    };
+    look();
+    new MutationObserver(look).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return shown;
+  }, title);
+  return () => record.jsonValue();
+}
+
+test("a card deleted from the list during an older request never comes back", async ({ page }) => {
+  await openOverview(page);
+  await createCardThroughUi(page, "Glycolysis");
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await refetchWithHeldAnswer(page, "/api/library/cards");
+  const presence = await recordPresence(page, "Glycolysis");
+
+  const dialog = await deleteCard(page, cardItem(page, "Glycolysis"));
+
+  await expect(dialog).toBeHidden();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  await releaseReplacedAnswer(page);
+  expect(await presence()).toEqual([true, false]);
+  await expect(cardItems(page)).toHaveCount(1);
+});
