@@ -2,6 +2,7 @@ package env
 
 import (
 	"log/slog"
+	"strconv"
 )
 
 // Names of the EVENTS_ environment variables.
@@ -34,17 +35,13 @@ type EventsVars struct {
 // loadEvents reads the EVENTS_ variables and returns an error for each
 // invalid one.
 func loadEvents() (EventsVars, []error) {
-	var v EventsVars
 	var errs []error
-	var err error
-
-	v.EventsStreamLimit, err = getEnvPositiveInt(EnvEventsStreamLimit, DefaultEventsStreamLimit)
-	errs = append(errs, err)
-
-	v.EventsStreamLimitPerUser, err = getEnvPositiveInt(
-		EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser)
-	errs = append(errs, err)
-
+	v := EventsVars{
+		EventsStreamLimit: optional(&errs, EnvEventsStreamLimit, DefaultEventsStreamLimit,
+			strconv.Atoi, atLeast(1)),
+		EventsStreamLimitPerUser: optional(&errs, EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser,
+			strconv.Atoi, atLeast(1)),
+	}
 	return v, errs
 }
 
