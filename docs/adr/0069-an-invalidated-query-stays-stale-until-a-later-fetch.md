@@ -4,9 +4,8 @@
 - Date: 2026-12-26
 - Tags: front-end, architecture
 - Amends: [0065](0065-card-changes-pushed-over-server-sent-events.md) (an
-  event never makes an invalidated query fresh, and no invalidation cancels
-  a fetch under way: not the stream's opening, a deletion's event or a
-  mutation's)
+  event never makes an invalidated query fresh, and the stream's opening, a
+  deletion's event and a mutation's 404 let a fetch under way finish)
 
 ## Context
 
@@ -34,11 +33,20 @@ loses or misapplies that mark in three ways:
   is now, not that the rest is current. A query that was invalidated before
   the event's write is marked again after it. Marking sends no request: the
   query's next read asks the server.
-- **An invalidation lets a fetch under way finish.** That fetch may have read
-  the server before the change, so its query is invalidated again once it has
-  ended: on screen it refetches then, and otherwise when it's next read.
-  Several invalidations during one fetch share the refetch that follows it.
-- **The mark survives however that fetch ends**: with data, with an error or
+- **An invalidation for what the tab is told lets a fetch under way finish**:
+  the stream's opening, an event, or a 404 that says a card is gone. That
+  fetch may have read the server before the change, so its query is
+  invalidated again once it has ended: on screen it refetches then, and
+  otherwise when it's next read. Several invalidations during one fetch share
+  the refetch that follows it.
+- **An invalidation for the tab's own change cancels it and fetches again**,
+  once the server has confirmed the change: a create, an update or a delete
+  that succeeded. The answer under way may be from before the change, and
+  showing it would undo what the user just did, or hold up the page that
+  opens after a save. Only a query on screen that has data is fetched again;
+  the fetch of any other finishes, and its query is invalidated after it, as
+  above.
+- **The mark survives however a fetch ends**: with data, with an error or
   cancelled. After an error or a cancellation, only the mark is made, without
   a request, so a failing server isn't asked again at once.
 - **An event written into a query during a fetch marks it in the same way**,
@@ -72,11 +80,16 @@ user's.
 
 - A refetch that fails after the stream reopens no longer hides the changes
   missed meanwhile once an event arrives: the next read asks again.
-- An invalidation during a fetch costs one more request after it, rather than
-  a cancelled one and a new one. The page may show the first answer for a
-  moment before the second replaces it.
+- An invalidation for what the tab is told, during a fetch, costs one more
+  request after it, rather than a cancelled one and a new one. The page may
+  show the first answer for a moment before the second replaces it.
+- When a fetch under way fails after an invalidation, a query on screen isn't
+  asked for again, so a page can stay outdated until it's next read, such as
+  the page of a card deleted meanwhile. In return, a failing server gets no
+  extra requests.
 - A list left on screen after a failed refetch stays incomplete until
   something reads it again, though it goes on following events.
 - Lint enforces the helper. Unit tests of the helper and of the stream's
   events cover each way a fetch can end, and browser tests cover a page's
-  load while the stream opens again.
+  load while the stream opens again, and a save and a delete while an older
+  request is under way.

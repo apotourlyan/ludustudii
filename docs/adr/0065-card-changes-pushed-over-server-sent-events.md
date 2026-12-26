@@ -4,8 +4,8 @@
   [0068](0068-registration-creates-an-account-and-no-session.md) (a
   registration deletes no session, so it ends no stream),
   [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) (an
-  event never makes an invalidated query fresh, and no invalidation cancels
-  a fetch under way)
+  event never makes an invalidated query fresh, and the stream's opening, a
+  deletion's event and a mutation's 404 let a fetch under way finish)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the

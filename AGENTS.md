@@ -298,8 +298,9 @@ carries their events, every tab dispatches each event to its binding, each
 opening invalidates every binding's key, and the query client sets each
 key's stale time and refetch on focus while the stream is connected.
 A handler or a mutation invalidates only through `invalidateKey`
-(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish;
-lint checks it ([ADR
+(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
+checks it. A mutation that succeeded passes `{ cancelFetches: true }`, since
+that fetch's answer may be from before its change ([ADR
 0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
 Nothing in `frontend/src/api/` reads whether the stream is connected: a
 mutation invalidates what it changes either way, until it writes the

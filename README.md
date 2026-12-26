@@ -1615,16 +1615,21 @@ reload.
   write the server's answer into the cache (#185): its own event reaches the
   tab too, and the event and the refetch are both idempotent. A 404 on an edit
   or a delete refetches the card's queries, since the card has gone.
-- **An invalidation lets a fetch under way finish**: the stream's opening, an
-  event and a mutation all invalidate through `invalidateKey`
-  (`src/api/invalidate.ts`), which invalidates a query that is fetching again
-  once its fetch ends, since that fetch may have read the server before the
-  change. The mark also survives a fetch that fails or is cancelled, as when
+- **An invalidation and a fetch under way**: the stream's opening, an event
+  and a mutation all invalidate through `invalidateKey`
+  (`src/api/invalidate.ts`). For what the tab is told, the stream's opening,
+  an event or a 404, it lets the fetch finish, and invalidates the query again
+  once it has, since that fetch may have read the server before the change.
+  For the tab's own change, a mutation that succeeded, it cancels the fetch of
+  a query on screen and fetches again (`cancelFetches`), so an answer from
+  before the change neither shows nor holds up the page that opens after a
+  save. The mark also survives a fetch that fails or is cancelled, as when
   the page that shows the query leaves, without a request: the query's next
-  read asks. A paused fetch, a retry waiting while the tab is hidden, counts
-  as under way. TanStack Query's own `invalidateQueries` would cancel it, and a
-  page's load that waits for it would show the error page, so lint forbids it
-  elsewhere ([ADR
+  read asks. So after a fetch that fails, a page on screen can stay outdated
+  until it's read again. A paused fetch, a retry waiting while the tab is
+  hidden, counts as under way. TanStack Query's own `invalidateQueries` always
+  cancels, and a page's load that waits for the fetch would show the error
+  page, so lint forbids it elsewhere ([ADR
   0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
 - **A service's events** take its binding in `src/api/<service>/`, its
   queries' root key, its events' names and their handler, one entry in
@@ -1717,9 +1722,9 @@ reload.
   other, and checks that it's reopened, and what being connected
   changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
   for a stream the server refuses. An invalidation while a page's load waits
-  for a slow request is covered by `fetch-under-way.spec.ts`, and the real
-  stream by an end-to-end test with two browser contexts as one user
-  (`tests/e2e/event-stream.spec.ts`).
+  for a slow request, and a save or a delete during one, are covered by
+  `fetch-under-way.spec.ts`, and the real stream by an end-to-end test with
+  two browser contexts as one user (`tests/e2e/event-stream.spec.ts`).
 
 #### Error reports
 
