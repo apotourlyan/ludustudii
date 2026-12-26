@@ -1639,7 +1639,10 @@ reload.
   event and a mutation all invalidate through `invalidateKey`
   (`src/api/invalidate.ts`), which invalidates a query that is fetching again
   once its fetch ends, since that fetch may have read the server before the
-  change. TanStack Query's own `invalidateQueries` would cancel it, and a
+  change. The mark also survives a fetch that fails or is cancelled, as when
+  the page that shows the query leaves, without a request: the query's next
+  read asks. A paused fetch, a retry waiting while the tab is hidden, counts
+  as under way. TanStack Query's own `invalidateQueries` would cancel it, and a
   page's load that waits for it would show the error page, so lint forbids it
   elsewhere ([ADR
   0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)).
@@ -1656,7 +1659,7 @@ reload.
   `LearningCardNotFoundPage`; a delete of the card in progress in the same
   tab removes the detail itself instead. An event that changes nothing
   leaves the query's state alone, and a list that isn't loaded stays
-  unloaded. A query whose data an event changes while it's fetching is
+  unloaded. A query an event is written into while it's fetching is
   invalidated once its fetch ends (`follow.ts`): the fetch would write over
   the event, as `fetchNextPage` does, building its pages from the data it
   started with. A query that was invalidated before an event, such as one

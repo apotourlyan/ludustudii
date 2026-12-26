@@ -59,7 +59,7 @@ that one happened, and the answer about the current user comes later.
   one card is now, not that the rest is current. A query that was
   invalidated before the write is marked again after it, without a request,
   so its next read asks the server. This holds for every event, whoever is
-  logged in.
+  logged in, and however a fetch under way ends.
 - **An invalidation doesn't cancel a fetch under way.** A watched query has
   data, so by default invalidating it cancels its refetch, and a page's load
   that waits for that refetch fails: the error page shows, and a form loses
@@ -68,6 +68,13 @@ that one happened, and the answer about the current user comes later.
   every invalidation goes through one helper, `invalidateKey` in `src/api/`.
   It lets every fetch under way finish, and invalidates its query again
   after, since the fetch may have read the server before the change.
+- **A query marked stale during a fetch stays stale however that fetch ends.**
+  One that succeeds stores data that may be older than the change. One that
+  is cancelled, as when the page that shows the query leaves, has TanStack
+  Query restore the state from before it, without the mark. So the query is
+  marked again after any of them, and after one that failed or was cancelled,
+  its next read asks. A paused fetch counts as under way: a retry waits while
+  the tab is hidden, and goes on once it shows again.
 - **The refresh is the one exception.** It cancels, since a request under way
   was sent for the last user, and the page's load starts again right after
   it.
