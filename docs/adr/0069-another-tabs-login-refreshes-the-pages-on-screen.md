@@ -46,6 +46,10 @@ that one happened, and the answer about the current user comes later.
   is right, but the last user's half-written card stays in the form. With
   the key alone, a renewal, whose ID is the same, mounts nothing again, and
   the page goes on watching removed queries.
+- **A page loaded for another user is hidden.** Once the tab knows who
+  logged in, the layout compares them with the user the page was loaded for,
+  and shows it as loading while they differ. The page stays mounted, since
+  its load waits for its requests.
 - **An event never makes an invalidated query fresh.** Its write says what
   one card is now, not that the rest is current. A query that was
   invalidated before the write is marked again after it, without a request,
@@ -64,17 +68,18 @@ that one happened, and the answer about the current user comes later.
   it.
 
 A query kept through another tab's login holds the last user's data until its
-refetch succeeds. Three things keep that data off the screen:
+refetch succeeds. Four things keep that data off the screen:
 
 - a load that fails shows the error page in place of the page;
 - a load that succeeds has the new user's data, and the new key mounts the
   page on it;
 - after a failure, no event makes the kept data pass for fresh, so "Try
-  again" asks the server.
+  again" asks the server;
+- until the load ends, the layout hides the page.
 
-They apply once the load ends. Until then the page stays as it was, as before
-this record, so the last user's cards can still show under the new user's
-email while the request runs or is retried.
+Before that, while the tab asks who logged in, the page stays as it was, with
+only the app's name in the navigation: it may be the same user's, with a card
+half written.
 
 ## Alternatives considered
 
@@ -89,6 +94,9 @@ email while the request runs or is retried.
   same.** It keeps none of the last user's data past the answer. Tried two
   ways: one flashed the error page before "Card not found", and the other
   sometimes lost a renewal's form.
+- **Unmounting the last user's page** once another user is known, rather than
+  hiding it. When the last component watching a query goes, its request is
+  cancelled, and the load that waits for it shows the error page.
 - **Refetching an invalidated query on each event.** A failing server would
   get a request per event.
 - **Not writing events into an invalidated query.** After a failed refetch,
