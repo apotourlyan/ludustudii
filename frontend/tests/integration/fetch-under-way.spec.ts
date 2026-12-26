@@ -4,11 +4,13 @@
 // event stream opened again, and the request is held. The page that opens
 // next waits for the same request, while the page on screen stays. Then
 // the card is invalidated: by the stream opening again, by the card's
-// deletion elsewhere, or by a save or a delete that finds it gone.
+// deletion elsewhere, or by a save or a delete that finds it gone. A list
+// invalidated during a request that leaving it cancels stays stale.
 
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  createCardElsewhere,
   deleteCard,
   deleteCardElsewhere,
   loseCard,
@@ -18,24 +20,31 @@ import {
 import {
   relayedEvents,
   reopenStream,
+  silenceStreams,
   watchEventRelay,
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
-import { cardItem } from "../support/overview";
+import { cardItem, cardItems } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 import { toast } from "../support/toasts";
 
 const ERROR_PAGE_HEADING = "This page couldn't load";
 
-// Opens the page of a new card, "Krebs cycle", and returns the card's ID.
-async function openCardPage(page: Page): Promise<string> {
+// Opens the overview, with one card, "Krebs cycle".
+async function openOverview(page: Page): Promise<void> {
   await interceptFetch(page);
   await watchEventStreams(page);
   await watchEventRelay(page);
   await page.goto("/library/cards?scenario=empty");
   await createCardThroughUi(page, "Krebs cycle");
+  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+}
+
+// Opens the page of a new card, "Krebs cycle", and returns the card's ID.
+async function openCardPage(page: Page): Promise<string> {
+  await openOverview(page);
   const id = await openCardFromList(page, cardItem(page, "Krebs cycle"));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
   return id;
@@ -110,4 +119,30 @@ test("deleting a card that is gone during a page's load shows it as gone, withou
   await releaseRequests(page);
 
   await expectCardGoneWithoutErrorPage(page);
+});
+
+// The stream carries nothing of the first card created elsewhere, so only a
+// refetch shows it. The opening starts one, and the second card's event is
+// written into the list meanwhile. Leaving the list cancels the refetch.
+test("a list left during its refetch, after an event, is asked for again when it's next opened", async ({
+  page,
+}) => {
+  await openOverview(page);
+  await silenceStreams(page);
+  await createCardElsewhere(page, "Glycolysis");
+  await holdRequests(page, "GET", /^\/api\/library\/cards$/);
+  await reopenStream(page);
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await createCardElsewhere(page, "Fermentation");
+  await expect(cardItem(page, "Fermentation")).toBeVisible();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("link", { name: "Add card" }).click();
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await releaseRequests(page);
+  await navigation.getByRole("link", { name: "Learning cards" }).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(3);
 });
