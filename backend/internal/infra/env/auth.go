@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
@@ -95,33 +96,33 @@ func loadAuth() (AuthVars, []error) {
 	var errs []error
 	v := AuthVars{
 		AuthArgon2Memory: optional(&errs, EnvAuthArgon2Memory, DefaultAuthArgon2Memory,
-			parseUint32, between[uint32](password.MinMemory, password.MaxMemory)),
+			parseUint32, check.Between[uint32](password.MinMemory, password.MaxMemory)),
 		AuthArgon2Iterations: optional(&errs, EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations,
-			parseUint32, between[uint32](1, password.MaxIterations)),
+			parseUint32, check.Between[uint32](1, password.MaxIterations)),
 		AuthArgon2Parallelism: optional(&errs, EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism,
-			parseUint8, atLeast[uint8](1)),
+			parseUint8, check.AtLeast[uint8](1)),
 		AuthArgon2SaltLength: optional(&errs, EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength,
-			parseUint32, between[uint32](password.MinSaltLength, password.MaxSaltLength)),
+			parseUint32, check.Between[uint32](password.MinSaltLength, password.MaxSaltLength)),
 		AuthArgon2KeyLength: optional(&errs, EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength,
-			parseUint32, between[uint32](password.MinKeyLength, password.MaxKeyLength)),
+			parseUint32, check.Between[uint32](password.MinKeyLength, password.MaxKeyLength)),
 		AuthHashConcurrency: optional(&errs, EnvAuthHashConcurrency, DefaultAuthHashConcurrency,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		AuthSessionIdleTimeout: optional(&errs, EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AuthSessionAbsoluteTimeout: optional(&errs, EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout,
-			time.ParseDuration, atLeast(time.Second)),
+			time.ParseDuration, check.AtLeast(time.Second)),
 		AuthLoginIPLimitCount: optional(&errs, EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		AuthLoginIPLimitPeriod: optional(&errs, EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AuthLoginAccountLimitCount: optional(&errs, EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		AuthLoginAccountLimitPeriod: optional(&errs, EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AuthRegisterIPLimitCount: optional(&errs, EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		AuthRegisterIPLimitPeriod: optional(&errs, EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 	}
 	return v, errs
 }

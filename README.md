@@ -44,7 +44,7 @@ backend/
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown, background tasks
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
-    │                      # httpkit, password (argon2id), token (opaque bearer tokens),
+    │                      # check (range checks of a value), httpkit, password (argon2id), token (opaque bearer tokens),
     │                      # authn (the authenticated user in a request's context, Require),
     │                      # jobs (the contract for declaring jobs, ADR 0051),
     │                      # ratelimit (token buckets per key or server-wide, ADR 0048),
@@ -901,7 +901,8 @@ must run once per schedule waits for it.
 
 The server reads its configuration from environment variables at startup and
 reports every missing or invalid variable at once. `internal/infra/env` checks
-each value first, its range included, with an error that names the variable.
+each value first, its range included, with an error that names the variable;
+the range checks come from `kit/check` and say only what is wrong with a value.
 The constructors in `kit/` and in a service's `domain/` check what they are
 given again, as a guard, since any code can call them. The devcontainer sets
 the required variables.

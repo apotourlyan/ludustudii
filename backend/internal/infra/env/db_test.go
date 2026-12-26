@@ -144,6 +144,28 @@ func TestLoad_DBConnection(t *testing.T) {
 	}
 }
 
+func TestPostgresURL(t *testing.T) {
+	const want = "must be a postgres:// or postgresql:// URL"
+	for _, tt := range []struct {
+		val  string
+		want string
+	}{
+		{val: "postgres://localhost:5432/db"},
+		{val: "postgresql://localhost:5432/db"},
+		{val: "mysql://localhost:3306/db", want: want},
+		{val: "localhost/db", want: want},
+		{val: "postgres://dbuser:hunter12@localhost:notaport/db", want: want},
+	} {
+		got := ""
+		if err := postgresURL(tt.val); err != nil {
+			got = err.Error()
+		}
+		if got != tt.want {
+			t.Errorf("error of %q: got %q, want %q", tt.val, got, tt.want)
+		}
+	}
+}
+
 func TestLoad_DBConnectionNotSet(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

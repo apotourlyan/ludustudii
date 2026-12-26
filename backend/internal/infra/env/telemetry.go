@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"strconv"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the TELEMETRY_ environment variables.
@@ -54,22 +56,22 @@ func loadTelemetry() (TelemetryVars, []error) {
 	v := TelemetryVars{
 		TelemetryClientErrorsUserLimitCount: optional(&errs,
 			EnvTelemetryClientErrorsUserLimitCount, DefaultTelemetryClientErrorsUserLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		TelemetryClientErrorsUserLimitPeriod: optional(&errs,
 			EnvTelemetryClientErrorsUserLimitPeriod, DefaultTelemetryClientErrorsUserLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		TelemetryClientErrorsIPLimitCount: optional(&errs,
 			EnvTelemetryClientErrorsIPLimitCount, DefaultTelemetryClientErrorsIPLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		TelemetryClientErrorsIPLimitPeriod: optional(&errs,
 			EnvTelemetryClientErrorsIPLimitPeriod, DefaultTelemetryClientErrorsIPLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		TelemetryClientErrorsServerLimitCount: optional(&errs,
 			EnvTelemetryClientErrorsServerLimitCount, DefaultTelemetryClientErrorsServerLimitCount,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		TelemetryClientErrorsServerLimitPeriod: optional(&errs,
 			EnvTelemetryClientErrorsServerLimitPeriod, DefaultTelemetryClientErrorsServerLimitPeriod,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 	}
 	return v, errs
 }

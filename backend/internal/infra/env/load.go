@@ -4,8 +4,8 @@
 // parsing and log attrs of that area: db.go (DB_), app.go (APP_), log.go
 // (LOG_), auth.go (AUTH_), telemetry.go (TELEMETRY_) and events.go
 // (EVENTS_). parse.go holds what reads one variable and the error it reports
-// for it, check.go the checks of a value, and load.go the rules across
-// variables.
+// for it, and load.go the rules across variables. The range checks come from
+// kit/check.
 package env
 
 import (

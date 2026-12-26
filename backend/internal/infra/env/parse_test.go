@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // envTest is the variable the tests of one variable's reading set.
@@ -63,7 +65,7 @@ func TestOptional(t *testing.T) {
 			t.Setenv(envTest, tt.text)
 
 			var errs []error
-			got := optional(&errs, envTest, 7, strconv.Atoi, atLeast(3), between(4, 9))
+			got := optional(&errs, envTest, 7, strconv.Atoi, check.AtLeast(3), check.Between(4, 9))
 			if got != tt.want {
 				t.Errorf("value: got %d, want %d", got, tt.want)
 			}
@@ -90,7 +92,7 @@ func TestOptional_ChecksDefault(t *testing.T) {
 	t.Setenv(envTest, "")
 
 	var errs []error
-	if got := optional(&errs, envTest, 0, strconv.Atoi, atLeast(1)); got != 0 {
+	if got := optional(&errs, envTest, 0, strconv.Atoi, check.AtLeast(1)); got != 0 {
 		t.Errorf("value: got %d, want 0", got)
 	}
 	assertVarErrors(t, errs, "parse env ENV_TEST: must be at least 1, got 0")
@@ -101,8 +103,8 @@ func TestOptional_CollectsErrors(t *testing.T) {
 	t.Setenv(envTest, "0")
 
 	var errs []error
-	optional(&errs, envTest, 7, strconv.Atoi, atLeast(1))
-	optional(&errs, envTest, 7, strconv.Atoi, atLeast(2))
+	optional(&errs, envTest, 7, strconv.Atoi, check.AtLeast(1))
+	optional(&errs, envTest, 7, strconv.Atoi, check.AtLeast(2))
 	assertVarErrors(t, errs,
 		"parse env ENV_TEST: must be at least 1, got 0",
 		"parse env ENV_TEST: must be at least 2, got 0")
@@ -135,7 +137,7 @@ func TestRequired(t *testing.T) {
 			t.Setenv(envTest, tt.text)
 
 			var errs []error
-			got := required(&errs, envTest, strconv.Atoi, atLeast(3), between(4, 9))
+			got := required(&errs, envTest, strconv.Atoi, check.AtLeast(3), check.Between(4, 9))
 			if got != tt.want {
 				t.Errorf("value: got %d, want %d", got, tt.want)
 			}

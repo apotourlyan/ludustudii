@@ -1,12 +1,14 @@
 package env
 
 import (
+	"errors"
 	"log/slog"
 	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the DB_ environment variables.
@@ -57,17 +59,27 @@ func loadDB() (DBVars, []error) {
 		DBConnectionString: required(&errs, EnvDBConnectionString,
 			parseString, postgresURL, rdb.CheckConnectionString),
 		DBMaxOpenConns: optional(&errs, EnvDBMaxOpenConns, DefaultDBMaxOpenConns,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		DBMaxIdleConns: optional(&errs, EnvDBMaxIdleConns, DefaultDBMaxIdleConns,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		DBConnMaxLifetime: optional(&errs, EnvDBConnMaxLifetime, DefaultDBConnMaxLifetime,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		DBConnMaxIdleTime: optional(&errs, EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		DBStatementTimeout: optional(&errs, EnvDBStatementTimeout, DefaultDBStatementTimeout,
-			time.ParseDuration, zeroOrAtLeast(time.Millisecond)),
+			time.ParseDuration, check.ZeroOrAtLeast(time.Millisecond)),
 	}
 	return v, errs
+}
+
+// postgresURL checks that a string is a postgres:// or postgresql:// URL. Its
+// error quotes none of the string, which can hold a password.
+func postgresURL(val string) error {
+	u, err := url.Parse(val)
+	if err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return errors.New("must be a postgres:// or postgresql:// URL")
+	}
+	return nil
 }
 
 // logAttrs returns the DB_ values as log attrs. The database password is

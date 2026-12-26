@@ -1,8 +1,9 @@
 //go:build unit
 
-package env
+package check
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -21,6 +22,8 @@ func assertCheck(t *testing.T, err error, want string) {
 }
 
 func TestAtLeast(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		val  int
 		want string
@@ -29,18 +32,22 @@ func TestAtLeast(t *testing.T) {
 		{val: 2},
 		{val: 3},
 	} {
-		assertCheck(t, atLeast(2)(tt.val), tt.want)
+		assertCheck(t, AtLeast(2)(tt.val), tt.want)
 	}
 }
 
 // A bound and a value print in their type's own form.
 func TestAtLeast_Duration(t *testing.T) {
-	assertCheck(t, atLeast(time.Second)(time.Second), "")
-	assertCheck(t, atLeast(time.Second)(999*time.Millisecond),
+	t.Parallel()
+
+	assertCheck(t, AtLeast(time.Second)(time.Second), "")
+	assertCheck(t, AtLeast(time.Second)(999*time.Millisecond),
 		"must be at least 1s, got 999ms")
 }
 
 func TestBetween(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		val  uint32
 		want string
@@ -51,11 +58,13 @@ func TestBetween(t *testing.T) {
 		{val: 4},
 		{val: 5, want: "must be 2 to 4, got 5"},
 	} {
-		assertCheck(t, between[uint32](2, 4)(tt.val), tt.want)
+		assertCheck(t, Between[uint32](2, 4)(tt.val), tt.want)
 	}
 }
 
 func TestPositive(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		val  time.Duration
 		want string
@@ -64,11 +73,13 @@ func TestPositive(t *testing.T) {
 		{val: 0, want: "must be positive, got 0s"},
 		{val: 1},
 	} {
-		assertCheck(t, positive(tt.val), tt.want)
+		assertCheck(t, Positive(tt.val), tt.want)
 	}
 }
 
 func TestZeroOrMore(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		val  time.Duration
 		want string
@@ -77,11 +88,13 @@ func TestZeroOrMore(t *testing.T) {
 		{val: 0},
 		{val: 1},
 	} {
-		assertCheck(t, zeroOrMore(tt.val), tt.want)
+		assertCheck(t, ZeroOrMore(tt.val), tt.want)
 	}
 }
 
 func TestZeroOrAtLeast(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		val  time.Duration
 		want string
@@ -93,22 +106,38 @@ func TestZeroOrAtLeast(t *testing.T) {
 		{val: 999 * time.Millisecond, want: "must be 0 or at least 1s"},
 		{val: time.Second},
 	} {
-		assertCheck(t, zeroOrAtLeast(time.Second)(tt.val), tt.want)
+		assertCheck(t, ZeroOrAtLeast(time.Second)(tt.val), tt.want)
 	}
 }
 
-func TestPostgresURL(t *testing.T) {
-	const want = "must be a postgres:// or postgresql:// URL"
-	for _, tt := range []struct {
-		val  string
-		want string
-	}{
-		{val: "postgres://localhost:5432/db"},
-		{val: "postgresql://localhost:5432/db"},
-		{val: "mysql://localhost:3306/db", want: want},
-		{val: "localhost/db", want: want},
-		{val: "postgres://dbuser:hunter12@localhost:notaport/db", want: want},
-	} {
-		assertCheck(t, postgresURL(tt.val), tt.want)
-	}
+// Positive and ZeroOrMore take any number type, not only durations.
+func TestPositive_Numbers(t *testing.T) {
+	t.Parallel()
+
+	assertCheck(t, Positive(1), "")
+	assertCheck(t, Positive(-1), "must be positive, got -1")
+	assertCheck(t, Positive(uint8(0)), "must be positive, got 0")
+	assertCheck(t, Positive(0.5), "")
+	assertCheck(t, Positive(-0.5), "must be positive, got -0.5")
+}
+
+func TestZeroOrMore_Numbers(t *testing.T) {
+	t.Parallel()
+
+	assertCheck(t, ZeroOrMore(0), "")
+	assertCheck(t, ZeroOrMore(-1), "must be 0 or more, got -1")
+	assertCheck(t, ZeroOrMore(uint8(0)), "")
+	assertCheck(t, ZeroOrMore(0.5), "")
+	assertCheck(t, ZeroOrMore(-0.5), "must be 0 or more, got -0.5")
+}
+
+// A NaN is in no range, though it compares as neither below nor above one.
+func TestChecks_NaN(t *testing.T) {
+	t.Parallel()
+
+	nan := math.NaN()
+	assertCheck(t, AtLeast(1.0)(nan), "must be at least 1, got NaN")
+	assertCheck(t, Between(1.0, 2.0)(nan), "must be 1 to 2, got NaN")
+	assertCheck(t, Positive(nan), "must be positive, got NaN")
+	assertCheck(t, ZeroOrMore(nan), "must be 0 or more, got NaN")
 }

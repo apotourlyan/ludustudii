@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"strconv"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the APP_ environment variables.
@@ -50,15 +52,15 @@ func loadApp() (AppVars, []error) {
 	v := AppVars{
 		AppPort: required(&errs, EnvAppPort, parsePort),
 		AppReadTimeout: optional(&errs, EnvAppReadTimeout, DefaultAppReadTimeout,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AppWriteTimeout: optional(&errs, EnvAppWriteTimeout, DefaultAppWriteTimeout,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AppIdleTimeout: optional(&errs, EnvAppIdleTimeout, DefaultAppIdleTimeout,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AppShutdownTimeout: optional(&errs, EnvAppShutdownTimeout, DefaultAppShutdownTimeout,
-			time.ParseDuration, positive),
+			time.ParseDuration, check.Positive),
 		AppShutdownDrainDelay: optional(&errs, EnvAppShutdownDrainDelay, DefaultAppShutdownDrainDelay,
-			time.ParseDuration, zeroOrMore),
+			time.ParseDuration, check.ZeroOrMore),
 		AppAPIDocs: optional(&errs, EnvAppAPIDocs, DefaultAppAPIDocs, strconv.ParseBool),
 	}
 	return v, errs

@@ -3,6 +3,8 @@ package env
 import (
 	"log/slog"
 	"strconv"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the EVENTS_ environment variables.
@@ -38,9 +40,9 @@ func loadEvents() (EventsVars, []error) {
 	var errs []error
 	v := EventsVars{
 		EventsStreamLimit: optional(&errs, EnvEventsStreamLimit, DefaultEventsStreamLimit,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 		EventsStreamLimitPerUser: optional(&errs, EnvEventsStreamLimitPerUser, DefaultEventsStreamLimitPerUser,
-			strconv.Atoi, atLeast(1)),
+			strconv.Atoi, check.AtLeast(1)),
 	}
 	return v, errs
 }
