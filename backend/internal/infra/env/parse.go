@@ -98,6 +98,15 @@ func checked[T any](errs *[]error, name string, val T, checks []func(T) error) T
 // parseString reads any text as it is.
 func parseString(text string) (string, error) { return text, nil }
 
+// parsePort reads a decimal port, and writes it in its shortest form.
+func parsePort(text string) (string, error) {
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil || port == 0 {
+		return "", errors.New("must be a decimal port between 1 and 65535")
+	}
+	return strconv.FormatUint(port, 10), nil
+}
+
 func parseUint32(text string) (uint32, error) {
 	val, err := strconv.ParseUint(text, 10, 32)
 	return uint32(val), err // #nosec G115 -- Parsed with a 32-bit limit.
@@ -111,18 +120,6 @@ func parseUint8(text string) (uint8, error) {
 // The getEnv helpers below read one variable each. An optional variable
 // that is unset or empty yields its default; an invalid value yields a
 // varError.
-
-func getEnvPort(key string) (string, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return "", notSetError(key)
-	}
-	port, err := strconv.ParseUint(valueStr, 10, 16)
-	if err != nil || port == 0 {
-		return "", invalidError(key, errors.New("must be a decimal port between 1 and 65535"))
-	}
-	return strconv.FormatUint(port, 10), nil
-}
 
 func getEnvInt(key string, defaultValue int) (int, error) {
 	valueStr := os.Getenv(key)
@@ -169,18 +166,6 @@ func getEnvPositiveDuration(key string, defaultValue time.Duration) (time.Durati
 	}
 	if value <= 0 {
 		return 0, invalidError(key, fmt.Errorf("must be positive, got %v", value))
-	}
-	return value, nil
-}
-
-func getEnvBool(key string, defaultValue bool) (bool, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := strconv.ParseBool(valueStr)
-	if err != nil {
-		return false, invalidError(key, err)
 	}
 	return value, nil
 }

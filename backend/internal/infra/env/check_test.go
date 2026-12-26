@@ -68,6 +68,19 @@ func TestPositive(t *testing.T) {
 	}
 }
 
+func TestZeroOrMore(t *testing.T) {
+	for _, tt := range []struct {
+		val  time.Duration
+		want string
+	}{
+		{val: -1, want: "must be 0 or more, got -1ns"},
+		{val: 0},
+		{val: 1},
+	} {
+		assertCheck(t, zeroOrMore(tt.val), tt.want)
+	}
+}
+
 func TestZeroOrAtLeast(t *testing.T) {
 	for _, tt := range []struct {
 		val  time.Duration

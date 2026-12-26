@@ -39,6 +39,14 @@ func positive(val time.Duration) error {
 	return nil
 }
 
+// zeroOrMore checks that a duration isn't negative.
+func zeroOrMore(val time.Duration) error {
+	if val < 0 {
+		return fmt.Errorf("must be 0 or more, got %v", val)
+	}
+	return nil
+}
+
 // zeroOrAtLeast checks that a duration is 0, or lowest or more.
 func zeroOrAtLeast(lowest time.Duration) func(time.Duration) error {
 	return func(val time.Duration) error {
