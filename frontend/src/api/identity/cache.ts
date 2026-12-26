@@ -50,6 +50,13 @@ export function refetchCurrentSession(queryClient: QueryClient): void {
   void queryClient.refetchQueries(filters);
 }
 
+// Whether the user with this ID is the one the tab has cached as logged in,
+// without asking the server: false when none is cached. The session's
+// listener asks it whose login another tab's was (ADR 0070).
+export function isCurrentUser(queryClient: QueryClient, userId: string): boolean {
+  return queryClient.getQueryData(currentUserKey)?.id === userId;
+}
+
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
 // (ADR 0054). After the first load it reads the cache, since the query

@@ -4,7 +4,12 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { clearUserData, identityQueries, refetchCurrentSession } from "@/api/identity";
+import {
+  clearUserData,
+  identityQueries,
+  isCurrentUser,
+  refetchCurrentSession,
+} from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 import { reload } from "./reload";
@@ -98,7 +103,7 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       sendToLogin(router);
       return;
     case "other-tab-logged-in":
-      if (queryClient.getQueryData(currentUserKey)?.id === change.userId) {
+      if (isCurrentUser(queryClient, change.userId)) {
         refetchCurrentSession(queryClient);
       } else {
         reload();
