@@ -41,9 +41,7 @@ const fetchOutsideApi: DummyRuleMap["no-restricted-globals"] = [
 ];
 
 // TanStack Query's own invalidation cancels a fetch under way, and with it
-// a page's load that waits for it. Off in the helper's own file; the
-// refresh after another tab's login, which has to cancel, disables the rule
-// on its line.
+// a page's load that waits for it. Off in the helper's own file.
 const invalidateThroughHelper: DummyRuleMap["no-restricted-properties"] = [
   "error",
   {

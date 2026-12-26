@@ -128,18 +128,10 @@ export async function waitForListRequests(page: Page): Promise<void> {
     .toBe(0);
 }
 
-// Fails every later list request, until passListRequests; see
-// watchListRequests.
+// Fails every later list request; see watchListRequests.
 export async function failListRequests(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.listRequestsWatch!.fail = true;
-  });
-}
-
-// Lets list requests through again after failListRequests.
-export async function passListRequests(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.listRequestsWatch!.fail = false;
   });
 }
 

@@ -2,25 +2,10 @@ import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog
 import { cn } from "cn";
 import * as React from "react";
 
-import { useIsPageHidden } from "@/shared/lib/page-hidden-context";
 import { Button } from "@/shared/ui/button";
 
-// Closed while its page is hidden, whatever `open` says: a dialog renders
-// outside the page, so hiding the page doesn't hide it (ADR 0069). It
-// closes, rather than only going out of sight, so it also stops locking the
-// scrolling and hiding the rest of the app from assistive technology. The
-// owner, which sets `open`, isn't told, and the dialog opens again if the
-// page shows again.
-function AlertDialog({ open, ...props }: AlertDialogPrimitive.Root.Props) {
-  const isPageHidden = useIsPageHidden();
-
-  return (
-    <AlertDialogPrimitive.Root
-      data-slot="alert-dialog"
-      open={isPageHidden ? false : open}
-      {...props}
-    />
-  );
+function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
+  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
 
 function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
