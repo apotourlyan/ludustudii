@@ -7,7 +7,7 @@ import { isUnauthenticated } from "@/api/http";
 import { clearUserData, identityQueries, refetchCurrentSession } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
-import { hideAndReload } from "./hide-and-reload";
+import { reload } from "./reload";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
 
@@ -101,7 +101,7 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       if (queryClient.getQueryData(currentUserKey)?.id === change.userId) {
         refetchCurrentSession(queryClient);
       } else {
-        hideAndReload();
+        reload();
       }
       return;
     case "logged-in":

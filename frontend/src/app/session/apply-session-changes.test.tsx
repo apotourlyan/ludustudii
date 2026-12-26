@@ -38,14 +38,14 @@ import { renderHookWithProviders, type RouteCheck } from "@/test/render";
 import { anotherTab, watchAnnouncements } from "@/test/session-channel";
 
 import { useApplySessionChanges } from "./apply-session-changes";
-import { hideAndReload } from "./hide-and-reload";
+import { reload } from "./reload";
 import { useVisitor } from "./use-visitor";
 
 // A reload would end the test's page.
-vi.mock("./hide-and-reload", () => ({ hideAndReload: vi.fn() }));
+vi.mock("./reload", () => ({ reload: vi.fn() }));
 
 afterEach(() => {
-  vi.mocked(hideAndReload).mockClear();
+  vi.mocked(reload).mockClear();
 });
 
 const currentUserKey = identityQueries.currentUser().queryKey;
@@ -460,7 +460,7 @@ test("the same user's login in another tab keeps the page and the cache, and ask
   expect(check).toHaveBeenCalledTimes(1);
   expectStayed(watching);
   expect(sessionClient.state()).toBe("logged-in");
-  expect(hideAndReload).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
 });
 
 // Nothing on screen can be kept, and the new document asks who is logged
@@ -495,7 +495,7 @@ test.each([
   anotherTab().post({ kind: "logged-in", userId });
 
   await done;
-  expect(hideAndReload).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledTimes(1);
   expect(requests).toEqual([]);
   expect(announced()).toEqual([]);
 });

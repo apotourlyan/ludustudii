@@ -1446,12 +1446,11 @@ the app does about each change in one listener.
       a request for it under way. The server closes the last session's
       stream, and it opens again after 3 seconds, which brings the changes
       missed meanwhile ([The event stream](#the-event-stream)).
-    - **Anyone else, or a tab that knows no user**: `hideAndReload`
-      (`src/app/session/hide-and-reload.ts`) hides the whole document,
-      dialogs and toasts included, and reloads it. The new document asks
-      who is logged in: a login page goes on to its `redirect`, a page loads
-      for the new user, and a card of the last user's shows "Card not
-      found".
+    - **Anyone else, or a tab that knows no user**: `reload`
+      (`src/app/session/reload.ts`) hides the whole document, dialogs and
+      toasts included, and reloads it. The new document asks who is logged
+      in: a login page goes on to its `redirect`, a page loads for the new
+      user, and a card of the last user's shows "Card not found".
   - **A tab that hears never announces**: announcing what another tab said
     would have each tab that hears it announce back, and the tabs apply
     each other's echoes.
