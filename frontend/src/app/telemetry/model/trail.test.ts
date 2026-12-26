@@ -61,7 +61,7 @@ test.each<[string, SessionChange, ReturnType<typeof sessionTrail>]>([
   ],
   [
     "another tab's login starts over, then records the change",
-    { kind: "other-tab-logged-in" },
+    { kind: "other-tab-logged-in", userId: "019a0000-0000-7000-8000-000000000001" },
     { record: "changed" },
   ],
   [

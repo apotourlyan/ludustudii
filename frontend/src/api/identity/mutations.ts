@@ -12,9 +12,9 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 // Logs in, and starts the new session: clears the last user's data, writes
 // the response, a session with its user, as any mutation writes its answer,
 // so the next page needs no request for either, and then tells the session
-// client, which tells the other tabs (ADR 0067). It runs in the mutation's
-// own onSuccess, which runs even if the component that started the login
-// has unmounted.
+// client whose login it was, which tells the other tabs (ADR 0067, 0070).
+// It runs in the mutation's own onSuccess, which runs even if the component
+// that started the login has unmounted.
 //
 // The order matters. Cleared after the write, the new user and session
 // would go too. Nothing may be awaited between the clearing and the write,
@@ -31,7 +31,7 @@ export function useLogIn() {
       clearUserData(queryClient);
       queryClient.setQueryData(currentUserKey, session.user);
       queryClient.setQueryData(currentSessionKey, session);
-      sessionClient.loggedIn();
+      sessionClient.loggedIn(session.user.id);
     },
   });
 }

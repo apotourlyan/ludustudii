@@ -1,10 +1,10 @@
 // The tab's session, owned outside React (ADR 0067): one state, which
 // whatever learns something about the session reports to by name, and
-// which decides alone what follows. It never sees the user, who is server
-// state in the current user query (ADR 0054), and knows nothing of React,
-// TanStack Query or the router: the identity mutations change the cache
-// for what this tab did, and one listener in src/app/session/ for what the
-// tab is told.
+// which decides alone what follows. It stores nothing of the user, who is
+// server state in the current user query (ADR 0054), and only passes on
+// the ID a login says (ADR 0070). It knows nothing of React, TanStack Query
+// or the router: the identity mutations change the cache for what this tab
+// did, and one listener in src/app/session/ acts on what the tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do
@@ -15,9 +15,9 @@ import { createListeners, type Subscribable } from "@/kit/listeners";
 import { tabSessionChannel, type SessionChannel } from "./session-channel";
 
 // Where the tab's session stands:
-// - unknown: the tab hasn't heard whether it has one, on the first load and
-//   after another tab's login, until the current user query answers;
-// - logged-in: the server said a user, or this tab logged in;
+// - unknown: the tab hasn't heard whether it has one, on the first load,
+//   until the current user query answers;
+// - logged-in: the server said a user, or this tab or another logged in;
 // - logging-out: this tab's logout has been sent and hasn't answered;
 // - logged-out: the server said nobody, this tab logged out, or the
 //   session ended.
@@ -49,10 +49,11 @@ export type SessionChange =
   | { kind: "logout-failed" }
   // The session ended without this tab's logout.
   | { kind: "ended"; source: SessionEndSource }
-  // Another tab logged in: the session is another, and maybe its user. A
-  // kind of its own, rather than logged-in: it leaves the state unknown,
-  // not logged-in, and every listener has to handle it.
-  | { kind: "other-tab-logged-in" };
+  // Another tab logged in, as the user with this ID: the session is
+  // another, and maybe its user. A kind of its own, rather than logged-in:
+  // no mutation of this tab has changed the cache for it, and every
+  // listener has to handle it.
+  | { kind: "other-tab-logged-in"; userId: string };
 
 // The tab's session. Each report moves the state as ADR 0067's table says,
 // or changes nothing in any other state, which is what makes a second
@@ -78,8 +79,9 @@ export interface SessionClient {
   // The current user query's answers: a user, or 401 unauthenticated.
   authenticated(): void;
   unauthenticated(): void;
-  // This tab's login succeeded.
-  loggedIn(): void;
+  // This tab's login succeeded, as the user with this ID, which the other
+  // tabs are told.
+  loggedIn(userId: string): void;
   // This tab's logout was sent, and then succeeded or failed.
   logoutStarted(): void;
   loggedOut(): void;
@@ -151,7 +153,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   function leaveSession(source: SessionEndSource) {
     transition("logged-out", { kind: "ended", source });
     if (source === "api-request") {
-      channel.announce("logged-out");
+      channel.announce({ kind: "logged-out" });
     }
   }
 
@@ -170,9 +172,9 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
         transition("logged-out", { kind: "unauthenticated" });
       }
     },
-    loggedIn() {
+    loggedIn(userId) {
       transition("logged-in", { kind: "logged-in" });
-      channel.announce("logged-in");
+      channel.announce({ kind: "logged-in", userId });
     },
     logoutStarted() {
       if (current.state === "logged-in") {
@@ -181,7 +183,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     },
     loggedOut() {
       transition("logged-out", { kind: "logged-out" });
-      channel.announce("logged-out");
+      channel.announce({ kind: "logged-out" });
     },
     logoutFailed() {
       if (current.state !== "logging-out") {
@@ -196,17 +198,17 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     ended,
 
     listenToOtherTabs() {
-      return channel.listen((kind) => {
-        switch (kind) {
+      return channel.listen((announcement) => {
+        switch (announcement.kind) {
           case "logged-in":
-            transition("unknown", { kind: "other-tab-logged-in" });
+            transition("logged-in", { kind: "other-tab-logged-in", userId: announcement.userId });
             return;
           case "logged-out":
             ended("other-tab");
             return;
           default:
             // Compile time only: the channel drops any other message.
-            kind satisfies never;
+            announcement satisfies never;
         }
       });
     },

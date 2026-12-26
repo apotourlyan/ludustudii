@@ -23,7 +23,6 @@ import {
 import {
   dropStreams,
   expireSession,
-  fakeStreamUsers,
   hidePage,
   openStreams,
   silenceStreams,
@@ -31,7 +30,6 @@ import {
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
-import { logInThroughUi, SECOND_USER } from "../support/login";
 import {
   cardItem,
   cardItems,
@@ -301,38 +299,6 @@ test("a session that expires leads both pages to the login page, without a reque
   expect(await unclosedStreams(follower)).toBe(0);
   expect(await sessionChannelMessages(leader)).toEqual([]);
   expect(await sessionChannelMessages(follower)).toEqual([]);
-});
-
-// The follower logs in as the second user from the login page, as the
-// session-ending alert's renewal opens it, which a logged-in user can
-// reach. The leader's fake logs them in first, as the shared session
-// cookie would; the leader then applies the login from the session channel.
-// Only the follower's overview is checked: the leader's, which stays
-// mounted through the login, keeps the first user's queries (#203).
-test("a change of user closes the first user's stream, and opens one for the new user", async ({
-  context,
-}) => {
-  const url = "/library/cards?scenario=second-user";
-  const { leader, follower } = await openTwoOverviews(context, url);
-  const status = await leader.evaluate(async ({ email, password }) => {
-    const response = await fetch("/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    return response.status;
-  }, SECOND_USER);
-  expect(status, "the leader's fake's login").toBe(201);
-  await follower.goto("/account/login?reason=renew&scenario=second-user");
-
-  await logInThroughUi(follower, SECOND_USER);
-
-  await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
-  await expect
-    .poll(async () => [...(await fakeStreamUsers(leader)), ...(await fakeStreamUsers(follower))])
-    .toEqual([SECOND_USER.id]);
-  await createCardThroughUi(follower, "Krebs cycle");
-  await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
 });
 
 // The stream fails after it opened: the fake drops it, and refuses the

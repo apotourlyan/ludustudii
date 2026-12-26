@@ -15,15 +15,15 @@ export const identityKeys = {
 
 export const identityQueries = {
   // Who is logged in: a user, or a 401 unauthenticated error when nobody is
-  // (ADR 0054). It is fetched once per app load, again after another tab's
-  // login, and by the check of the pages behind the login while the tab is
-  // logged out (ADR 0067). A login writes it, and a logout or a session's
-  // end clears it, without a request. Since it changes only then, it never
-  // goes stale and is never collected. A failure is an error, not data, so
-  // nothing is cached for it, and without the refetch options below the
-  // navigation's observer would ask again on every focus, reconnect or
-  // mount while no user is cached, such as after a failed first load. Each
-  // answer is reported to the session client (currentUserQueryFn).
+  // (ADR 0054). It is fetched once per app load, and by the check of the
+  // pages behind the login while the tab is logged out (ADR 0067). A login
+  // writes it, and a logout or a session's end clears it, without a request.
+  // Since it changes only then, it never goes stale and is never collected.
+  // A failure is an error, not data, so nothing is cached for it, and
+  // without the refetch options below the navigation's observer would ask
+  // again on every focus, reconnect or mount while no user is cached, such
+  // as after a failed first load. Each answer is reported to the session
+  // client (currentUserQueryFn).
   currentUser: () =>
     queryOptions({
       queryKey: identityKeys.currentUser(),
@@ -35,13 +35,13 @@ export const identityQueries = {
       retryOnMount: false,
     }),
   // The session the app uses, for when it ends (ADR 0054). Configured as
-  // the current user is. A login writes it. A logout, a session's end or
-  // another tab's login resets it without a request (ADR 0067); after
-  // another tab's login, the session-ending alert asks when it mounts again
-  // for the new user. Its ends_at never changes, and every request extends
-  // the session's idle timeout, so asking again gains nothing and would
-  // keep an idle tab's session alive: it never goes stale and is never
-  // collected, and doesn't refetch on focus, reconnect or mount.
+  // the current user is. A login writes it, a logout or a session's end
+  // resets it without a request (ADR 0067), and when the same user renews
+  // the session in another tab, the session's listener asks for the new one
+  // (ADR 0070). A session's ends_at never changes, and every request extends
+  // its idle timeout, so asking again otherwise gains nothing and would keep
+  // an idle tab's session alive: it never goes stale and is never collected,
+  // and doesn't refetch on focus, reconnect or mount.
   currentSession: () =>
     queryOptions({
       queryKey: identityKeys.currentSession(),

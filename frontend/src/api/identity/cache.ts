@@ -14,14 +14,14 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Clears the last user's data for a change of session, so none of it shows
 // for the next user, or for nobody (ADR 0054). A mutation calls it for what
-// this tab did, a login or a logout, and the session's listener for what
-// the tab was told, a session's end or another tab's login (ADR 0067). The
-// current user and the current session are reset, to no data, without a
-// request: after a logout or an end the answer could only be a 401, which
-// the session client's logged-out state already says, after a login the
-// mutation writes the new ones, and after another tab's login the listener
-// asks for the new user. Every other query is removed, and the mutations
-// are cleared, since their variables are the last user's input.
+// this tab did, a login or a logout, and the session's listener for a
+// session's end (ADR 0067); another user's login in another tab reloads the
+// document instead (ADR 0070). The current user and the current session are
+// reset, to no data, without a request: after a logout or an end the answer
+// could only be a 401, which the session client's logged-out state already
+// says, and after a login the mutation writes the new ones. Every other
+// query is removed, and the mutations are cleared, since their variables
+// are the last user's input.
 //
 // The two are reset rather than removed, as queryClient.clear() would:
 // mounted components watch them, the navigation the user and the
@@ -37,6 +37,24 @@ export function clearUserData(queryClient: QueryClient): void {
   const queries = queryClient.getQueryCache();
   queries.find({ queryKey: currentUserKey, exact: true })?.reset();
   queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
+}
+
+// Asks for the current session again: the session's listener calls it when
+// the same user's login in another tab has replaced the session (ADR 0070).
+// A request for it under way is cancelled first, since its answer would be
+// the last session's: a refetch alone would wait for it while there's no
+// data yet. Until the new one answers, the last session's data stays.
+export function refetchCurrentSession(queryClient: QueryClient): void {
+  const filters = { queryKey: currentSessionKey, exact: true };
+  void queryClient.cancelQueries(filters);
+  void queryClient.refetchQueries(filters);
+}
+
+// Whether the user with this ID is the one the tab has cached as logged in,
+// without asking the server: false when none is cached. The session's
+// listener asks it whose login another tab's was (ADR 0070).
+export function isCurrentUser(queryClient: QueryClient, userId: string): boolean {
+  return queryClient.getQueryData(currentUserKey)?.id === userId;
 }
 
 // The logged-in user, or undefined when nobody is, for a route's

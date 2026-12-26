@@ -1,16 +1,23 @@
-// What a route's check for the logged-in user sees, against the fake
-// backend (ADR 0043).
+// What a route's check for the logged-in user sees, whether a user is the
+// cached one, and what asking for the current session again does with a
+// request under way, against the fake backend (ADR 0043).
 
 import { CancelledError, QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { fakeBackend } from "@/test/fake-backend";
 import { createTestQueryClient } from "@/test/render";
 
 import { ApiError } from "../http";
-import { currentUserOrNone } from "./cache";
-import { SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
+import { currentUserOrNone, isCurrentUser, refetchCurrentSession } from "./cache";
+import {
+  logInSampleUser,
+  SAMPLE_EMAIL,
+  SAMPLE_PASSWORD,
+  sampleUser,
+  secondUser,
+} from "./fake/factories";
 import { identityStore } from "./fake/store";
 import { identityQueries } from "./queries";
 
@@ -126,3 +133,73 @@ test("rethrows a second cancellation in a row", async () => {
   await expect(user).rejects.toBeInstanceOf(CancelledError);
   expect(requests()).toBe(2);
 });
+
+test.each([
+  { who: "the cached user", cached: true, userId: sampleUser().id, expected: true },
+  { who: "another user", cached: true, userId: secondUser().id, expected: false },
+  {
+    who: "any user, when none is cached,",
+    cached: false,
+    userId: sampleUser().id,
+    expected: false,
+  },
+])("$who is the current user: $expected", async ({ cached, userId, expected }) => {
+  logInSampleUser();
+  const queryClient = createTestQueryClient();
+  if (cached) {
+    await queryClient.query(identityQueries.currentUser());
+  }
+
+  expect(isCurrentUser(queryClient, userId)).toBe(expected);
+});
+
+// The answer under way is the last session's, which a login has replaced.
+// The first request for the session has no data yet, which a refetch alone
+// would wait for rather than replace. The session is observed, as the
+// session-ending alert does.
+test.each([
+  { request: "the first request", cached: false },
+  { request: "a later request", cached: true },
+])(
+  "asking for the current session again replaces $request for it under way",
+  async ({ cached }) => {
+    logInSampleUser();
+    const last = identityStore.currentSession()!;
+    const queryClient = createTestQueryClient();
+    const currentSession = identityQueries.currentSession();
+    if (cached) {
+      await queryClient.query(currentSession);
+    }
+    const lastAnswer = Promise.withResolvers<void>();
+    let held = 0;
+    let answered = 0;
+    fakeBackend.use(
+      http.get(
+        "/api/sessions/current",
+        async () => {
+          held += 1;
+          await lastAnswer.promise;
+          answered += 1;
+          return HttpResponse.json(last);
+        },
+        { once: true },
+      ),
+    );
+    const observer = new QueryObserver(queryClient, currentSession);
+    onTestFinished(observer.subscribe(() => {}));
+    if (cached) {
+      void observer.refetch();
+    }
+    await expect.poll(() => held).toBe(1);
+    logInSampleUser();
+    const renewed = identityStore.currentSession()!;
+    expect(renewed.id).not.toBe(last.id);
+
+    refetchCurrentSession(queryClient);
+
+    await expect.poll(() => queryClient.getQueryData(currentSession.queryKey)?.id).toBe(renewed.id);
+    lastAnswer.resolve();
+    await expect.poll(() => answered).toBe(1);
+    expect(queryClient.getQueryData(currentSession.queryKey)?.id).toBe(renewed.id);
+  },
+);

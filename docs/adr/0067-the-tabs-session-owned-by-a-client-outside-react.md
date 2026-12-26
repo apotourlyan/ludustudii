@@ -3,7 +3,11 @@
 - Status: Accepted, Amended by
   [0068](0068-registration-creates-an-account-and-no-session.md) (a
   registration changes neither the tab's session nor its cache: only a login
-  does)
+  does),
+  [0070](0070-another-tabs-login-says-who-logged-in.md) (the login
+  message and the session client carry the user's ID, another tab's login
+  makes the state `logged-in` rather than `unknown`, and the listener keeps
+  the page or reloads it)
 - Date: 2026-12-22
 - Tags: front-end, architecture, security
 - Amends: [0054](0054-client-app-authentication.md) (the session client says

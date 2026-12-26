@@ -111,14 +111,14 @@ test("a login that renews the session shows its new end to an observer of the se
   expect(renewed.user).toEqual(old.user);
 });
 
-test("a login announces it to the other tabs, once", async () => {
+test("a login announces whose it was to the other tabs, once", async () => {
   identityStore.seed([sampleUser()]);
   const announced = watchAnnouncements();
   const { act, result } = await renderHookWithProviders(() => useLogIn());
 
   await act(() => result.current.mutateAsync({ email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD }));
 
-  expect(announced()).toEqual([{ kind: "logged-in" }]);
+  expect(announced()).toEqual([{ kind: "logged-in", userId: result.current.data!.user.id }]);
 });
 
 // The report comes last, so the session's listener, the error reporter
@@ -237,9 +237,8 @@ test("a login while logged in never shows an observer of the current user withou
 });
 
 // A request for the current user under way when a login succeeds, such as
-// a route check's after another tab's login, answers for whoever was logged
-// in when it was sent: another user here, to tell its answer from the new
-// user's.
+// a route check's on the first load, answers for whoever was logged in when
+// it was sent: another user here, to tell its answer from the new user's.
 test("a current user request under way when a login succeeds doesn't overwrite the new user", async () => {
   const { act, queryClient, result } = await renderLoggedIn();
   const answer = Promise.withResolvers<void>();

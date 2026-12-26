@@ -15,7 +15,6 @@ import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 import { startSessionListener } from "@/test/session";
-import { anotherTab } from "@/test/session-channel";
 
 import { useVisitor, type Visitor } from "./use-visitor";
 
@@ -64,8 +63,7 @@ function failCurrentUserRequests(): void {
 
 // The hook, with whether the current user query is fetching and the
 // mutations that change the user, recording the kind the hook returned on
-// every render. The session's listener runs, for a session's end and
-// another tab's login.
+// every render. The session's listener runs, for a session's end.
 async function renderUseVisitor({ holdFirstLoad = false, loggedIn = false } = {}) {
   identityStore.seed([sampleUser()]);
   if (loggedIn) {
@@ -245,24 +243,4 @@ test("after the session ends, is nobody at once, without asking who is logged in
   expect(result.current.visitor).toEqual({ kind: "nobody" });
   expect(result.current.fetching).toBe(false);
   expect(requests()).toBe(before);
-});
-
-// The other tab may have logged in as another account: the user isn't
-// known until the server says, so neither the last user nor the ways in
-// show.
-// The hook asks itself, as on a page without a route check.
-test("after another tab's login, is unknown until the server answers, then the user", async () => {
-  const { hold, requests, result, release } = await renderNobody();
-  const before = requests();
-  identityStore.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
-  hold();
-
-  anotherTab().post({ kind: "logged-in" });
-
-  await expect.poll(() => result.current.visitor).toEqual({ kind: "unknown" });
-  release();
-  await expect
-    .poll(() => result.current.visitor)
-    .toMatchObject({ kind: "user", user: { email: SAMPLE_EMAIL } });
-  expect(requests()).toBe(before + 1);
 });
