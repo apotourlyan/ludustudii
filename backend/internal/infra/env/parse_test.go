@@ -107,3 +107,43 @@ func TestOptional_CollectsErrors(t *testing.T) {
 		"parse env ENV_TEST: must be at least 1, got 0",
 		"parse env ENV_TEST: must be at least 2, got 0")
 }
+
+func TestRequired(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		text string
+		want int
+		// wantErr is the one error reported, empty when there is none.
+		wantErr string
+	}{
+		{name: "empty", text: "", wantErr: "get env ENV_TEST: not set"},
+		{name: "valid", text: "5", want: 5},
+		{
+			name: "doesn't parse", text: "five",
+			wantErr: `parse env ENV_TEST: strconv.Atoi: parsing "five": invalid syntax`,
+		},
+		{
+			name: "fails the first check", text: "2",
+			wantErr: "parse env ENV_TEST: must be at least 3, got 2",
+		},
+		{
+			name: "fails the second check", text: "3",
+			wantErr: "parse env ENV_TEST: must be 4 to 9, got 3",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(envTest, tt.text)
+
+			var errs []error
+			got := required(&errs, envTest, strconv.Atoi, atLeast(3), between(4, 9))
+			if got != tt.want {
+				t.Errorf("value: got %d, want %d", got, tt.want)
+			}
+			if tt.wantErr == "" {
+				assertVarErrors(t, errs)
+			} else {
+				assertVarErrors(t, errs, tt.wantErr)
+			}
+		})
+	}
+}

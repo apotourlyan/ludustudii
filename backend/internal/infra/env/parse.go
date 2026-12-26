@@ -48,6 +48,22 @@ func optional[T any](
 	return parsed(errs, name, text, parse, checks)
 }
 
+// required returns the value of the required variable name: its text as
+// parse reads it. The checks run in order, up to the first that fails. A
+// variable that is unset or empty, doesn't parse or fails a check adds one
+// varError to errs, and required returns the zero value.
+func required[T any](
+	errs *[]error, name string,
+	parse func(string) (T, error), checks ...func(T) error,
+) T {
+	text := os.Getenv(name)
+	if text == "" {
+		*errs = append(*errs, notSetError(name))
+		return *new(T)
+	}
+	return parsed(errs, name, text, parse, checks)
+}
+
 // parsed returns the value parse reads from text, the variable name's, once
 // it has passed the checks. If it fails, parsed adds the error to errs and
 // returns the zero value.
@@ -78,6 +94,9 @@ func checked[T any](errs *[]error, name string, val T, checks []func(T) error) T
 
 // The parsers below read a variable's text, for a type the standard library
 // has no func(string) (T, error) for.
+
+// parseString reads any text as it is.
+func parseString(text string) (string, error) { return text, nil }
 
 func parseUint32(text string) (uint32, error) {
 	val, err := strconv.ParseUint(text, 10, 32)

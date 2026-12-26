@@ -67,3 +67,35 @@ func TestPositive(t *testing.T) {
 		assertCheck(t, positive(tt.val), tt.want)
 	}
 }
+
+func TestZeroOrAtLeast(t *testing.T) {
+	for _, tt := range []struct {
+		val  time.Duration
+		want string
+	}{
+		{val: -time.Second, want: "must be 0 or at least 1s"},
+		{val: -1, want: "must be 0 or at least 1s"},
+		{val: 0},
+		{val: 1, want: "must be 0 or at least 1s"},
+		{val: 999 * time.Millisecond, want: "must be 0 or at least 1s"},
+		{val: time.Second},
+	} {
+		assertCheck(t, zeroOrAtLeast(time.Second)(tt.val), tt.want)
+	}
+}
+
+func TestPostgresURL(t *testing.T) {
+	const want = "must be a postgres:// or postgresql:// URL"
+	for _, tt := range []struct {
+		val  string
+		want string
+	}{
+		{val: "postgres://localhost:5432/db"},
+		{val: "postgresql://localhost:5432/db"},
+		{val: "mysql://localhost:3306/db", want: want},
+		{val: "localhost/db", want: want},
+		{val: "postgres://dbuser:hunter12@localhost:notaport/db", want: want},
+	} {
+		assertCheck(t, postgresURL(tt.val), tt.want)
+	}
+}
