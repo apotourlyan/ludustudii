@@ -4,10 +4,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
-	"os"
+	"strconv"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the DB_ environment variables.
@@ -53,43 +54,32 @@ type DBVars struct {
 // loadDB reads the DB_ variables and returns an error for each invalid or
 // missing one.
 func loadDB() (DBVars, []error) {
-	var v DBVars
 	var errs []error
-
-	v.DBConnectionString = os.Getenv(EnvDBConnectionString)
-	if v.DBConnectionString == "" {
-		errs = append(errs, notSetError(EnvDBConnectionString))
-	} else if dbURL, err := url.Parse(v.DBConnectionString); err != nil ||
-		dbURL.Scheme != "postgres" && dbURL.Scheme != "postgresql" {
-		// The error names the variable and the form it must have, and
-		// quotes none of its value.
-		errs = append(errs, invalidError(EnvDBConnectionString,
-			errors.New("must be a postgres:// or postgresql:// URL")))
-	} else if err := rdb.CheckConnectionString(v.DBConnectionString); err != nil {
-		errs = append(errs, invalidError(EnvDBConnectionString, err))
+	v := DBVars{
+		DBConnectionString: required(&errs, EnvDBConnectionString,
+			parseString, postgresURL, rdb.CheckConnectionString),
+		DBMaxOpenConns: optional(&errs, EnvDBMaxOpenConns, DefaultDBMaxOpenConns,
+			strconv.Atoi, check.AtLeast(1)),
+		DBMaxIdleConns: optional(&errs, EnvDBMaxIdleConns, DefaultDBMaxIdleConns,
+			strconv.Atoi, check.AtLeast(1)),
+		DBConnMaxLifetime: optional(&errs, EnvDBConnMaxLifetime, DefaultDBConnMaxLifetime,
+			time.ParseDuration, check.Positive),
+		DBConnMaxIdleTime: optional(&errs, EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime,
+			time.ParseDuration, check.Positive),
+		DBStatementTimeout: optional(&errs, EnvDBStatementTimeout, DefaultDBStatementTimeout,
+			time.ParseDuration, check.ZeroOrAtLeast(time.Millisecond)),
 	}
-
-	var err error
-	v.DBMaxOpenConns, err = getEnvPositiveInt(EnvDBMaxOpenConns, DefaultDBMaxOpenConns)
-	errs = append(errs, err)
-
-	v.DBMaxIdleConns, err = getEnvPositiveInt(EnvDBMaxIdleConns, DefaultDBMaxIdleConns)
-	errs = append(errs, err)
-
-	v.DBConnMaxLifetime, err = getEnvPositiveDuration(EnvDBConnMaxLifetime, DefaultDBConnMaxLifetime)
-	errs = append(errs, err)
-
-	v.DBConnMaxIdleTime, err = getEnvPositiveDuration(EnvDBConnMaxIdleTime, DefaultDBConnMaxIdleTime)
-	errs = append(errs, err)
-
-	v.DBStatementTimeout, err = getEnvDuration(EnvDBStatementTimeout, DefaultDBStatementTimeout)
-	if err == nil && (v.DBStatementTimeout < 0 ||
-		v.DBStatementTimeout > 0 && v.DBStatementTimeout < time.Millisecond) {
-		err = invalidError(EnvDBStatementTimeout, errors.New("must be 0 or at least 1ms"))
-	}
-	errs = append(errs, err)
-
 	return v, errs
+}
+
+// postgresURL checks that a string is a postgres:// or postgresql:// URL. Its
+// error quotes none of the string, which can hold a password.
+func postgresURL(val string) error {
+	u, err := url.Parse(val)
+	if err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return errors.New("must be a postgres:// or postgresql:// URL")
+	}
+	return nil
 }
 
 // logAttrs returns the DB_ values as log attrs. The database password is

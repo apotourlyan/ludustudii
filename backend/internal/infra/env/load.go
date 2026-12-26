@@ -3,8 +3,9 @@
 // Each variable area has its own file holding the variable names, defaults,
 // parsing and log attrs of that area: db.go (DB_), app.go (APP_), log.go
 // (LOG_), auth.go (AUTH_), telemetry.go (TELEMETRY_) and events.go
-// (EVENTS_). parse.go holds the parsers several areas share and the error
-// they report for a variable, and load.go the rules across variables.
+// (EVENTS_). parse.go holds what reads one variable and the error it reports
+// for it, and load.go the rules across variables. The range checks come from
+// kit/check.
 package env
 
 import (

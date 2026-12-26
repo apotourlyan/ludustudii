@@ -1,11 +1,9 @@
 package env
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 )
 
 // varError is a problem of one variable on its own: a required one isn't
@@ -32,115 +30,79 @@ func invalidError(name string, err error) error {
 	return &varError{name: name, err: fmt.Errorf("parse env %s: %w", name, err)}
 }
 
-// The parsers below read one variable each. An optional variable that is
-// unset or empty yields its default; an invalid value yields a varError.
-
-func getEnvPort(key string) (string, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return "", notSetError(key)
+// optional returns the value of the optional variable name: its text as
+// parse reads it, or defaultValue when it is unset or empty. The checks
+// run in order, on the default too, up to the first that fails. A value that
+// doesn't parse or fails a check adds one varError to errs, and optional
+// returns the zero value.
+func optional[T any](
+	errs *[]error, name string, defaultValue T,
+	parse func(string) (T, error), checks ...func(T) error,
+) T {
+	text := os.Getenv(name)
+	if text == "" {
+		return checked(errs, name, defaultValue, checks)
 	}
-	port, err := strconv.ParseUint(valueStr, 10, 16)
-	if err != nil || port == 0 {
-		return "", invalidError(key, errors.New("must be a decimal port between 1 and 65535"))
-	}
-	return strconv.FormatUint(port, 10), nil
+	return parsed(errs, name, text, parse, checks)
 }
 
-func getEnvInt(key string, defaultValue int) (int, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
+// required returns the value of the required variable name: its text as
+// parse reads it. The checks run in order, up to the first that fails. A
+// variable that is unset or empty, doesn't parse or fails a check adds one
+// varError to errs, and required returns the zero value.
+func required[T any](
+	errs *[]error, name string,
+	parse func(string) (T, error), checks ...func(T) error,
+) T {
+	text := os.Getenv(name)
+	if text == "" {
+		*errs = append(*errs, notSetError(name))
+		return *new(T)
 	}
-	value, err := strconv.Atoi(valueStr)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return value, nil
+	return parsed(errs, name, text, parse, checks)
 }
 
-// getEnvPositiveInt is getEnvInt for a variable that must be at least 1.
-func getEnvPositiveInt(key string, defaultValue int) (int, error) {
-	value, err := getEnvInt(key, defaultValue)
+// parsed returns the value parse reads from text, the variable name's, once
+// it has passed the checks. If it fails, parsed adds the error to errs and
+// returns the zero value.
+func parsed[T any](
+	errs *[]error, name, text string,
+	parse func(string) (T, error), checks []func(T) error,
+) T {
+	val, err := parse(text)
 	if err != nil {
-		return 0, err
+		*errs = append(*errs, invalidError(name, err))
+		return *new(T)
 	}
-	if value < 1 {
-		return 0, invalidError(key, fmt.Errorf("must be at least 1, got %d", value))
-	}
-	return value, nil
+	return checked(errs, name, val, checks)
 }
 
-func getEnvUint32(key string, defaultValue uint32) (uint32, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
+// checked returns val, the variable name's value, once it has passed the
+// checks. If it fails one, checked adds the error to errs and returns the
+// zero value.
+func checked[T any](errs *[]error, name string, val T, checks []func(T) error) T {
+	for _, check := range checks {
+		if err := check(val); err != nil {
+			*errs = append(*errs, invalidError(name, err))
+			return *new(T)
+		}
 	}
-	value, err := strconv.ParseUint(valueStr, 10, 32)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return uint32(value), nil // #nosec G115 -- Parsed with a 32-bit limit.
+	return val
 }
 
-// getEnvUint32Range is getEnvUint32 for a variable that must be from lowest
-// to highest.
-func getEnvUint32Range(key string, defaultValue, lowest, highest uint32) (uint32, error) {
-	value, err := getEnvUint32(key, defaultValue)
-	if err != nil {
-		return 0, err
-	}
-	if value < lowest || value > highest {
-		return 0, invalidError(key, fmt.Errorf("must be %d to %d, got %d", lowest, highest, value))
-	}
-	return value, nil
+// The parsers below are general ones, which any area may use, for a type the
+// standard library has no func(string) (T, error) for. A parser of one area's
+// own values, such as parsePort, is in that area's file.
+
+// parseString reads any text as it is.
+func parseString(text string) (string, error) { return text, nil }
+
+func parseUint32(text string) (uint32, error) {
+	val, err := strconv.ParseUint(text, 10, 32)
+	return uint32(val), err // #nosec G115 -- Parsed with a 32-bit limit.
 }
 
-func getEnvUint8(key string, defaultValue uint8) (uint8, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := strconv.ParseUint(valueStr, 10, 8)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return uint8(value), nil // #nosec G115 -- Parsed with an 8-bit limit.
-}
-
-func getEnvDuration(key string, defaultValue time.Duration) (time.Duration, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := time.ParseDuration(valueStr)
-	if err != nil {
-		return 0, invalidError(key, err)
-	}
-	return value, nil
-}
-
-// getEnvPositiveDuration is getEnvDuration for a variable that must be
-// positive.
-func getEnvPositiveDuration(key string, defaultValue time.Duration) (time.Duration, error) {
-	value, err := getEnvDuration(key, defaultValue)
-	if err != nil {
-		return 0, err
-	}
-	if value <= 0 {
-		return 0, invalidError(key, fmt.Errorf("must be positive, got %v", value))
-	}
-	return value, nil
-}
-
-func getEnvBool(key string, defaultValue bool) (bool, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	value, err := strconv.ParseBool(valueStr)
-	if err != nil {
-		return false, invalidError(key, err)
-	}
-	return value, nil
+func parseUint8(text string) (uint8, error) {
+	val, err := strconv.ParseUint(text, 10, 8)
+	return uint8(val), err // #nosec G115 -- Parsed with an 8-bit limit.
 }

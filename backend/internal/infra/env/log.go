@@ -2,7 +2,6 @@ package env
 
 import (
 	"log/slog"
-	"os"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 )
@@ -30,16 +29,11 @@ type LogVars struct {
 // loadLog reads the LOG_ variables and returns an error for each invalid
 // one.
 func loadLog() (LogVars, []error) {
-	var v LogVars
 	var errs []error
-	var err error
-
-	v.LogLevel, err = getEnvLevel(EnvLogLevel, DefaultLogLevel)
-	errs = append(errs, err)
-
-	v.LogFormat, err = getEnvFormat(EnvLogFormat, DefaultLogFormat)
-	errs = append(errs, err)
-
+	v := LogVars{
+		LogLevel:  optional(&errs, EnvLogLevel, newLevelVar(DefaultLogLevel), parseLevel),
+		LogFormat: optional(&errs, EnvLogFormat, DefaultLogFormat, parseFormat),
+	}
 	return v, errs
 }
 
@@ -53,27 +47,21 @@ func (v *LogVars) logAttrs() []slog.Attr {
 	}
 }
 
-func getEnvLevel(key string, defaultValue slog.Level) (*slog.LevelVar, error) {
-	var value slog.LevelVar
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		value.Set(defaultValue)
-		return &value, nil
-	}
-	if err := value.UnmarshalText([]byte(valueStr)); err != nil {
-		return nil, invalidError(key, err)
-	}
-	return &value, nil
+// newLevelVar returns a level variable set to level.
+func newLevelVar(level slog.Level) *slog.LevelVar {
+	var v slog.LevelVar
+	v.Set(level)
+	return &v
 }
 
-func getEnvFormat(key string, defaultValue logging.Format) (logging.Format, error) {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue, nil
-	}
-	var value logging.Format
-	if err := value.UnmarshalText([]byte(valueStr)); err != nil {
-		return 0, invalidError(key, err)
-	}
-	return value, nil
+func parseLevel(text string) (*slog.LevelVar, error) {
+	var level slog.Level
+	err := level.UnmarshalText([]byte(text))
+	return newLevelVar(level), err
+}
+
+func parseFormat(text string) (logging.Format, error) {
+	var format logging.Format
+	err := format.UnmarshalText([]byte(text))
+	return format, err
 }

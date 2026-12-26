@@ -2,7 +2,10 @@ package env
 
 import (
 	"log/slog"
+	"strconv"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the TELEMETRY_ environment variables.
@@ -49,34 +52,27 @@ type TelemetryVars struct {
 // loadTelemetry reads the TELEMETRY_ variables and returns an error for each
 // invalid one.
 func loadTelemetry() (TelemetryVars, []error) {
-	var v TelemetryVars
 	var errs []error
-	var err error
-
-	v.TelemetryClientErrorsUserLimitCount, err = getEnvPositiveInt(
-		EnvTelemetryClientErrorsUserLimitCount, DefaultTelemetryClientErrorsUserLimitCount)
-	errs = append(errs, err)
-
-	v.TelemetryClientErrorsUserLimitPeriod, err = getEnvPositiveDuration(
-		EnvTelemetryClientErrorsUserLimitPeriod, DefaultTelemetryClientErrorsUserLimitPeriod)
-	errs = append(errs, err)
-
-	v.TelemetryClientErrorsIPLimitCount, err = getEnvPositiveInt(
-		EnvTelemetryClientErrorsIPLimitCount, DefaultTelemetryClientErrorsIPLimitCount)
-	errs = append(errs, err)
-
-	v.TelemetryClientErrorsIPLimitPeriod, err = getEnvPositiveDuration(
-		EnvTelemetryClientErrorsIPLimitPeriod, DefaultTelemetryClientErrorsIPLimitPeriod)
-	errs = append(errs, err)
-
-	v.TelemetryClientErrorsServerLimitCount, err = getEnvPositiveInt(
-		EnvTelemetryClientErrorsServerLimitCount, DefaultTelemetryClientErrorsServerLimitCount)
-	errs = append(errs, err)
-
-	v.TelemetryClientErrorsServerLimitPeriod, err = getEnvPositiveDuration(
-		EnvTelemetryClientErrorsServerLimitPeriod, DefaultTelemetryClientErrorsServerLimitPeriod)
-	errs = append(errs, err)
-
+	v := TelemetryVars{
+		TelemetryClientErrorsUserLimitCount: optional(&errs,
+			EnvTelemetryClientErrorsUserLimitCount, DefaultTelemetryClientErrorsUserLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		TelemetryClientErrorsUserLimitPeriod: optional(&errs,
+			EnvTelemetryClientErrorsUserLimitPeriod, DefaultTelemetryClientErrorsUserLimitPeriod,
+			time.ParseDuration, check.Positive),
+		TelemetryClientErrorsIPLimitCount: optional(&errs,
+			EnvTelemetryClientErrorsIPLimitCount, DefaultTelemetryClientErrorsIPLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		TelemetryClientErrorsIPLimitPeriod: optional(&errs,
+			EnvTelemetryClientErrorsIPLimitPeriod, DefaultTelemetryClientErrorsIPLimitPeriod,
+			time.ParseDuration, check.Positive),
+		TelemetryClientErrorsServerLimitCount: optional(&errs,
+			EnvTelemetryClientErrorsServerLimitCount, DefaultTelemetryClientErrorsServerLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		TelemetryClientErrorsServerLimitPeriod: optional(&errs,
+			EnvTelemetryClientErrorsServerLimitPeriod, DefaultTelemetryClientErrorsServerLimitPeriod,
+			time.ParseDuration, check.Positive),
+	}
 	return v, errs
 }
 

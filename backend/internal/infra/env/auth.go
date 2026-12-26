@@ -1,12 +1,12 @@
 package env
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"runtime"
+	"strconv"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
 
@@ -93,63 +93,37 @@ type AuthVars struct {
 // loadAuth reads the AUTH_ variables and returns an error for each invalid
 // one.
 func loadAuth() (AuthVars, []error) {
-	var v AuthVars
 	var errs []error
-	var err error
-
-	v.AuthArgon2Memory, err = getEnvUint32Range(EnvAuthArgon2Memory, DefaultAuthArgon2Memory,
-		password.MinMemory, password.MaxMemory)
-	errs = append(errs, err)
-
-	v.AuthArgon2Iterations, err = getEnvUint32Range(EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations,
-		1, password.MaxIterations)
-	errs = append(errs, err)
-
-	v.AuthArgon2Parallelism, err = getEnvUint8(EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism)
-	if err == nil && v.AuthArgon2Parallelism < 1 {
-		err = invalidError(EnvAuthArgon2Parallelism, errors.New("must be at least 1, got 0"))
+	v := AuthVars{
+		AuthArgon2Memory: optional(&errs, EnvAuthArgon2Memory, DefaultAuthArgon2Memory,
+			parseUint32, check.Between[uint32](password.MinMemory, password.MaxMemory)),
+		AuthArgon2Iterations: optional(&errs, EnvAuthArgon2Iterations, DefaultAuthArgon2Iterations,
+			parseUint32, check.Between[uint32](1, password.MaxIterations)),
+		AuthArgon2Parallelism: optional(&errs, EnvAuthArgon2Parallelism, DefaultAuthArgon2Parallelism,
+			parseUint8, check.AtLeast[uint8](1)),
+		AuthArgon2SaltLength: optional(&errs, EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength,
+			parseUint32, check.Between[uint32](password.MinSaltLength, password.MaxSaltLength)),
+		AuthArgon2KeyLength: optional(&errs, EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength,
+			parseUint32, check.Between[uint32](password.MinKeyLength, password.MaxKeyLength)),
+		AuthHashConcurrency: optional(&errs, EnvAuthHashConcurrency, DefaultAuthHashConcurrency,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthSessionIdleTimeout: optional(&errs, EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout,
+			time.ParseDuration, check.Positive),
+		AuthSessionAbsoluteTimeout: optional(&errs, EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout,
+			time.ParseDuration, check.AtLeast(time.Second)),
+		AuthLoginIPLimitCount: optional(&errs, EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthLoginIPLimitPeriod: optional(&errs, EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod,
+			time.ParseDuration, check.Positive),
+		AuthLoginAccountLimitCount: optional(&errs, EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthLoginAccountLimitPeriod: optional(&errs, EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod,
+			time.ParseDuration, check.Positive),
+		AuthRegisterIPLimitCount: optional(&errs, EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount,
+			strconv.Atoi, check.AtLeast(1)),
+		AuthRegisterIPLimitPeriod: optional(&errs, EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod,
+			time.ParseDuration, check.Positive),
 	}
-	errs = append(errs, err)
-
-	v.AuthArgon2SaltLength, err = getEnvUint32Range(EnvAuthArgon2SaltLength, DefaultAuthArgon2SaltLength,
-		password.MinSaltLength, password.MaxSaltLength)
-	errs = append(errs, err)
-
-	v.AuthArgon2KeyLength, err = getEnvUint32Range(EnvAuthArgon2KeyLength, DefaultAuthArgon2KeyLength,
-		password.MinKeyLength, password.MaxKeyLength)
-	errs = append(errs, err)
-
-	v.AuthHashConcurrency, err = getEnvPositiveInt(EnvAuthHashConcurrency, DefaultAuthHashConcurrency)
-	errs = append(errs, err)
-
-	v.AuthSessionIdleTimeout, err = getEnvPositiveDuration(EnvAuthSessionIdleTimeout, DefaultAuthSessionIdleTimeout)
-	errs = append(errs, err)
-
-	v.AuthSessionAbsoluteTimeout, err = getEnvDuration(EnvAuthSessionAbsoluteTimeout, DefaultAuthSessionAbsoluteTimeout)
-	if err == nil && v.AuthSessionAbsoluteTimeout < time.Second {
-		err = invalidError(EnvAuthSessionAbsoluteTimeout,
-			fmt.Errorf("must be at least 1s, got %v", v.AuthSessionAbsoluteTimeout))
-	}
-	errs = append(errs, err)
-
-	v.AuthLoginIPLimitCount, err = getEnvPositiveInt(EnvAuthLoginIPLimitCount, DefaultAuthLoginIPLimitCount)
-	errs = append(errs, err)
-
-	v.AuthLoginIPLimitPeriod, err = getEnvPositiveDuration(EnvAuthLoginIPLimitPeriod, DefaultAuthLoginIPLimitPeriod)
-	errs = append(errs, err)
-
-	v.AuthLoginAccountLimitCount, err = getEnvPositiveInt(EnvAuthLoginAccountLimitCount, DefaultAuthLoginAccountLimitCount)
-	errs = append(errs, err)
-
-	v.AuthLoginAccountLimitPeriod, err = getEnvPositiveDuration(EnvAuthLoginAccountLimitPeriod, DefaultAuthLoginAccountLimitPeriod)
-	errs = append(errs, err)
-
-	v.AuthRegisterIPLimitCount, err = getEnvPositiveInt(EnvAuthRegisterIPLimitCount, DefaultAuthRegisterIPLimitCount)
-	errs = append(errs, err)
-
-	v.AuthRegisterIPLimitPeriod, err = getEnvPositiveDuration(EnvAuthRegisterIPLimitPeriod, DefaultAuthRegisterIPLimitPeriod)
-	errs = append(errs, err)
-
 	return v, errs
 }
 

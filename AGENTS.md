@@ -482,8 +482,11 @@ Where a service's code goes:
   domain's rules.
 - SQL goes only in the endpoint's store (`<slice>/` with embedded `.sql`
   files), even when two endpoints write the same table.
-- Generic code with no service knowledge goes in `kit/`; `kit/validator`
-  holds checks and combinators, no rule of a service.
+- Generic code with no service knowledge goes in `kit/`; `kit/check`
+  holds range checks, each a `func(T) error` that says only what is wrong
+  with a value, for a caller that says which value it is; `kit/validator`
+  holds a request's field checks, with their codes, and combinators.
+  Neither holds a rule of a service.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
 - A service has no shared packages besides `domain` and `contract`.
@@ -503,12 +506,30 @@ Surfaces and startup).
 
 - A setting is an environment variable, read only in `internal/infra/env`
   ([ADR 0018](docs/adr/0018-configuration-from-environment-variables.md)).
-  Its name, default, parse and log attr go in its area's file
+  Its name, default, loading and log attr go in its area's file
   (`db.go` for `DB_`), and its row, with its range, in the README's
   Configuration table.
-- `env` checks a value's range beside its parse, with an error that names
-  the variable, so `Load` reports every problem at once. A rule across
-  variables goes in the step at the end of `Load` (`checkAcross`).
+- It loads as one expression in its area's `Vars` literal, which gives the
+  collected errors, its name, its default, its parser and its checks:
+
+  ```go
+  AuthHashConcurrency: optional(&errs, EnvAuthHashConcurrency, DefaultAuthHashConcurrency,
+  	strconv.Atoi, check.AtLeast(1)),
+  ```
+
+  `required` takes the same, without a default. The parser is any
+  `func(string) (T, error)`: the standard library's, a general one that any
+  area may use, such as `parseUint32`, in `parse.go`, or one of the area's
+  own values, such as `parsePort`, in the area's file. The checks are
+  `func(T) error`: a range check comes from `kit/check`, and one that only
+  a setting needs, such as `postgresURL`, goes in the area's file. When
+  none fits, add a check with its unit test, rather than a helper that
+  combines a type with a range. They run in order up to the first that
+  fails, on a default too, so a setting reports one error, and `Load`
+  reports every problem at once. A check says only what is wrong with the
+  value and never quotes a secret; `env` adds the variable's name.
+- A rule across variables goes in the step at the end of `Load`
+  (`checkAcross`), which skips the rules of a variable that failed.
 - Reject a value nobody could mean, even if the code would cope with it:
   a negative delay is a typo, and starting with it hides the mistake.
   Accept one that's only unusual, such as a very high limit, or that has

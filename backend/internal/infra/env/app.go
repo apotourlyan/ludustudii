@@ -1,9 +1,12 @@
 package env
 
 import (
-	"fmt"
+	"errors"
 	"log/slog"
+	"strconv"
 	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Names of the APP_ environment variables.
@@ -46,36 +49,31 @@ type AppVars struct {
 // loadApp reads the APP_ variables and returns an error for each invalid or
 // missing one.
 func loadApp() (AppVars, []error) {
-	var v AppVars
 	var errs []error
-	var err error
-
-	v.AppPort, err = getEnvPort(EnvAppPort)
-	errs = append(errs, err)
-
-	v.AppReadTimeout, err = getEnvPositiveDuration(EnvAppReadTimeout, DefaultAppReadTimeout)
-	errs = append(errs, err)
-
-	v.AppWriteTimeout, err = getEnvPositiveDuration(EnvAppWriteTimeout, DefaultAppWriteTimeout)
-	errs = append(errs, err)
-
-	v.AppIdleTimeout, err = getEnvPositiveDuration(EnvAppIdleTimeout, DefaultAppIdleTimeout)
-	errs = append(errs, err)
-
-	v.AppShutdownTimeout, err = getEnvPositiveDuration(EnvAppShutdownTimeout, DefaultAppShutdownTimeout)
-	errs = append(errs, err)
-
-	v.AppShutdownDrainDelay, err = getEnvDuration(EnvAppShutdownDrainDelay, DefaultAppShutdownDrainDelay)
-	if err == nil && v.AppShutdownDrainDelay < 0 {
-		err = invalidError(EnvAppShutdownDrainDelay,
-			fmt.Errorf("must be 0 or more, got %v", v.AppShutdownDrainDelay))
+	v := AppVars{
+		AppPort: required(&errs, EnvAppPort, parsePort),
+		AppReadTimeout: optional(&errs, EnvAppReadTimeout, DefaultAppReadTimeout,
+			time.ParseDuration, check.Positive),
+		AppWriteTimeout: optional(&errs, EnvAppWriteTimeout, DefaultAppWriteTimeout,
+			time.ParseDuration, check.Positive),
+		AppIdleTimeout: optional(&errs, EnvAppIdleTimeout, DefaultAppIdleTimeout,
+			time.ParseDuration, check.Positive),
+		AppShutdownTimeout: optional(&errs, EnvAppShutdownTimeout, DefaultAppShutdownTimeout,
+			time.ParseDuration, check.Positive),
+		AppShutdownDrainDelay: optional(&errs, EnvAppShutdownDrainDelay, DefaultAppShutdownDrainDelay,
+			time.ParseDuration, check.ZeroOrMore),
+		AppAPIDocs: optional(&errs, EnvAppAPIDocs, DefaultAppAPIDocs, strconv.ParseBool),
 	}
-	errs = append(errs, err)
-
-	v.AppAPIDocs, err = getEnvBool(EnvAppAPIDocs, DefaultAppAPIDocs)
-	errs = append(errs, err)
-
 	return v, errs
+}
+
+// parsePort reads a decimal port, and writes it in its shortest form.
+func parsePort(text string) (string, error) {
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil || port == 0 {
+		return "", errors.New("must be a decimal port between 1 and 65535")
+	}
+	return strconv.FormatUint(port, 10), nil
 }
 
 // logAttrs returns the APP_ values as log attrs.
