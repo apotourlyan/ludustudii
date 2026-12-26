@@ -40,6 +40,21 @@ export async function deleteCard(page: Page, scope: Locator): Promise<Locator> {
   return dialog;
 }
 
+// Creates a card the way another client would, with a request from inside
+// the page, so no mutation of the app's changes the cache: the page's fake
+// backend stores it and publishes its event.
+export async function createCardElsewhere(page: Page, title: string): Promise<void> {
+  const status = await page.evaluate(async (cardTitle) => {
+    const response = await fetch("/api/library/cards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: cardTitle, description: "Created elsewhere." }),
+    });
+    return response.status;
+  }, title);
+  expect(status, "the create from inside the page").toBe(201);
+}
+
 // Deletes a card the way another client would, with a request from inside
 // the page. In the mock mode the page's fake backend answers it, so this is
 // the only way to reach its state. The page still shows the card.
@@ -49,4 +64,24 @@ export async function deleteCardElsewhere(page: Page, id: string): Promise<void>
     return response.status;
   }, id);
   expect(status, "the delete from inside the page").toBe(204);
+}
+
+// From now on, answers the page's every request for the card with 404, as
+// the server does for a card that is gone, without the event that would
+// tell the page so. A request that holdRequests already holds gets the fake
+// backend's answer, as one the server read before the card went. Call
+// interceptFetch (support/fetch.ts) before page.goto.
+export async function loseCard(page: Page, id: string): Promise<void> {
+  await page.evaluate((path) => {
+    window.fetchInterceptors!.push(({ url }) =>
+      url.pathname === path
+        ? Promise.resolve(
+            new Response(JSON.stringify({ code: "not_found" }), {
+              status: 404,
+              headers: { "Content-Type": "application/json" },
+            }),
+          )
+        : undefined,
+    );
+  }, `/api/library/cards/${id}`);
 }
