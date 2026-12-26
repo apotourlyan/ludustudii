@@ -7,10 +7,12 @@
   (the login message and the session client carry the user's ID, another
   tab's login makes the state `logged-in` rather than `unknown`, and the
   listener keeps the page or reloads it, where 0067 has it reset the cache
-  and ask the server) and
+  and ask the server),
   [0054](0054-client-app-authentication.md) (the channel carries the user's
   ID with a login, not only the kind of change, and another tab's login
-  clears the cache only by reloading the page, when the user is another)
+  clears the cache only by reloading the page, when the user is another) and
+  [0057](0057-client-app-error-reports.md) (the error reporter starts over
+  after the same user's login in another tab too, though the cache stays)
 
 ## Context
 
@@ -80,6 +82,10 @@ the new user (0067).
   delay with the new cookie. Until then the tabs work as disconnected. The
   opening invalidates every binding's key, which brings the changes missed
   meanwhile.
+- The error reporter starts over after any login in another tab, the same
+  user's included, since its reports are logged with the session of the
+  request that sends them (0057). A report after a renewal lacks the steps
+  before it.
 - The server closes that stream before it stores the new session. A login
   that takes longer than the delay to finish has the reconnection refused
   with a 401, and the stream then opens after the backoff, 30 seconds.

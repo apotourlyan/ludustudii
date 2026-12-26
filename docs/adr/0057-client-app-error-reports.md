@@ -10,7 +10,10 @@
   what can't be sent at once),
   [0064](0064-query-and-mutation-failures-that-arent-api-errors-are-reported.md)
   (a query or mutation that fails with an error that isn't an API error is
-  reported, as `query` or `mutation`)
+  reported, as `query` or `mutation`),
+  [0070](0070-another-tabs-login-says-who-logged-in.md) (the reporter starts
+  over after the same user's login in another tab too, though the cache
+  stays)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)

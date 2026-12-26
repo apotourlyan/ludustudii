@@ -1808,7 +1808,8 @@ The server's side is [Client error reports](#client-error-reports).
   tab's login, the same user's included, the reporter starts over, then records
   the change, as `sessionTrail` (`model/trail.ts`) says: another session
   starting, after a login or another tab's, or the session ending; a logout
-  records nothing.
+  records nothing. So a report after a renewal lacks the steps before it
+  ([ADR 0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)).
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -1819,7 +1820,7 @@ The server's side is [Client error reports](#client-error-reports).
   in a trail. A change of session sends at once what can go, one request's worth
   unless a send is in flight or a wait runs, drops the rest and empties the
   trail, so nothing queued before the change is sent after it, under the next
-  user's session
+  session
   ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
 - **Batches within the limits**: a report is fitted before it's queued
   (`fitReport`): every string cut to its spec limit in code points,
