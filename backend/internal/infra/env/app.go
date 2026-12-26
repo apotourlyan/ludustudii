@@ -1,6 +1,7 @@
 package env
 
 import (
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
@@ -64,6 +65,15 @@ func loadApp() (AppVars, []error) {
 		AppAPIDocs: optional(&errs, EnvAppAPIDocs, DefaultAppAPIDocs, strconv.ParseBool),
 	}
 	return v, errs
+}
+
+// parsePort reads a decimal port, and writes it in its shortest form.
+func parsePort(text string) (string, error) {
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil || port == 0 {
+		return "", errors.New("must be a decimal port between 1 and 65535")
+	}
+	return strconv.FormatUint(port, 10), nil
 }
 
 // logAttrs returns the APP_ values as log attrs.

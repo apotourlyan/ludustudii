@@ -1,7 +1,6 @@
 package env
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -91,20 +90,12 @@ func checked[T any](errs *[]error, name string, val T, checks []func(T) error) T
 	return val
 }
 
-// The parsers below read a variable's text, for a type the standard library
-// has no func(string) (T, error) for.
+// The parsers below are general ones, which any area may use, for a type the
+// standard library has no func(string) (T, error) for. A parser of one area's
+// own values, such as parsePort, is in that area's file.
 
 // parseString reads any text as it is.
 func parseString(text string) (string, error) { return text, nil }
-
-// parsePort reads a decimal port, and writes it in its shortest form.
-func parsePort(text string) (string, error) {
-	port, err := strconv.ParseUint(text, 10, 16)
-	if err != nil || port == 0 {
-		return "", errors.New("must be a decimal port between 1 and 65535")
-	}
-	return strconv.FormatUint(port, 10), nil
-}
 
 func parseUint32(text string) (uint32, error) {
 	val, err := strconv.ParseUint(text, 10, 32)
