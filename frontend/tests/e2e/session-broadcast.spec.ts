@@ -102,15 +102,21 @@ async function openOverview(page: Page, account: Account): Promise<void> {
   await waitForStreamOpening(page);
 }
 
-// Logs the account in, in another tab of the context, on the login page
-// that renews a session, which a logged-in user can reach, and returns the
-// tab, on the overview.
+// Logs the account in, in another tab of the context, and returns the tab,
+// on the overview.
 async function logInElsewhere(context: BrowserContext, account: Account): Promise<Page> {
+  const other = await openRenewalPage(context);
+  await logInThroughUi(other, account);
+  await expectLibrary(other);
+  return other;
+}
+
+// Another tab of the context, on the login page that renews a session,
+// which a logged-in user can reach.
+async function openRenewalPage(context: BrowserContext): Promise<Page> {
   const other = await context.newPage();
   await watchEventStreams(other);
   await other.goto("/account/login?reason=renew");
-  await logInThroughUi(other, account);
-  await expectLibrary(other);
   return other;
 }
 
@@ -247,7 +253,10 @@ test("after another user's login, nothing of another tab's page shows while it r
 
 // The server closes the last session's stream, and EventSource opens the
 // new one after its delay, 3 seconds. The card is created between the two,
-// so no stream carries it: the opening's refetch brings it.
+// so no stream carries it: the opening's refetch brings it. The login's
+// response sets the new session's cookie, which the card's request needs, and
+// the stream may close before it. Nothing else is waited for until the card
+// is created.
 test("after the same user's login, another tab's list shows a card created before its stream opened again", async ({
   page,
   context,
@@ -255,7 +264,14 @@ test("after the same user's login, another tab's list shows a card created befor
 }) => {
   await openOverview(page, freshAccount);
   const openings = await streamOpenings(page);
-  await logInElsewhere(context, freshAccount);
+  const other = await openRenewalPage(context);
+  const loggedIn = other.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/sessions",
+  );
+  await logInThroughUi(other, freshAccount);
+  await loggedIn;
   await expect.poll(() => openStreams(page)).toBe(0);
 
   const created = await context.request.post("/api/library/cards", {
@@ -264,6 +280,7 @@ test("after the same user's login, another tab's list shows a card created befor
 
   expect(created.status()).toBe(201);
   expect(await openStreams(page)).toBe(0);
+  await expectLibrary(other);
   await expect(cardItem(page, "Glycolysis")).toBeVisible();
   expect(await streamOpenings(page)).toBe(openings + 1);
   await expect(cardItems(page)).toHaveCount(2);
