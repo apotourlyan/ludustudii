@@ -109,14 +109,14 @@ function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const invalidated = queries.filter((query) => query.state.isInvalidated);
   const underWay = queries
     .filter(isFetchUnderWay)
-    .map((query) => ({ query, writes: query.state.dataUpdateCount }));
+    .map((query) => ({ query, updateCountBefore: query.state.dataUpdateCount }));
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
   binding.handle(queryClient, event as never);
   for (const query of invalidated) {
     query.invalidate();
   }
-  for (const { query, writes } of underWay) {
-    if (query.state.dataUpdateCount !== writes) {
+  for (const { query, updateCountBefore } of underWay) {
+    if (query.state.dataUpdateCount !== updateCountBefore) {
       invalidateAfterFetch(queryClient, query);
     }
   }
