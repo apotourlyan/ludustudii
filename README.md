@@ -1269,29 +1269,30 @@ the app does about each change in one listener.
   /api/sessions/current`, the session with its `expires_at`, `ends_at`
   and user, for the session-ending alert, below. It is
   configured as the current user query is: never stale, never collected,
-  no refetch on focus, reconnect or mount. Its `ends_at` never changes,
-  and every request that needs the session extends its idle timeout, so
-  asking again gains nothing.
+  no refetch on focus, reconnect or mount. A session's `ends_at` never
+  changes, and every request that needs the session extends its idle
+  timeout, so asking again gains nothing, but when the same user renews
+  the session in another tab (below).
 - **The session client says whether the tab has a session**:
   `sessionClient` in `src/session/`, one instance, imported by name, which
-  knows nothing of React, TanStack Query or the router, and never sees the
-  user. It holds one state: `unknown`, `logged-in`, `logging-out` or
+  knows nothing of React, TanStack Query or the router, and stores nothing
+  of the user. It holds one state: `unknown`, `logged-in`, `logging-out` or
   `logged-out`. Whatever learns something about the session reports it by
   name, and decides nothing itself: the current user query
   (`authenticated`, `unauthenticated`: what the server's check found,
   where logging in and out are what a tab did), the login
-  mutation (`loggedIn`), the logout mutation (`logoutStarted`, then
-  `loggedOut` or `logoutFailed`), a request's 401 and the event stream's
-  `session.ended` (`ended`, with the source `api-request` or `event-stream`),
-  and the other tabs (below), whose logout is an end from the source
-  `other-tab`. An end carries who said it, not why the session ended, which
-  the client doesn't know.
+  mutation (`loggedIn`, with the user's ID), the logout mutation
+  (`logoutStarted`, then `loggedOut` or `logoutFailed`), a request's 401 and the
+  event stream's `session.ended` (`ended`, with the source `api-request` or
+  `event-stream`), and the other tabs (below), whose logout is an end from the
+  source `other-tab`. An end carries who said it, not why the session ended,
+  which the client doesn't know.
   - **Its transitions**: as ADR 0067's table says, in
     `session-client.ts`. A login, and a logout's success, move from any state;
     the server's user moves from `unknown` or `logged-out`, and its 401 from
     `unknown`; a logout starts from `logged-in` and fails back from
     `logging-out`; an end moves from `logged-in` only; and another tab's login
-    moves any state to `unknown`. A report in any other state changes nothing,
+    moves any state to `logged-in`. A report in any other state changes nothing,
     which makes a second report of the same end harmless: it finds
     `logged-out`.
   - **An end during a logout**: the server ends the session as the
@@ -1312,15 +1313,14 @@ the app does about each change in one listener.
   router and the query client that stays mounted for the whole app, and
   which runs alike in every tab. A mutation updates the cache for what
   this tab did, a login or a logout, and the listener does nothing for those;
-  it updates the cache for what the tab was told, clearing the last user's
-  data with `clearUserData`: after a session's end, it leads to the login
-  page; and after another tab's login, it asks for the new user, and has the
-  router run its route checks and loaders again. A logout and an end ask the
-  server nothing. In one effect, it has the client listen to the other tabs,
-  and subscribes to the query cache's and the mutation cache's events, rather
-  than setting `onError` on them, so the query client stays as
-  `createQueryClient` builds it, and stops all three on cleanup. A test of
-  what it does without the root layout starts it with `startSessionListener`
+  it acts on what the tab was told: after a session's end, it clears the
+  last user's data with `clearUserData` and leads to the login page; and
+  after another tab's login, it keeps the page or reloads it (below). A
+  logout and an end ask the server nothing. In one effect, it has the client
+  listen to the other tabs, and subscribes to the query cache's and the mutation
+  cache's events, rather than setting `onError` on them, so the query client
+  stays as `createQueryClient` builds it, and stops all three on cleanup. A test
+  of what it does without the root layout starts it with `startSessionListener`
   (`src/test/session.ts`).
 - **Clearing the last user's data**: `clearUserData`
   (`src/api/identity/cache.ts`), which the identity mutations and
@@ -1419,9 +1419,11 @@ the app does about each change in one listener.
     `src/session/`'s index doesn't export it. Each tab has one channel
     object, made on first use, for announcing and listening: an object
     doesn't receive its own messages, but every other object of the name
-    does, in the same tab too. Only the kind of change crosses,
-    `{ kind: "logged-in" }` or `{ kind: "logged-out" }`: no user data, no
-    session ID. A message of any other shape is ignored.
+    does, in the same tab too. A message is
+    `{ kind: "logged-in", userId: "…" }`, which says whose login it was
+    ([ADR 0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)),
+    or `{ kind: "logged-out" }`: no other user data, no session ID. A
+    message of any other shape is ignored.
   - **Who announces**: the session client, after its listeners, and only
     what this tab alone knows: `logged-in` on its login, a renewal from the
     session-ending alert included, and `logged-out` on its logout's success,
@@ -1436,16 +1438,20 @@ the app does about each change in one listener.
     `redirect` and `reason=session-ended`, replacing the page in the
     history. The session did end, so the notice is true. A tab that
     isn't logged in ignores it. On `logged-in`, the tab's state is
-    `unknown`, and the listener clears the last user's data the same way,
-    asks for the new user itself with `currentUserOrNone`, whether or not
-    the navigation's query of the user is enabled, since a page whose
-    route has no check that asks, such as "Page not found" or the login
-    page with `reason=renew`, has nobody else to ask, then calls
-    `router.invalidate()`, so the route checks and loaders run again with
-    the new session, a route check that asks joining its request: the
-    login page goes on to its `redirect`, a page loads again for the new
-    user, who may be another account, and the session-ending alert reads
-    the new session. A failure shows to the query's watchers.
+    `logged-in`, and the listener compares the ID with the current user
+    query's user:
+    - **The same user**, who renewed the session: the page, what's typed in
+      it, the cache and the stream stay as they are. Only the current
+      session is asked for again, for the session-ending alert, in place of
+      a request for it under way. The server closes the last session's
+      stream, and it opens again after 3 seconds, which brings the changes
+      missed meanwhile ([The event stream](#the-event-stream)).
+    - **Anyone else, or a tab that knows no user**: `hideAndReload`
+      (`src/app/session/hide-and-reload.ts`) hides the whole document,
+      dialogs and toasts included, and reloads it. The new document asks
+      who is logged in: a login page goes on to its `redirect`, a page loads
+      for the new user, and a card of the last user's shows "Card not
+      found".
   - **A tab that hears never announces**: announcing what another tab said
     would have each tab that hears it announce back, and the tabs apply
     each other's echoes.
@@ -1494,8 +1500,9 @@ the app does about each change in one listener.
     the request carried, as every login does ([ADR
     0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)),
     then the page goes back to `redirect`. The new session, seeded from the
-    login's response, ends in 30 days, so the alert is gone. Nothing ends until
-    the login succeeds, so leaving the page loses nothing.
+    login's response, ends in 30 days, so the alert is gone, from the other
+    tabs too, which keep their pages. Nothing ends until the login succeeds,
+    so leaving the page loses nothing.
 - **`_authenticated` wraps every page that needs a user**: the pathless
   layout route `src/routes/_authenticated.tsx`, which adds no URL segment.
   Its `beforeLoad` asks `currentUserOrNone`
@@ -1543,11 +1550,10 @@ the app does about each change in one listener.
     logout succeeds or a session ends, without asking the server to
     confirm the 401, and stay until a page's check behind the login finds
     a user, whatever else it answers, a failure included;
-  - anything else: the app's name alone. That is the first load, and
-    after another tab's login, while the tab asks who is logged in, so
-    the ways in don't flash for a logged-in user; a failing server on the
-    first load, where the ways in would lead nowhere; and a logged-in tab
-    whose user the query doesn't hold yet.
+  - anything else: the app's name alone. That is the first load, while the
+    tab asks who is logged in, so the ways in don't flash for a logged-in
+    user; a failing server on the first load, where the ways in would lead
+    nowhere; and a logged-in tab whose user the query doesn't hold.
 
   `useVisitor` (`src/app/session/use-visitor.ts`) gives the state as one
   `Visitor`, of kind `user`, `nobody` or `unknown`, which the layout
@@ -1600,7 +1606,8 @@ reload.
   When the holder closes, crashes or logs out, the next tab waiting takes
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
-  tab takes no part, and a change of user starts the tab's part again.
+  tab takes no part. A change of user starts the part of the tab that logs
+  in again, and reloads the other tabs (ADR 0070).
 - **Connected or not**: each `connected` invalidates every binding's key once
   in every tab, since a change made before the stream opened never arrives as
   an event. While the tab is connected, the queries under a binding's key go
@@ -1798,11 +1805,11 @@ The server's side is [Client error reports](#client-error-reports).
   (`src/kit/listeners.ts`), which the reporter listens to with
   `.on(...)`; only the code that owns the event emits it. Navigations come
   from the router's `onResolved`, by route pattern and params, a splat's
-  as `_splat` only. On a change of session that clears the cache for the
-  next one, a login, a logout, an end or another tab's login, the reporter
-  starts over, then records the change, as `sessionTrail` (`model/trail.ts`)
-  says: another session starting, after a login or another tab's, or the
-  session ending; a logout records nothing.
+  as `_splat` only. On a change of session, a login, a logout, an end or another
+  tab's login, the same user's included, the reporter starts over, then records
+  the change, as `sessionTrail` (`model/trail.ts`) says: another session
+  starting, after a login or another tab's, or the session ending; a logout
+  records nothing.
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -1810,10 +1817,10 @@ The server's side is [Client error reports](#client-error-reports).
   0062](docs/adr/0062-errors-the-client-app-throws-carry-no-user-input.md)).
   The report request's own client is unobserved
   (`createApiClient(…, { observed: false })`), so reporting never shows
-  in a trail. A change of session that clears the cache sends at once
-  what can go, one request's worth unless a send is in flight or
-  a wait runs, drops the rest and empties the trail, so nothing queued
-  before the change is sent after it, under the next user's session
+  in a trail. A change of session sends at once what can go, one request's worth
+  unless a send is in flight or a wait runs, drops the rest and empties the
+  trail, so nothing queued before the change is sent after it, under the next
+  user's session
   ([ADR 0063](docs/adr/0063-error-reports-wait-out-a-rate-limit.md)).
 - **Batches within the limits**: a report is fitted before it's queued
   (`fitReport`): every string cut to its spec limit in code points,
@@ -2610,11 +2617,13 @@ login or a logout in one tab still reaches the others on the session
 channel ([Logging in and out](#logging-in-and-out)), but a tab that applies
 it asks its own fake, which hasn't changed. After another tab's logout, it
 goes to the login page, which asks nothing, and its fake, still logged in,
-lets it open the library again. Tabs
-applying each other's session are tested end to end only
-(`tests/e2e/session-broadcast.spec.ts`), never in the integration tests. To
-see the last write win, open a card's editor, change the card from the
-browser console, then save: the form's values replace the change.
+lets it open the library again. After another user's login, it reloads,
+which starts its fake over. Tabs applying each other's session are tested end to
+end (`tests/e2e/session-broadcast.spec.ts`). The integration tests cover only
+what a renewal by the same user keeps on the page
+(`tests/integration/other-tab-login.spec.ts`). To see the last write win, open a
+card's editor, change the card from the browser console, then save: the form's
+values replace the change.
 
 ```js
 const id = location.pathname.split('/').at(-2) // /library/cards/<id>/edit
