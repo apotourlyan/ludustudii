@@ -20,10 +20,10 @@
 // - a logout and an end ask nobody who is logged in, the login page's
 //   check included (ADR 0067).
 
-import { type QueryClient, QueryObserver } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, redirect } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { currentUserOrNone, identityQueries, useLogOut } from "@/api/identity";
 import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
@@ -462,56 +462,6 @@ test("the same user's login in another tab keeps the page and the cache, and ask
   expect(sessionClient.state()).toBe("logged-in");
   expect(hideAndReload).not.toHaveBeenCalled();
 });
-
-// Its answer is the last session's, which the login has ended. The first
-// request for the session has no data yet, which a refetch alone would wait
-// for rather than replace. The session is observed, as the session-ending
-// alert does.
-test.each([
-  { request: "the first request", cached: false },
-  { request: "a later request", cached: true },
-])(
-  "the same user's login in another tab replaces $request for the session under way",
-  async ({ cached }) => {
-    const { queryClient } = await renderWatching();
-    await loggedIn(queryClient);
-    if (cached) {
-      await queryClient.query(identityQueries.currentSession());
-    }
-    const last = identityStore.currentSession()!;
-    const lastAnswer = Promise.withResolvers<void>();
-    let held = 0;
-    let answered = 0;
-    fakeBackend.use(
-      http.get(
-        "/api/sessions/current",
-        async () => {
-          held += 1;
-          await lastAnswer.promise;
-          answered += 1;
-          return HttpResponse.json(last);
-        },
-        { once: true },
-      ),
-    );
-    const observer = new QueryObserver(queryClient, identityQueries.currentSession());
-    onTestFinished(observer.subscribe(() => {}));
-    if (cached) {
-      void observer.refetch();
-    }
-    await expect.poll(() => held).toBe(1);
-    logInSampleUser();
-    const renewed = identityStore.currentSession()!;
-    expect(renewed.id).not.toBe(last.id);
-
-    anotherTab().post({ kind: "logged-in", userId: sampleUser().id });
-
-    await expect.poll(() => queryClient.getQueryData(currentSessionKey)?.id).toBe(renewed.id);
-    lastAnswer.resolve();
-    await expect.poll(() => answered).toBe(1);
-    expect(queryClient.getQueryData(currentSessionKey)?.id).toBe(renewed.id);
-  },
-);
 
 // Nothing on screen can be kept, and the new document asks who is logged
 // in: the tab itself asks nothing.

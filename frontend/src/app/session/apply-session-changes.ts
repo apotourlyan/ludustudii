@@ -4,13 +4,12 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import { clearUserData, identityQueries } from "@/api/identity";
+import { clearUserData, identityQueries, refetchCurrentSession } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 import { hideAndReload } from "./hide-and-reload";
 
 const currentUserKey = identityQueries.currentUser().queryKey;
-const currentSessionKey = identityQueries.currentSession().queryKey;
 
 // Runs the session's one listener (applySessionChanges) for as long as the
 // component that calls it stays mounted: the root layout, the one
@@ -118,16 +117,6 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
     default:
       change satisfies never;
   }
-}
-
-// Asks for the current session again, which a login has replaced. A request
-// for it under way is cancelled first, since its answer would be the last
-// session's: a refetch alone would wait for it while there's no data yet.
-// Until the new one answers, the last session's data stays.
-function refetchCurrentSession(queryClient: QueryClient): void {
-  const filters = { queryKey: currentSessionKey, exact: true };
-  void queryClient.cancelQueries(filters);
-  void queryClient.refetchQueries(filters);
 }
 
 // Leads to the login page, which says the session ended, with where the

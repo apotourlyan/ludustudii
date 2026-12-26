@@ -39,6 +39,17 @@ export function clearUserData(queryClient: QueryClient): void {
   queries.find({ queryKey: currentSessionKey, exact: true })?.reset();
 }
 
+// Asks for the current session again: the session's listener calls it when
+// the same user's login in another tab has replaced the session (ADR 0070).
+// A request for it under way is cancelled first, since its answer would be
+// the last session's: a refetch alone would wait for it while there's no
+// data yet. Until the new one answers, the last session's data stays.
+export function refetchCurrentSession(queryClient: QueryClient): void {
+  const filters = { queryKey: currentSessionKey, exact: true };
+  void queryClient.cancelQueries(filters);
+  void queryClient.refetchQueries(filters);
+}
+
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
 // (ADR 0054). After the first load it reads the cache, since the query
