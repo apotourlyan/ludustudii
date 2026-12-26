@@ -1586,10 +1586,10 @@ reload.
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
   `backoff.ts` says how long to wait, `watchdog.ts` watches the stream for
   silence, `follow.ts` is what every tab does with each message,
-  dispatching each event to the binding of its name, `invalidate.ts`
-  invalidates a binding's key, and `status.ts` holds whether the tab is
-  connected, which nothing outside the process reads but the query
-  defaults it gives `src/app/query-client.ts` for each binding's key.
+  dispatching each event to the binding of its name, and `status.ts` holds
+  whether the tab is connected, which nothing outside the process reads but
+  the query defaults it gives `src/app/query-client.ts` for each binding's
+  key.
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
@@ -1601,23 +1601,31 @@ reload.
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part, and a change of user starts the tab's part again.
-- **Connected or not**: each `connected` invalidates every binding's key
-  once in every tab (`invalidateKey`), since a change made before the stream
-  opened never arrives as an event; a fetch already under way, which may
-  have read the data before, is invalidated again once it ends. While the
-  tab is connected, the queries under a binding's key go stale only after 5
-  minutes, and don't refetch on focus: one that goes stale refetches only
-  when it's read again, mounted or navigated back to, not while it stays
-  on screen. Otherwise, before the first opening, after a failure and
+- **Connected or not**: each `connected` invalidates every binding's key once
+  in every tab, since a change made before the stream opened never arrives as
+  an event. While the tab is connected, the queries under a binding's key go
+  stale only after 5 minutes, and don't refetch on focus: one that goes stale
+  refetches only when it's read again, mounted or navigated back to, not while
+  it stays on screen. Otherwise, before the first opening, after a failure and
   while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
   (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
-  client's defaults for each binding's key, as functions that read the
-  status, so a service's queries carry no rule of the stream's. A create, an
-  edit or a delete invalidates what it changed, connected or not, until the
-  mutations write the server's answer into the cache (#185): its own event
-  reaches the tab too, and the event and the refetch are both idempotent. A
-  404 on an edit or a delete refetches the card's queries, since the card
-  has gone.
+  client's defaults for each binding's key, as functions that read the status,
+  so a service's queries carry no rule of the stream's. A create, an edit or a
+  delete invalidates what it changed, connected or not, until the mutations
+  write the server's answer into the cache (#185): its own event reaches the
+  tab too, and the event and the refetch are both idempotent. A 404 on an edit
+  or a delete refetches the card's queries, since the card has gone.
+- **An invalidation lets a fetch under way finish**: the stream's opening, an
+  event and a mutation all invalidate through `invalidateKey`
+  (`src/api/invalidate.ts`), which invalidates a query that is fetching again
+  once its fetch ends, since that fetch may have read the server before the
+  change. The mark also survives a fetch that fails or is cancelled, as when
+  the page that shows the query leaves, without a request: the query's next
+  read asks. A paused fetch, a retry waiting while the tab is hidden, counts
+  as under way. TanStack Query's own `invalidateQueries` would cancel it, and a
+  page's load that waits for it would show the error page, so lint forbids it
+  elsewhere ([ADR
+  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
 - **A service's events** take its binding in `src/api/<service>/`, its
   queries' root key, its events' names and their handler, one entry in
   `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
@@ -1631,11 +1639,16 @@ reload.
   `LearningCardNotFoundPage`; a delete of the card in progress in the same
   tab removes the detail itself instead. An event that changes nothing
   leaves the query's state alone, and a list that isn't loaded stays
-  unloaded. A query whose data an event changes while it's fetching is
+  unloaded. A query an event is written into while it's fetching is
   invalidated once its fetch ends (`follow.ts`): the fetch would write over
   the event, as `fetchNextPage` does, building its pages from the data it
-  started with. An event whose data isn't JSON is a bug, which
-  `reportError` reports naming the event, never its data.
+  started with. A query that was invalidated before an event, such as one
+  whose refetch failed, stays invalidated after it, without a request: the
+  event says what one card is now, not that the rest is current, so the next
+  read still asks the server ([ADR
+  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
+  An event whose data isn't JSON is a bug, which `reportError` reports naming
+  the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
   failure, waiting the `retry: 3000` the server sends. It gives up on an
   answer that isn't a `200` event stream, such as `401`, `429
@@ -1693,18 +1706,19 @@ reload.
   serves no stream in Node tests. In the mock mode, the pages' fakes share
   their changes ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts`, `backoff.ts`, `watchdog.ts`, `follow.ts` and
-  `invalidate.ts`, beside each binding's handler
-  (`src/api/lcards/events.ts`), and beside
-  `src/kit/`'s `leadership.ts` and `tab-relay.ts`. Holding the stream and
+  `connection.ts`, `backoff.ts`, `watchdog.ts` and `follow.ts`, beside each
+  binding's handler (`src/api/lcards/events.ts`), and beside
+  `src/api/invalidate.ts` and `src/kit/`'s `leadership.ts` and
+  `tab-relay.ts`. Holding the stream and
   handing it over between tabs (`lead.ts`) are covered by integration
   tests with two pages of one context, as two tabs
   (`tests/integration/event-stream.spec.ts`), which also has the fake
   silence a stream, with the holder's page in front or hidden behind the
   other, and checks that it's reopened, and what being connected
   changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
-  for a stream the server refuses; and an end-to-end test with two browser
-  contexts as one user, against the real stream
+  for a stream the server refuses. An invalidation while a page's load waits
+  for a slow request is covered by `fetch-under-way.spec.ts`, and the real
+  stream by an end-to-end test with two browser contexts as one user
   (`tests/e2e/event-stream.spec.ts`).
 
 #### Error reports
@@ -3278,7 +3292,9 @@ later formatting-only commit adds its hash to the file.
 Oxlint lints the client app with type-aware rules, configured in
 `frontend/oxlint.config.ts` (ADR 0033, ADR 0037): the correctness and suspicious
 categories as errors, the promise and React hooks rules, `no-nested-ternary`
-(ADR 0042), and the module boundaries as `no-restricted-imports` per directory.
+(ADR 0042), the module boundaries as `no-restricted-imports` per directory, and
+`invalidateQueries` as a `no-restricted-properties` outside
+`src/api/invalidate.ts` (ADR 0069).
 Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
 the shared files directly in `src/api/`), doesn't call `fetch` or import
 `openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only
