@@ -5,7 +5,9 @@
 // next waits for the same request, while the page on screen stays. Then
 // the card is invalidated: by the stream opening again, by the card's
 // deletion elsewhere, or by a save or a delete that finds it gone. A list
-// invalidated during a request that leaving it cancels stays stale.
+// invalidated during a request that leaving it cancels stays stale. A save
+// or a delete that succeeds replaces the request instead: its answer, from
+// before the change, is held until after it, and never shows.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -24,7 +26,16 @@ import {
   watchEventRelay,
   watchEventStreams,
 } from "../support/event-streams";
-import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../support/fetch";
+import {
+  answerHeld,
+  heldRequests,
+  holdNextAnswer,
+  holdRequests,
+  interceptFetch,
+  releaseAnswer,
+  releaseRequests,
+  requestsSinceHold,
+} from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardItem, cardItems } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
@@ -145,4 +156,99 @@ test("a list left during its refetch, after an event, is asked for again when it
 
   await expect(cardItem(page, "Glycolysis")).toBeVisible();
   await expect(cardItems(page)).toHaveCount(3);
+});
+
+// Has the page refetch what it shows from this path, with an answer from
+// before what the test does next, held until releaseAnswer.
+async function refetchWithHeldAnswer(page: Page, path: string): Promise<void> {
+  await holdNextAnswer(page, path);
+  await reopenStream(page);
+  await expect.poll(() => answerHeld(page)).toBe(true);
+}
+
+// Lets the held answer arrive, once the page has asked again. A page that
+// waited for it asks only after storing it, so by then it has shown it.
+async function releaseReplacedAnswer(page: Page): Promise<void> {
+  await releaseAnswer(page);
+  await expect.poll(() => requestsSinceHold(page)).toBeGreaterThan(1);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+test("a save opens the card's page without waiting for an older request, or showing its answer", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await refetchWithHeldAnswer(page, `/api/library/cards/${id}`);
+  await recordHeadings(page);
+
+  await page.getByRole("button", { name: "Save card" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseReplacedAnswer(page);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+});
+
+// Cancel's page load waits for the older request, which the save cancels.
+test("Cancel during a save that succeeds opens the card's page, without the error page or the old title", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  const path = `/api/library/cards/${id}`;
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await refetchWithHeldAnswer(page, path);
+  await holdRequests(page, "PUT", new RegExp(`^${path}$`));
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await page.getByRole("main").getByRole("link", { name: "Cancel" }).click();
+  await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
+  await recordHeadings(page);
+
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseReplacedAnswer(page);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+});
+
+// From now on, records each time a card with this title appears in the page
+// or goes, starting with whether it shows now. Returns what it recorded.
+async function recordPresence(page: Page, title: string): Promise<() => Promise<boolean[]>> {
+  const record = await page.evaluateHandle((text) => {
+    const shown: boolean[] = [];
+    const look = () => {
+      const present = document.querySelector("main")?.textContent.includes(text) ?? false;
+      if (present !== shown.at(-1)) {
+        shown.push(present);
+      }
+    };
+    look();
+    new MutationObserver(look).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return shown;
+  }, title);
+  return () => record.jsonValue();
+}
+
+test("a card deleted from the list during an older request never comes back", async ({ page }) => {
+  await openOverview(page);
+  await createCardThroughUi(page, "Glycolysis");
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await refetchWithHeldAnswer(page, "/api/library/cards");
+  const presence = await recordPresence(page, "Glycolysis");
+
+  const dialog = await deleteCard(page, cardItem(page, "Glycolysis"));
+
+  await expect(dialog).toBeHidden();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  await releaseReplacedAnswer(page);
+  expect(await presence()).toEqual([true, false]);
+  await expect(cardItems(page)).toHaveCount(1);
 });
