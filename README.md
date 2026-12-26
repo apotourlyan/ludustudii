@@ -2653,8 +2653,13 @@ of the code. `frontend/components.json` configures the shadcn CLI: its
 aliases point at `src/shared/ui/` for components and `src/shared/lib/` for
 helpers and hooks, so the CLI writes there. `src/shared/ui/` holds only
 shadcn's components; the app's own shared components go in
-`src/shared/components/`. To add a component, run from
-`frontend/`:
+`src/shared/components/`. A component that renders outside the page, such as
+a dialog, a menu or a popover, is changed after it's copied: it reads
+`useIsPageHidden` (`src/shared/lib/page-hidden-context.ts`) and closes while
+the page is hidden, as `AlertDialog` does, since hiding the page doesn't hide
+it ([ADR
+0069](docs/adr/0069-another-tabs-login-refreshes-the-pages-on-screen.md)). To
+add a component, run from `frontend/`:
 
 ```sh
 npx shadcn@latest add <component>

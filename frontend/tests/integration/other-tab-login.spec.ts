@@ -101,7 +101,11 @@ async function logInElsewhere(
   await logInFake(page, user);
   await logInThroughUi(other, user);
   await expect(other.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
-  await expect(page.getByRole("navigation").getByText(user.email, { exact: true })).toBeVisible();
+  // An open dialog hides the navigation from assistive technology, not from
+  // view.
+  await expect(
+    page.getByRole("navigation", { includeHidden: true }).getByText(user.email, { exact: true }),
+  ).toBeVisible();
   return other;
 }
 
@@ -455,3 +459,55 @@ for (const { name, open, watched, loaded } of [
     ]);
   });
 }
+
+// A dialog renders outside the page, so it's closed with the page it belongs
+// to: open, it would also lock the scrolling and hide "Loading…" from
+// assistive technology.
+
+// As openCardPage, with the dialog that confirms the card's delete open.
+async function openDeleteDialog(context: BrowserContext): Promise<Page> {
+  const page = await openCardPage(context);
+  await page.getByRole("main").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(dialogOverlay(page)).toBeVisible();
+  await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+  return page;
+}
+
+// What dims the page behind an open dialog.
+function dialogOverlay(page: Page): Locator {
+  return page.locator("[data-slot=alert-dialog-overlay]");
+}
+
+test("after another user's login, an open delete dialog is closed while a slow request runs", async ({
+  context,
+}) => {
+  const page = await openDeleteDialog(context);
+  await logInElsewhereWhileHeld(context, page, SECOND_USER);
+
+  await expect(page.getByRole("alertdialog", { includeHidden: true })).toHaveCount(0);
+  await expect(dialogOverlay(page)).toHaveCount(0);
+  // Found by its role, so assistive technology hears it.
+  await expect(loadingPage(page)).toBeVisible();
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+
+  await releaseRequests(page);
+
+  await showsCardAsGone(page);
+  await expect(page.getByRole("alertdialog", { includeHidden: true })).toHaveCount(0);
+});
+
+test("after the same user's login, an open delete dialog stays open while a slow request runs", async ({
+  context,
+}) => {
+  const page = await openDeleteDialog(context);
+  await recordSightings(page, "[role=alertdialog]");
+  await logInElsewhereWhileHeld(context, page, SAME_USER);
+  await expect(navigationProgress(page)).toBeVisible();
+
+  await releaseRequests(page);
+
+  await expect(navigationProgress(page)).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  expect(await sightings(page)).toEqual(SAME_USERS_PAGE_SHOWN);
+});

@@ -4,6 +4,7 @@ import * as React from "react";
 import { currentUserOrNone } from "@/api/identity";
 import { RoutePending } from "@/app/route-pending";
 import { useVisitor } from "@/app/session/use-visitor";
+import { PageHiddenContext } from "@/shared/lib/page-hidden-context";
 
 // The pathless layout around every page that needs a logged-in user (ADR
 // 0054): it adds no URL segment, and before any page below it loads, it
@@ -40,8 +41,9 @@ export const Route = createFileRoute("/_authenticated")({
 // so it shows as loading. It's hidden rather than unmounted: its load waits
 // for the requests of the queries it watches, and when the last watcher
 // leaves, TanStack Query cancels the request, which would fail the load and
-// show the error page. While the tab asks who logged in, the page stays on
-// screen, since it may be the same user's.
+// show the error page. What the page renders outside itself, such as an
+// open dialog, learns from PageHiddenContext to close. While the tab asks
+// who logged in, the page stays on screen, since it may be the same user's.
 function AuthenticatedLayout() {
   const userId = Route.useRouteContext({ select: (context) => context.userId });
   const visitor = useVisitor();
@@ -51,7 +53,9 @@ function AuthenticatedLayout() {
     <React.Fragment>
       {isAnotherUsers && <RoutePending />}
       <div hidden={isAnotherUsers}>
-        <Outlet key={userId} />
+        <PageHiddenContext value={isAnotherUsers}>
+          <Outlet key={userId} />
+        </PageHiddenContext>
       </div>
     </React.Fragment>
   );
