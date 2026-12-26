@@ -87,6 +87,12 @@ user's.
   asked for again, so a page can stay outdated until it's next read, such as
   the page of a card deleted meanwhile. In return, a failing server gets no
   extra requests.
+- A page's load that waits for a fetch the tab's own change cancels fails with
+  it and shows the error page, such as when "Learning cards" is clicked during
+  the list's refetch and a card is then deleted. "Try again" recovers: it
+  loads the list again. A save doesn't show it, since the card's page opens
+  after it. It lasts until #185, when a successful mutation invalidates
+  nothing.
 - A list left on screen after a failed refetch stays incomplete until
   something reads it again, though it goes on following events.
 - Lint enforces the helper. Unit tests of the helper and of the stream's
