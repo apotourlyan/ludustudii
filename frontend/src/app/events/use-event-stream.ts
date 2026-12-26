@@ -18,11 +18,12 @@ import { setStreamConnected } from "./status";
 // client (ADR 0067).
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
-// and stops when the user logs out. A change of user stops it in every tab:
-// the tab that logs in starts it again for the new user, and the others
-// reload (ADR 0070). So the tab that holds the stream closes it and the
-// next opens a new one: a stream never carries another user's changes. A
-// tab that has stopped works as disconnected.
+// and stops when the user logs out. A tab that has stopped works as
+// disconnected. After another user's login, the tab that logs in stops and
+// starts again for the new user, and the others reload (ADR 0070). A tab
+// that reloads keeps its part until its document is gone: if that takes
+// longer than EventSource's delay, its stream opens again with the new
+// user's session, and the hidden page shows none of it.
 //
 // The root layout runs it, the one component inside the query client that
 // stays mounted for the whole app, as it runs the session's listener. The

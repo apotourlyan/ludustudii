@@ -464,7 +464,7 @@ test("the same user's login in another tab keeps the page and the cache, and ask
 });
 
 // Nothing on screen can be kept, and the new document asks who is logged
-// in: the tab itself asks nothing.
+// in: the listener asks nothing.
 test.each([
   {
     who: "another user's login in another tab",
