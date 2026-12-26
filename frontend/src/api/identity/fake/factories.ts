@@ -18,9 +18,7 @@ export function sampleUser(): FakeUser {
   return { id: SAMPLE_USER_ID, email: SAMPLE_EMAIL, password: SAMPLE_PASSWORD };
 }
 
-// A second user, whom the second-user scenario seeds besides the sample
-// user, to log in as. Their ID is fixed for the same reason as the sample
-// user's.
+// A second user, for a test that needs one besides the sample user.
 export function secondUser(): FakeUser {
   return {
     id: "019a0000-0000-7000-8000-0000000000a2",
