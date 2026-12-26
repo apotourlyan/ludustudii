@@ -50,3 +50,23 @@ export async function deleteCardElsewhere(page: Page, id: string): Promise<void>
   }, id);
   expect(status, "the delete from inside the page").toBe(204);
 }
+
+// From now on, answers the page's every request for the card with 404, as
+// the server does for a card that is gone, without the event that would
+// tell the page so. A request that holdRequests already holds gets the fake
+// backend's answer, as one the server read before the card went. Call
+// interceptFetch (support/fetch.ts) before page.goto.
+export async function loseCard(page: Page, id: string): Promise<void> {
+  await page.evaluate((path) => {
+    window.fetchInterceptors!.push(({ url }) =>
+      url.pathname === path
+        ? Promise.resolve(
+            new Response(JSON.stringify({ code: "not_found" }), {
+              status: 404,
+              headers: { "Content-Type": "application/json" },
+            }),
+          )
+        : undefined,
+    );
+  }, `/api/library/cards/${id}`);
+}

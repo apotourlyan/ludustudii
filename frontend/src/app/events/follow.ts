@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { StreamEvent } from "@/api/events";
+import { invalidateKey, invalidateWhenFetched } from "@/api/invalidate";
 import { sessionClient } from "@/session";
 
 import { streamBindings } from "./bindings";
-import { invalidateKey, invalidateWhenFetched } from "./invalidate";
 import type { EventRelay, EventRelayMessage } from "./relay";
 import { setStreamConnected } from "./status";
 

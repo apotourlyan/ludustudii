@@ -1,10 +1,10 @@
-// Each opening of the stream marks the queries under a binding's key stale
-// (invalidateKey), a fetch under way included; those tests fetch through a
+// An invalidation marks the queries under a key stale (invalidateKey), and
+// lets a fetch under way finish (ADR 0069); those tests fetch through a
 // query function they finish themselves. The queries are a service's, as
-// any binding's key is.
+// any key the app invalidates is.
 
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { invalidateKey } from "./invalidate";
 
@@ -72,21 +72,53 @@ test("a fetch under way for a query nobody shows yet leaves it stale once it end
   expect(fetches.count()).toBe(1);
 });
 
-test("a fetch under way for a query on screen is replaced by one fetch", async () => {
+// A query on screen that has data, and a fetch under way for it: showing
+// its stale data starts one. It stays on screen until the test finishes.
+function refetchingOnScreen() {
   const queryClient = new QueryClient();
   queryClient.setQueryData(DETAIL_KEY, THING);
   const fetches = heldFetches();
-  const observer = new QueryObserver(queryClient, {
-    queryKey: DETAIL_KEY,
-    queryFn: fetches.queryFn,
-  });
-  // Its data is stale, so showing it starts a fetch.
-  const unsubscribe = observer.subscribe(() => undefined);
+  const options = { queryKey: DETAIL_KEY, queryFn: fetches.queryFn };
+  onTestFinished(new QueryObserver(queryClient, options).subscribe(() => undefined));
+  return { queryClient, fetches, options };
+}
+
+test("a fetch under way for a query on screen finishes, and one more follows it", async () => {
+  const { queryClient, fetches } = refetchingOnScreen();
 
   invalidateKey(queryClient, SERVICE_KEY);
+
+  expect(fetches.count()).toBe(1);
+  await fetches.finishAll();
+  expect(fetches.count()).toBe(2);
+  await fetches.finishAll();
+  expect(fetches.count()).toBe(2);
+  expect(queryClient.getQueryState(DETAIL_KEY)).toMatchObject({
+    isInvalidated: false,
+    fetchStatus: "idle",
+  });
+});
+
+test("several invalidations during one fetch share the fetch that follows it", async () => {
+  const { queryClient, fetches } = refetchingOnScreen();
+
+  invalidateKey(queryClient, SERVICE_KEY);
+  invalidateKey(queryClient, DETAIL_KEY);
+  await fetches.finishAll();
   await fetches.finishAll();
 
   expect(fetches.count()).toBe(2);
   expect(queryClient.getQueryState(DETAIL_KEY)).toMatchObject({ isInvalidated: false });
-  unsubscribe();
+});
+
+// A page's load reads the query through the client, as this does, and
+// shares the fetch under way. Cancelled, the load would fail.
+test("a page's load that waits for a query's refetch gets its answer", async () => {
+  const { queryClient, fetches, options } = refetchingOnScreen();
+  const load = queryClient.query(options);
+
+  invalidateKey(queryClient, SERVICE_KEY);
+  await fetches.finishAll();
+
+  await expect(load).resolves.toEqual(THING);
 });
