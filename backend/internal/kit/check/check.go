@@ -4,27 +4,20 @@
 package check
 
 import (
-	"cmp"
 	"fmt"
 	"time"
 )
 
-// number is any type whose values are integers or floating-point numbers,
-// time.Duration included.
-type number interface {
+// integer is any type whose values are integers, time.Duration included.
+type integer interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 |
-		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr |
-		~float32 | ~float64
+		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
 }
 
-// The checks a floating-point number can reach compare with cmp.Less, which
-// orders a NaN below every number, so that a NaN fails them: <, > and <= are
-// all false for it.
-
 // AtLeast returns a check that a value is lowest or more.
-func AtLeast[T cmp.Ordered](lowest T) func(T) error {
+func AtLeast[T integer](lowest T) func(T) error {
 	return func(val T) error {
-		if cmp.Less(val, lowest) {
+		if val < lowest {
 			return fmt.Errorf("must be at least %v, got %v", lowest, val)
 		}
 		return nil
@@ -33,26 +26,26 @@ func AtLeast[T cmp.Ordered](lowest T) func(T) error {
 
 // Between returns a check that a value is from lowest to highest, both
 // included.
-func Between[T cmp.Ordered](lowest, highest T) func(T) error {
+func Between[T integer](lowest, highest T) func(T) error {
 	return func(val T) error {
-		if cmp.Less(val, lowest) || cmp.Less(highest, val) {
+		if val < lowest || val > highest {
 			return fmt.Errorf("must be %v to %v, got %v", lowest, highest, val)
 		}
 		return nil
 	}
 }
 
-// Positive checks that a number is above 0.
-func Positive[T number](val T) error {
-	if !cmp.Less(0, val) {
+// Positive checks that a duration is above 0.
+func Positive(val time.Duration) error {
+	if val <= 0 {
 		return fmt.Errorf("must be positive, got %v", val)
 	}
 	return nil
 }
 
-// ZeroOrMore checks that a number isn't negative.
-func ZeroOrMore[T number](val T) error {
-	if cmp.Less(val, 0) {
+// ZeroOrMore checks that a duration isn't negative.
+func ZeroOrMore(val time.Duration) error {
+	if val < 0 {
 		return fmt.Errorf("must be 0 or more, got %v", val)
 	}
 	return nil

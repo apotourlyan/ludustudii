@@ -3,7 +3,6 @@
 package check
 
 import (
-	"math"
 	"testing"
 	"time"
 )
@@ -108,36 +107,4 @@ func TestZeroOrAtLeast(t *testing.T) {
 	} {
 		assertCheck(t, ZeroOrAtLeast(time.Second)(tt.val), tt.want)
 	}
-}
-
-// Positive and ZeroOrMore take any number type, not only durations.
-func TestPositive_Numbers(t *testing.T) {
-	t.Parallel()
-
-	assertCheck(t, Positive(1), "")
-	assertCheck(t, Positive(-1), "must be positive, got -1")
-	assertCheck(t, Positive(uint8(0)), "must be positive, got 0")
-	assertCheck(t, Positive(0.5), "")
-	assertCheck(t, Positive(-0.5), "must be positive, got -0.5")
-}
-
-func TestZeroOrMore_Numbers(t *testing.T) {
-	t.Parallel()
-
-	assertCheck(t, ZeroOrMore(0), "")
-	assertCheck(t, ZeroOrMore(-1), "must be 0 or more, got -1")
-	assertCheck(t, ZeroOrMore(uint8(0)), "")
-	assertCheck(t, ZeroOrMore(0.5), "")
-	assertCheck(t, ZeroOrMore(-0.5), "must be 0 or more, got -0.5")
-}
-
-// A NaN is in no range, though it compares as neither below nor above one.
-func TestChecks_NaN(t *testing.T) {
-	t.Parallel()
-
-	nan := math.NaN()
-	assertCheck(t, AtLeast(1.0)(nan), "must be at least 1, got NaN")
-	assertCheck(t, Between(1.0, 2.0)(nan), "must be 1 to 2, got NaN")
-	assertCheck(t, Positive(nan), "must be positive, got NaN")
-	assertCheck(t, ZeroOrMore(nan), "must be 0 or more, got NaN")
 }
