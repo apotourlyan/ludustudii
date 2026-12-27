@@ -1,4 +1,5 @@
-// Moves the page's clock past waits that would otherwise take real time.
+// Controls the page's clock: moves it past waits that would otherwise take
+// real time, and stops it, so a wait can't run out on a slow machine.
 
 import { expect, type Page } from "@playwright/test";
 
