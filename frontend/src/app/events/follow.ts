@@ -98,7 +98,7 @@ function handleStatus(connected: boolean): void {
 // A write makes its query fresh, but an event says what one card is now,
 // not that the rest is current. So a query that was invalidated before the
 // event, such as one whose refetch failed, is marked again after it (ADR
-// 0069). Marking sends no request, so a failing server doesn't get one per
+// 0072). Marking sends no request, so a failing server doesn't get one per
 // event: the query's next read asks.
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);

@@ -3,7 +3,7 @@
 // cancels a fetch under way for a query on screen, and fetches again. A
 // page's load that waits for that fetch would fail with it, and show the
 // error page, though nothing went wrong. Only an invalidation that asks for
-// it cancels (ADR 0069).
+// it cancels (ADR 0072).
 
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 

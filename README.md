@@ -1636,7 +1636,7 @@ reload.
   hidden, counts as under way. TanStack Query's own `invalidateQueries` always
   cancels, and a page's load that waits for the fetch would show the error
   page, so lint forbids it elsewhere ([ADR
-  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
+  0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
 - **A service's events** take its binding in `src/api/<service>/`, its
   queries' root key, its events' names and their handler, one entry in
   `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
@@ -1657,7 +1657,7 @@ reload.
   whose refetch failed, stays invalidated after it, without a request: the
   event says what one card is now, not that the rest is current, so the next
   read still asks the server ([ADR
-  0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
+  0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
   An event whose data isn't JSON is a bug, which `reportError` reports naming
   the event, never its data.
 - **Opening again**: `EventSource` reconnects on its own after a network
@@ -3310,7 +3310,7 @@ Oxlint lints the client app with type-aware rules, configured in
 categories as errors, the promise and React hooks rules, `no-nested-ternary`
 (ADR 0042), the module boundaries as `no-restricted-imports` per directory, and
 `invalidateQueries` as a `no-restricted-properties` outside
-`src/api/invalidate.ts` (ADR 0069).
+`src/api/invalidate.ts` (ADR 0072).
 Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
 the shared files directly in `src/api/`), doesn't call `fetch` or import
 `openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only

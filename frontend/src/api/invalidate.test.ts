@@ -1,5 +1,5 @@
 // An invalidation marks the queries under a key stale (invalidateKey), and
-// lets a fetch under way finish (ADR 0069), after which the query is marked
+// lets a fetch under way finish (ADR 0072), after which the query is marked
 // again, however the fetch ended. With cancelFetches, it replaces the fetch
 // of a query on screen instead. Those tests fetch through a query function
 // they finish themselves. The queries are a service's, as any key the app

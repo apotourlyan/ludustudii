@@ -464,7 +464,7 @@ export default defineConfig({
     },
     {
       // The one place that calls TanStack Query's invalidateQueries (ADR
-      // 0069).
+      // 0072).
       files: ["src/api/invalidate.ts"],
       rules: {
         "no-restricted-properties": "off",

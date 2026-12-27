@@ -1,4 +1,4 @@
-// An invalidation while a page's load waits for a slow request (ADR 0069),
+// An invalidation while a page's load waits for a slow request (ADR 0072),
 // against the fake backend: it lets the request finish, rather than cancel
 // it and fail the load. The card on screen is being refetched, since the
 // event stream opened again, and the request is held. The page that opens

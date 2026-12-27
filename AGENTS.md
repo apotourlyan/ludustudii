@@ -301,7 +301,7 @@ A handler or a mutation invalidates only through `invalidateKey`
 (`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
 checks it. A mutation that succeeded passes `{ cancelFetches: true }`, since
 that fetch's answer may be from before its change ([ADR
-0069](docs/adr/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)).
+0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
 Nothing in `frontend/src/api/` reads whether the stream is connected: a
 mutation invalidates what it changes either way, until it writes the
 server's answer into the cache (#185).

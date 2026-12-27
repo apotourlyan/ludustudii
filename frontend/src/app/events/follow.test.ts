@@ -5,7 +5,7 @@
 // test's own, one card a page, newest first, and that holds a later
 // page's fetch, fails, or stalls, when the test says. An event written into
 // a list that was invalidated leaves it so, however a fetch under way ends
-// (ADR 0069). And what it does with the end of the stream's session: it
+// (ADR 0072). And what it does with the end of the stream's session: it
 // reports it to the session client, on that message alone (ADR 0067).
 
 import {

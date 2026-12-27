@@ -19,7 +19,7 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // refetch keeps the old data. After a success, the refetch replaces a fetch
 // under way, whose answer may be from before the change. After a 404, that
 // fetch finishes first, since a page's load may be waiting for it
-// (invalidateKey, ADR 0069).
+// (invalidateKey, ADR 0072).
 
 export function useCreateLearningCard() {
   const queryClient = useQueryClient();
