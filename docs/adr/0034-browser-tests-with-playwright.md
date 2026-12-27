@@ -1,6 +1,9 @@
 # 0034. Browser tests with Playwright
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0071](0071-only-the-checks-a-change-needs.md) (a pull request that can't
+  affect the end-to-end tests skips them, `make check-branch` runs them
+  before a push, and the browser tests also run daily)
 - Date: 2026-11-15
 - Tags: front-end, testing, tooling
 
