@@ -5,7 +5,10 @@
 - Tags: back-end, front-end, testing, tooling
 - Amends: [0020](0020-pinned-tooling-and-single-quality-gate.md) (`make
   check` no longer defines "done" for every commit and pull request: each
-  runs the checks its files need, and `main` runs everything) and
+  runs the checks its files need, and `main` runs everything),
+  [0028](0028-ci-reuses-the-devcontainer-test-database.md) (CI's gate for code
+  is the Make targets a change needs, run as parallel jobs, and a job named
+  `make check` that requires them to pass, not the `make check` target) and
   [0034](0034-browser-tests-with-playwright.md) (a pull request that can't
   affect the end-to-end tests skips them, `make check-branch` runs them
   before a push, and the browser tests also run daily)
