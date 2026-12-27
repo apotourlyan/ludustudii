@@ -4,30 +4,24 @@ import { writeEvent } from "../events";
 import { ApiError } from "../http";
 import { rememberCurrentUser } from "../identity";
 import { invalidateKey } from "../invalidate";
-import { lcardsStream, setDetail, type CardEvent } from "./events";
+import { lcardsStream, removeDetail, setDetail, type CardEvent } from "./events";
 import { lcardKeys } from "./queries";
 import { createLearningCard, deleteLearningCard, updateLearningCard } from "./requests";
 
-// A create and an update write the card the server answers with into the
-// cache, whether or not the event stream is connected, and no request
-// follows: into the lists, as its event does (events.ts), and into its
-// detail, so the card's page opens at once. The event reaches this tab too,
+// A mutation that succeeds writes the server's answer into the cache,
+// whether or not the event stream is connected, and no request follows. The
+// lists change as the change's event would change them (events.ts); a
+// saved card goes into its detail too, so its page opens at once, and a
+// deleted card's detail is removed. The event reaches this tab as well,
 // before the answer or after it, and whichever comes second changes
 // nothing. The answer is written only while the user who sent the request
 // is logged in: a logout clears the cache, and the request goes on (ADR
 // 0072).
 //
-// A delete's success invalidates the lists, which refetch, until it takes
-// the card out itself (#185). A 404 from a write invalidates the card's
-// queries: the card was deleted elsewhere.
-//
-// The mutations don't wait for their invalidations: a mutation settles as soon
-// as the server answers, and the UI navigates or resets at once while the
-// invalidated queries refetch in the background (ADR 0030). A failed
-// refetch keeps the old data. After a delete, the refetch replaces a fetch
-// under way, whose answer may be from before the change. After a 404, that
-// fetch finishes first, since a page's load may be waiting for it
-// (invalidateKey, ADR 0072).
+// A 404 from a write invalidates the card's queries, since the card was
+// deleted elsewhere. The mutations don't wait for the refetches that
+// follow: they settle as soon as the server answers (ADR 0030), and a failed
+// refetch keeps the old data. Any other failure changes nothing.
 
 export function useCreateLearningCard() {
   const queryClient = useQueryClient();
@@ -64,10 +58,12 @@ export function useDeleteLearningCard() {
   return useMutation({
     mutationKey: lcardKeys.deletion(),
     mutationFn: deleteLearningCard,
-    onSuccess: (_data, { id }) => {
-      // Drop the deleted card's cache entry so it is not refetched into a 404.
-      queryClient.removeQueries({ queryKey: lcardKeys.detail(id), exact: true });
-      invalidateKey(queryClient, lcardKeys.lists(), { cancelFetches: true });
+    onMutate: () => rememberCurrentUser(queryClient),
+    onSuccess: (_data, { id }, isStillCurrentUser) => {
+      if (isStillCurrentUser()) {
+        writeEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id } });
+        removeDetail(queryClient, id);
+      }
     },
     onError: (error, { id }) => invalidateIfNotFound(queryClient, error, id),
   });

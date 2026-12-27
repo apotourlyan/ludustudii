@@ -3,7 +3,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { parseTimestamp } from "@/kit/timestamp";
 
 import { defineStreamBinding } from "../events";
-import { invalidateKey } from "../invalidate";
+import { invalidateKey, isFetchUnderWay } from "../invalidate";
 import type { components } from "../schema.gen";
 import { lcardKeys } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -172,10 +172,26 @@ export function setDetail(queryClient: QueryClient, card: LearningCard): void {
   );
 }
 
+// Removes the card's detail query after this tab's own delete, so nothing
+// asks for the card and finds it gone. A detail that's being fetched is
+// invalidated instead: removing it would cancel the fetch, and a page's load
+// that waits for it would show the error page. The page finds the card gone
+// once it asks again (ADR 0072).
+export function removeDetail(queryClient: QueryClient, id: string): void {
+  const filters = { queryKey: lcardKeys.detail(id), exact: true };
+  const detail = queryClient.getQueryCache().find(filters);
+  if (detail !== undefined && isFetchUnderWay(detail)) {
+    invalidateKey(queryClient, filters.queryKey);
+    return;
+  }
+  queryClient.removeQueries(filters);
+}
+
 // Invalidates the card's detail query, unless a delete of the card is
-// waiting for its answer in this tab. That detail is left to the delete,
-// which removes it once it succeeds: the event can arrive before the answer,
-// and the card's page, about to leave, would fetch the card into a 404.
+// under way in this tab, its own write of the event included. That detail
+// is left to the delete (removeDetail): the event can arrive before the
+// answer, and the card's page, about to leave, would fetch the card into a
+// 404.
 function invalidateDetail(queryClient: QueryClient, id: string): void {
   if (!isDeleting(queryClient, id)) {
     invalidateKey(queryClient, lcardKeys.detail(id));

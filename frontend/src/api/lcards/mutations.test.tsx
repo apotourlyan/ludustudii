@@ -1,21 +1,23 @@
 // What the card mutations do to the cache, against the fake backend (ADR
 // 0043). A create and an update write the card they're answered with into
-// the list and the card's detail, without a request, unless the user has
-// changed since (ADR 0072). After a delete, the list a page shows refetches,
-// so it stops showing the card, whether this delete removed it or another
-// client already had.
+// the list and the card's detail, and a delete takes the card out of both,
+// without a request, unless the user has changed since (ADR 0072). When a
+// delete finds the card gone, the list a page shows refetches, so it stops
+// showing the card.
 
 import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
 import { logInSampleUser, secondUser } from "@/api/identity/fake/factories";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
+import { writeEvent } from "../events";
 import { ApiError } from "../http";
 import { clearUserData, identityQueries } from "../identity";
-import { makeCards, sampleCards } from "./fake/factories";
+import { lcardsStream, type CardEvent } from "./events";
+import { makeCard, makeCards, sampleCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
 import { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";
 import { lcardKeys, lcardQueries } from "./queries";
@@ -40,13 +42,15 @@ function cachedCards(queryClient: QueryClient) {
     ?.pages.flatMap((listPage) => listPage.items);
 }
 
-// The list's titles as a page reads them, and the delete, in one client.
+// The list's titles as a page reads them, and the delete, in one client,
+// with the current user cached.
 async function renderListAndDelete() {
   const rendered = await renderHookWithProviders(() => ({
     titles: useSuspenseInfiniteQuery(lcardQueries.list()).data.map((card) => card.title),
     deleteCard: useDeleteLearningCard(),
   }));
   await expect.poll(() => rendered.result.current?.titles).toEqual(SAMPLE_TITLES);
+  await rendered.queryClient.query(identityQueries.currentUser());
   return rendered;
 }
 
@@ -99,21 +103,22 @@ function countReads(): () => number {
   return () => count;
 }
 
-// The create and the update, with the current user and the list of two
-// cards cached, as the app has them on the card forms' pages.
-async function renderSaves() {
+// The three mutations, with the current user and the list of two cards
+// cached, as the app has them.
+async function renderMutations() {
   const [older, newer] = makeCards(2);
   cardStore.seed(owner, [older!, newer!]);
   const rendered = await renderHookWithProviders(() => ({
     createCard: useCreateLearningCard(),
     updateCard: useUpdateLearningCard(),
+    deleteCard: useDeleteLearningCard(),
   }));
   await rendered.queryClient.query(identityQueries.currentUser());
   await rendered.queryClient.infiniteQuery(lcardQueries.list());
   return { ...rendered, older: older!, newer: newer! };
 }
 
-type RenderedSaves = Awaited<ReturnType<typeof renderSaves>>;
+type RenderedMutations = Awaited<ReturnType<typeof renderMutations>>;
 
 const INPUT = { title: "Krebs cycle", description: "Saved by a test." };
 
@@ -121,25 +126,25 @@ const INPUT = { title: "Krebs cycle", description: "Saved by a test." };
 const SAVES = [
   {
     save: "create",
-    send: ({ result }: RenderedSaves) => result.current.createCard.mutateAsync(INPUT),
+    send: ({ result }: RenderedMutations) => result.current.createCard.mutateAsync(INPUT),
     handler: http.post,
     path: "/api/library/cards",
-    listed: (saved: LearningCard, { older, newer }: RenderedSaves) => [saved, newer, older],
+    listed: (saved: LearningCard, { older, newer }: RenderedMutations) => [saved, newer, older],
   },
   {
     save: "update",
-    send: ({ result, older }: RenderedSaves) =>
+    send: ({ result, older }: RenderedMutations) =>
       result.current.updateCard.mutateAsync({ id: older.id, ...INPUT }),
     handler: http.put,
     path: "/api/library/cards/:id",
-    listed: (saved: LearningCard, { newer }: RenderedSaves) => [newer, saved],
+    listed: (saved: LearningCard, { newer }: RenderedMutations) => [newer, saved],
   },
 ];
 
 type Save = (typeof SAVES)[number];
 
 // Saves the card, and returns what the server answered.
-async function saveCard(rendered: RenderedSaves, { send }: Save): Promise<LearningCard> {
+async function saveCard(rendered: RenderedMutations, { send }: Save): Promise<LearningCard> {
   let saved: LearningCard | undefined;
   await rendered.act(async () => {
     saved = await send(rendered);
@@ -150,7 +155,7 @@ async function saveCard(rendered: RenderedSaves, { send }: Save): Promise<Learni
 test.each(SAVES)(
   "after the $save, the card is in the list and has its detail, without a request",
   async (save) => {
-    const rendered = await renderSaves();
+    const rendered = await renderMutations();
     const { queryClient } = rendered;
     const reads = countReads();
 
@@ -163,8 +168,19 @@ test.each(SAVES)(
   },
 );
 
-// Holds the save's answer until the test releases it.
-function holdSave({ handler, path }: Save): { held: () => boolean; release: () => void } {
+const DELETE = {
+  change: "delete",
+  send: ({ result, older }: RenderedMutations) =>
+    result.current.deleteCard.mutateAsync({ id: older.id }),
+  handler: http.delete,
+  path: "/api/library/cards/:id",
+};
+
+// Holds the answer to a change's request until the test releases it.
+function holdAnswer({ handler, path }: Pick<Save, "handler" | "path">): {
+  held: () => boolean;
+  release: () => void;
+} {
   const answer = Promise.withResolvers<void>();
   let held = false;
   fakeBackend.use(
@@ -177,40 +193,142 @@ function holdSave({ handler, path }: Save): { held: () => boolean; release: () =
   return { held: () => held, release: () => answer.resolve() };
 }
 
+const CHANGES = [...SAVES.map(({ save, ...rest }) => ({ change: save, ...rest })), DELETE];
+
+// The event of each change, the answer to its request, and the list after
+// both.
+const EVENTS = [
+  {
+    ...CHANGES[0]!,
+    outcome: ({ older, newer }: RenderedMutations) => {
+      const card = makeCard(INPUT);
+      const event: CardEvent = { name: "card.created", data: card };
+      return {
+        event,
+        answer: HttpResponse.json(card, { status: 201 }),
+        cards: [card, newer, older],
+      };
+    },
+  },
+  {
+    ...CHANGES[1]!,
+    outcome: ({ older, newer }: RenderedMutations) => {
+      const card = { ...older, ...INPUT, updated_at: new Date().toISOString() };
+      const event: CardEvent = { name: "card.updated", data: card };
+      return { event, answer: HttpResponse.json(card), cards: [newer, card] };
+    },
+  },
+  {
+    ...DELETE,
+    outcome: ({ older, newer }: RenderedMutations) => {
+      const event: CardEvent = { name: "card.deleted", data: { id: older.id } };
+      return { event, answer: new HttpResponse(null, { status: 204 }), cards: [newer] };
+    },
+  },
+];
+
 test.each(
-  SAVES.flatMap((save) => [
-    { ...save, change: "a logout", nextUser: undefined },
-    { ...save, change: "another user's login", nextUser: secondUser() },
+  EVENTS.flatMap((change) => [
+    { ...change, order: "before" },
+    { ...change, order: "after" },
   ]),
-)("the answer to the $save after $change isn't written", async ({ nextUser, ...save }) => {
-  const rendered = await renderSaves();
-  const { queryClient, older } = rendered;
-  const { held, release } = holdSave(save);
-  // The card is in it, so an update would have something to replace.
-  const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
+)(
+  "a $change whose event comes $order its answer shows once, without a request",
+  async ({ send, handler, path, outcome, order }) => {
+    const rendered = await renderMutations();
+    const { act, queryClient } = rendered;
+    const { event, answer, cards } = outcome(rendered);
+    const reads = countReads();
+    fakeBackend.use(
+      handler(path, () => {
+        if (order === "before") {
+          writeEvent(queryClient, lcardsStream, event);
+          expect(cachedCards(queryClient)).toEqual(cards);
+        }
+        return answer;
+      }),
+    );
 
-  const saving = saveCard(rendered, save);
-  await expect.poll(held).toBe(true);
-  clearUserData(queryClient);
-  if (nextUser !== undefined) {
-    queryClient.setQueryData(identityQueries.currentUser().queryKey, nextUser);
-  }
-  queryClient.setQueryData(lcardQueries.list().queryKey, list);
-  release();
-  const saved = await saving;
+    await act(async () => {
+      await send(rendered);
+    });
+    expect(cachedCards(queryClient)).toEqual(cards);
+    if (order === "after") {
+      writeEvent(queryClient, lcardsStream, event);
+    }
 
-  expect(cachedCards(queryClient)).toEqual([older]);
-  expect(queryClient.getQueryState(lcardKeys.detail(saved.id))).toBeUndefined();
+    expect(cachedCards(queryClient)).toEqual(cards);
+    expect(reads()).toBe(0);
+  },
+);
+
+test.each(CHANGES)("a $change that fails changes nothing", async ({ send, handler, path }) => {
+  const rendered = await renderMutations();
+  const { act, queryClient, older, newer } = rendered;
+  queryClient.setQueryData(lcardKeys.detail(older.id), older);
+  const reads = countReads();
+  fakeBackend.use(
+    handler(path, () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 })),
+  );
+
+  await act(async () => {
+    await expect(send(rendered)).rejects.toBeInstanceOf(ApiError);
+  });
+
+  expect(cachedCards(queryClient)).toEqual([newer, older]);
+  expect(queryClient.getQueryState(lcardKeys.detail(older.id))).toMatchObject({
+    data: older,
+    isInvalidated: false,
+  });
+  expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+  expect(reads()).toBe(0);
 });
 
-test("a delete refetches the list, without the card", async () => {
+test.each(
+  CHANGES.flatMap((change) => [
+    { ...change, event: "a logout", nextUser: undefined },
+    { ...change, event: "another user's login", nextUser: secondUser() },
+  ]),
+)(
+  "the answer to the $change after $event isn't written",
+  async ({ send, nextUser, ...request }) => {
+    const rendered = await renderMutations();
+    const { act, queryClient, older } = rendered;
+    const { held, release } = holdAnswer(request);
+    // The card is in it, so an update or a delete would change it.
+    const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
+
+    const answered = act(async () => {
+      await send(rendered);
+    });
+    await expect.poll(held).toBe(true);
+    clearUserData(queryClient);
+    if (nextUser !== undefined) {
+      queryClient.setQueryData(identityQueries.currentUser().queryKey, nextUser);
+    }
+    queryClient.setQueryData(lcardQueries.list().queryKey, list);
+    release();
+    await answered;
+
+    expect(cachedCards(queryClient)).toEqual([older]);
+    expect(queryClient.getQueryCache().findAll({ queryKey: lcardKeys.all })).toHaveLength(1);
+  },
+);
+
+test("after a delete, the card is out of the list and has no detail, without a request", async () => {
   const cards = sampleCards();
   cardStore.seed(owner, cards);
   const rendered = await renderListAndDelete();
+  const { queryClient, result } = rendered;
+  const { id } = cards.at(-1)!;
+  await queryClient.query(lcardQueries.detail(id));
+  const reads = countReads();
 
-  expect(await deleteCard(rendered, cards.at(-1)!.id)).toBeUndefined();
+  expect(await deleteCard(rendered, id)).toBeUndefined();
 
-  await expect.poll(() => rendered.result.current.titles).toEqual(SAMPLE_TITLES.slice(1));
+  expect(result.current.titles).toEqual(SAMPLE_TITLES.slice(1));
+  expect(queryClient.getQueryState(lcardKeys.detail(id))).toBeUndefined();
+  expect(reads()).toBe(0);
 });
 
 // A card deleted elsewhere answers a write with 404. The delete fails, so

@@ -4,15 +4,15 @@
 // changes nothing leaves a list's state alone. An update sets the card's
 // detail, and a deletion invalidates it. An earlier version of a card than
 // the cache has replaces nothing (ADR 0072). The server's answer to a change
-// of the tab's own also makes or sets the card's detail (setDetail). The
-// queries are seeded as fetched data, so nothing is fetched. The events go
-// through the cards' binding to the stream, as the stream process
-// dispatches them.
+// of the tab's own also makes, sets or removes the card's detail (setDetail,
+// removeDetail). The queries are seeded as fetched data, so nothing is
+// fetched unless a test says so. The events go through the cards' binding
+// to the stream, as the stream process dispatches them.
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { lcardsStream, setDetail, type CardEvent } from "./events";
+import { lcardsStream, removeDetail, setDetail, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -180,6 +180,40 @@ test.each([
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(!replaces);
   },
 );
+
+test("this tab's delete removes the card's detail, and no other's", () => {
+  const [card, other] = makeCards(2);
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(lcardKeys.detail(card!.id), card);
+  queryClient.setQueryData(lcardKeys.detail(other!.id), other);
+
+  removeDetail(queryClient, card!.id);
+
+  expect(queryClient.getQueryState(lcardKeys.detail(card!.id))).toBeUndefined();
+  expect(queryClient.getQueryData(lcardKeys.detail(other!.id))).toEqual(other);
+});
+
+// Removing it would cancel the fetch, and the page's load would fail.
+test("a detail that a page's load waits for stays through this tab's delete, and is then stale", async () => {
+  const card = makeCard();
+  const queryClient = new QueryClient();
+  const detailKey = lcardKeys.detail(card.id);
+  const answer = Promise.withResolvers<LearningCard>();
+  // It takes its abort signal, as the app's requests do.
+  const load = queryClient.query({
+    queryKey: detailKey,
+    queryFn: ({ signal }) => {
+      signal.addEventListener("abort", () => answer.reject(new Error("aborted")));
+      return answer.promise;
+    },
+  });
+
+  removeDetail(queryClient, card.id);
+  answer.resolve(card);
+
+  await expect(load).resolves.toEqual(card);
+  await expect.poll(() => queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+});
 
 test("an updated card replaces its detail's data", () => {
   const card = makeCard();

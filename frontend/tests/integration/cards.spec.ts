@@ -104,11 +104,13 @@ test("a card deleted on its page leaves the list, and Back doesn't return to it"
 // The delete removes the card's cached copy while its page is still on
 // screen, waiting for the list to load. A re-render then would fetch the
 // deleted card and fail; holding the list's request keeps the card's page
-// up for as long as the test watches it. The list loads again only without
-// the event stream, whose event would otherwise update it in place.
+// up for as long as the test watches it. The list loads again since it's
+// past its stale time, 30 seconds without the event stream.
 test("a card deleted on its page isn't fetched again while the list loads", async ({ page }) => {
   await interceptFetch(page);
+  await page.clock.install();
   const id = await openNewestCard(page, WITHOUT_STREAM_URL);
+  await page.clock.fastForward("00:31");
   const fetched: string[] = [];
   page.on("request", (request) => {
     if (

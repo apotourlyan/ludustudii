@@ -8,13 +8,14 @@
 // invalidated during a request that leaving it cancels stays stale.
 //
 // A change of this tab's own during such a request, whose answer, from
-// before the change, is held until after it: that answer never shows. A
-// create and a save write their card onto it, and a delete that succeeds
-// replaces the request.
+// before the change, is held until after it: the change is written onto that
+// answer, whose own data never shows, and a page's load that waits for it
+// goes on.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
+  cardIdOf,
   createCardElsewhere,
   deleteCard,
   deleteCardElsewhere,
@@ -178,36 +179,6 @@ async function waitTwoFrames(page: Page): Promise<void> {
   );
 }
 
-// Lets the held answer arrive, once the page has asked again. A page that
-// waited for it asks only after storing it, so by then it has shown it.
-async function releaseReplacedAnswer(page: Page): Promise<void> {
-  await releaseAnswer(page);
-  await expect.poll(() => requestsSinceHold(page)).toBeGreaterThan(1);
-  await waitTwoFrames(page);
-}
-
-// From now on, records each time a card with this title appears in the page
-// or goes, starting with whether it shows now. Returns what it recorded.
-async function recordPresence(page: Page, title: string): Promise<() => Promise<boolean[]>> {
-  const record = await page.evaluateHandle((text) => {
-    const shown: boolean[] = [];
-    const look = () => {
-      const present = document.querySelector("main")?.textContent.includes(text) ?? false;
-      if (present !== shown.at(-1)) {
-        shown.push(present);
-      }
-    };
-    look();
-    new MutationObserver(look).observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    return shown;
-  }, title);
-  return () => record.jsonValue();
-}
-
 function listLink(page: Page): Locator {
   return page.getByRole("navigation").getByRole("link", { name: "Learning cards" });
 }
@@ -338,18 +309,67 @@ test("Cancel during a save that succeeds opens the card's page, without the erro
   expect(await requestsSinceHold(page)).toBe(1);
 });
 
+// "Glycolysis" shows once the older answer has been stored.
 test("a card deleted from the list during an older request never comes back", async ({ page }) => {
   await openOverview(page);
-  await createCardThroughUi(page, "Glycolysis");
-  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await silenceStreams(page);
+  await createCardElsewhere(page, "Glycolysis");
   await refetchWithHeldAnswer(page, "/api/library/cards");
-  const presence = await recordPresence(page, "Glycolysis");
+  const listsShown = await recordLists(page);
 
-  const dialog = await deleteCard(page, cardItem(page, "Glycolysis"));
-
+  const dialog = await deleteCard(page, cardItem(page, "Krebs cycle"));
   await expect(dialog).toBeHidden();
-  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
-  await releaseReplacedAnswer(page);
-  expect(await presence()).toEqual([true, false]);
-  await expect(cardItems(page)).toHaveCount(1);
+  await expect(cardItem(page, "Krebs cycle")).toHaveCount(0);
+  await releaseAnswer(page);
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  expect(await listsShown()).toEqual([["Krebs cycle"], ["Glycolysis"]]);
+  expect(await requestsSinceHold(page)).toBe(1);
+});
+
+// The list's load waits for the older request, whose answer has the card
+// with its old title: the save is written onto it, and then the delete.
+test("a card saved and deleted during an older request for the list isn't in it", async ({
+  page,
+}) => {
+  await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await loadListWithHeldAnswer(page);
+  await recordHeadings(page);
+  const listsShown = await recordLists(page);
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+
+  const dialog = await deleteCard(page, page.getByRole("main"));
+  await expect(dialog).toBeHidden();
+  await releaseAnswer(page);
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  expect(await listsShown()).toEqual([["Glycolysis"]]);
+  expect(await requestsSinceHold(page)).toBe(1);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle", "Learning cards"]);
+});
+
+// The card's page is loading, and the list still shows, with its delete
+// button. The older request answers with the card, and the next one finds
+// it gone.
+test("a card deleted from the list while its page loads shows as gone, without the error page", async ({
+  page,
+}) => {
+  await openOverview(page);
+  const item = cardItem(page, "Krebs cycle");
+  const id = await cardIdOf(item);
+  await reopenStream(page);
+  await silenceStreams(page);
+  await holdNextAnswer(page, `/api/library/cards/${id}`);
+  await item.getByRole("link", { name: "Open" }).click();
+  await expect.poll(() => answerHeld(page)).toBe(true);
+  await recordHeadings(page);
+
+  const dialog = await deleteCard(page, item);
+  await expect(dialog).toBeHidden();
+  await releaseAnswer(page);
+
+  await expectCardGoneWithoutErrorPage(page);
 });
