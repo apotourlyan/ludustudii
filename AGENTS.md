@@ -286,8 +286,9 @@ as `lcards` does. A service's events take:
   `defineStreamBinding<E>` over the service's own union of its events,
   each a name and its data schema from `schema.gen.ts`, with its queries'
   root key, every name of `E`, and the handler that writes each event into
-  the cache, by ID and idempotent, next to its mutations (`lcardsStream`
-  in `events.ts`);
+  the cache, by ID, next to its mutations (`lcardsStream` in `events.ts`).
+  The handler runs again with the same event after a fetch that was under
+  way, so it must be safe to run twice;
 - **one entry** in the list of bindings, `streamBindings` in
   `frontend/src/app/events/bindings.ts`;
 - **the handler's unit tests**, beside it, through the binding
@@ -297,14 +298,15 @@ Nothing else changes: the stream listens to the bindings' names, the relay
 carries their events, every tab dispatches each event to its binding, each
 opening invalidates every binding's key, and the query client sets each
 key's stale time and refetch on focus while the stream is connected.
-A handler or a mutation invalidates only through `invalidateKey`
-(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
-checks it. A mutation that succeeded passes `{ cancelFetches: true }`, since
-that fetch's answer may be from before its change ([ADR
+
+A mutation that succeeds writes the server's answer as the event its change
+causes, through `writeEvent` (`frontend/src/api/events/write.ts`), and only
+if the user is still the one who sent the request (`rememberCurrentUser`), as
+`lcards`' `mutations.ts` does. A handler or a mutation invalidates only
+through `invalidateKey` (`frontend/src/api/invalidate.ts`), which lets a fetch
+under way finish; lint checks it ([ADR
 0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
-Nothing in `frontend/src/api/` reads whether the stream is connected: a
-mutation invalidates what it changes either way, until it writes the
-server's answer into the cache (#185).
+Nothing in `frontend/src/api/` reads whether the stream is connected.
 
 ## Adding a client app page
 
