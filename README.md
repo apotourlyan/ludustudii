@@ -3080,9 +3080,12 @@ nothing happens meanwhile, such as a request, watches for a few frames. Timers,
 such as a query's retries or the router's pending delay, run on Playwright's
 clock (`page.clock.install()` before `page.goto`), which the test moves on with
 `page.clock.fastForward` or, when it can't see when a timer starts,
-`fastForwardUntil` in `tests/support/clock.ts`. A test that measures where
-something ends up emulates reduced motion, so nothing slides there first. The
-mock mode's `delay` URL parameter is for trying a slow server by hand.
+`fastForwardUntil` in `tests/support/clock.ts`. One that checks what happens
+before a timer runs out stops the clock with `pauseClock`, there too, and moves
+it with `page.clock.runFor`, so a slow machine can't run it out. A test that
+measures where something ends up emulates reduced motion, so nothing slides
+there first. The mock mode's `delay` URL parameter is for trying a slow server
+by hand.
 
 **End-to-end tests** share one database and run in parallel. Each worker
 runs as its own user (see below), who sees only their own cards, but the
