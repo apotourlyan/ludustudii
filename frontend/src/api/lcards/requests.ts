@@ -7,15 +7,12 @@ type Schemas = components["schemas"];
 export type LearningCard = Schemas["LearningCard"];
 export type LearningCardPage = Schemas["LearningCardPage"];
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
-export type CreateLearningCardResponse = Schemas["CreatedLearningCard"];
 // The card to replace, and its new title and description.
 export type UpdateLearningCardRequest = Pick<LearningCard, "id"> & Schemas["LearningCardInput"];
 
 const client = createApiClient<paths>(apiBaseUrls.lcards);
 
-export function createLearningCard(
-  body: CreateLearningCardRequest,
-): Promise<CreateLearningCardResponse> {
+export function createLearningCard(body: CreateLearningCardRequest): Promise<LearningCard> {
   return unwrap(client.POST("/api/library/cards", { body }));
 }
 

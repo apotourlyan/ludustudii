@@ -87,17 +87,18 @@ test("a logged-in user sees only their own cards", async () => {
   });
 });
 
-test("creating a card publishes card.created to its owner, with the card as GET returns it", async () => {
+test("creating a card answers and publishes card.created to its owner with the card as GET returns it", async () => {
   const user = sampleUser();
   identity.seed([user]);
   identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
 
-  await send("POST", "/api/library/cards", CONTENT);
+  const created = await send("POST", "/api/library/cards", CONTENT);
 
   expect(published).toEqual([
     { userId: user.id, event: { name: "card.created", data: expect.objectContaining(CONTENT) } },
   ]);
   const data = published[0]?.event.data;
+  expect(created).toEqual({ status: 201, body: data });
   expect(await send("GET", `/api/library/cards/${data?.id}`)).toEqual({ status: 200, body: data });
 });
 
@@ -110,16 +111,17 @@ test("a create that fails publishes nothing", async () => {
   expect(published).toEqual([]);
 });
 
-test("updating a card publishes card.updated to its owner, with the card as GET returns it", async () => {
+test("updating a card answers and publishes card.updated to its owner with the card as GET returns it", async () => {
   const user = sampleUser();
   identity.seed([user]);
   identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
   const card = makeCard();
   store.seed(user.id, [card]);
 
-  await send("PUT", `/api/library/cards/${card.id}`, CONTENT);
+  const updated = await send("PUT", `/api/library/cards/${card.id}`, CONTENT);
 
   const { body } = await send("GET", `/api/library/cards/${card.id}`);
+  expect(updated).toEqual({ status: 200, body });
   expect(published).toEqual([{ userId: user.id, event: { name: "card.updated", data: body } }]);
 });
 

@@ -2,7 +2,6 @@
 // imports from '@/api/lcards' only, never from a file in this folder.
 export type {
   CreateLearningCardRequest,
-  CreateLearningCardResponse,
   LearningCard,
   UpdateLearningCardRequest,
 } from "./requests";

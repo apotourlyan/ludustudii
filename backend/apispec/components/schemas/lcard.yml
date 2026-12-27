@@ -59,13 +59,6 @@ LearningCard:
         the database's clock. Equals created_at until the first update, and
         changes with every update. Read-only: request bodies don't take it.
       example: '2026-11-18T09:42:10.654321Z'
-CreatedLearningCard:
-  type: object
-  additionalProperties: false
-  required: [id]
-  properties:
-    id:
-      $ref: '#/CardId'
 LearningCardPage:
   type: object
   additionalProperties: false

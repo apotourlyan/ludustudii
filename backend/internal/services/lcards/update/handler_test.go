@@ -29,6 +29,26 @@ const (
 	sessionID = "019a0000-0000-7000-8000-000000000002"
 )
 
+// storedCard is a card as the store returns it, with times in another zone
+// than UTC, as a database session's can be, and storedResponse is the body
+// that answers with it.
+var (
+	storedCard = updateResult{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		UpdatedAt:   time.Date(2026, 11, 18, 10, 45, 0, 654321000, time.FixedZone("UTC+1", 60*60)),
+	}
+	storedResponse = response{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 9, 45, 0, 654321000, time.UTC),
+	}
+)
+
 type mockStore struct {
 	updateFn func(ctx context.Context, p updateParams) (updateResult, error)
 }
@@ -108,6 +128,7 @@ func TestHandler_Handle(t *testing.T) {
 		setup       func(h *Handler)
 		store       func(*mockStore)
 		wantCode    int
+		wantResp    *response
 		wantErrCode string
 	}{
 		{
@@ -164,10 +185,11 @@ func TestHandler_Handle(t *testing.T) {
 			name: "success",
 			store: func(m *mockStore) {
 				m.updateFn = func(_ context.Context, p updateParams) (updateResult, error) {
-					return updateResult{ID: p.ID}, nil
+					return storedCard, nil
 				}
 			},
-			wantCode: http.StatusNoContent,
+			wantCode: http.StatusOK,
+			wantResp: &storedResponse,
 		},
 	}
 
@@ -216,6 +238,17 @@ func TestHandler_Handle(t *testing.T) {
 			// Check the status code first
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status: got %d, want %d", rec.Code, tt.wantCode)
+			}
+
+			// Check the response body if expected response is provided
+			if tt.wantResp != nil {
+				var got response
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatalf("unmarshal response: %v", err)
+				}
+				if got != *tt.wantResp {
+					t.Errorf("resp: got %+v, want %+v", got, *tt.wantResp)
+				}
 			}
 		})
 	}
@@ -288,7 +321,7 @@ func TestHandler_Wiring(t *testing.T) {
 	m := &mockStore{
 		updateFn: func(_ context.Context, p updateParams) (updateResult, error) {
 			gotParams = p
-			return updateResult{ID: p.ID}, nil
+			return storedCard, nil
 		},
 	}
 	h := NewHandler(m, &recordingPublisher{})
@@ -296,8 +329,8 @@ func TestHandler_Wiring(t *testing.T) {
 	if err := h.Handle(rec, c); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusNoContent)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusOK)
 	}
 
 	wantParams := updateParams{
@@ -310,8 +343,12 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Errorf("params: got %+v, want %+v", gotParams, wantParams)
 	}
 
-	if rec.Body.Len() != 0 {
-		t.Errorf("body: got %q, want empty", rec.Body.String())
+	var gotResp response
+	if err := json.Unmarshal(rec.Body.Bytes(), &gotResp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if gotResp != storedResponse {
+		t.Errorf("resp: got %+v, want %+v", gotResp, storedResponse)
 	}
 }
 
@@ -376,20 +413,20 @@ func TestToParams(t *testing.T) {
 	}
 }
 
+func TestToResp(t *testing.T) {
+	t.Parallel()
+
+	if got := toResp(storedCard); got != storedResponse {
+		t.Errorf("resp: got %+v, want %+v", got, storedResponse)
+	}
+}
+
 // The card the store returns, as the update left it, is published with its
 // owner as a CardUpdated. Nothing is published when the store finds no card
 // of the owner's, or fails.
 func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
-	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	stored := updateResult{
-		ID:          id,
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
-		UpdatedAt:   time.Date(2026, 11, 18, 9, 45, 0, 0, time.UTC),
-	}
 	body := []byte(`{"title":"Title","description":"Description"}`)
 	storeReturns := func(data updateResult, err error) func(*mockStore) {
 		return func(m *mockStore) {
@@ -399,14 +436,14 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("updated", func(t *testing.T) {
 		t.Parallel()
-		h := testHandler(t, storeReturns(stored, nil), nil)
-		req, rec := testContext(t, id, body)
+		h := testHandler(t, storeReturns(storedCard, nil), nil)
+		req, rec := testContext(t, storedCard.ID, body)
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
 		assertPublished(t, h, req, contract.CardUpdated{
-			ID: stored.ID, OwnerID: ownerID, Title: stored.Title, Description: stored.Description,
-			CreatedAt: stored.CreatedAt, UpdatedAt: stored.UpdatedAt,
+			ID: storedCard.ID, OwnerID: ownerID, Title: storedCard.Title, Description: storedCard.Description,
+			CreatedAt: storedCard.CreatedAt, UpdatedAt: storedCard.UpdatedAt,
 		})
 	})
 
@@ -414,7 +451,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := testHandler(t, storeReturns(updateResult{}, err), nil)
-			req, rec := testContext(t, id, body)
+			req, rec := testContext(t, storedCard.ID, body)
 			if err := h.Handle(rec, req); err == nil {
 				t.Fatal("got no error")
 			}

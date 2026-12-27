@@ -28,6 +28,26 @@ const (
 	sessionID = "019a0000-0000-7000-8000-000000000002"
 )
 
+// storedCard is a card as the store returns it, with times in another zone
+// than UTC, as a database session's can be, and storedResponse is the body
+// that answers with it.
+var (
+	storedCard = createResult{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		UpdatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+	}
+	storedResponse = response{
+		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:       "Title",
+		Description: "Description",
+		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+	}
+)
+
 type mockStore struct {
 	createFn func(ctx context.Context, p createParams) (createResult, error)
 }
@@ -143,11 +163,11 @@ func TestHandler_Handle(t *testing.T) {
 			name: "success",
 			store: func(m *mockStore) {
 				m.createFn = func(_ context.Context, p createParams) (createResult, error) {
-					return createResult{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
+					return storedCard, nil
 				}
 			},
 			wantCode:     http.StatusCreated,
-			wantResp:     &response{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"},
+			wantResp:     &storedResponse,
 			wantLocation: "/api/library/cards/01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 		},
 	}
@@ -279,7 +299,7 @@ func TestHandler_Wiring(t *testing.T) {
 	m := &mockStore{
 		createFn: func(_ context.Context, p createParams) (createResult, error) {
 			gotParams = p
-			return createResult{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}, nil
+			return storedCard, nil
 		},
 	}
 	h := NewHandler(m, &recordingPublisher{})
@@ -305,12 +325,11 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Fatalf("unmarshal response: %v", err)
 	}
 
-	wantResp := response{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c"}
-	if gotResp != wantResp {
-		t.Errorf("resp: got %+v, want %+v", gotResp, wantResp)
+	if gotResp != storedResponse {
+		t.Errorf("resp: got %+v, want %+v", gotResp, storedResponse)
 	}
 
-	wantLocation := "/api/library/cards/" + "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	wantLocation := "/api/library/cards/" + storedCard.ID
 	if gotLocation := rec.Header().Get("Location"); gotLocation != wantLocation {
 		t.Errorf("location: got %q, want %q", gotLocation, wantLocation)
 	}
@@ -379,11 +398,8 @@ func TestToParams(t *testing.T) {
 func TestToResp(t *testing.T) {
 	t.Parallel()
 
-	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	got := toResp(createResult{ID: id})
-	want := response{ID: id}
-	if got != want {
-		t.Errorf("resp: got %+v, want %+v", got, want)
+	if got := toResp(storedCard); got != storedResponse {
+		t.Errorf("resp: got %+v, want %+v", got, storedResponse)
 	}
 }
 
@@ -392,13 +408,6 @@ func TestToResp(t *testing.T) {
 func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
-	stored := createResult{
-		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
-		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
-	}
 	body := []byte(`{"title":"Title","description":"Description"}`)
 	storeReturns := func(data createResult, err error) func(*mockStore) {
 		return func(m *mockStore) {
@@ -408,14 +417,14 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 
 	t.Run("stored", func(t *testing.T) {
 		t.Parallel()
-		h := testHandler(t, storeReturns(stored, nil), nil)
+		h := testHandler(t, storeReturns(storedCard, nil), nil)
 		req, rec := testContext(t, body)
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
 		assertPublished(t, h, req, contract.CardCreated{
-			ID: stored.ID, OwnerID: ownerID, Title: stored.Title, Description: stored.Description,
-			CreatedAt: stored.CreatedAt, UpdatedAt: stored.UpdatedAt,
+			ID: storedCard.ID, OwnerID: ownerID, Title: storedCard.Title, Description: storedCard.Description,
+			CreatedAt: storedCard.CreatedAt, UpdatedAt: storedCard.UpdatedAt,
 		})
 	})
 

@@ -71,8 +71,8 @@ post:
   responses:
     '201':
       description: |
-        Card created. The body contains its ID and Location contains its
-        relative URL.
+        Card created. The body contains the card as stored, as its GET
+        returns it, and Location contains its relative URL.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
@@ -87,7 +87,7 @@ post:
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/lcard.yml#/CreatedLearningCard'
+            $ref: '../components/schemas/lcard.yml#/LearningCard'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCreateInput'
     '401':
