@@ -2485,14 +2485,14 @@ in every clone.
 VS Code's window titles show each clone's folder name, as in
 `workspace [Dev Container: ludustudii-2 @ …]`.
 
-**One clone at a time runs `make check`; the others wait for it.** Its test
-suites use every core and several GB of memory, so running it in several
-clones at once makes tests time out. The clones take turns through a lock on
-a file (`CHECK_LOCK`) in a volume they share, `ludustudii-check-lock`, which
-is released however a run ends. Several waiting clones don't go in any set
-order. Only `make check` waits, also when `make check-commit` runs it: the
-targets it runs, focused tests and `make dev` start at once. Compose warns
-that another project created the volume, which is harmless.
+**One clone at a time runs its checks; the others wait for it.** The test suites
+use every core and several GB of memory, so running them in several clones at
+once makes tests time out. The clones take turns through a lock on a file
+(`CHECK_LOCK`) in a volume they share, `ludustudii-check-lock`, which is
+released however a run ends. Several waiting clones don't go in any set order.
+`make check`, `make check-commit` and `make check-branch` wait, when they have a
+test suite to run: a run without one, focused tests and `make dev` start at
+once. Compose warns that another project created the volume, which is harmless.
 
 **Use a clone, not a Git worktree.** A worktree's `.git` is a file that
 points to the main checkout's `.git` folder by its path on the host. The
@@ -2507,13 +2507,13 @@ under its heading, in the order of the table.
 | File | Prefix | Holds |
 | --- | --- | --- |
 | `Makefile` | | `SHELL`, the variables more than one area uses, among them the golangci-lint pin, and the `include` lines |
-| `make/be.mk` | `be-` | The Go server: `be-api-bundle` (the OpenAPI spec's bundle), the embedded placeholders, its tests and coverage, `be-build`, lint and formatting, `be-test-tags-check`, `be-test-main-check`, `be-tidy-check`, `be-generate-check` and `be-tools-vuln` |
-| `make/fe.mk` | `fe-` | The client app: `fe-deps`, `fe-api-types`, its checks and tests, `fe-build` and `fe-vuln` |
+| `make/be.mk` | `be-` | The Go server: `be-api-bundle` (the OpenAPI spec's bundle), the embedded placeholders, its tests and coverage, `be-build`, lint and formatting, `be-test-tags-check`, `be-test-main-check`, `be-tidy-check`, `be-generate-check`, `be-static-check`, which runs its checks before the tests, and `be-tools-vuln` |
+| `make/fe.mk` | `fe-` | The client app: `fe-deps`, `fe-packages`, `fe-api-types`, its checks, which `fe-static-check` runs, and tests, `fe-build` and `fe-vuln` |
 | `make/db.mk` | `db-` | Migrations and `db-shell` |
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
-| `make/ci.mk` | `ci-` | What only CI runs: `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
-| `make/proj.mk` | none | What spans the areas: `help`, `check`, `check-static`, `check-commit`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
-| `make/misc.mk` | none | The repository's own checks: `pr-title-check`, `pr-title-check-test`, `scripts-lint`, `line-width-check` and `line-width-check-test` |
+| `make/ci.mk` | `ci-` | What only CI runs: `ci-jobs` and `ci-gate`, with their test, `ci-jobs-test`, `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
+| `make/proj.mk` | none | What spans the areas: `help`, `check`, `check-static`, `check-commit`, `check-branch`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
+| `make/misc.mk` | none | The repository's own checks: `repo-check`, which runs those of the scripts, `text-check`, which runs those of the width, `affected-test`, `pr-title-check`, `pr-title-check-test`, `scripts-lint`, `line-width-check` and `line-width-check-test` |
 
 A target is named `<area>-<action>[-<variant>]`, such as `be-test-unit` or
 `db-migrate-up`; `logs` is the only target that is its area's name alone.
@@ -2792,7 +2792,9 @@ together:
 | End-to-end | `make test-e2e`: Playwright, the built binary on a database made for the run ([Frontend integration and end-to-end tests](#frontend-integration-and-end-to-end-tests)) | |
 
 `make be-test` and `make fe-test` run a side's unit and integration tests.
-`make check` runs all four; CI runs `make test-e2e` in a job of its own.
+`make check` runs all four; `make check-branch` runs those a branch needs, with
+the end-to-end tests ([Which checks a change
+needs](#which-checks-a-change-needs)).
 
 #### Backend tests
 
@@ -3019,8 +3021,8 @@ project:
 
 | Command | Tests | Runs against | Covers | Runs in |
 | --- | --- | --- | --- | --- |
-| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, the alert before a session's end, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check` |
-| `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | Its own CI job |
+| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, the alert before a session's end, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check`, `make check-branch` and CI, when the change needs them; daily, repeated |
+| `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | `make check-branch` and CI, when the change needs them; daily, repeated |
 
 Both targets pass `ARGS` on to Playwright, for example
 `make fe-test-integration ARGS='--repeat-each=5'` or
@@ -3028,14 +3030,14 @@ Both targets pass `ARGS` on to Playwright, for example
 before opening a pull request; a test that fails only sometimes is a broken
 test.
 
-**The budget: `make check` runs in under 5 minutes on CI**, the `make check`
-job from checkout to its end. The integration tests are its slowest step, a
-page load or more each, so **a new integration test is only for a flow across
-pages**.
+**The budget: CI's checks take under 5 minutes**, from the start of a `ci.yml`
+run to the end of its `make check` job, when every job runs. The integration
+tests are the slowest job, a page load or more each, so **a new integration test
+is only for a flow across pages**.
 A rule, or a state that one page or component can show, goes to the lowest
 [Vitest layer](#frontend-unit-tests) that can check it, where it takes
-milliseconds. A change that takes the job past the budget first moves
-checks down a layer or makes the slow tests faster.
+milliseconds. A change that takes the run past the budget first moves checks
+down a layer or makes the slow tests faster.
 
 `make test-e2e` builds the client app and the binary, creates a database with
 a unique name (`ludustudii_e2e_<time>_<random>`) on the server in
@@ -3233,9 +3235,13 @@ tooling is kept out of `go.mod`.
 
 | Command | Purpose |
 | --- | --- |
-| `make check` | Run all required gates in order; agents and CI use this. Requires `DB_TEST_CONNECTION`. Waits while another clone runs it ([Running several clones at once](#running-several-clones-at-once)). |
+| `make check` | Run every static check, unit test and integration test, in order. Requires `DB_TEST_CONNECTION`. Waits while another clone runs its tests ([Running several clones at once](#running-several-clones-at-once)). |
 | `make check-static` | Run every step of `make check` before the test suites. |
-| `make check-commit` | Run `make check-static` when the last commit's type is `docs`, and `make check` otherwise; verifies a branch commit by commit (`AGENTS.md`, Commits). |
+| `make check-commit` | Run the static checks and unit tests the last commit's files need ([Which checks a change needs](#which-checks-a-change-needs)); verifies a branch commit by commit (`AGENTS.md`, Commits). |
+| `make check-branch` | Run every check and test suite the branch's files need, the end-to-end tests included, before a push. `BASE` is what the branch is compared with (default: `origin/main`). |
+| `make text-check`, `make repo-check`, `make fe-static-check`, `make be-static-check` | Run one group of the static checks: of prose and comments, of the repository's scripts, of the client app and of the backend. |
+| `make affected-test` | Run `scripts/affected.sh`, which maps files to checks, against its test table. |
+| `make ci-jobs-test` | Test which `ci.yml` jobs a change needs and when the `make check` job passes ([CI](#ci)). |
 | `make versions-check` | Fail if the devcontainer or tool module Go version, or the installed golangci-lint, differs from its single source. |
 | `make ci-lint-install` | Install golangci-lint at `GOLANGCI_LINT_VERSION`. |
 | `make be-lint` | Check the backend and tagged tests. |
@@ -3265,15 +3271,35 @@ tooling is kept out of `go.mod`.
 | `make fe-vuln` | Audit the npm dependencies of `frontend/` and `frontend/tools/` from their lockfiles ([Vulnerability scan](#vulnerability-scan)). |
 | `make ci-test-summary` | Render the test suites' JUnit reports, written only on CI, as Markdown into the job summary ([Test summaries](#test-summaries)). |
 
-`make check-static` runs `versions-check`, `be-fmt-check`, `fe-fmt-check`,
-`be-test-tags-check`, `be-test-main-check`, `pr-title-check-test`,
-`scripts-lint`, `line-width-check-test`, `line-width-check`, `be-lint`,
-`be-tidy-check`, `be-generate-check`, `fe-api-types-check`, `fe-typecheck`
-and `fe-lint` sequentially, stopping at the first failure. `make check` runs
-`check-static`, then `fe-test-unit`, `fe-test-integration`, `be-test-unit`
-and `be-test-integration`, in the same way. It needs the frontend
-dependencies and Playwright's Chromium (`make fe-deps`). The end-to-end
-tests (`make test-e2e`) aren't part of it; CI runs them in their own job.
+`make check-static` runs `repo-check`, `text-check`, `fe-static-check` and
+`be-static-check` sequentially, stopping at the first failure. `make check` runs
+the same, then `fe-test-unit`, `fe-test-integration`, `be-test-unit` and
+`be-test-integration`, in the same way. It needs the frontend dependencies and
+Playwright's Chromium (`make fe-deps`). The end-to-end tests (`make test-e2e`)
+aren't part of it; `make check-branch` and CI run them.
+
+#### Which checks a change needs
+
+`scripts/affected.sh` maps the files a change touches to the checks it needs,
+for `make check-commit`, `make check-branch` and CI ([ADR
+0071](docs/adr/0071-only-the-checks-a-change-needs.md)). Each file takes the
+first row that matches it, and the change runs the checks of all its files:
+
+| Changed file | Static checks | Tests |
+| --- | --- | --- |
+| Markdown, anywhere | `text-check` | None |
+| `backend/apispec/`, `backend/internal/infra/apidocs/dist/`, `backend/tools/`, `frontend/package.json` and its lockfile, any `*.sh` | All | All |
+| The rest of `frontend/` | `text-check`, `fe-static-check` | `fe-test-unit`, `fe-test-integration`, `test-e2e` |
+| The rest of `backend/` | `text-check`, `be-static-check` | `be-test-unit`, `be-test-integration`, `test-e2e` |
+| Any other path, such as `scripts/`, `make/` and `.github/` | All | All |
+
+`make check-commit` leaves out the integration and end-to-end tests. The second
+row holds the files that the other half, or the repository's own checks, read:
+the client app's types and one of its tests read the spec's bundle, the backend
+embeds Scalar from the client app's packages, `versions-check` reads the Node
+version, and `scripts-lint` runs the ShellCheck of `backend/tools/`. A check
+that starts reading another such file adds it there. `make affected-test`, part
+of `make check`, holds the table.
 
 `make be-generate-check` includes the committed OpenAPI bundle. It leaves
 regenerated files on disk for review and ignores pre-existing edits that
@@ -3483,47 +3509,70 @@ keeps failing until then.
 
 ### CI
 
-GitHub Actions runs the same gate as a developer
+GitHub Actions runs the same Make targets as a developer
 ([ADR 0028](docs/adr/0028-ci-reuses-the-devcontainer-test-database.md)):
 
 | Workflow | When | What |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | Every push to `main` and every pull request; a newer push to a pull request cancels its older run, while runs on `main` always finish | `make check`, and `make test-e2e` in a second job beside it |
+| [`ci.yml`](.github/workflows/ci.yml) | Every push to `main` and every pull request; a newer push to a pull request cancels its older run, while runs on `main` always finish | The checks the change needs, as parallel jobs, and on `main` all of them |
+| [`flaky.yml`](.github/workflows/flaky.yml) | Daily at 03:43 UTC, or on demand | `make fe-test-integration` and `make test-e2e` with `--repeat-each=5`, to find tests that fail only now and then |
 | [`pr-title.yml`](.github/workflows/pr-title.yml) | Every pull request when it is opened, reopened, pushed to or edited, so fixing the title re-runs it | `make pr-title-check` with the pull request title, which must be `type: summary` within 64 characters |
 | [`vuln.yml`](.github/workflows/vuln.yml) | Daily at 03:17 UTC, or on demand | `make vuln`: govulncheck on the backend and on each Go tool, and `npm audit`, with Go from `backend/go.mod` and Node from `engines.node` (no npm install) |
 
-Both `ci.yml` jobs set up their tools with the same steps, in
+The jobs of `ci.yml`:
+
+| Job | Runs | When |
+| --- | --- | --- |
+| `affected` | `make ci-jobs`: the jobs below that the change needs, from `scripts/affected.sh` ([Which checks a change needs](#which-checks-a-change-needs)) | Always |
+| `static checks` | The groups of static checks the change needs | Always, since `text-check` reads every file |
+| `make fe-test-unit`, `make fe-test-integration`, `make be-test`, `make test-e2e` | The target | The change needs it |
+| `make check` | `make ci-gate`: fails unless every job the change needs passed, and only the others were skipped | Always, after the others |
+
+The ruleset on `main` requires `make check`, `make test-e2e` and `pr title`.
+GitHub takes a skipped job for a passed one, so `make check` is what tells a job
+the change doesn't need from one that was skipped because an earlier one failed.
+A new job's ID is its Make target's name, unless `scripts/ci-jobs.sh` groups it
+with others, and it goes in the `needs` of the `make check` job and in the list
+in `scripts/ci-jobs-test.sh`, which fails when they disagree. The workflow has
+no path filter: a pull request whose workflow is filtered out waits for its
+required checks forever.
+
+The jobs set up their tools with the same steps, in
 [`.github/actions/setup`](.github/actions/setup/action.yml): Go from
 `backend/go.mod`, Node from `engines.node` in `frontend/package.json`, the
 frontend dependencies and Playwright's Chromium with `make fe-deps`, and
-Chromium's system libraries with `npx playwright install-deps chromium`. The
-libraries come from the Ubuntu mirrors on every run, so apt retries each
-download and the step retries the whole install up to three times. The
-browser directory is cached, keyed by the Playwright version in
-`frontend/package-lock.json`, so only an upgrade downloads it. The `check` job
-also installs golangci-lint with `make ci-lint-install`. Each job starts
-only `db_test` from `.devcontainer/docker-compose.yml`
-(`docker compose up -d --wait db_test`) and points `DB_TEST_CONNECTION` at
-`localhost:5433`. When a job fails, its Playwright report, with the traces and
-screenshots of the failed tests, is uploaded as an artifact
-(`playwright-report-integration` or `playwright-report-e2e`) on the run's page.
+Chromium's system libraries with `npx playwright install-deps chromium`. A job
+without browser tests passes `browser: "false"` and gets only the dependencies
+(`make fe-packages`). The libraries come from the Ubuntu mirrors on every run,
+so apt retries each download and the step retries the whole install up to three
+times. The browser directory is cached, keyed by the Playwright version in
+`frontend/package-lock.json`, so only an upgrade downloads it. The static
+checks' job also installs golangci-lint with `make ci-lint-install`, when the
+backend's are among them. The jobs that need a database start only `db_test`
+from `.devcontainer/docker-compose.yml` (`docker compose up -d --wait db_test`)
+and point `DB_TEST_CONNECTION` at `localhost:5433`. When a job fails, its
+Playwright report, with the traces and screenshots of the failed tests, is
+uploaded as an artifact (`playwright-report-integration` or
+`playwright-report-e2e`) on the run's page.
 
-A failing `ci.yml` run means the change isn't done. To run the vulnerability
-scan by hand, open **Actions → Vulnerability scan → Run workflow**, or run
-`gh workflow run vuln.yml`.
+A failing `ci.yml` run means the change isn't done. A failing `flaky.yml` run
+means a test is broken, though it may pass most of the time: fix it like any
+other bug. To run the vulnerability scan by hand, open **Actions → Vulnerability
+scan → Run workflow**, or run `gh workflow run vuln.yml`; for the repeated
+browser tests, `gh workflow run flaky.yml`.
 
 To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 #### Test summaries
 
-Each `ci.yml` job's summary, on the run's page, shows its test suites: in the
-`check` job **Frontend unit tests**, **Frontend integration tests**, **Backend
-unit tests**, **Backend unit tests (apidocs)** and **Backend integration
-tests**, and in the `e2e` job **End-to-end tests**. Each section has the numbers
-of passed, failed and skipped tests and the time, as the suite's report records
-it (for Vitest, the sum of its tests' durations rather than the run's), and
-names the failed tests. A suite that didn't run, because an earlier step failed,
-has no section.
+Each test job's summary, on the page of a `ci.yml` or `flaky.yml` run, shows its
+suites: **Frontend unit tests**, **Frontend integration tests**, **End-to-end
+tests**, and in the `be-test` job **Backend unit tests**, **Backend unit tests
+(apidocs)** and **Backend integration tests**. Each section has the numbers of
+passed, failed and skipped tests and the time, as the suite's report records it
+(for Vitest, the sum of its tests' durations rather than the run's), and names
+the failed tests. A suite that didn't run, because an earlier step failed, has
+no section.
 
 The sections come from JUnit XML reports, which the suites write only on CI,
 so local output and files don't change:
@@ -3532,14 +3581,15 @@ so local output and files don't change:
 | --- | --- | --- |
 | Vitest | `CI` is set (GitHub sets it) | `frontend/test-results/junit/vitest.xml` |
 | Playwright | `CI` is set | `frontend/test-results/junit/playwright-<kind>.xml` (`integration` or `e2e`) |
-| Go tests | `GO_JUNIT=1` (the `check` job sets it) | `test-results/junit/go-<target>.xml` (`unit`, `unit-apidocs`, `integration`) |
+| Go tests | `GO_JUNIT=1` (the `be-test` job sets it) | `test-results/junit/go-<target>.xml` (`unit`, `unit-apidocs`, `integration`) |
 
 With `GO_JUNIT=1`, `make be-test-unit` and `make be-test-integration` run the
 tests through gotestsum (pinned in `backend/tools/go.mod`), which runs `go test`
 with the same flags and exit code and lists the failed tests' output after the
 package lines. Both folders are ignored by git.
 
-After the tests, even when they failed, each job runs `make ci-test-summary`.
+After the tests, even when they failed, each test job runs
+`make ci-test-summary`.
 It renders the reports with `frontend/tools/junit-summary.ts`, which parses
 them with `@xmldom/xmldom` (pinned in `frontend/tools/`, audited by
 `make fe-vuln`), and appends them to `GITHUB_STEP_SUMMARY`. It skips a

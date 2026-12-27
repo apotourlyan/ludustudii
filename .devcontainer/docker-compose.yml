@@ -23,7 +23,7 @@ services:
       # The client app's address on the host, which Vite prints
       # (frontend/vite.config.ts).
       - LUDUS_VITE_URL=http://${LUDUS_HOST:-ludus.localhost}:${LUDUS_VITE_PORT:-5173}/
-      # The lock that lets one clone at a time run make check
+      # The lock that lets one clone at a time run its test suites
       # (scripts/check.sh), and the clone's name, which the others show while
       # they wait.
       - CHECK_LOCK=/run/check-lock/lock
