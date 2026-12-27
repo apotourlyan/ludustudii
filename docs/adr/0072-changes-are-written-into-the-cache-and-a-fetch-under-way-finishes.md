@@ -6,12 +6,14 @@
 - Supersedes:
   [0069](archive/0069-an-invalidated-query-stays-stale-until-a-later-fetch.md)
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (a card
-  mutation that succeeds writes the cache instead of invalidating it, and
-  asks identity's client whether the user is still the same one) and
+  mutation writes its answer into the cache, a 404 as a deletion, instead of
+  invalidating, and asks identity's client whether the user is still the same
+  one) and
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (a create and
-  an update answer with the card, the later version of a card wins, an event
-  never makes an invalidated query fresh, and an event or an invalidation
-  lets a fetch under way finish)
+  an update answer with the card, the later version of a card wins, a
+  deletion marks the card's detail deleted instead of invalidating it, an
+  event never makes an invalidated query fresh, and an event or an
+  invalidation lets a fetch under way finish)
 
 ## Context
 
@@ -37,15 +39,22 @@ request goes on after a logout, which clears the cache.
 ### Writing a change
 
 - **A create and an update answer with the card**, as its GET returns it.
-- **The forms and the delete dialog wait for the answer. A mutation that
-  succeeds then writes it**, through the functions that write events:
-  - a created or updated card goes into the lists and into its detail, which
-    is made if it isn't loaded and is then fresh, so the card's page opens
-    without a request;
-  - a deleted card leaves the lists, and its detail is removed.
-- **No request follows, with one exception**: the detail of a deleted card
-  that's being fetched. Removing it would cancel the fetch, so it's
-  invalidated instead.
+- **The forms and the delete dialog wait for the answer. The mutation then
+  writes it**, through the functions that write events. No request follows.
+- **A created or updated card** goes into the lists and into its detail, which
+  is made if it isn't loaded and is then fresh, so the card's page opens
+  without a request.
+- **Every deletion is written the same way**, whether it comes from this tab's
+  delete, an event, or a 404 to a save or a delete: the card is taken out of
+  the lists, and its detail, if loaded, is marked deleted. A detail's data is
+  a card or that mark, and its type makes every reader check which.
+- **Deleted is final for the detail.** No answer or event puts the card back
+  into it. A fetch of it that was running ends with the mark, however it's
+  answered, except by a 401, which ends the session. A later one doesn't ask
+  the server.
+- **A page whose card is marked deleted shows "Card deleted".** "Card not
+  found" stays for a 404 when the page asks the server: a wrong address, a
+  card deleted earlier, or a deletion missed while the stream was down.
 - **The later `updated_at` wins**, compared as times, for answers and events.
   A tie goes to the incoming card.
 - **A write doesn't make a list fresh.** An invalidated list stays
@@ -54,7 +63,7 @@ request goes on after a logout, which clears the cache.
 - **An answer is written only if the user who sent the request is still the
   one logged in**, checked once, before it's first written. The mutation may
   ask identity's client that, and nothing else.
-- **A 404 invalidates the card's queries.** Other failures change nothing.
+- **A failure other than a 404 changes nothing.**
 
 ### A write during a fetch
 
@@ -63,7 +72,7 @@ request goes on after a logout, which clears the cache.
   anything renders; several are made in order, then forgotten. If the fetch
   failed or was cancelled, the query is only marked stale.
 - **A write made again covers the lists and a loaded detail.** It never makes
-  or removes a detail: the card may have been deleted since.
+  a detail: the card may have been deleted since.
 - **It needs no check of the user**: clearing the cache cancels the fetch.
 - **Events do the same, for every service**: `handleStreamEvent` calls the
   binding's `handle` again. So a `handle` must be safe to run twice with the
@@ -74,8 +83,8 @@ request goes on after a logout, which clears the cache.
 - **An invalidation lets a fetch under way finish.** The query is invalidated
   again after it: on screen it's fetched then, and otherwise when it's next
   read. Several invalidations during one fetch share the fetch that follows.
-- **The mark survives a fetch that fails or is cancelled**, without a
-  request, so a failing server isn't asked again at once.
+- **The query stays invalidated through a fetch that fails or is cancelled**,
+  without a request, so a failing server isn't asked again at once.
 - **A paused fetch counts as under way**: a retry waits while the tab is
   hidden.
 - **Every invalidation goes through `invalidateKey`** in
@@ -100,6 +109,11 @@ request goes on after a logout, which clears the cache.
 
 - A change shows as soon as the server answers, connected or not, and a
   delete no longer fails a page's load.
+- The mark goes with the cache: after a reload, or once the detail has been
+  unused for a while, the same address says "Card not found".
+- Deleting a card on its own page shows "Card deleted" until the list opens, or
+  until the loading page, which any page that takes over a second to load
+  shows.
 - "Cancel" during a save waits for an older fetch of the card, if one is
   running, and then shows the new title. When the save's page change cancels
   that fetch instead, the card is asked for at its next visit.
@@ -111,7 +125,6 @@ request goes on after a logout, which clears the cache.
 - `updated_at` can't order a change against a deletion. A created card that
   another device deletes before its answer comes, or during the fetch it's
   written onto while the stream is down, shows until the next fetch.
-- A deletion's event handled twice can ask for the card's detail twice.
 - `PUT /api/library/cards/{id}` answers 200 instead of 204, a change that
   ships with the client app.
 - Lint enforces `invalidateKey`. Unit tests cover each order of answer, event

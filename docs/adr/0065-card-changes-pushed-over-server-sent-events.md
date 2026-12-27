@@ -5,7 +5,8 @@
   registration deletes no session, so it ends no stream),
   [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
   (a create and an update answer with the card, the later version of a card
-  wins, an event never makes an invalidated query fresh, and an event or an
+  wins, a deletion marks the card's detail deleted instead of invalidating
+  it, an event never makes an invalidated query fresh, and an event or an
   invalidation lets a fetch under way finish)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
