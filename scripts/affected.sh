@@ -10,10 +10,11 @@
 #                  commit, against its first parent
 #   branch <base>  every check for the files of the branch since it left
 #                  <base>, uncommitted and untracked ones included
+#   all            every check
 set -euo pipefail
 
 usage() {
-	echo "usage: $0 commit | branch <base>" >&2
+	echo "usage: $0 commit | branch <base> | all" >&2
 	exit 2
 }
 
@@ -56,6 +57,9 @@ case $scope:$# in
 		files=$(git diff --name-only --no-renames "$base")
 		untracked=$(git ls-files --others --exclude-standard)
 		files+=$'\n'$untracked
+		;;
+	all:1)
+		frontend=1 backend=1 repo=1
 		;;
 	*) usage ;;
 esac

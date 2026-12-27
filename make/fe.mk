@@ -4,15 +4,18 @@
 
 API_TYPES := $(FRONTEND_DIR)/src/api/schema.gen.ts
 
-.PHONY: fe-deps fe-api-types fe-api-types-check fe-typecheck fe-fmt fe-fmt-check fe-lint
+.PHONY: fe-deps fe-packages fe-api-types fe-api-types-check fe-typecheck fe-fmt fe-fmt-check fe-lint
 
 ## fe-deps: Installs the locked dependencies of the client app and its generators, and the browser tests' Chromium
 # Playwright installs the headless shell in the version the locked
 # @playwright/test expects, into PLAYWRIGHT_BROWSERS_PATH (the devcontainer's
 # volume) or its default cache; a no-op when that version is there (ADR 0034).
-fe-deps:
-	cd $(FRONTEND_DIR) && npm ci
+fe-deps: fe-packages
 	cd $(FRONTEND_DIR) && npx --no-install playwright install chromium --only-shell
+
+## fe-packages: Installs the locked dependencies of the client app and its generators, without the browser
+fe-packages:
+	cd $(FRONTEND_DIR) && npm ci
 	cd $(FRONTEND_TOOLS_DIR) && npm ci
 
 ## fe-api-types: Regenerates the client app's API types from the bundled OpenAPI spec

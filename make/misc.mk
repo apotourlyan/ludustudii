@@ -8,6 +8,7 @@
 # The tool versions are be-static-check's, which runs whenever this does.
 repo-check:
 	$(MAKE) affected-test
+	$(MAKE) ci-jobs-test
 	$(MAKE) pr-title-check-test
 	$(MAKE) scripts-lint
 

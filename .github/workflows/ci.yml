@@ -1,7 +1,11 @@
 name: CI
 
-# Runs the same gate as a developer: make check (ADR 0020), and beside it
-# the end-to-end browser tests, make test-e2e (ADR 0034). The test database
+# Runs the checks a change needs, as parallel jobs, and skips the others (ADR
+# 0071); a push to main runs everything. Each job runs Make targets, so its
+# checks run the same locally. The affected job picks the jobs, and the check
+# job, which is the required check, fails unless each of those passed. Neither
+# trigger has a path filter: a filtered workflow never reports its required
+# checks, and the pull request would wait for them forever. The test database
 # comes from the devcontainer's compose file and tool versions from the same
 # sources as the devcontainer (ADR 0028).
 on:
@@ -18,54 +22,125 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  DB_TEST_CONNECTION: postgres://tester:tester@localhost:5433/ludustudii_db_test?sslmode=disable
+
 jobs:
-  check:
-    name: make check
+  affected:
+    name: affected
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+      static: ${{ steps.jobs.outputs.static }}
+    steps:
+      # A pull request's checkout is its merge into main, whose first parent
+      # is main: the difference between the two is what the pull request
+      # changes. That takes both commits.
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: make ci-jobs
+        id: jobs
+        env:
+          CI_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^' || '' }}
+        run: make ci-jobs
+
+      - name: Show the jobs
+        env:
+          JOBS: ${{ steps.jobs.outputs.jobs }}
+          STATIC: ${{ steps.jobs.outputs.static }}
+        run: |
+          echo "Jobs: $JOBS"
+          echo "Static checks: $STATIC"
+
+  static:
+    name: static checks
+    needs: affected
+    if: contains(fromJSON(needs.affected.outputs.jobs), 'static')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      # Go, Node, the frontend dependencies and Playwright's Chromium.
+      - name: Set up the tools
+        uses: ./.github/actions/setup
+        with:
+          browser: "false"
+
+      - name: Install golangci-lint
+        if: contains(needs.affected.outputs.static, 'be-static-check')
+        run: make ci-lint-install
+
+      # Unquoted on purpose: each word is a target.
+      - name: make the static checks
+        env:
+          STATIC: ${{ needs.affected.outputs.static }}
+        run: make $STATIC
+
+  fe-test-unit:
+    name: make fe-test-unit
+    needs: affected
+    if: contains(fromJSON(needs.affected.outputs.jobs), 'fe-test-unit')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Set up the tools
         id: setup
         uses: ./.github/actions/setup
 
-      - name: Install golangci-lint
-        run: make ci-lint-install
+      # Vitest and Playwright write JUnit reports because GitHub sets CI.
+      - name: make fe-test-unit
+        run: make fe-test-unit
 
-      # Only db_test starts; its healthcheck makes --wait block until
-      # Postgres accepts connections.
-      - name: Start test database
-        run: docker compose -f .devcontainer/docker-compose.yml up -d --wait db_test
-
-      # MOCK_BUILD=1 runs the frontend integration tests on a build of the
-      # mock mode rather than on Vite's dev server, which transforms every
-      # module on every page load (playwright.integration.config.ts).
-      # PLAYWRIGHT_WORKERS runs them with more workers than half of the
-      # runner's 4 cores, still capped by memory (tests/playwright.base.ts).
-      # GO_JUNIT=1 runs the Go tests through gotestsum for their JUnit
-      # reports; Vitest and Playwright write theirs because GitHub sets CI.
-      - name: make check
-        env:
-          DB_TEST_CONNECTION: postgres://tester:tester@localhost:5433/ludustudii_db_test?sslmode=disable
-          MOCK_BUILD: "1"
-          PLAYWRIGHT_WORKERS: "3"
-          GO_JUNIT: "1"
-        run: make check
-
-      # The suites' results in the job summary, also when a test failed.
-      # A suite that didn't run, because an earlier step failed, is left out.
+      # The suite's results in the job summary, also when a test failed.
       - name: Summarize the tests
         if: always() && steps.setup.outcome == 'success'
         run: make ci-test-summary
 
-      # The frontend integration tests' report, with the traces and
-      # screenshots of failed tests. It exists only when make check got as
-      # far as fe-test-integration.
+  fe-test-integration:
+    name: make fe-test-integration
+    needs: affected
+    if: contains(fromJSON(needs.affected.outputs.jobs), 'fe-test-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the tools
+        id: setup
+        uses: ./.github/actions/setup
+
+      # MOCK_BUILD=1 runs the tests on a build of the mock mode rather than
+      # on Vite's dev server, which transforms every module on every page
+      # load (playwright.integration.config.ts). PLAYWRIGHT_WORKERS runs them
+      # with more workers than half of the runner's 4 cores, still capped by
+      # memory (tests/playwright.base.ts).
+      - name: make fe-test-integration
+        env:
+          MOCK_BUILD: "1"
+          PLAYWRIGHT_WORKERS: "3"
+        run: make fe-test-integration
+
+      - name: Summarize the tests
+        if: always() && steps.setup.outcome == 'success'
+        run: make ci-test-summary
+
+      # The report, with the traces and screenshots of failed tests.
       - name: Upload the frontend integration tests' report
         if: failure()
         uses: actions/upload-artifact@v7.0.2
@@ -75,8 +150,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  e2e:
+  be-test:
+    name: make be-test
+    needs: affected
+    if: contains(fromJSON(needs.affected.outputs.jobs), 'be-test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # The frontend dependencies too: the apidocs tests embed Scalar from
+      # them.
+      - name: Set up the tools
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          browser: "false"
+
+      # Only db_test starts; its healthcheck makes --wait block until
+      # Postgres accepts connections.
+      - name: Start test database
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --wait db_test
+
+      # GO_JUNIT=1 runs the tests through gotestsum for their JUnit reports.
+      - name: make be-test
+        env:
+          GO_JUNIT: "1"
+        run: make be-test
+
+      - name: Summarize the tests
+        if: always() && steps.setup.outcome == 'success'
+        run: make ci-test-summary
+
+  test-e2e:
     name: make test-e2e
+    needs: affected
+    if: contains(fromJSON(needs.affected.outputs.jobs), 'test-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -85,7 +197,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The same setup as check, without golangci-lint, which only lints.
       - name: Set up the tools
         id: setup
         uses: ./.github/actions/setup
@@ -96,11 +207,8 @@ jobs:
       # Builds the client app and the binary, and runs the tests on a
       # database it creates and drops on the test server.
       - name: make test-e2e
-        env:
-          DB_TEST_CONNECTION: postgres://tester:tester@localhost:5433/ludustudii_db_test?sslmode=disable
         run: make test-e2e
 
-      # The end-to-end tests' results in the job summary, as in check.
       - name: Summarize the tests
         if: always() && steps.setup.outcome == 'success'
         run: make ci-test-summary
@@ -114,3 +222,31 @@ jobs:
           path: frontend/playwright-report/e2e
           if-no-files-found: ignore
           retention-days: 14
+
+  # The required check. always() runs it also when a job it waits for failed
+  # or was cancelled: without it, GitHub would skip it, which counts as
+  # passing. ci-gate tells a job the change doesn't need from one that was
+  # skipped for another reason. make ci-jobs-test fails when a job is missing
+  # from needs.
+  check:
+    name: make check
+    needs:
+      - affected
+      - static
+      - fe-test-unit
+      - fe-test-integration
+      - be-test
+      - test-e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: make ci-gate
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: make ci-gate

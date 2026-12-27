@@ -1,7 +1,13 @@
 name: Set up the tools
 description: >-
-  Go, Node, the frontend dependencies and Playwright's Chromium, in the
-  versions the devcontainer uses (ADR 0028, ADR 0034). Run after checkout.
+  Go, Node, the frontend dependencies and, for a job that needs it,
+  Playwright's Chromium, in the versions the devcontainer uses (ADR 0028,
+  ADR 0034). Run after checkout.
+
+inputs:
+  browser:
+    description: Whether to install Chromium and its system libraries.
+    default: "true"
 
 runs:
   using: composite
@@ -29,6 +35,7 @@ runs:
     # Playwright version; it also decides the browser build.
     - name: Read the Playwright version
       id: playwright
+      if: inputs.browser == 'true'
       shell: bash
       run: |
         version=$(jq -r '.packages["node_modules/@playwright/test"].version' frontend/package-lock.json)
@@ -37,6 +44,7 @@ runs:
     # Playwright's default browser directory on Linux. A hit makes the
     # install in make fe-deps a no-op.
     - name: Cache Playwright's browser
+      if: inputs.browser == 'true'
       uses: actions/cache@v6.1.0
       with:
         path: ~/.cache/ms-playwright
@@ -45,7 +53,7 @@ runs:
     # Installs the browser too, unless the cache restored it.
     - name: Install frontend dependencies
       shell: bash
-      run: make fe-deps
+      run: make ${{ inputs.browser == 'true' && 'fe-deps' || 'fe-packages' }}
 
     # The runner image lacks some of the libraries Chromium needs; they are
     # system packages, so they aren't cached, and apt fetches them from the
@@ -53,6 +61,7 @@ runs:
     # retries the whole install after a pause, so a mirror that is slow or
     # down for a moment doesn't fail the job.
     - name: Install Chromium's system libraries
+      if: inputs.browser == 'true'
       shell: bash
       working-directory: frontend
       run: |

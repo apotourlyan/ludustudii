@@ -162,6 +162,7 @@ expect 'a commit without a parent' failed commit
 expect 'no base' failed branch
 expect 'an unknown scope' failed everything
 
+expect 'every check' "${branch[all]}" all
 # The table's "all" is every check there is.
 [ "${branch[all]}" = "$ALL_CHECKS" ] ||
 	fail 'make check and test-e2e' "$ALL_CHECKS" "${branch[all]}"
