@@ -3323,8 +3323,10 @@ oxfmt formats the client app with its defaults
   `text-muted-foreground` sort as unknown).
 
 It also ignores the generated files (`src/api/schema.gen.ts`,
-`src/routeTree.gen.ts`) and the lockfiles. In the devcontainer, the Oxc
-extension formats JavaScript, TypeScript and CSS files on save.
+`src/routeTree.gen.ts`), the lockfiles, and Markdown, which only the text checks
+read ([Which checks a change needs](#which-checks-a-change-needs)). In the
+devcontainer, the Oxc extension formats JavaScript, TypeScript and CSS files on
+save.
 
 `.git-blame-ignore-revs` lists formatting-only commits, so blame shows the
 change before them. GitHub's blame view uses it automatically; locally, run
