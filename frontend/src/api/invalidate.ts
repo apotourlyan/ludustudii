@@ -47,7 +47,7 @@ export function isFetchUnderWay(query: Query): boolean {
 // cache knows now: the query refetches if it's on screen, and otherwise
 // when it's next read. Several changes during one fetch share the refetch
 // that follows it.
-export function invalidateAfterFetch(queryClient: QueryClient, query: Query): void {
+function invalidateAfterFetch(queryClient: QueryClient, query: Query): void {
   query.promise?.then(
     () =>
       queryClient.invalidateQueries(

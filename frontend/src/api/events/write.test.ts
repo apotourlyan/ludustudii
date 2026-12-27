@@ -1,0 +1,203 @@
+// How an event is written into the cache while a fetch is under way for one
+// of its service's queries (ADR 0072): now, and again onto what the fetch
+// stores, before anything that waits for the fetch goes on. A fetch that
+// fails or is cancelled leaves its query stale instead. The service is made
+// up, a list of names, so nothing here is the cards' own.
+
+import { notifyManager, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { expect, onTestFinished, test } from "vitest";
+
+import { defineStreamBinding } from "./binding";
+import { writeEvent } from "./write";
+
+const LIST_KEY = ["things", "list"] as const;
+const COUNT_KEY = ["things", "count"] as const;
+
+type ThingEvent =
+  | { name: "thing.created"; data: { name: string } }
+  | { name: "thing.deleted"; data: { name: string } };
+
+const thingsStream = defineStreamBinding<ThingEvent>({
+  queryKey: ["things"],
+  names: { "thing.created": true, "thing.deleted": true },
+  handle: (queryClient, { name, data }) => {
+    queryClient.setQueryData<string[]>(LIST_KEY, (names) => {
+      const others = names?.filter((other) => other !== data.name);
+      return name === "thing.created" ? others?.concat(data.name) : others;
+    });
+  },
+});
+
+const created = (name: string): ThingEvent => ({ name: "thing.created", data: { name } });
+const deleted = (name: string): ThingEvent => ({ name: "thing.deleted", data: { name } });
+
+// A query of the service's with this key and data, whose fetches wait until
+// the test answers or fails the last one. They use their abort signal, as
+// the app's requests do, so TanStack Query cancels one whose last watcher
+// leaves.
+function heldQuery<T>(queryClient: QueryClient, queryKey: readonly string[], data?: T) {
+  if (data !== undefined) {
+    queryClient.setQueryData(queryKey, data);
+  }
+  let answer = Promise.withResolvers<T>();
+  let count = 0;
+  const options = {
+    queryKey,
+    retry: false,
+    queryFn: ({ signal }: { signal: AbortSignal }) => {
+      count += 1;
+      answer = Promise.withResolvers<T>();
+      signal.addEventListener("abort", () => answer.reject(new Error("aborted")));
+      return answer.promise;
+    },
+  };
+  return {
+    options,
+    count: () => count,
+    answer: (value: T) => answer.resolve(value),
+    fail: () => answer.reject(new Error("the server is down")),
+  };
+}
+
+// Lets what follows a fetch run.
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+
+test("an event during a refetch is written now, and again before the refetch's caller goes on", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const load = queryClient.query(list.options).then(() => queryClient.getQueryData(LIST_KEY));
+
+  writeEvent(queryClient, thingsStream, created("b"));
+
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "b"]);
+  // What the server had before the event.
+  list.answer(["a"]);
+  expect(await load).toEqual(["a", "b"]);
+  await settle();
+  expect(list.count()).toBe(1);
+  expect(queryClient.getQueryState(LIST_KEY)?.isInvalidated).toBe(false);
+});
+
+// React reads a query's result once the changes of the moment are over, as
+// notifyManager batches them, and so does this watcher.
+test("a watcher never sees what a refetch stored without the event", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a", "b"]);
+  const observer = new QueryObserver(queryClient, list.options);
+  const seen: unknown[] = [];
+  onTestFinished(
+    observer.subscribe(
+      notifyManager.batchCalls(() => {
+        seen.push(observer.getCurrentResult().data);
+      }),
+    ),
+  );
+  // It has the data from before the event, until the event is written.
+  await settle();
+  seen.length = 0;
+
+  writeEvent(queryClient, thingsStream, deleted("b"));
+  list.answer(["a", "b"]);
+  await expect.poll(() => queryClient.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle");
+  await settle();
+
+  expect(seen).not.toHaveLength(0);
+  expect(seen).not.toContainEqual(["a", "b"]);
+});
+
+test("an event during a query's first fetch is written onto its result", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery<string[]>(queryClient, LIST_KEY);
+  const load = queryClient.query(list.options);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+
+  expect(queryClient.getQueryData(LIST_KEY)).toBeUndefined();
+  list.answer(["a"]);
+  await load;
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "b"]);
+});
+
+test("several events during one fetch are written again in order, and then forgotten", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const load = queryClient.query(list.options);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+  writeEvent(queryClient, thingsStream, deleted("b"));
+  writeEvent(queryClient, thingsStream, created("c"));
+  list.answer(["a"]);
+  await load;
+
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "c"]);
+  const next = queryClient.query(list.options);
+  list.answer(["a"]);
+  await next;
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a"]);
+});
+
+// The count's fetch says nothing about the list, and writing again is safe.
+test("an event during another query's fetch leaves what it wrote as it is", async () => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(LIST_KEY, ["a"]);
+  const count = heldQuery(queryClient, COUNT_KEY, 1);
+  const load = queryClient.query(count.options);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+  count.answer(2);
+  await load;
+
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "b"]);
+  expect(queryClient.getQueryData(COUNT_KEY)).toBe(2);
+});
+
+test("a query whose fetch fails after an event is stale, without another fetch", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const load = queryClient.query(list.options);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+  list.fail();
+  await expect(load).rejects.toThrow("the server is down");
+  await settle();
+
+  expect(queryClient.getQueryState(LIST_KEY)).toMatchObject({
+    data: ["a", "b"],
+    isInvalidated: true,
+  });
+  expect(list.count()).toBe(1);
+});
+
+test("a query whose fetch is cancelled after an event is stale, and keeps the event", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const leave = new QueryObserver(queryClient, list.options).subscribe(() => undefined);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+  leave();
+  await settle();
+
+  expect(queryClient.getQueryState(LIST_KEY)).toMatchObject({
+    data: ["a", "b"],
+    isInvalidated: true,
+    fetchStatus: "idle",
+  });
+  expect(list.count()).toBe(1);
+});
+
+test("a query that was invalidated before an event stays so, and one that wasn't stays fresh", async () => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(LIST_KEY, ["a"]);
+
+  writeEvent(queryClient, thingsStream, created("b"));
+  expect(queryClient.getQueryState(LIST_KEY)?.isInvalidated).toBe(false);
+
+  queryClient.getQueryCache().find({ queryKey: LIST_KEY })?.invalidate();
+  writeEvent(queryClient, thingsStream, created("c"));
+  expect(queryClient.getQueryState(LIST_KEY)).toMatchObject({
+    data: ["a", "b", "c"],
+    isInvalidated: true,
+  });
+});
