@@ -16,12 +16,12 @@ export function createLearningCard(body: CreateLearningCardRequest): Promise<Lea
   return unwrap(client.POST("/api/library/cards", { body }));
 }
 
-export async function updateLearningCard({
+export function updateLearningCard({
   id,
   title,
   description,
-}: UpdateLearningCardRequest): Promise<void> {
-  await unwrap(
+}: UpdateLearningCardRequest): Promise<LearningCard> {
+  return unwrap(
     client.PUT("/api/library/cards/{id}", {
       params: { path: { id } },
       body: { title, description },

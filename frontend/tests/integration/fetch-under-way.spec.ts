@@ -9,7 +9,7 @@
 //
 // A change of this tab's own during such a request, whose answer, from
 // before the change, is held until after it: that answer never shows. A
-// create writes its card onto it, and a save or a delete that succeeds
+// create and a save write their card onto it, and a delete that succeeds
 // replaces the request.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -162,11 +162,20 @@ test("a list left during its refetch, after an event, is asked for again when it
 });
 
 // Has the page refetch what it shows from this path, with an answer from
-// before what the test does next, held until releaseAnswer.
+// before what the test does next, held until releaseAnswer. The stream says
+// nothing of what comes after.
 async function refetchWithHeldAnswer(page: Page, path: string): Promise<void> {
   await holdNextAnswer(page, path);
   await reopenStream(page);
+  await silenceStreams(page);
   await expect.poll(() => answerHeld(page)).toBe(true);
+}
+
+// Waits two frames, so what has arrived shows.
+async function waitTwoFrames(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
 }
 
 // Lets the held answer arrive, once the page has asked again. A page that
@@ -174,9 +183,7 @@ async function refetchWithHeldAnswer(page: Page, path: string): Promise<void> {
 async function releaseReplacedAnswer(page: Page): Promise<void> {
   await releaseAnswer(page);
   await expect.poll(() => requestsSinceHold(page)).toBeGreaterThan(1);
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await waitTwoFrames(page);
 }
 
 // From now on, records each time a card with this title appears in the page
@@ -264,6 +271,27 @@ test("a card created during an older request for the list is in it, at once", as
   expect(await shownHeadings(page)).toEqual(["Add card", "Citric acid cycle", "Learning cards"]);
 });
 
+test("a card saved during an older request for the list shows its new title there, at once", async ({
+  page,
+}) => {
+  await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await loadListWithHeldAnswer(page);
+  await recordHeadings(page);
+  const listsShown = await recordLists(page);
+
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseAnswer(page);
+  await listLink(page).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  expect(await listsShown()).toEqual([["Glycolysis", "Citric acid cycle"]]);
+  expect(await requestsSinceHold(page)).toBe(1);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle", "Learning cards"]);
+});
+
 test("a save opens the card's page without waiting for an older request, or showing its answer", async ({
   page,
 }) => {
@@ -276,11 +304,13 @@ test("a save opens the card's page without waiting for an older request, or show
   await page.getByRole("button", { name: "Save card" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
-  await releaseReplacedAnswer(page);
+  await releaseAnswer(page);
+  await waitTwoFrames(page);
   expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
 });
 
-// Cancel's page load waits for the older request, which the save cancels.
+// Cancel's page load waits for the older request, whose answer the save's
+// card is written onto.
 test("Cancel during a save that succeeds opens the card's page, without the error page or the old title", async ({
   page,
 }) => {
@@ -295,12 +325,17 @@ test("Cancel during a save that succeeds opens the card's page, without the erro
   await page.getByRole("main").getByRole("link", { name: "Cancel" }).click();
   await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
   await recordHeadings(page);
+  const saveAnswered = page.waitForResponse((response) => response.request().method() === "PUT");
 
   await releaseRequests(page);
+  await saveAnswered;
+  await waitTwoFrames(page);
+  await releaseAnswer(page);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
-  await releaseReplacedAnswer(page);
+  await waitTwoFrames(page);
   expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
+  expect(await requestsSinceHold(page)).toBe(1);
 });
 
 test("a card deleted from the list during an older request never comes back", async ({ page }) => {

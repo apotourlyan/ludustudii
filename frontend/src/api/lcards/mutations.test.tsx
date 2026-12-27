@@ -1,9 +1,9 @@
 // What the card mutations do to the cache, against the fake backend (ADR
-// 0043). A create writes the card it's answered with into the list and the
-// card's detail, without a request, unless the user has changed since (ADR
-// 0072). After a delete, the list a page shows refetches, so it stops
-// showing the card, whether this delete removed it or another client
-// already had.
+// 0043). A create and an update write the card they're answered with into
+// the list and the card's detail, without a request, unless the user has
+// changed since (ADR 0072). After a delete, the list a page shows refetches,
+// so it stops showing the card, whether this delete removed it or another
+// client already had.
 
 import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { http } from "msw";
@@ -15,9 +15,9 @@ import { renderHookWithProviders } from "@/test/render";
 
 import { ApiError } from "../http";
 import { clearUserData, identityQueries } from "../identity";
-import { makeCard, sampleCards } from "./fake/factories";
+import { makeCards, sampleCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
-import { useCreateLearningCard, useDeleteLearningCard } from "./mutations";
+import { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard } from "./requests";
 
@@ -99,50 +99,76 @@ function countReads(): () => number {
   return () => count;
 }
 
-// The create, with the current user and the list of one card cached, as
-// the app has them on the new card's page.
-async function renderCreate() {
-  const listed = makeCard();
-  cardStore.seed(owner, [listed]);
-  const rendered = await renderHookWithProviders(() => useCreateLearningCard());
+// The create and the update, with the current user and the list of two
+// cards cached, as the app has them on the card forms' pages.
+async function renderSaves() {
+  const [older, newer] = makeCards(2);
+  cardStore.seed(owner, [older!, newer!]);
+  const rendered = await renderHookWithProviders(() => ({
+    createCard: useCreateLearningCard(),
+    updateCard: useUpdateLearningCard(),
+  }));
   await rendered.queryClient.query(identityQueries.currentUser());
   await rendered.queryClient.infiniteQuery(lcardQueries.list());
-  return { ...rendered, listed };
+  return { ...rendered, older: older!, newer: newer! };
 }
 
-const INPUT = { title: "Krebs cycle", description: "Created by a test." };
+type RenderedSaves = Awaited<ReturnType<typeof renderSaves>>;
 
-// Creates a card, and returns what the server answered.
-async function createCard({
-  act,
-  result,
-}: Awaited<ReturnType<typeof renderCreate>>): Promise<LearningCard> {
-  let created: LearningCard | undefined;
-  await act(async () => {
-    created = await result.current.mutateAsync(INPUT);
+const INPUT = { title: "Krebs cycle", description: "Saved by a test." };
+
+// Each save: a new card, or the older of the two, and the request it sends.
+const SAVES = [
+  {
+    save: "create",
+    send: ({ result }: RenderedSaves) => result.current.createCard.mutateAsync(INPUT),
+    handler: http.post,
+    path: "/api/library/cards",
+    listed: (saved: LearningCard, { older, newer }: RenderedSaves) => [saved, newer, older],
+  },
+  {
+    save: "update",
+    send: ({ result, older }: RenderedSaves) =>
+      result.current.updateCard.mutateAsync({ id: older.id, ...INPUT }),
+    handler: http.put,
+    path: "/api/library/cards/:id",
+    listed: (saved: LearningCard, { newer }: RenderedSaves) => [newer, saved],
+  },
+];
+
+type Save = (typeof SAVES)[number];
+
+// Saves the card, and returns what the server answered.
+async function saveCard(rendered: RenderedSaves, { send }: Save): Promise<LearningCard> {
+  let saved: LearningCard | undefined;
+  await rendered.act(async () => {
+    saved = await send(rendered);
   });
-  return created!;
+  return saved!;
 }
 
-test("a created card is in the list and has its detail, without a request", async () => {
-  const rendered = await renderCreate();
-  const { queryClient, listed } = rendered;
-  const reads = countReads();
+test.each(SAVES)(
+  "after the $save, the card is in the list and has its detail, without a request",
+  async (save) => {
+    const rendered = await renderSaves();
+    const { queryClient } = rendered;
+    const reads = countReads();
 
-  const created = await createCard(rendered);
+    const saved = await saveCard(rendered, save);
 
-  expect(created).toMatchObject(INPUT);
-  expect(cachedCards(queryClient)).toEqual([created, listed]);
-  expect(await queryClient.query(lcardQueries.detail(created.id))).toEqual(created);
-  expect(reads()).toBe(0);
-});
+    expect(saved).toMatchObject(INPUT);
+    expect(cachedCards(queryClient)).toEqual(save.listed(saved, rendered));
+    expect(await queryClient.query(lcardQueries.detail(saved.id))).toEqual(saved);
+    expect(reads()).toBe(0);
+  },
+);
 
-// Holds the create's answer until the test releases it.
-function holdCreate(): { held: () => boolean; release: () => void } {
+// Holds the save's answer until the test releases it.
+function holdSave({ handler, path }: Save): { held: () => boolean; release: () => void } {
   const answer = Promise.withResolvers<void>();
   let held = false;
   fakeBackend.use(
-    http.post("/api/library/cards", async () => {
+    handler(path, async () => {
       held = true;
       await answer.promise;
       return undefined;
@@ -151,27 +177,30 @@ function holdCreate(): { held: () => boolean; release: () => void } {
   return { held: () => held, release: () => answer.resolve() };
 }
 
-test.each([
-  { change: "a logout", nextUser: undefined },
-  { change: "another user's login", nextUser: secondUser() },
-])("a create answered after $change writes nothing", async ({ nextUser }) => {
-  const rendered = await renderCreate();
-  const { queryClient } = rendered;
-  const { held, release } = holdCreate();
-  const theirs = { pages: [{ items: [makeCard()], next_cursor: null }], pageParams: [null] };
+test.each(
+  SAVES.flatMap((save) => [
+    { ...save, change: "a logout", nextUser: undefined },
+    { ...save, change: "another user's login", nextUser: secondUser() },
+  ]),
+)("the answer to the $save after $change isn't written", async ({ nextUser, ...save }) => {
+  const rendered = await renderSaves();
+  const { queryClient, older } = rendered;
+  const { held, release } = holdSave(save);
+  // The card is in it, so an update would have something to replace.
+  const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
 
-  const creating = createCard(rendered);
+  const saving = saveCard(rendered, save);
   await expect.poll(held).toBe(true);
   clearUserData(queryClient);
   if (nextUser !== undefined) {
     queryClient.setQueryData(identityQueries.currentUser().queryKey, nextUser);
   }
-  queryClient.setQueryData(lcardQueries.list().queryKey, theirs);
+  queryClient.setQueryData(lcardQueries.list().queryKey, list);
   release();
-  const created = await creating;
+  const saved = await saving;
 
-  expect(cachedCards(queryClient)).toEqual(theirs.pages[0]!.items);
-  expect(queryClient.getQueryState(lcardKeys.detail(created.id))).toBeUndefined();
+  expect(cachedCards(queryClient)).toEqual([older]);
+  expect(queryClient.getQueryState(lcardKeys.detail(saved.id))).toBeUndefined();
 });
 
 test("a delete refetches the list, without the card", async () => {
