@@ -1131,10 +1131,11 @@ theme's `--recent-new` and `--recent-updated` (`src/styles/global.css`),
 each at least 3:1 against a card in both themes. The marks are only on
 the overview, which keeps its newest-first order.
 
-Both card URLs show `LearningCardNotFoundPage` for an ID that names no card,
-and a card's page and its edit page show it in place once the card is
-deleted elsewhere. The edit page drops any unsaved input then: the card is
-the user's own, and no save can succeed.
+Both card URLs show `LearningCardNotFoundPage` when the server has no such
+card, and `LearningCardDeletedPage` once the app knows that the card was
+deleted, here or elsewhere, also in place of a page that's open. The edit
+page drops any unsaved input then: the card is the user's own, and no save
+can succeed.
 Creating a card and saving an edit end on the card's page; Cancel goes to
 the card's page from its editor, and to the list from the new card's form.
 Deleting a card on its page ends on the list; deleting one in the list
@@ -1620,30 +1621,34 @@ reload.
 - **This tab's own changes** are written from the server's answer, connected
   or not, and no request follows. The create, the edit and the delete each
   write what their event would (`src/api/lcards/mutations.ts`), through the
-  same function, and then the card's detail: a create and an edit make or set
-  it, so the card's page opens at once, and a delete removes it. The change's
-  event reaches the tab too, before the answer or after it, and whichever
-  comes second changes nothing. An answer that comes after a logout, or once
-  another user has logged in, isn't written. A 404 on an edit or a delete
-  refetches the card's queries, since the card has gone.
+  same function. A create and an edit also make the card's detail if it isn't
+  loaded, so the card's page opens at once. The change's event reaches the
+  tab too, before the answer or after it, and whichever comes second changes
+  nothing. A 404 to an edit or a delete says that the card was deleted
+  elsewhere, and is written as that deletion; its error still shows. An
+  answer that comes after a logout, or once another user has logged in, isn't
+  written.
 - **A change and a fetch under way**: an event or an answer is written at
   once, and again onto the result of each fetch of the service's queries that
   was under way, before anything shows it (`writeEvent`,
   `src/api/events/write.ts`). The fetch may have read the server before the
   change, and `fetchNextPage` builds its pages from the data it started
-  with. A query whose fetch fails or is cancelled is only marked stale. A
-  deleted card's detail that's being fetched is invalidated, not removed,
-  since a page's load may be waiting for it: the page then shows the card
-  as gone.
-- **An invalidation and a fetch under way**: the stream's opening, a deletion's
-  event and a 404 invalidate through `invalidateKey`
-  (`src/api/invalidate.ts`), which lets the fetch finish, and invalidates the
-  query again once it has, since that fetch may have read the server before
-  the change. The mark also survives a fetch that fails or is cancelled, as
-  when the page that shows the query leaves, without a request: the query's
-  next read asks. So after a fetch that fails, a page on screen can stay
-  outdated until it's read again. A paused fetch, a retry waiting while the
-  tab is hidden, counts as under way. TanStack Query's own
+  with. A query whose fetch fails or is cancelled is only marked stale.
+- **A deleted card** stays deleted: its detail, if loaded, holds the mark
+  `DELETED_CARD` instead of the card (`src/api/lcards/queries.ts`), which
+  every reader has to check for, and no answer or event puts the card back.
+  A fetch of it that was under way ends with the mark, unless it's answered
+  `401`, and a later one, such as after the stream's opening, sends no
+  request. The mark goes with the cache, so after a reload the same address
+  shows `LearningCardNotFoundPage`.
+- **An invalidation and a fetch under way**: the stream's opening invalidates
+  through `invalidateKey` (`src/api/invalidate.ts`), which lets the fetch
+  finish, and invalidates the query again once it has, since that fetch may have
+  read the server before the change. The mark also survives a fetch that fails
+  or is cancelled, as when the page that shows the query leaves, without a
+  request: the query's next read asks. So after a fetch that fails, a page on
+  screen can stay outdated until it's read again. A paused fetch, a retry
+  waiting while the tab is hidden, counts as under way. TanStack Query's own
   `invalidateQueries` cancels the fetch, and a page's load that waits for it
   would show the error page, so lint forbids it elsewhere ([ADR
   0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
@@ -1656,9 +1661,8 @@ reload.
   `card.created` puts the card at the top of the first page of each list
   loaded that lacks it, `card.updated` replaces it wherever a list has it
   and sets its detail if one is loaded, and `card.deleted` removes it from
-  every list and invalidates its detail, so its open page shows
-  `LearningCardNotFoundPage`; a delete of the card in progress in the same
-  tab sees to the detail itself instead. A card with an earlier `updated_at`
+  every list and marks its detail deleted if one is loaded, so its open page
+  shows `LearningCardDeletedPage`. A card with an earlier `updated_at`
   than the cached one replaces nothing. An event that changes nothing
   leaves the query's state alone, and a list that isn't loaded stays
   unloaded. An event says what one card is now, not that the rest is
@@ -2015,8 +2019,8 @@ decides how the client app reports outcomes and waits.
 - **Failure pages have one `<h1>`**: `RouteError` ("This page couldn't
   load", the reason, "Try again") and `NotFoundPage` ("Page not found", a
   link to the library) are the router's defaults; a missing card has
-  `LearningCardNotFoundPage`. A failed background refetch stays silent (ADR
-  0030).
+  `LearningCardNotFoundPage`, and a deleted one `LearningCardDeletedPage`. A
+  failed background refetch stays silent (ADR 0030).
 
 ### Boundaries
 
