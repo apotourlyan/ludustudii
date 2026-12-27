@@ -6,6 +6,7 @@
     "functions": ["cn", "cva"]
   },
   "ignorePatterns": [
+    "**/*.md",
     "src/api/schema.gen.ts",
     "src/routeTree.gen.ts",
     "package-lock.json",
