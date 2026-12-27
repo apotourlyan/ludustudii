@@ -1,5 +1,7 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
+import { parseTimestamp } from "@/kit/timestamp";
+
 import { defineStreamBinding } from "../events";
 import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
@@ -32,7 +34,8 @@ export const lcardsStream = defineStreamBinding<CardEvent>({
 // it reports (ADR 0030), in every tab, the one that made the change
 // included. The writes are by the card's ID and idempotent, so an event that
 // arrives twice, or after a refetch that already shows its change, changes
-// nothing.
+// nothing, and one about an earlier version of a card than the cache has
+// doesn't replace it (ADR 0072).
 function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
@@ -60,7 +63,8 @@ function handleCreated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Replaces the card wherever a loaded list has it, and in its detail query
-// when that has data. A list without it doesn't gain it.
+// when that has data, unless what they have is a later version. A list
+// without it doesn't gain it.
 function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
   updateLists(queryClient, (data) => withUpdated(data, card));
   updateDetail(queryClient, card);
@@ -98,14 +102,14 @@ function withCreated(data: CardListData, card: LearningCard): CardListData | und
 }
 
 // The list with the card replaced where a page has it, or undefined when
-// none does.
+// none does, or has a later version.
 function withUpdated(data: CardListData, card: LearningCard): CardListData | undefined {
-  if (!data.pages.some((page) => hasCard(page, card.id))) {
+  if (!data.pages.some((page) => page.items.some((item) => isReplacedBy(item, card)))) {
     return undefined;
   }
   return mapPages(data, (page) => ({
     ...page,
-    items: page.items.map((item) => (item.id === card.id ? card : item)),
+    items: page.items.map((item) => (isReplacedBy(item, card) ? card : item)),
   }));
 }
 
@@ -141,11 +145,12 @@ function isCardRef(variables: unknown): variables is { id: string } {
   return typeof variables === "object" && variables !== null && "id" in variables;
 }
 
-// Sets the card's detail query to the card, when it has data: an entry
-// nobody read isn't made.
+// Sets the card's detail query to the card, when it has data, and not of a
+// later version: an entry nobody read isn't made.
 function updateDetail(queryClient: QueryClient, card: LearningCard): void {
   const key = lcardKeys.detail(card.id);
-  if (queryClient.getQueryData(key) !== undefined) {
+  const cached = queryClient.getQueryData<LearningCard>(key);
+  if (cached !== undefined && isReplacedBy(cached, card)) {
     queryClient.setQueryData(key, card);
   }
 }
@@ -158,6 +163,18 @@ function invalidateDetail(queryClient: QueryClient, id: string): void {
   if (!isDeleting(queryClient, id)) {
     invalidateKey(queryClient, lcardKeys.detail(id));
   }
+}
+
+// Whether the incoming card replaces the cached one: it's the same card, and
+// not an earlier version of it. A fetch and an event can bring two versions
+// in either order, and the later updated_at tells which is newer (ADR 0072).
+// They're compared as times, to the millisecond: as text, .12Z would come
+// after .123Z.
+function isReplacedBy(cached: LearningCard, incoming: LearningCard): boolean {
+  return (
+    cached.id === incoming.id &&
+    parseTimestamp(incoming.updated_at) >= parseTimestamp(cached.updated_at)
+  );
 }
 
 function hasCard(page: LearningCardPage, id: string): boolean {

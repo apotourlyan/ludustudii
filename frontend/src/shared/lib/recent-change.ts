@@ -4,7 +4,7 @@
 // device's clock; for a window of minutes, the difference between the two
 // doesn't matter, so nothing corrects for it.
 
-import { parseTimestamp } from "./timestamp";
+import { parseTimestamp } from "@/kit/timestamp";
 
 // The API's row timestamps (ADR 0040), as RFC 3339 strings.
 export type Timestamps = { created_at: string; updated_at: string };

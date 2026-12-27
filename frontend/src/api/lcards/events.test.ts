@@ -2,7 +2,8 @@
 // changes each loaded list in place, by the card's ID, and keeps every
 // page's cursor; a list that isn't loaded stays unloaded, and an event that
 // changes nothing leaves a list's state alone. An update sets the card's
-// detail, and a deletion invalidates it. The queries are seeded as fetched
+// detail, and a deletion invalidates it. An earlier version of a card than
+// the cache has replaces nothing (ADR 0072). The queries are seeded as fetched
 // data, so nothing is fetched. The events go through the cards' binding to
 // the stream, as the stream process dispatches them.
 
@@ -103,6 +104,30 @@ test("an updated card that no page has leaves the list as it was, as fresh as it
   lcardsStream.handle(queryClient, { name: "card.updated", data: { ...other!, title: "Updated" } });
 
   expect(queryClient.getQueryState(listKey)).toBe(before);
+});
+
+// The card's time as the cache has it, and an event's: the server trims a
+// time's trailing zeros, so the later one can sort first as text.
+const CACHED_AT = "2026-11-18T09:30:00.123Z";
+const EARLIER = "2026-11-18T09:30:00.12Z";
+const LATER = "2026-11-18T09:30:00.1241Z";
+
+test.each([
+  { version: "a later version", updatedAt: LATER, replaces: true },
+  { version: "the same version", updatedAt: CACHED_AT, replaces: true },
+  { version: "an earlier version", updatedAt: EARLIER, replaces: false },
+])("$version of a card replaces the cached one: $replaces", ({ updatedAt, replaces }) => {
+  const cached = makeCard({ updated_at: CACHED_AT });
+  const queryClient = withList([cached]);
+  const detailKey = lcardQueries.detail(cached.id).queryKey;
+  queryClient.setQueryData(detailKey, cached);
+  const incoming = { ...cached, title: "Incoming", updated_at: updatedAt };
+
+  lcardsStream.handle(queryClient, { name: "card.updated", data: incoming });
+
+  const expected = replaces ? incoming : cached;
+  expect(cachedList(queryClient)?.pages[0]?.items).toEqual([expected]);
+  expect(queryClient.getQueryData(detailKey)).toEqual(expected);
 });
 
 test("an updated card replaces its detail's data", () => {
