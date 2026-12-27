@@ -33,7 +33,9 @@ for check in $checks; do
 	[[ " ${jobs[*]} " == *" $job "* ]] || jobs+=("$job")
 done
 
+# Assigned before it's printed: a failure inside echo wouldn't end the script.
+json=$(jq -cn '$ARGS.positional' --args "${jobs[@]}")
 {
-	echo "jobs=$(jq -cn '$ARGS.positional' --args "${jobs[@]}")"
+	echo "jobs=$json"
 	echo "static=${static[*]}"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"

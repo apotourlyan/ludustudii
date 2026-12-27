@@ -3,7 +3,9 @@
 # the affected job, which lists the needed ones, passed, each needed job
 # passed, and each other job was skipped (ADR 0071). GitHub takes a skipped
 # job for a passed one, so one skipped for any other reason, such as a failed
-# affected job, has to fail here. Reports every job before the script fails.
+# affected job, has to fail here. So does a list without the static job, such as
+# a missing or empty one: every change needs it, since text-check reads every
+# file. Reports every job before the script fails.
 #
 # Environment: CI_NEEDS, the needs context of the job that runs this, as JSON:
 # {"<job>": {"result": "success", "outputs": {…}}, …}, with affected's
@@ -15,11 +17,12 @@ set -euo pipefail
 report=$(jq -r '
 	. as $needs
 	| ($needs.affected.outputs.jobs // "[]" | fromjson) as $jobs
-	| (["affected"] + $jobs + ($needs | keys) | unique)[]
+	| (if $jobs | index(["static"]) then empty else "bad affected: its list has no static job" end),
+	  ((["affected"] + $jobs + ($needs | keys) | unique)[]
 	| . as $job
 	| (if $job == "affected" or ($jobs | index([$job])) then "success" else "skipped" end) as $want
 	| ($needs[$job].result // "missing") as $got
-	| "\(if $got == $want then "ok" else "bad" end) \($job): \($got), want \($want)"
+	| "\(if $got == $want then "ok" else "bad" end) \($job): \($got), want \($want)")
 ' <<<"${CI_NEEDS:?}")
 
 echo "$report"

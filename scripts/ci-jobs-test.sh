@@ -41,6 +41,8 @@ expect 'an unneeded job failed' "$(gate '["static"]' "${ok[@]}" be-test=failure)
 expect 'the mapping failed' "$(gate '' affected=failure static=skipped be-test=skipped)" fail
 expect 'the mapping cancelled' "$(gate '' affected=cancelled static=skipped be-test=skipped)" fail
 expect 'the mapping passed without jobs' "$(gate '' affected=success static=success)" fail
+expect 'the mapping passed without jobs, all skipped' "$(gate '' affected=success static=skipped be-test=skipped)" fail
+expect 'the mapping passed with an empty list' "$(gate '[]' affected=success static=skipped be-test=skipped)" fail
 expect 'no jobs at all' "$(gate '')" fail
 
 # ci.yml's job IDs, and what its check job waits for.
