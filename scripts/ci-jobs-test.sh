@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails if ci-jobs.sh or ci-gate.sh answers a case below unexpectedly (make
-# ci-jobs-test), or if ci.yml's jobs aren't the ones they know: a job that the
-# make check job doesn't wait for could fail unnoticed.
+# ci-jobs-test), if ci.yml's jobs aren't the ones they know, or if its make
+# check job doesn't always run: a job it doesn't wait for could fail unnoticed,
+# and GitHub takes a skipped make check for a passed one.
 set -euo pipefail
 
 status=0
@@ -50,5 +51,7 @@ expect "$ci's jobs" "$jobs" "$want"
 needs=$(awk '/^  check:$/ { on = 1; next } on && /^  [a-z]/ { on = 0 } on && sub(/^      - /, "") && !/:/ { print }' "$ci" | sort | paste -sd' ')
 want=$(jq -r '. + ["affected"] | .[]' <<<"$all" | sort | paste -sd' ')
 expect "what $ci's check job waits for" "$needs" "$want"
+condition=$(awk '/^  check:$/ { on = 1; next } on && /^  [a-z]/ { on = 0 } on && sub(/^    if: /, "") { print }' "$ci")
+expect "when $ci's check job runs" "$condition" 'always()'
 
 exit "$status"
