@@ -1,0 +1,96 @@
+// How a card's detail is fetched once the card may be marked deleted (ADR
+// 0072), against the fake backend: a marked detail doesn't ask the server,
+// and a mark made during a request wins over its answer. The deletion is
+// written as an event, as the event stream and the mutations write it.
+
+import { QueryClient } from "@tanstack/react-query";
+import { http, HttpResponse, type JsonBodyType } from "msw";
+import { beforeEach, expect, test } from "vitest";
+
+import { logInSampleUser } from "@/api/identity/fake/factories";
+import { fakeBackend } from "@/test/fake-backend";
+
+import { writeEvent } from "../events";
+import { lcardsStream } from "./events";
+import { makeCard } from "./fake/factories";
+import { cardStore } from "./fake/store";
+import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
+import type { LearningCard } from "./requests";
+
+const CARD_PATH = "/api/library/cards/:id";
+
+let queryClient: QueryClient;
+let card: LearningCard;
+
+// The card's detail is loaded, and stale.
+beforeEach(async () => {
+  queryClient = new QueryClient();
+  card = makeCard();
+  cardStore.seed(logInSampleUser(), [card]);
+  await queryClient.query(lcardQueries.detail(card.id));
+  queryClient
+    .getQueryCache()
+    .find({ queryKey: lcardKeys.detail(card.id) })!
+    .invalidate();
+});
+
+function writeDeletion(): void {
+  writeEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id: card.id } });
+}
+
+// Has the next request for the card answered with this, once the deletion
+// has been written during it. Returns how many requests were sent.
+function answerAfterDeletion(answer: () => HttpResponse<JsonBodyType>) {
+  let requests = 0;
+  fakeBackend.use(
+    http.get(CARD_PATH, () => {
+      requests += 1;
+      writeDeletion();
+      return answer();
+    }),
+  );
+  return () => requests;
+}
+
+test("a stale detail that is marked deleted doesn't ask the server", async () => {
+  let requests = 0;
+  fakeBackend.use(
+    http.get(CARD_PATH, () => {
+      requests += 1;
+      return undefined;
+    }),
+  );
+  writeDeletion();
+  queryClient
+    .getQueryCache()
+    .find({ queryKey: lcardKeys.detail(card.id) })!
+    .invalidate();
+
+  expect(await queryClient.query(lcardQueries.detail(card.id))).toBe(DELETED_CARD);
+
+  expect(requests).toBe(0);
+});
+
+test.each([
+  ["the card", () => HttpResponse.json(card)],
+  ["404", () => HttpResponse.json({ code: "not_found" }, { status: 404 })],
+  ["500", () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 })],
+])("a card deleted during a request answered with %s is marked deleted", async (_, answer) => {
+  const requests = answerAfterDeletion(answer);
+
+  await queryClient.query(lcardQueries.detail(card.id));
+
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
+  expect(requests()).toBe(1);
+});
+
+// The session's listener learns from the error that the session ended.
+test("a 401 during a card's deletion stays an error", async () => {
+  answerAfterDeletion(() => HttpResponse.json({ code: "unauthenticated" }, { status: 401 }));
+
+  await expect(queryClient.query(lcardQueries.detail(card.id))).rejects.toMatchObject({
+    failure: { status: 401 },
+  });
+
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
+});

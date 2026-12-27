@@ -2,19 +2,19 @@
 // changes each loaded list in place, by the card's ID, and keeps every
 // page's cursor; a list that isn't loaded stays unloaded, and an event that
 // changes nothing leaves a list's state alone. An update sets the card's
-// detail, and a deletion invalidates it. An earlier version of a card than
-// the cache has replaces nothing (ADR 0072). The server's answer to a change
-// of the tab's own also makes, sets or removes the card's detail (setDetail,
-// removeDetail). The queries are seeded as fetched data, so nothing is
-// fetched unless a test says so. The events go through the cards' binding
-// to the stream, as the stream process dispatches them.
+// detail, and a deletion marks it deleted for good. An earlier version of a
+// card than the cache has replaces nothing (ADR 0072). The server's answer to
+// a save of the tab's own also makes the card's detail (setDetail). The
+// queries are seeded as fetched data, so nothing is fetched. The events go
+// through the cards' binding to the stream, as the stream process
+// dispatches them.
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { lcardsStream, removeDetail, setDetail, type CardEvent } from "./events";
+import { lcardsStream, setDetail, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
-import { lcardKeys, lcardQueries } from "./queries";
+import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type CardListData = InfiniteData<LearningCardPage, string | null>;
@@ -181,40 +181,6 @@ test.each([
   },
 );
 
-test("this tab's delete removes the card's detail, and no other's", () => {
-  const [card, other] = makeCards(2);
-  const queryClient = new QueryClient();
-  queryClient.setQueryData(lcardKeys.detail(card!.id), card);
-  queryClient.setQueryData(lcardKeys.detail(other!.id), other);
-
-  removeDetail(queryClient, card!.id);
-
-  expect(queryClient.getQueryState(lcardKeys.detail(card!.id))).toBeUndefined();
-  expect(queryClient.getQueryData(lcardKeys.detail(other!.id))).toEqual(other);
-});
-
-// Removing it would cancel the fetch, and the page's load would fail.
-test("a detail that a page's load waits for stays through this tab's delete, and is then stale", async () => {
-  const card = makeCard();
-  const queryClient = new QueryClient();
-  const detailKey = lcardKeys.detail(card.id);
-  const answer = Promise.withResolvers<LearningCard>();
-  // It takes its abort signal, as the app's requests do.
-  const load = queryClient.query({
-    queryKey: detailKey,
-    queryFn: ({ signal }) => {
-      signal.addEventListener("abort", () => answer.reject(new Error("aborted")));
-      return answer.promise;
-    },
-  });
-
-  removeDetail(queryClient, card.id);
-  answer.resolve(card);
-
-  await expect(load).resolves.toEqual(card);
-  await expect.poll(() => queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
-});
-
 test("an updated card replaces its detail's data", () => {
   const card = makeCard();
   const queryClient = new QueryClient();
@@ -226,10 +192,13 @@ test("an updated card replaces its detail's data", () => {
   expect(queryClient.getQueryData(lcardQueries.detail(card.id).queryKey)).toEqual(updated);
 });
 
-test("an updated card loads neither a list nor a detail that isn't loaded", () => {
+test.each<[string, CardEvent]>([
+  ["an updated", { name: "card.updated", data: makeCard() }],
+  ["a deleted", { name: "card.deleted", data: { id: makeCard().id } }],
+])("%s card makes neither a list nor a detail that isn't loaded", (_, event) => {
   const queryClient = new QueryClient();
 
-  lcardsStream.handle(queryClient, { name: "card.updated", data: makeCard() });
+  lcardsStream.handle(queryClient, event);
 
   expect(queryClient.getQueryCache().findAll()).toEqual([]);
 });
@@ -259,34 +228,36 @@ test("a deleted card that no page has leaves the list as it was, as fresh as it 
   expect(queryClient.getQueryState(listKey)).toBe(before);
 });
 
-test("a deleted card invalidates its detail", () => {
-  const card = makeCard();
+test("a deleted card's detail is marked deleted, and no other's", () => {
+  const [card, other] = makeCards(2);
   const queryClient = new QueryClient();
-  const detailKey = lcardQueries.detail(card.id).queryKey;
-  queryClient.setQueryData(detailKey, card);
+  queryClient.setQueryData(lcardKeys.detail(card!.id), card);
+  queryClient.setQueryData(lcardKeys.detail(other!.id), other);
 
-  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: card.id } });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: card!.id } });
 
-  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryData(lcardKeys.detail(card!.id))).toBe(DELETED_CARD);
+  expect(queryClient.getQueryData(lcardKeys.detail(other!.id))).toEqual(other);
 });
 
-test("a deleted card that this tab is deleting leaves its detail to the delete", async () => {
-  const card = makeCard();
+// Each brings a later version than the one that was deleted.
+test.each<[string, (queryClient: QueryClient, card: LearningCard) => void]>([
+  ["the server's answer to a save", setDetail],
+  [
+    "a created card's event",
+    (queryClient, card) => lcardsStream.handle(queryClient, { name: "card.created", data: card }),
+  ],
+  [
+    "an updated card's event",
+    (queryClient, card) => lcardsStream.handle(queryClient, { name: "card.updated", data: card }),
+  ],
+])("%s doesn't put a deleted card back into its detail", (_, write) => {
+  const card = makeCard({ updated_at: CACHED_AT });
   const queryClient = new QueryClient();
-  const detailKey = lcardQueries.detail(card.id).queryKey;
-  queryClient.setQueryData(detailKey, card);
-  const answer = Promise.withResolvers<void>();
-  const deleting = queryClient
-    .getMutationCache()
-    .build(queryClient, {
-      mutationKey: lcardKeys.deletion(),
-      mutationFn: (_variables: { id: string }) => answer.promise,
-    })
-    .execute({ id: card.id });
-
+  queryClient.setQueryData(lcardKeys.detail(card.id), card);
   lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: card.id } });
 
-  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
-  answer.resolve();
-  await deleting;
+  write(queryClient, { ...card, title: "Later", updated_at: LATER });
+
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
 });

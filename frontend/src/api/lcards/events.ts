@@ -3,9 +3,8 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { parseTimestamp } from "@/kit/timestamp";
 
 import { defineStreamBinding } from "../events";
-import { invalidateKey, isFetchUnderWay } from "../invalidate";
 import type { components } from "../schema.gen";
-import { lcardKeys } from "./queries";
+import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type Schemas = components["schemas"];
@@ -71,11 +70,14 @@ function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Removes the card from every loaded list, which keeps the cursors as a
-// removal on the server does, and invalidates its detail query, so a page
-// showing the card refetches it and finds it gone.
+// removal on the server does, and marks its detail query deleted when that
+// has data, so a page showing the card shows that it was deleted. The mark
+// is final: a card's ID is never used again.
 function handleDeleted(queryClient: QueryClient, id: string): void {
   updateLists(queryClient, (data) => withDeleted(data, id));
-  invalidateDetail(queryClient, id);
+  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(id), (cached) =>
+    cached === undefined ? undefined : DELETED_CARD,
+  );
 }
 
 // Updates every loaded card list's data. A list that isn't loaded is left
@@ -140,62 +142,25 @@ function mapPages(
   return { ...data, pages: data.pages.map(change) };
 }
 
-// Whether a delete of the card is waiting for its answer in this tab.
-function isDeleting(queryClient: QueryClient, id: string): boolean {
-  return queryClient
-    .getMutationCache()
-    .findAll({ mutationKey: lcardKeys.deletion(), status: "pending" })
-    .some(({ state }) => isCardRef(state.variables) && state.variables.id === id);
-}
-
-function isCardRef(variables: unknown): variables is { id: string } {
-  return typeof variables === "object" && variables !== null && "id" in variables;
-}
-
-// Sets the card's detail query to the card, when it has data, and not of a
-// later version: an entry nobody read isn't made.
+// Sets the card's detail query to the card when it has data, as setDetail
+// does: an entry nobody read isn't made.
 function updateDetail(queryClient: QueryClient, card: LearningCard): void {
-  const key = lcardKeys.detail(card.id);
-  const cached = queryClient.getQueryData<LearningCard>(key);
-  if (cached !== undefined && isReplacedBy(cached, card)) {
-    queryClient.setQueryData(key, card);
+  if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
+    setDetail(queryClient, card);
   }
 }
 
-// Makes the card's detail query from the server's answer to this tab's own
-// change, or sets it, so the card's page opens without a request. A later
-// version, which an event brought before the answer, stays as it was
-// (ADR 0072).
+// Sets the card's detail query to the card, or makes it: called for the
+// server's answer to this tab's own change, so the card's page opens
+// without a request. A later version, which an event brought before the
+// answer, stays as it was, and so does the mark of a deleted card (ADR
+// 0072).
 export function setDetail(queryClient: QueryClient, card: LearningCard): void {
-  queryClient.setQueryData<LearningCard>(lcardKeys.detail(card.id), (cached) =>
-    cached === undefined || isReplacedBy(cached, card) ? card : undefined,
+  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(card.id), (cached) =>
+    cached === undefined || (cached !== DELETED_CARD && isReplacedBy(cached, card))
+      ? card
+      : undefined,
   );
-}
-
-// Removes the card's detail query after this tab's own delete, so nothing
-// asks for the card and finds it gone. A detail that's being fetched is
-// invalidated instead: removing it would cancel the fetch, and a page's load
-// that waits for it would show the error page. The page finds the card gone
-// once it asks again (ADR 0072).
-export function removeDetail(queryClient: QueryClient, id: string): void {
-  const filters = { queryKey: lcardKeys.detail(id), exact: true };
-  const detail = queryClient.getQueryCache().find(filters);
-  if (detail !== undefined && isFetchUnderWay(detail)) {
-    invalidateKey(queryClient, filters.queryKey);
-    return;
-  }
-  queryClient.removeQueries(filters);
-}
-
-// Invalidates the card's detail query, unless a delete of the card is
-// under way in this tab, its own write of the event included. That detail
-// is left to the delete (removeDetail): the event can arrive before the
-// answer, and the card's page, about to leave, would fetch the card into a
-// 404.
-function invalidateDetail(queryClient: QueryClient, id: string): void {
-  if (!isDeleting(queryClient, id)) {
-    invalidateKey(queryClient, lcardKeys.detail(id));
-  }
 }
 
 // Whether the incoming card replaces the cached one: it's the same card, and

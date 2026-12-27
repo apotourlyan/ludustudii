@@ -2,8 +2,14 @@
 
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { recordApiRequests } from "./requests";
+
 // The text of the not-found page for a card.
 export const NOT_FOUND_TEXT = "This card doesn't exist. It may have been deleted.";
+
+// The heading of the page that shows instead of a card's page or its editor
+// once the app knows that the card was deleted.
+export const DELETED_HEADING = "Card deleted";
 
 // The card ID in the path of a card's page, /library/cards/<id>, or of its
 // editor, /library/cards/<id>/edit.
@@ -28,6 +34,14 @@ export async function openCardFromList(page: Page, item: Locator): Promise<strin
   await item.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(new RegExp(`/library/cards/${id}$`));
   return id;
+}
+
+// Counts the page's requests to read this card, from now on. A test that
+// expects no more of them starts it before the card's page asks for the
+// card, so the count shows that it hears them.
+export function countCardReads(page: Page, id: string): () => number {
+  const requests = recordApiRequests(page);
+  return () => requests.filter((request) => request === `GET /api/library/cards/${id}`).length;
 }
 
 // Deletes the card shown in `scope`, an overview's item or the card's page,

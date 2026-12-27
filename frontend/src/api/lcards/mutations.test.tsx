@@ -1,7 +1,8 @@
 // What the card mutations do to the cache, against the fake backend (ADR
 // 0043). A create and an update write the card they're answered with into
-// the list and the card's detail, and a delete takes the card out of both,
-// without a request, unless the user has changed since (ADR 0072). When a
+// the list and the card's detail, and a delete takes the card out of the list
+// and marks its detail deleted, without a request, unless the user has
+// changed since (ADR 0072). When a
 // delete finds the card gone, the list a page shows refetches, so it stops
 // showing the card.
 
@@ -20,7 +21,7 @@ import { lcardsStream, type CardEvent } from "./events";
 import { makeCard, makeCards, sampleCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
 import { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";
-import { lcardKeys, lcardQueries } from "./queries";
+import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard } from "./requests";
 
 // The sample cards' titles, newest first.
@@ -315,7 +316,7 @@ test.each(
   },
 );
 
-test("after a delete, the card is out of the list and has no detail, without a request", async () => {
+test("after a delete, the card is out of the list and its detail is marked deleted, without a request", async () => {
   const cards = sampleCards();
   cardStore.seed(owner, cards);
   const rendered = await renderListAndDelete();
@@ -327,7 +328,7 @@ test("after a delete, the card is out of the list and has no detail, without a r
   expect(await deleteCard(rendered, id)).toBeUndefined();
 
   expect(result.current.titles).toEqual(SAMPLE_TITLES.slice(1));
-  expect(queryClient.getQueryState(lcardKeys.detail(id))).toBeUndefined();
+  expect(await queryClient.query(lcardQueries.detail(id))).toBe(DELETED_CARD);
   expect(reads()).toBe(0);
 });
 

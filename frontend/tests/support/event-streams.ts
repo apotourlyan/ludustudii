@@ -15,7 +15,7 @@ declare global {
     // Set by watchEventStreams: every EventSource the page has opened.
     eventStreams?: EventSource[];
     // Set by watchEventRelay: every message heard on the tabs' relay.
-    eventRelayMessages?: { kind: string; event?: { name: string } }[];
+    eventRelayMessages?: { kind: string }[];
     fakeDropEventStreams?: () => void;
     fakeExpireSession?: () => void;
     fakeSilenceEventStreams?: () => void;
@@ -47,7 +47,7 @@ const RELAY_NAME = "ludustudii:events";
 // app's, which hears each message right after it. Call it before page.goto.
 export async function watchEventRelay(page: Page): Promise<void> {
   await page.addInitScript((name) => {
-    const heard: { kind: string; event?: { name: string } }[] = [];
+    const heard: { kind: string }[] = [];
     window.eventRelayMessages = heard;
     new BroadcastChannel(name).addEventListener("message", (event) => heard.push(event.data));
   }, RELAY_NAME);
@@ -57,13 +57,6 @@ export async function watchEventRelay(page: Page): Promise<void> {
 export function streamOpenings(page: Page): Promise<number> {
   return page.evaluate(
     () => window.eventRelayMessages!.filter(({ kind }) => kind === "connected").length,
-  );
-}
-
-// The names of the events the page has been told of, in order.
-export function relayedEvents(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    window.eventRelayMessages!.flatMap(({ event }) => (event === undefined ? [] : [event.name])),
   );
 }
 

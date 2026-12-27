@@ -3,9 +3,13 @@
 // it and fail the load. The card on screen is being refetched, since the
 // event stream opened again, and the request is held. The page that opens
 // next waits for the same request, while the page on screen stays. Then
-// the card is invalidated: by the stream opening again, by the card's
-// deletion elsewhere, or by a save or a delete that finds it gone. A list
-// invalidated during a request that leaving it cancels stays stale.
+// the card is invalidated: by the stream opening again, or by a save or a
+// delete that finds it gone. A list invalidated during a request that
+// leaving it cancels stays stale.
+//
+// A card deleted during such a request is marked deleted, which is final:
+// whatever the request is answered with, its pages show it as deleted, and
+// don't ask for it again.
 //
 // A change of this tab's own during such a request, whose answer, from
 // before the change, is held until after it: the change is written onto that
@@ -16,7 +20,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   cardIdOf,
+  countCardReads,
   createCardElsewhere,
+  DELETED_HEADING,
   deleteCard,
   deleteCardElsewhere,
   loseCard,
@@ -24,7 +30,6 @@ import {
   openCardFromList,
 } from "../support/cards";
 import {
-  relayedEvents,
   reopenStream,
   silenceStreams,
   watchEventRelay,
@@ -43,6 +48,7 @@ import {
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardItem, cardItems } from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
+import { recordApiRequests } from "../support/requests";
 import { toast } from "../support/toasts";
 
 const ERROR_PAGE_HEADING = "This page couldn't load";
@@ -82,6 +88,14 @@ async function expectCardGoneWithoutErrorPage(page: Page): Promise<void> {
   expect(await shownHeadings(page)).not.toContain(ERROR_PAGE_HEADING);
 }
 
+// The card shows as deleted, without a glimpse of the error page or of the
+// card itself since recordHeadings.
+async function expectCardDeleted(page: Page, ...headingsBefore: string[]): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
+  await waitTwoFrames(page);
+  expect(await shownHeadings(page)).toEqual([...headingsBefore, DELETED_HEADING]);
+}
+
 test("the stream opening again during a page's load shows no error page", async ({ page }) => {
   const id = await openCardPage(page);
   await followLinkDuringRefetch(page, id, "Edit");
@@ -93,17 +107,43 @@ test("the stream opening again during a page's load shows no error page", async 
   expect(await shownHeadings(page)).toEqual(["Krebs cycle", "Edit card"]);
 });
 
-test("a card deleted elsewhere during a page's load shows as gone, without the error page", async ({
+// The fake backend answers the held request with 404 once it's let through.
+// The card's page shows the deletion before that.
+test("a card deleted elsewhere during a page's load shows as deleted, and isn't asked for again", async ({
   page,
 }) => {
   const id = await openCardPage(page);
   await followLinkDuringRefetch(page, id, "Edit");
 
   await deleteCardElsewhere(page, id);
-  await expect.poll(() => relayedEvents(page)).toContain("card.deleted");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
+  const reads = countCardReads(page, id);
   await releaseRequests(page);
+  await expect(page).toHaveURL(/\/edit$/);
 
-  await expectCardGoneWithoutErrorPage(page);
+  await expectCardDeleted(page, "Krebs cycle");
+  expect(reads()).toBe(1);
+});
+
+test("a deleted card's page stays, without a request, when the stream opens again", async ({
+  page,
+}) => {
+  const id = await openCardPage(page);
+  await recordHeadings(page);
+  await deleteCardElsewhere(page, id);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
+  const requests = recordApiRequests(page);
+
+  await reopenStream(page);
+  await listLink(page).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  await page.goBack();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
+  // The opening refetches what the stream may have missed: the list, but not
+  // the card.
+  expect(requests).toContain("GET /api/library/cards");
+  expect(requests).not.toContain(`GET /api/library/cards/${id}`);
 });
 
 test("saving a card that is gone during a page's load shows it as gone, without the error page", async ({
@@ -348,28 +388,85 @@ test("a card saved and deleted during an older request for the list isn't in it"
   await expect(cardItem(page, "Glycolysis")).toBeVisible();
   expect(await listsShown()).toEqual([["Glycolysis"]]);
   expect(await requestsSinceHold(page)).toBe(1);
-  expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle", "Learning cards"]);
+  expect(await shownHeadings(page)).toEqual([
+    "Edit card",
+    "Citric acid cycle",
+    DELETED_HEADING,
+    "Learning cards",
+  ]);
 });
 
-// The card's page is loading, and the list still shows, with its delete
-// button. The older request answers with the card, and the next one finds
-// it gone.
-test("a card deleted from the list while its page loads shows as gone, without the error page", async ({
-  page,
-}) => {
+// The list's item of a card created elsewhere, "Glycolysis". The app hasn't
+// loaded the card itself, so its page asks for it.
+async function createUnloadedCard(page: Page): Promise<Locator> {
+  await createCardElsewhere(page, "Glycolysis");
+  const item = cardItem(page, "Glycolysis");
+  await expect(item).toBeVisible();
+  return item;
+}
+
+// Opens a card's page from the list, with the answer to its first request,
+// which has the card, held until releaseAnswer. The list shows meanwhile.
+async function openCardWithHeldAnswer(page: Page): Promise<{ item: Locator; id: string }> {
   await openOverview(page);
-  const item = cardItem(page, "Krebs cycle");
+  const item = await createUnloadedCard(page);
   const id = await cardIdOf(item);
-  await reopenStream(page);
-  await silenceStreams(page);
   await holdNextAnswer(page, `/api/library/cards/${id}`);
   await item.getByRole("link", { name: "Open" }).click();
   await expect.poll(() => answerHeld(page)).toBe(true);
   await recordHeadings(page);
+  return { item, id };
+}
+
+test("a card deleted from the list while its page loads shows as deleted, and isn't asked for again", async ({
+  page,
+}) => {
+  const { item } = await openCardWithHeldAnswer(page);
+  await silenceStreams(page);
 
   const dialog = await deleteCard(page, item);
   await expect(dialog).toBeHidden();
   await releaseAnswer(page);
 
-  await expectCardGoneWithoutErrorPage(page);
+  await expectCardDeleted(page, "Learning cards");
+  expect(await requestsSinceHold(page)).toBe(1);
+});
+
+test("a card deleted elsewhere while its page loads shows as deleted, and isn't asked for again", async ({
+  page,
+}) => {
+  const { item, id } = await openCardWithHeldAnswer(page);
+
+  await deleteCardElsewhere(page, id);
+  await expect(item).toHaveCount(0);
+  await releaseAnswer(page);
+
+  await expectCardDeleted(page, "Learning cards");
+  expect(await requestsSinceHold(page)).toBe(1);
+});
+
+// The page opens before the server has deleted the card, and shows it until
+// the delete is answered.
+test("a card's page opened during its delete from the list shows it as deleted, and isn't asked for again", async ({
+  page,
+}) => {
+  await openOverview(page);
+  const item = await createUnloadedCard(page);
+  await silenceStreams(page);
+  const id = await cardIdOf(item);
+  const reads = countCardReads(page, id);
+  await openCardFromList(page, item);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Glycolysis");
+  await page.goBack();
+  await holdRequests(page, "DELETE", new RegExp(`^/api/library/cards/${id}$`));
+  await deleteCard(page, item);
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await page.goForward();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Glycolysis");
+  await recordHeadings(page);
+
+  await releaseRequests(page);
+
+  await expectCardDeleted(page, "Glycolysis");
+  expect(reads()).toBe(1);
 });
