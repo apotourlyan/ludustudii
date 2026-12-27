@@ -10,7 +10,7 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { lcardsStream } from "./events";
+import { lcardsStream, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -94,6 +94,23 @@ test("an updated card replaces the card where a page has it, and the cursors sta
     ],
     pageParams: [null, "cursor-1"],
   });
+});
+
+test.each<[string, (card: LearningCard) => CardEvent]>([
+  ["created", () => ({ name: "card.created", data: makeCard() })],
+  ["updated", (card) => ({ name: "card.updated", data: { ...card, title: "Updated" } })],
+  ["deleted", (card) => ({ name: "card.deleted", data: { id: card.id } })],
+])("a card %s changes the list, which keeps the time of its last fetch", (_, event) => {
+  const card = makeCard();
+  const queryClient = withList([card]);
+  const fetchedAt = Date.now() - 60_000;
+  queryClient.setQueryData(listKey, cachedList(queryClient), { updatedAt: fetchedAt });
+  const before = cachedList(queryClient);
+
+  lcardsStream.handle(queryClient, event(card));
+
+  expect(cachedList(queryClient)).not.toEqual(before);
+  expect(queryClient.getQueryState(listKey)?.dataUpdatedAt).toBe(fetchedAt);
 });
 
 test("an updated card that no page has leaves the list as it was, as fresh as it was", () => {

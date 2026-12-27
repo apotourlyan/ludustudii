@@ -80,15 +80,22 @@ function handleDeleted(queryClient: QueryClient, id: string): void {
 
 // Updates every loaded card list's data. A list that isn't loaded is left
 // alone: there's nothing to write into, and its first fetch reads the
-// change. An update that returns undefined leaves the list as it was, and
-// as fresh as it was: writing the same data would count as fetching it.
+// change. An update that returns undefined leaves the list as it was. A
+// write says what one card is, not that the rest is current, so the list
+// keeps the time of its last fetch, which its age counts from (ADR 0072).
 function updateLists(
   queryClient: QueryClient,
   update: (data: CardListData) => CardListData | undefined,
 ): void {
-  queryClient.setQueriesData<CardListData>({ queryKey: lcardKeys.lists() }, (data) =>
-    data === undefined ? undefined : update(data),
-  );
+  for (const { queryKey, state } of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: lcardKeys.lists() })) {
+    queryClient.setQueryData<CardListData>(
+      queryKey,
+      (data) => (data === undefined ? undefined : update(data)),
+      { updatedAt: state.dataUpdatedAt },
+    );
+  }
 }
 
 // The list with the card at the top of its first page, or undefined when a
