@@ -1,0 +1,86 @@
+name: Flaky tests
+
+# Repeats the browser tests on main, to find those that fail only now and then
+# (ADR 0071). Playwright doesn't retry, so one failure in the repeats fails
+# the job. It isn't a required check: a test that fails here is a broken test,
+# to fix like any other bug.
+on:
+  schedule:
+    - cron: "43 3 * * *" # daily, 03:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REPEAT: "--repeat-each=5"
+
+jobs:
+  integration:
+    name: make fe-test-integration, repeated
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the tools
+        id: setup
+        uses: ./.github/actions/setup
+
+      # The same settings as in ci.yml, which says why.
+      - name: make fe-test-integration
+        env:
+          MOCK_BUILD: "1"
+          PLAYWRIGHT_WORKERS: "3"
+        run: make fe-test-integration ARGS="$REPEAT"
+
+      - name: Summarize the tests
+        if: always() && steps.setup.outcome == 'success'
+        run: make ci-test-summary
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report-integration
+          path: frontend/playwright-report/integration
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e:
+    name: make test-e2e, repeated
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the tools
+        id: setup
+        uses: ./.github/actions/setup
+
+      - name: Start test database
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --wait db_test
+
+      - name: make test-e2e
+        env:
+          DB_TEST_CONNECTION: postgres://tester:tester@localhost:5433/ludustudii_db_test?sslmode=disable
+        run: make test-e2e ARGS="$REPEAT"
+
+      - name: Summarize the tests
+        if: always() && steps.setup.outcome == 'success'
+        run: make ci-test-summary
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report-e2e
+          path: frontend/playwright-report/e2e
+          if-no-files-found: ignore
+          retention-days: 14
