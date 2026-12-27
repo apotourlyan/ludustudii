@@ -60,6 +60,15 @@ fe-lint:
 		{ echo "fe-lint: $(FRONTEND_DIR) dependencies missing; run 'make fe-deps'" >&2; exit 1; }
 	cd $(FRONTEND_DIR) && npm run --silent lint
 
+.PHONY: fe-static-check
+
+## fe-static-check: Runs the client app's checks before its tests
+fe-static-check:
+	$(MAKE) fe-fmt-check
+	$(MAKE) fe-api-types-check
+	$(MAKE) fe-typecheck
+	$(MAKE) fe-lint
+
 .PHONY: fe-test fe-test-unit fe-test-integration
 
 ## fe-test: Runs the client app's unit and integration tests

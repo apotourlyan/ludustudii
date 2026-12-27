@@ -1,6 +1,26 @@
 ##@ Miscellaneous
-# The repository's own checks: pull request titles, the shell scripts and the
-# width of prose and comments.
+# The repository's own checks: which checks a change needs, pull request
+# titles, the shell scripts and the width of prose and comments.
+
+.PHONY: repo-check text-check
+
+## repo-check: Runs the checks of the repository's own scripts
+# The tool versions are be-static-check's, which runs whenever this does.
+repo-check:
+	$(MAKE) affected-test
+	$(MAKE) pr-title-check-test
+	$(MAKE) scripts-lint
+
+## text-check: Runs the checks of prose and comments, which read every file
+text-check:
+	$(MAKE) line-width-check-test
+	$(MAKE) line-width-check
+
+.PHONY: affected-test
+
+## affected-test: Fails if a change maps to other checks than the test table of scripts/affected.sh says
+affected-test:
+	@ALL_CHECKS='$(STATIC_CHECKS) $(TEST_SUITES) test-e2e' scripts/affected-test.sh
 
 .PHONY: pr-title-check pr-title-check-test
 
