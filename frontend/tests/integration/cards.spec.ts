@@ -18,6 +18,7 @@ import {
 import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardAt, cardItems, expectCardAt } from "../support/overview";
+import { recordApiRequests } from "../support/requests";
 import { toast } from "../support/toasts";
 
 // The list's own "Add card" link, not the navigation's.
@@ -37,8 +38,7 @@ async function showOverview(page: Page): Promise<void> {
 
 // The overview with the server refusing the event stream (the stream-busy
 // scenario), for a test of what a page does without it: a change reaches
-// the cache only through the mutation's invalidation, or a refetch (ADR
-// 0065).
+// the cache only through the mutation's answer, or a refetch (ADR 0065).
 const WITHOUT_STREAM_URL = "/library/cards?scenario=stream-busy";
 
 // Opens the newest card, "Mitochondria", on its page, from the overview at
@@ -134,36 +134,43 @@ test("a card deleted on its page shows as deleted until the list opens, and isn'
 });
 
 // A card deleted elsewhere answers a write with 404. The error shows as a
-// toast, and the card's queries fetch again, so the list stops showing it
-// and its edit page shows it as gone.
+// toast, and the deletion is written into the cache: the list stops showing
+// the card, and its pages show it as deleted, without asking for it again.
 // Over the event stream, the deletion would reach the page first (ADR
 // 0065), so these tests run without it.
 
 test("deleting a card deleted elsewhere on its page shows the error", async ({ page }) => {
   const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   await deleteCardElsewhere(page, id);
+  const requests = recordApiRequests(page);
 
   const dialog = await deleteCard(page, page.getByRole("main"));
 
   await expect(dialog).toBeHidden();
   await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
   await showOverview(page);
   await expect(page.getByText("Mitochondria", { exact: true })).toHaveCount(0);
+  expect(requests).toEqual([`DELETE /api/library/cards/${id}`]);
 });
 
-test("saving a card deleted elsewhere shows the error and the card as gone", async ({ page }) => {
+test("saving a card deleted elsewhere shows the error and the card as deleted", async ({
+  page,
+}) => {
   const id = await openNewestCard(page, WITHOUT_STREAM_URL);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Mitochondria");
   await deleteCardElsewhere(page, id);
+  const requests = recordApiRequests(page);
 
   await page.getByLabel("Title").fill("Mitochondrion");
   await page.getByRole("button", { name: "Save card" }).click();
 
   await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
   await showOverview(page);
   await expect(page.getByText("Mitochondria", { exact: true })).toHaveCount(0);
+  expect(requests).toEqual([`PUT /api/library/cards/${id}`]);
 });
 
 test("Cancel on the edit page returns to the card's page, unchanged", async ({ page }) => {

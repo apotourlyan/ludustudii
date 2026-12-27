@@ -3,9 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { writeEvent } from "../events";
 import { ApiError } from "../http";
 import { rememberCurrentUser } from "../identity";
-import { invalidateKey } from "../invalidate";
 import { lcardsStream, setDetail, type CardEvent } from "./events";
-import { lcardKeys } from "./queries";
 import { createLearningCard, deleteLearningCard, updateLearningCard } from "./requests";
 
 // A mutation that succeeds writes the server's answer into the cache,
@@ -17,10 +15,10 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // the user who sent the request is logged in: a logout clears the cache, and
 // the request goes on (ADR 0072).
 //
-// A 404 from a write invalidates the card's queries, since the card was
-// deleted elsewhere. The mutations don't wait for the refetches that
-// follow: they settle as soon as the server answers (ADR 0030), and a failed
-// refetch keeps the old data. Any other failure changes nothing.
+// A 404 to a save or a delete says that the card was deleted elsewhere, and
+// is written as that deletion, under the same rules. The mutation still
+// fails, so its error is shown (a toast, ADR 0041). Any other failure changes
+// nothing.
 
 export function useCreateLearningCard() {
   const queryClient = useQueryClient();
@@ -47,7 +45,11 @@ export function useUpdateLearningCard() {
         writeSavedCard(queryClient, { name: "card.updated", data: card });
       }
     },
-    onError: (error, { id }) => invalidateIfNotFound(queryClient, error, id),
+    onError: (error, { id }, isStillCurrentUser) => {
+      if (isNotFound(error) && isStillCurrentUser?.()) {
+        writeDeletion(queryClient, id);
+      }
+    },
   });
 }
 
@@ -59,10 +61,14 @@ export function useDeleteLearningCard() {
     onMutate: () => rememberCurrentUser(queryClient),
     onSuccess: (_data, { id }, isStillCurrentUser) => {
       if (isStillCurrentUser()) {
-        writeEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id } });
+        writeDeletion(queryClient, id);
       }
     },
-    onError: (error, { id }) => invalidateIfNotFound(queryClient, error, id),
+    onError: (error, { id }, isStillCurrentUser) => {
+      if (isNotFound(error) && isStillCurrentUser?.()) {
+        writeDeletion(queryClient, id);
+      }
+    },
   });
 }
 
@@ -78,13 +84,11 @@ function writeSavedCard(
   setDetail(queryClient, event.data);
 }
 
-// A 404 from a write means the card was deleted elsewhere. The mutation
-// still fails, so its error is shown (a toast, ADR 0041), and
-// the card's queries refetch, so the list stops showing it and the card's
-// pages show it as gone.
-function invalidateIfNotFound(queryClient: QueryClient, error: Error, id: string): void {
-  if (error instanceof ApiError && error.failure.kind === "http" && error.failure.status === 404) {
-    invalidateKey(queryClient, lcardKeys.lists());
-    invalidateKey(queryClient, lcardKeys.detail(id));
-  }
+// Writes that the card was deleted, by this tab or, as a 404 says, elsewhere.
+function writeDeletion(queryClient: QueryClient, id: string): void {
+  writeEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id } });
+}
+
+function isNotFound(error: Error): boolean {
+  return error instanceof ApiError && error.failure.kind === "http" && error.failure.status === 404;
 }

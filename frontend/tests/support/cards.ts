@@ -83,19 +83,25 @@ export async function deleteCardElsewhere(page: Page, id: string): Promise<void>
 // From now on, answers the page's every request for the card with 404, as
 // the server does for a card that is gone, without the event that would
 // tell the page so. A request that holdRequests already holds gets the fake
-// backend's answer, as one the server read before the card went. Call
+// backend's answer, as one the server read before the card went. Returns
+// the methods of the requests answered with 404 so far, in order. Call
 // interceptFetch (support/fetch.ts) before page.goto.
-export async function loseCard(page: Page, id: string): Promise<void> {
-  await page.evaluate((path) => {
-    window.fetchInterceptors!.push(({ url }) =>
-      url.pathname === path
-        ? Promise.resolve(
-            new Response(JSON.stringify({ code: "not_found" }), {
-              status: 404,
-              headers: { "Content-Type": "application/json" },
-            }),
-          )
-        : undefined,
-    );
+export async function loseCard(page: Page, id: string): Promise<() => Promise<string[]>> {
+  const answered = await page.evaluateHandle((path) => {
+    const methods: string[] = [];
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (url.pathname !== path) {
+        return undefined;
+      }
+      methods.push(method);
+      return Promise.resolve(
+        new Response(JSON.stringify({ code: "not_found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    return methods;
   }, `/api/library/cards/${id}`);
+  return () => answered.jsonValue();
 }

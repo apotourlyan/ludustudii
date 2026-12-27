@@ -2,14 +2,14 @@
 // against the fake backend: it lets the request finish, rather than cancel
 // it and fail the load. The card on screen is being refetched, since the
 // event stream opened again, and the request is held. The page that opens
-// next waits for the same request, while the page on screen stays. Then
-// the card is invalidated: by the stream opening again, or by a save or a
-// delete that finds it gone. A list invalidated during a request that
-// leaving it cancels stays stale.
+// next waits for the same request, while the page on screen stays, and then
+// the stream opens once more, which invalidates the card. A list invalidated
+// during a request that leaving it cancels stays stale.
 //
-// A card deleted during such a request is marked deleted, which is final:
-// whatever the request is answered with, its pages show it as deleted, and
-// don't ask for it again.
+// A card deleted during such a request, here or elsewhere, or found gone by
+// a save or a delete, is marked deleted, which is final: whatever the
+// request is answered with, its pages show it as deleted, and don't ask for
+// it again.
 //
 // A change of this tab's own during such a request, whose answer, from
 // before the change, is held until after it: the change is written onto that
@@ -51,8 +51,6 @@ import { createCardThroughUi } from "../support/recent-changes";
 import { recordApiRequests } from "../support/requests";
 import { toast } from "../support/toasts";
 
-const ERROR_PAGE_HEADING = "This page couldn't load";
-
 // Opens the overview, with one card, "Krebs cycle".
 async function openOverview(page: Page): Promise<void> {
   await interceptFetch(page);
@@ -81,11 +79,6 @@ async function followLinkDuringRefetch(page: Page, id: string, link: string): Pr
   await page.getByRole("main").getByRole("link", { name: link }).click();
   await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
   await recordHeadings(page);
-}
-
-async function expectCardGoneWithoutErrorPage(page: Page): Promise<void> {
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Card not found");
-  expect(await shownHeadings(page)).not.toContain(ERROR_PAGE_HEADING);
 }
 
 // The card shows as deleted, without a glimpse of the error page or of the
@@ -146,34 +139,38 @@ test("a deleted card's page stays, without a request, when the stream opens agai
   expect(requests).not.toContain(`GET /api/library/cards/${id}`);
 });
 
-test("saving a card that is gone during a page's load shows it as gone, without the error page", async ({
+test("saving a card that is gone during a page's load shows it as deleted, and it isn't asked for again", async ({
   page,
 }) => {
   const id = await openCardPage(page);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Title").fill("Citric acid cycle");
   await followLinkDuringRefetch(page, id, "Cancel");
-  await loseCard(page, id);
+  const answeredNotFound = await loseCard(page, id);
 
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
   await releaseRequests(page);
 
-  await expectCardGoneWithoutErrorPage(page);
+  await expect(page).toHaveURL(new RegExp(`/library/cards/${id}$`));
+  await expectCardDeleted(page, "Edit card");
+  expect(await answeredNotFound()).toEqual(["PUT"]);
 });
 
-test("deleting a card that is gone during a page's load shows it as gone, without the error page", async ({
+test("deleting a card that is gone during a page's load shows it as deleted, and it isn't asked for again", async ({
   page,
 }) => {
   const id = await openCardPage(page);
   await followLinkDuringRefetch(page, id, "Edit");
-  await loseCard(page, id);
+  const answeredNotFound = await loseCard(page, id);
 
   await deleteCard(page, page.getByRole("main"));
   await expect(toast(page, NOT_FOUND_TEXT)).toBeVisible();
   await releaseRequests(page);
 
-  await expectCardGoneWithoutErrorPage(page);
+  await expect(page).toHaveURL(/\/edit$/);
+  await expectCardDeleted(page, "Krebs cycle");
+  expect(await answeredNotFound()).toEqual(["DELETE"]);
 });
 
 // The stream carries nothing of the first card created elsewhere, so only a

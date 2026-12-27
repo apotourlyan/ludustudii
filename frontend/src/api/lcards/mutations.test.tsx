@@ -2,12 +2,11 @@
 // 0043). A create and an update write the card they're answered with into
 // the list and the card's detail, and a delete takes the card out of the list
 // and marks its detail deleted, without a request, unless the user has
-// changed since (ADR 0072). When a
-// delete finds the card gone, the list a page shows refetches, so it stops
-// showing the card.
+// changed since (ADR 0072). A save or a delete that finds the card gone
+// writes that deletion the same way.
 
 import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse, type JsonBodyType } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
 import { logInSampleUser, secondUser } from "@/api/identity/fake/factories";
@@ -177,8 +176,12 @@ const DELETE = {
   path: "/api/library/cards/:id",
 };
 
-// Holds the answer to a change's request until the test releases it.
-function holdAnswer({ handler, path }: Pick<Save, "handler" | "path">): {
+// Holds the answer to a change's request until the test releases it: the
+// fake's own, or this one.
+function holdAnswer(
+  { handler, path }: Pick<Save, "handler" | "path">,
+  answerWith?: () => HttpResponse<JsonBodyType>,
+): {
   held: () => boolean;
   release: () => void;
 } {
@@ -188,13 +191,19 @@ function holdAnswer({ handler, path }: Pick<Save, "handler" | "path">): {
     handler(path, async () => {
       held = true;
       await answer.promise;
-      return undefined;
+      return answerWith?.();
     }),
   );
   return { held: () => held, release: () => answer.resolve() };
 }
 
+// The server's answer to a change of a card deleted elsewhere.
+const notFound = () => HttpResponse.json({ code: "not_found" }, { status: 404 });
+
 const CHANGES = [...SAVES.map(({ save, ...rest }) => ({ change: save, ...rest })), DELETE];
+
+// The changes that can find the card gone.
+const CHANGES_OF_A_CARD = [CHANGES[1]!, DELETE];
 
 // The event of each change, the answer to its request, and the list after
 // both.
@@ -286,21 +295,25 @@ test.each(CHANGES)("a $change that fails changes nothing", async ({ send, handle
 });
 
 test.each(
-  CHANGES.flatMap((change) => [
+  [
+    ...CHANGES.map((change) => ({ ...change, answer: "answer", answerWith: undefined })),
+    ...CHANGES_OF_A_CARD.map((change) => ({ ...change, answer: "404", answerWith: notFound })),
+  ].flatMap((change) => [
     { ...change, event: "a logout", nextUser: undefined },
     { ...change, event: "another user's login", nextUser: secondUser() },
   ]),
 )(
-  "the answer to the $change after $event isn't written",
-  async ({ send, nextUser, ...request }) => {
+  "the $answer to the $change after $event isn't written",
+  async ({ send, nextUser, answerWith, ...request }) => {
     const rendered = await renderMutations();
     const { act, queryClient, older } = rendered;
-    const { held, release } = holdAnswer(request);
+    const { held, release } = holdAnswer(request, answerWith);
     // The card is in it, so an update or a delete would change it.
     const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
 
     const answered = act(async () => {
-      await send(rendered);
+      // A 404 fails the change, and what it writes is checked below.
+      await send(rendered).catch(() => undefined);
     });
     await expect.poll(held).toBe(true);
     clearUserData(queryClient);
@@ -332,20 +345,27 @@ test("after a delete, the card is out of the list and its detail is marked delet
   expect(reads()).toBe(0);
 });
 
-// A card deleted elsewhere answers a write with 404. The delete fails, so
-// its error is shown, and the list refetches, so it stops showing the card.
-test("a delete of a card deleted elsewhere fails, and refetches the list without it", async () => {
-  const cards = sampleCards();
-  cardStore.seed(owner, cards);
-  const rendered = await renderListAndDelete();
-  cardStore.remove(owner, cards.at(-1)!.id);
+test.each(CHANGES_OF_A_CARD)(
+  "a $change of a card deleted elsewhere fails, and writes the deletion, without a request",
+  async ({ send, handler, path }) => {
+    const rendered = await renderMutations();
+    const { act, queryClient, older, newer } = rendered;
+    await queryClient.query(lcardQueries.detail(older.id));
+    const reads = countReads();
+    fakeBackend.use(handler(path, notFound));
 
-  const failure = await deleteCard(rendered, cards.at(-1)!.id);
+    await act(async () => {
+      await expect(send(rendered)).rejects.toMatchObject({
+        failure: { kind: "http", status: 404 },
+      });
+    });
 
-  expect(failure).toBeInstanceOf(ApiError);
-  expect(failure).toMatchObject({ failure: { kind: "http", status: 404 } });
-  await expect.poll(() => rendered.result.current.titles).toEqual(SAMPLE_TITLES.slice(1));
-});
+    expect(cachedCards(queryClient)).toEqual([newer]);
+    expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+    expect(await queryClient.query(lcardQueries.detail(older.id))).toBe(DELETED_CARD);
+    expect(reads()).toBe(0);
+  },
+);
 
 // The last write wins (ADR 0039): deleting a card changed elsewhere since
 // the list loaded it deletes it, with nothing to resolve.
