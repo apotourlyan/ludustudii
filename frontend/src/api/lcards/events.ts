@@ -162,6 +162,16 @@ function updateDetail(queryClient: QueryClient, card: LearningCard): void {
   }
 }
 
+// Makes the card's detail query from the server's answer to this tab's own
+// change, or sets it, so the card's page opens without a request. A later
+// version, which an event brought before the answer, stays as it was
+// (ADR 0072).
+export function setDetail(queryClient: QueryClient, card: LearningCard): void {
+  queryClient.setQueryData<LearningCard>(lcardKeys.detail(card.id), (cached) =>
+    cached === undefined || isReplacedBy(cached, card) ? card : undefined,
+  );
+}
+
 // Invalidates the card's detail query, unless a delete of the card is
 // waiting for its answer in this tab. That detail is left to the delete,
 // which removes it once it succeeds: the event can arrive before the answer,

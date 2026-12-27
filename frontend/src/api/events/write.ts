@@ -1,6 +1,7 @@
 // How an event is written into the cache through its service's binding, so
 // that neither a fetch under way undoes it, nor it hides that a query is
-// stale (ADR 0072).
+// stale (ADR 0072). The event is the stream's, or one that a mutation makes
+// from the server's answer to this tab's own change.
 
 import type { QueryClient } from "@tanstack/react-query";
 

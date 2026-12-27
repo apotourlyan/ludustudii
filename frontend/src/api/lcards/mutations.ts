@@ -1,16 +1,24 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { writeEvent } from "../events";
 import { ApiError } from "../http";
+import { rememberCurrentUser } from "../identity";
 import { invalidateKey } from "../invalidate";
+import { lcardsStream, setDetail } from "./events";
 import { lcardKeys } from "./queries";
 import { createLearningCard, deleteLearningCard, updateLearningCard } from "./requests";
 
-// A mutation's success invalidates the queries the change affects, which
-// refetch them, whether or not the event stream is connected, until the
-// mutations write the server's answer into the cache (#185). The change's
-// event reaches every tab too, this one included (events.ts, ADR 0065):
-// the event and the refetch are both idempotent, so whichever comes second
-// changes nothing. A 404 from a write invalidates too: the card was deleted
+// A create writes the card the server answers with into the cache, whether or
+// not the event stream is connected, and no request follows: into the
+// lists, as its event does (events.ts), and into its detail, so the card's
+// page opens at once. The event reaches this tab too, before the answer or
+// after it, and whichever comes second changes nothing. The answer is
+// written only while the user who sent the request is logged in: a logout
+// clears the cache, and the request goes on (ADR 0072).
+//
+// An update's and a delete's success invalidates the queries the change
+// affects, which refetch them, until they write the server's answer too
+// (#185). A 404 from a write invalidates them as well: the card was deleted
 // elsewhere.
 //
 // The mutations don't wait for their invalidations: a mutation settles as soon
@@ -26,8 +34,13 @@ export function useCreateLearningCard() {
 
   return useMutation({
     mutationFn: createLearningCard,
-    onSuccess: () => {
-      invalidateKey(queryClient, lcardKeys.lists(), { cancelFetches: true });
+    onMutate: () => rememberCurrentUser(queryClient),
+    onSuccess: (card, _input, isStillCurrentUser) => {
+      if (!isStillCurrentUser()) {
+        return;
+      }
+      writeEvent(queryClient, lcardsStream, { name: "card.created", data: card });
+      setDetail(queryClient, card);
     },
   });
 }

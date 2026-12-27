@@ -3,8 +3,9 @@
 // stale only after 5 minutes, and doesn't refetch when the window regains
 // focus. While it isn't, as when the server refuses it (the stream-busy
 // scenario), it goes stale after 30 seconds and refetches on focus.
-// Creating, editing and deleting a card refetch the list either way, until
-// the mutations write the server's answer into the cache (#185).
+// Either way, a created card is in the list without a request, since the
+// create writes the server's answer into the cache (ADR 0072), and editing
+// and deleting a card refetch the list, until they do too (#185).
 //
 // The requests are counted from inside the page (watchListRequests), from
 // once the stream's opening has refetched the list.
@@ -71,12 +72,15 @@ async function deleteFromList(page: Page, title: string): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-// Creates, renames and deletes a card on the overview, and expects each
-// change to refetch the list.
-async function expectEachChangeRefetches(page: Page): Promise<void> {
+// Creates, renames and deletes a card on the overview, and expects the
+// create to show without a list request, and each later change to refetch
+// the list.
+async function expectListKeepsUp(page: Page): Promise<void> {
   let listRequests = await listRequestCount(page);
+  await createCardThroughUi(page, "Krebs cycle");
+  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+  expect(await listRequestCount(page)).toBe(listRequests);
   for (const change of [
-    () => createCardThroughUi(page, "Krebs cycle"),
     () => renameCard(page, "Krebs cycle", "Citric acid cycle"),
     () => deleteFromList(page, "Citric acid cycle"),
   ]) {
@@ -88,23 +92,23 @@ async function expectEachChangeRefetches(page: Page): Promise<void> {
   await expect(cardItem(page, "Citric acid cycle")).toHaveCount(0);
 }
 
-test("with the stream connected, creating, editing and deleting a card each refetch the list", async ({
+test("with the stream connected, a created card needs no list request, and an edit and a delete refetch", async ({
   page,
 }) => {
   await openOverview(page, "empty");
   await waitForStreamOpening(page);
 
-  await expectEachChangeRefetches(page);
+  await expectListKeepsUp(page);
 
   await expect(cardItems(page)).toHaveCount(0);
 });
 
-test("with the stream refused, creating, editing and deleting a card each refetch the list", async ({
+test("with the stream refused, a created card needs no list request, and an edit and a delete refetch", async ({
   page,
 }) => {
   await openOverviewWithoutStream(page);
 
-  await expectEachChangeRefetches(page);
+  await expectListKeepsUp(page);
 
   await expect(cardItems(page)).toHaveCount(8);
 });

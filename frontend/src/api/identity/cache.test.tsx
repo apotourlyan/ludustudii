@@ -1,6 +1,7 @@
 // What a route's check for the logged-in user sees, whether a user is the
-// cached one, and what asking for the current session again does with a
-// request under way, against the fake backend (ADR 0043).
+// cached one, whether they still are later, and what asking for the current
+// session again does with a request under way, against the fake backend
+// (ADR 0043).
 
 import { CancelledError, QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -10,7 +11,13 @@ import { fakeBackend } from "@/test/fake-backend";
 import { createTestQueryClient } from "@/test/render";
 
 import { ApiError } from "../http";
-import { currentUserOrNone, isCurrentUser, refetchCurrentSession } from "./cache";
+import {
+  clearUserData,
+  currentUserOrNone,
+  isCurrentUser,
+  refetchCurrentSession,
+  rememberCurrentUser,
+} from "./cache";
 import {
   logInSampleUser,
   SAMPLE_EMAIL,
@@ -151,6 +158,47 @@ test.each([
   }
 
   expect(isCurrentUser(queryClient, userId)).toBe(expected);
+});
+
+const currentUserKey = identityQueries.currentUser().queryKey;
+
+test.each([
+  { later: "nothing has changed", change: () => {}, expected: true },
+  { later: "a logout", change: clearUserData, expected: false },
+  {
+    later: "another user's login",
+    change: (queryClient: QueryClient) => {
+      clearUserData(queryClient);
+      queryClient.setQueryData(currentUserKey, secondUser());
+    },
+    expected: false,
+  },
+  {
+    later: "a login of their own",
+    change: (queryClient: QueryClient) => {
+      clearUserData(queryClient);
+      queryClient.setQueryData(currentUserKey, sampleUser());
+    },
+    expected: true,
+  },
+])("after $later, the remembered user is still the current one: $expected", (scenario) => {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(currentUserKey, sampleUser());
+
+  const isStillCurrentUser = rememberCurrentUser(queryClient);
+  scenario.change(queryClient);
+
+  expect(isStillCurrentUser()).toBe(scenario.expected);
+});
+
+test("while nobody is logged in, nobody is remembered, whoever logs in next", () => {
+  const queryClient = createTestQueryClient();
+
+  const isStillCurrentUser = rememberCurrentUser(queryClient);
+
+  expect(isStillCurrentUser()).toBe(false);
+  queryClient.setQueryData(currentUserKey, sampleUser());
+  expect(isStillCurrentUser()).toBe(false);
 });
 
 // The answer under way is the last session's, which a login has replaced.

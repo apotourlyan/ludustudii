@@ -3,14 +3,16 @@
 // page's cursor; a list that isn't loaded stays unloaded, and an event that
 // changes nothing leaves a list's state alone. An update sets the card's
 // detail, and a deletion invalidates it. An earlier version of a card than
-// the cache has replaces nothing (ADR 0072). The queries are seeded as fetched
-// data, so nothing is fetched. The events go through the cards' binding to
-// the stream, as the stream process dispatches them.
+// the cache has replaces nothing (ADR 0072). The server's answer to a change
+// of the tab's own also makes or sets the card's detail (setDetail). The
+// queries are seeded as fetched data, so nothing is fetched. The events go
+// through the cards' binding to the stream, as the stream process
+// dispatches them.
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { lcardsStream, type CardEvent } from "./events";
+import { lcardsStream, setDetail, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
 import { lcardKeys, lcardQueries } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -146,6 +148,38 @@ test.each([
   expect(cachedList(queryClient)?.pages[0]?.items).toEqual([expected]);
   expect(queryClient.getQueryData(detailKey)).toEqual(expected);
 });
+
+test("the server's answer makes a detail that isn't loaded", () => {
+  const queryClient = new QueryClient();
+  const card = makeCard();
+
+  setDetail(queryClient, card);
+
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toEqual(card);
+});
+
+// The detail is stale before the answer, so its state shows whether the
+// answer made it fresh.
+test.each([
+  { version: "a later version", updatedAt: LATER, replaces: true },
+  { version: "the version the cache has", updatedAt: CACHED_AT, replaces: true },
+  { version: "an earlier version", updatedAt: EARLIER, replaces: false },
+])(
+  "the server's answer with $version sets the detail, which is then fresh: $replaces",
+  ({ updatedAt, replaces }) => {
+    const queryClient = new QueryClient();
+    const cached = makeCard({ updated_at: CACHED_AT });
+    const detailKey = lcardKeys.detail(cached.id);
+    queryClient.setQueryData(detailKey, cached);
+    queryClient.getQueryCache().find({ queryKey: detailKey })!.invalidate();
+    const answer = { ...cached, title: "Answered", updated_at: updatedAt };
+
+    setDetail(queryClient, answer);
+
+    expect(queryClient.getQueryData(detailKey)).toEqual(replaces ? answer : cached);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(!replaces);
+  },
+);
 
 test("an updated card replaces its detail's data", () => {
   const card = makeCard();

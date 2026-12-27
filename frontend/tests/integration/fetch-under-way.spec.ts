@@ -5,11 +5,14 @@
 // next waits for the same request, while the page on screen stays. Then
 // the card is invalidated: by the stream opening again, by the card's
 // deletion elsewhere, or by a save or a delete that finds it gone. A list
-// invalidated during a request that leaving it cancels stays stale. A save
-// or a delete that succeeds replaces the request instead: its answer, from
-// before the change, is held until after it, and never shows.
+// invalidated during a request that leaving it cancels stays stale.
+//
+// A change of this tab's own during such a request, whose answer, from
+// before the change, is held until after it: that answer never shows. A
+// create writes its card onto it, and a save or a delete that succeeds
+// replaces the request.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   createCardElsewhere,
@@ -176,6 +179,91 @@ async function releaseReplacedAnswer(page: Page): Promise<void> {
   );
 }
 
+// From now on, records each time a card with this title appears in the page
+// or goes, starting with whether it shows now. Returns what it recorded.
+async function recordPresence(page: Page, title: string): Promise<() => Promise<boolean[]>> {
+  const record = await page.evaluateHandle((text) => {
+    const shown: boolean[] = [];
+    const look = () => {
+      const present = document.querySelector("main")?.textContent.includes(text) ?? false;
+      if (present !== shown.at(-1)) {
+        shown.push(present);
+      }
+    };
+    look();
+    new MutationObserver(look).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return shown;
+  }, title);
+  return () => record.jsonValue();
+}
+
+function listLink(page: Page): Locator {
+  return page.getByRole("navigation").getByRole("link", { name: "Learning cards" });
+}
+
+// Has a page that isn't the list load it, with an answer held until
+// releaseAnswer, from before what the test does next. The page on screen
+// stays meanwhile. The list lacks a card created elsewhere, "Glycolysis",
+// which the held answer has: a list that shows it is the one that answer
+// brought. The stream says nothing of it, nor of what comes after.
+async function loadListWithHeldAnswer(page: Page): Promise<void> {
+  await silenceStreams(page);
+  await createCardElsewhere(page, "Glycolysis");
+  await reopenStream(page);
+  await silenceStreams(page);
+  await holdNextAnswer(page, "/api/library/cards");
+  await listLink(page).click();
+  await expect.poll(() => answerHeld(page)).toBe(true);
+}
+
+// From now on, records the titles the list shows, each time they change.
+// Returns what it recorded.
+async function recordLists(page: Page): Promise<() => Promise<string[][]>> {
+  const record = await page.evaluateHandle(() => {
+    const shown: string[][] = [];
+    const look = () => {
+      const titles = [...document.querySelectorAll("[aria-posinset] [data-slot=card-title]")].map(
+        (title) => title.textContent,
+      );
+      if (titles.length > 0 && titles.join("\n") !== shown.at(-1)?.join("\n")) {
+        shown.push(titles);
+      }
+    };
+    look();
+    new MutationObserver(look).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return shown;
+  });
+  return () => record.jsonValue();
+}
+
+test("a card created during an older request for the list is in it, at once", async ({ page }) => {
+  await openOverview(page);
+  await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await page.getByLabel("Description").fill("Created by a test.");
+  await loadListWithHeldAnswer(page);
+  await recordHeadings(page);
+  const listsShown = await recordLists(page);
+
+  await page.getByRole("button", { name: "Create card" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await releaseAnswer(page);
+  await listLink(page).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  expect(await listsShown()).toEqual([["Citric acid cycle", "Glycolysis", "Krebs cycle"]]);
+  expect(await requestsSinceHold(page)).toBe(1);
+  expect(await shownHeadings(page)).toEqual(["Add card", "Citric acid cycle", "Learning cards"]);
+});
+
 test("a save opens the card's page without waiting for an older request, or showing its answer", async ({
   page,
 }) => {
@@ -214,28 +302,6 @@ test("Cancel during a save that succeeds opens the card's page, without the erro
   await releaseReplacedAnswer(page);
   expect(await shownHeadings(page)).toEqual(["Edit card", "Citric acid cycle"]);
 });
-
-// From now on, records each time a card with this title appears in the page
-// or goes, starting with whether it shows now. Returns what it recorded.
-async function recordPresence(page: Page, title: string): Promise<() => Promise<boolean[]>> {
-  const record = await page.evaluateHandle((text) => {
-    const shown: boolean[] = [];
-    const look = () => {
-      const present = document.querySelector("main")?.textContent.includes(text) ?? false;
-      if (present !== shown.at(-1)) {
-        shown.push(present);
-      }
-    };
-    look();
-    new MutationObserver(look).observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    return shown;
-  }, title);
-  return () => record.jsonValue();
-}
 
 test("a card deleted from the list during an older request never comes back", async ({ page }) => {
   await openOverview(page);

@@ -57,6 +57,16 @@ export function isCurrentUser(queryClient: QueryClient, userId: string): boolean
   return queryClient.getQueryData(currentUserKey)?.id === userId;
 }
 
+// Remembers who is logged in now, and returns whether they still are, for a
+// mutation that writes its answer into the cache: the request goes on after
+// a logout, and another user may be logged in by the time it's answered
+// (ADR 0072). While nobody is logged in, there's nobody to remember, and
+// the answer is no.
+export function rememberCurrentUser(queryClient: QueryClient): () => boolean {
+  const userId = queryClient.getQueryData(currentUserKey)?.id;
+  return () => userId !== undefined && isCurrentUser(queryClient, userId);
+}
+
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
 // (ADR 0054). After the first load it reads the cache, since the query
