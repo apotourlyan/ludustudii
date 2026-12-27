@@ -5,8 +5,12 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { holdRequests, releaseRequests } from "../support/fetch";
+import { pauseClock } from "../support/clock";
+import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import { cardAt, cardItems } from "../support/overview";
+
+// A card's own request, not the list's.
+const CARD_PATH = /^\/api\/library\/cards\/[^/]+$/;
 
 function progressBar(page: Page): Locator {
   return page.locator("[data-slot=navigation-progress]");
@@ -20,7 +24,7 @@ function animations(bar: Locator): Promise<number> {
 // Opens the newest card's page from the list, holding the card's request
 // until releaseRequests, and checks the bar while the page loads.
 async function openCardSlowly(page: Page): Promise<Locator> {
-  await holdRequests(page, "GET", /^\/api\/library\/cards\/[^/]+$/);
+  await holdRequests(page, "GET", CARD_PATH);
   await page.goto("/library/cards");
   await expect(cardItems(page)).toHaveCount(8);
   await expect(progressBar(page)).toHaveCount(0);
@@ -64,18 +68,31 @@ test("a fast navigation never shows the bar", async ({ page }) => {
       }
     }).observe(document, { childList: true, subtree: true });
   });
+  await page.clock.install();
+  // A slow navigation first, which the recorder sees. It also loads the code
+  // of a card's page, so the fast one below needs only its card.
+  await holdRequests(page, "GET", CARD_PATH);
   await page.goto("/library/cards");
-  // A first visit to a card's page loads its code, which can be slow on a
-  // dev server; the measured navigation below needs only its card.
   await cardAt(page, 2).getByRole("link", { name: "Open" }).click();
+  await expect(progressBar(page)).toBeVisible();
+  expect(await page.evaluate(() => window.navigationProgressShown)).toBe(true);
+  await releaseRequests(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("日本語: は vs. が");
   await page.goBack();
   await expect(cardItems(page)).toHaveCount(8);
+  await expect(progressBar(page)).toHaveCount(0);
+
+  // The page's clock stands still but for the time the test gives the
+  // navigation, less than the bar's delay, however long it really takes.
+  await holdRequests(page, "GET", CARD_PATH);
+  await pauseClock(page);
   await page.evaluate(() => {
     window.navigationProgressShown = false;
   });
-
   await cardAt(page, 1).getByRole("link", { name: "Open" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await page.clock.runFor(100);
+  await releaseRequests(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondria");
 
   expect(await page.evaluate(() => window.navigationProgressShown)).toBe(false);
