@@ -19,8 +19,6 @@ GO_TOOL := go -C $(BACKEND_DIR) tool -modfile=tools/go.mod
 SPA_EMBED_DIR := backend/internal/infra/spa/dist
 SCALAR_EMBED := backend/internal/infra/apidocs/dist/assets/scalar.js.gz
 SPEC_BUNDLE := backend/internal/infra/apidocs/dist/openapi.json
-# go -C runs migration commands from the backend module.
-MIGRATIONS_DIR := migrations
 # The suites' JUnit reports for the CI job summaries (ci-test-summary),
 # written on CI. The frontend's go to frontend/$(JUNIT_DIR), the backend's
 # to $(JUNIT_DIR).

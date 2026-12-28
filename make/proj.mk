@@ -91,7 +91,7 @@ vuln: $(SPA_EMBED_DIR)/index.html
 # MAKE_COMMAND rather than MAKE: make runs a line that names $(MAKE) even
 # under make -n, so a dry run would build and run the tests.
 test-e2e:
-	@MAKE='$(MAKE_COMMAND)' FRONTEND_DIR='$(FRONTEND_DIR)' GO_TOOL='$(GO_TOOL)' MIGRATIONS_DIR='$(MIGRATIONS_DIR)' \
+	@MAKE='$(MAKE_COMMAND)' FRONTEND_DIR='$(FRONTEND_DIR)' BACKEND_DIR='$(BACKEND_DIR)' \
 		scripts/test-e2e.sh $(ARGS)
 
 .PHONY: versions-check

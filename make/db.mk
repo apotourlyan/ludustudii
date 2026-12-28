@@ -1,6 +1,9 @@
 ##@ Database
 # Migrations and a psql session on the development database (DB_CONNECTION).
 
+# go -C runs migration commands from the backend module.
+MIGRATIONS_DIR := migrations
+
 .PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status
 
 require-db:
