@@ -34,8 +34,8 @@ func (l Limit) String() string {
 // when both fail.
 func (l Limit) validate() error {
 	return errors.Join(
-		check.Value("validate limit: count", l.Count, check.AtLeast(1)),
-		check.Value("validate limit: period", l.Per, check.Positive),
+		check.Value("count", l.Count, check.AtLeast(1)),
+		check.Value("period", l.Per, check.Positive),
 	)
 }
 

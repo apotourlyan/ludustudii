@@ -56,9 +56,9 @@ type Broker struct {
 // and a limit less than 1 would refuse every subscription.
 func NewBroker(o Options) (*Broker, error) {
 	if err := errors.Join(
-		check.Value("pubsub: buffer", o.Buffer, check.AtLeast(1)),
-		check.Value("pubsub: total limit", o.Total, check.AtLeast(1)),
-		check.Value("pubsub: limit per key", o.PerKey, check.AtLeast(1)),
+		check.Value("buffer", o.Buffer, check.AtLeast(1)),
+		check.Value("total limit", o.Total, check.AtLeast(1)),
+		check.Value("limit per key", o.PerKey, check.AtLeast(1)),
 	); err != nil {
 		return nil, err
 	}

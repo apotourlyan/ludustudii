@@ -82,7 +82,7 @@ func NewHasher(p Params, concurrency int) (*Hasher, error) {
 	if err := p.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("validate argon2id params: %w", err))
 	}
-	errs = append(errs, check.Value("validate concurrency", concurrency, check.AtLeast(1)))
+	errs = append(errs, check.Value("concurrency", concurrency, check.AtLeast(1)))
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}

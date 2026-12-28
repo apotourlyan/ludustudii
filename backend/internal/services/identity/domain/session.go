@@ -41,8 +41,8 @@ type SessionPolicy struct {
 // reports each invalid timeout, joined when both fail.
 func NewSessionPolicy(idle, absolute time.Duration) (SessionPolicy, error) {
 	if err := errors.Join(
-		check.Value("validate idle timeout", idle, check.Positive),
-		check.Value("validate absolute timeout", absolute, check.AtLeast(time.Second)),
+		check.Value("idle timeout", idle, check.Positive),
+		check.Value("absolute timeout", absolute, check.AtLeast(time.Second)),
 	); err != nil {
 		return SessionPolicy{}, err
 	}
