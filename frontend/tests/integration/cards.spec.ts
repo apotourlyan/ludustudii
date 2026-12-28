@@ -173,6 +173,25 @@ test("saving a card deleted elsewhere shows the error and the card as deleted", 
   expect(requests).toEqual([`PUT /api/library/cards/${id}`]);
 });
 
+// Both editors are one route, and going back two entries at once leads
+// straight from one to the other.
+test("another card's editor starts from that card, not from what was typed", async ({ page }) => {
+  await page.goto("/library/cards");
+  for (const [position, title] of [
+    [1, "Mitochondria"],
+    [2, "日本語: は vs. が"],
+  ] as const) {
+    await page.getByRole("navigation").getByRole("link", { name: "Learning cards" }).click();
+    await cardAt(page, position).getByRole("link", { name: "Edit" }).click();
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+  }
+  await page.getByLabel("Title").fill("Not saved");
+
+  await page.evaluate(() => history.go(-2));
+
+  await expect(page.getByLabel("Title")).toHaveValue("Mitochondria");
+});
+
 test("Cancel on the edit page returns to the card's page, unchanged", async ({ page }) => {
   const id = await openNewestCard(page);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();

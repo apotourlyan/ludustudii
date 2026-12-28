@@ -9,6 +9,9 @@ import {
 export const Route = createFileRoute("/_authenticated/library/cards/$cardId/edit")({
   loader: ({ context: { queryClient }, params: { cardId } }) =>
     loadLearningCardEditPage(queryClient, cardId),
+  // Each card has a page of its own, so nothing typed for one shows in
+  // another's form.
+  remountDeps: ({ params }) => params,
   component: LearningCardEditRoute,
   notFoundComponent: LearningCardNotFoundPage,
 });

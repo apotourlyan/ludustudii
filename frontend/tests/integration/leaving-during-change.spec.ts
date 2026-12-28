@@ -7,7 +7,7 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { deleteCard, openCardFromList } from "../support/cards";
+import { cardIdFromPath, deleteCard, openCardFromList } from "../support/cards";
 import { reopenStream, watchEventRelay, watchEventStreams } from "../support/event-streams";
 import {
   answerHeld,
@@ -153,4 +153,30 @@ test("Back past the list while a card is deleted stays there", async ({ page }) 
   // Forward still leads to the list, without the card.
   await page.goForward();
   await expectCardAt(page, 1, "日本語: は vs. が", 7);
+});
+
+// The card's page has a link to the new card's form, which the new card's page
+// replaces in the history, so Back leads from one card's page to another's.
+test("Back to another card's page while a card is deleted stays there, without the dialog", async ({
+  page,
+}) => {
+  await openOverview(page);
+  await openCardFromList(page, cardAt(page, 1));
+  await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
+  await page.getByLabel("Title").fill("Krebs cycle");
+  await page.getByLabel("Description").fill("Created by a test.");
+  await page.getByRole("button", { name: "Create card" }).click();
+  await expect(heading(page)).toHaveText("Krebs cycle");
+  const dialog = await deleteCardHeld(page, cardIdFromPath(new URL(page.url()).pathname));
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Mitochondria");
+  await expect(dialog).toBeHidden();
+  await recordHeadings(page);
+
+  await answerChange(page, "DELETE");
+
+  await expect(dialog).toBeHidden();
+  expect(await shownHeadings(page)).toEqual(["Mitochondria"]);
+  await listLink(page).click();
+  await expectCardAt(page, 1, "Mitochondria", 8);
 });
