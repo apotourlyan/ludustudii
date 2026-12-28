@@ -139,9 +139,8 @@ test("several events during one fetch are applied again in order, and then forgo
   expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a"]);
 });
 
-// The deletion waits for both fetches, and the creation for the list's alone
-// until that one ends.
-test("an event applied again during another fetch comes before the later ones after that one too", async () => {
+// The creation waits for the list's fetch alone, and the deletion for both.
+test("an event applied again during another query's fetch doesn't undo a later one after that fetch", async () => {
   const queryClient = new QueryClient();
   const list = heldQuery(queryClient, LIST_KEY, ["a"]);
   const count = heldQuery(queryClient, COUNT_KEY, 1);

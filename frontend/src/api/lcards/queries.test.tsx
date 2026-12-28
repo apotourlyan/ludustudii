@@ -3,14 +3,15 @@
 // and a mark made during a request wins over its answer. The deletion is
 // applied as an event, as the event stream and the mutations apply it.
 
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { http, HttpResponse, type JsonBodyType } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { fakeBackend } from "@/test/fake-backend";
 
 import { applyEvent } from "../events";
+import { invalidateKey } from "../invalidate";
 import { lcardsStream } from "./events";
 import { makeCard } from "./fake/factories";
 import { cardStore } from "./fake/store";
@@ -101,6 +102,33 @@ test.each(
     expect(requests()).toBe(1);
   },
 );
+
+// The opening's refetch starts as soon as the first request's answer is
+// stored, over the mark, and before the mark is made again (ADR 0072).
+test("a card deleted after the stream's opening, during one request, is asked for once more, and stays marked deleted", async () => {
+  const detailKey = lcardKeys.detail(card.id);
+  let requests = 0;
+  fakeBackend.use(
+    http.get(CARD_PATH, () => {
+      requests += 1;
+      if (requests > 1) {
+        return HttpResponse.json({ code: "not_found" }, { status: 404 });
+      }
+      invalidateKey(queryClient, lcardsStream.queryKey);
+      applyDeletedCard();
+      return HttpResponse.json(card);
+    }),
+  );
+
+  onTestFinished(
+    new QueryObserver(queryClient, lcardQueries.detail(card.id)).subscribe(() => undefined),
+  );
+
+  await expect.poll(() => requests).toBe(2);
+  await expect.poll(() => queryClient.getQueryState(detailKey)?.fetchStatus).toBe("idle");
+  expect(queryClient.getQueryState(detailKey)).toMatchObject({ data: DELETED_CARD, error: null });
+  expect(requests).toBe(2);
+});
 
 // The session's listener learns from the error that the session ended.
 test("a 401 during a card's deletion stays an error", async () => {
