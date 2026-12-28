@@ -2,7 +2,8 @@
 // combinators that build a request's validation from them. A plain check
 // runs one of kit/check's on the field's value, and returns nil or a
 // *FieldError that names the field, carries a Code for the client and wraps
-// one of the Err sentinels.
+// one of the Err sentinels. Satisfies is the exception: it runs a rule of
+// the caller's and wraps the caller's error.
 //
 // A request's validation is a list of rules that Validate runs, keeping at
 // most a limit of field errors (ADR 0058). A Rule is a sequence of checks

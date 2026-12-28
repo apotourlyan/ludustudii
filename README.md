@@ -113,9 +113,10 @@ fields are optional, lists, maps and nested objects, as `validator.Validate`
 over `Field`, `Slice`, `Map`, `PointerOrNil` and `All` rules, with `OrNil` and
 `OrEmpty` for optional values. `kit/validator` holds only the checks and these
 combinators: each check runs one of `kit/check`'s, which say only what is wrong
-with a value, and adds the field and the code. A rule's checks run only when
-`Validate` pulls them, and it stops at its limit of field errors (ADR 0058), so
-no check runs past it.
+with a value, and adds the field and the code. `Satisfies` is the exception: it
+runs a rule of the caller's and wraps the caller's error. A rule's checks run
+only when `Validate` pulls them, and it stops at its limit of field errors
+(ADR 0058), so no check runs past it.
 
 Package boundaries are enforced by `depguard`:
 

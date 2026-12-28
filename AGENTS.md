@@ -564,10 +564,11 @@ Surfaces and startup).
 - A constructor in `kit/` or a service's `domain/` also checks its input
   and returns an error, as a guard, since any code can call it. It joins a
   `check.Value(name, value, checks...)` per parameter, so it reports every
-  invalid one at once, and checks by hand only what isn't a check of one
-  value, such as a name used twice, or a nil handler. The name says only
-  which value it is, in plain words, with its unit in parentheses when it
-  needs one: "idle timeout" or "memory (KiB)". It gives no action
+  invalid one at once. It checks by hand only a rule across values, such as
+  a name used twice, and, as an exception to the `kit/check` rule, that a
+  function isn't nil, such as a job's handler. The name says only which
+  value it is, in plain words, with its unit in parentheses when it needs
+  one: "idle timeout" or "memory (KiB)". It gives no action
   ("validate idle timeout") and no package ("pubsub: buffer"), since the
   constructor's caller adds the context. Code in `infra/` or `app/` that
   only `app.Run` calls trusts the loaded value.
