@@ -47,7 +47,7 @@ const invalidateThroughHelper: DummyRuleMap["no-restricted-properties"] = [
   {
     property: "invalidateQueries",
     message:
-      "Invalidate with invalidateKey from src/api/invalidate.ts, which lets a fetch under way finish: cancelling it would fail a page's load that waits for it (ADR 0069).",
+      "Invalidate with invalidateKey from src/api/invalidate.ts, which lets a fetch under way finish: cancelling it would fail a page's load that waits for it (ADR 0072).",
   },
 ];
 
@@ -464,7 +464,7 @@ export default defineConfig({
     },
     {
       // The one place that calls TanStack Query's invalidateQueries (ADR
-      // 0069).
+      // 0072).
       files: ["src/api/invalidate.ts"],
       rules: {
         "no-restricted-properties": "off",

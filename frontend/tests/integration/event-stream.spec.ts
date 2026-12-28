@@ -15,9 +15,11 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import {
+  cardIdOf,
+  countCardReads,
   createCardElsewhere,
+  DELETED_HEADING,
   deleteCard,
-  NOT_FOUND_TEXT,
   openCardFromList,
 } from "../support/cards";
 import {
@@ -154,32 +156,29 @@ test("a deletion in one page removes the card from the other's list", async ({ c
   expect(await listRequestCount(follower)).toBe(listRequests);
 });
 
-test("a deletion in one page shows the other's open card page that the card is gone", async ({
-  context,
-}) => {
-  const { leader, follower } = await openTwoOverviews(context);
-  await createCardInBoth(leader, follower, "Krebs cycle");
-  await openCardFromList(follower, cardItem(follower, "Krebs cycle"));
+for (const { name, link, heading } of [
+  { name: "card page", link: "Open", heading: "Krebs cycle" },
+  { name: "edit page", link: "Edit", heading: "Edit card" },
+]) {
+  test(`a deletion in one page shows the other's open ${name} that the card was deleted, without a request`, async ({
+    context,
+  }) => {
+    const { leader, follower } = await openTwoOverviews(context);
+    await createCardInBoth(leader, follower, "Krebs cycle");
+    const item = cardItem(follower, "Krebs cycle");
+    const reads = countCardReads(follower, await cardIdOf(item));
+    await item.getByRole("link", { name: link }).click();
+    await expect(follower.getByRole("heading", { level: 1 })).toHaveText(heading);
 
-  const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
-  await expect(dialog).toBeHidden();
+    const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
+    await expect(dialog).toBeHidden();
 
-  await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
-});
-
-test("a deletion in one page shows the other's open edit page that the card is gone", async ({
-  context,
-}) => {
-  const { leader, follower } = await openTwoOverviews(context);
-  await createCardInBoth(leader, follower, "Krebs cycle");
-  await cardItem(follower, "Krebs cycle").getByRole("link", { name: "Edit" }).click();
-  await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Edit card");
-
-  const dialog = await deleteCard(leader, cardItem(leader, "Krebs cycle"));
-  await expect(dialog).toBeHidden();
-
-  await expect(follower.getByText(NOT_FOUND_TEXT, { exact: true })).toBeVisible();
-});
+    await expect(follower.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
+    await follower.getByRole("link", { name: "Back to learning cards" }).click();
+    await expect(follower.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+    expect(reads()).toBe(1);
+  });
+}
 
 test("logging out in one page closes the stream, and no page opens another", async ({
   context,

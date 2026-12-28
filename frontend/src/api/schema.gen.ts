@@ -597,9 +597,6 @@ export interface components {
             /** @example 404 */
             status?: number;
         };
-        CreatedLearningCard: {
-            id: components["schemas"]["CardId"];
-        };
         /**
          * @description The account's email in canonical form: NFC, trimmed and lowercased. It
          *     is a bare address in RFC 5322 syntax (no display name, angle brackets,
@@ -1649,8 +1646,8 @@ export interface operations {
         requestBody: components["requestBodies"]["LearningCardInput"];
         responses: {
             /**
-             * @description Card created. The body contains its ID and Location contains its
-             *     relative URL.
+             * @description Card created. The body contains the card as stored, as its GET
+             *     returns it, and Location contains its relative URL.
              */
             201: {
                 headers: {
@@ -1661,7 +1658,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedLearningCard"];
+                    "application/json": components["schemas"]["LearningCard"];
                 };
             };
             400: components["responses"]["InvalidCreateInput"];
@@ -1776,14 +1773,19 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LearningCardInput"];
         responses: {
-            /** @description Card updated successfully. No response body. */
-            204: {
+            /**
+             * @description Card updated. The body contains the card as the update left it, as its
+             *     GET returns it.
+             */
+            200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LearningCard"];
+                };
             };
             400: components["responses"]["InvalidReplaceInput"];
             401: components["responses"]["Unauthenticated"];

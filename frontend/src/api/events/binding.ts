@@ -16,12 +16,17 @@ export interface StreamBinding<E extends StreamEvent> {
   readonly queryKey: QueryKey;
   // The names of the service's events.
   readonly names: readonly string[];
-  // Writes one of the service's events into the cache.
+  // Applies one of the service's events to the cache. It has to be safe to
+  // run twice with the same event: one that comes during a fetch is applied
+  // again to the fetch's result (applyEvent).
   readonly handle: (queryClient: QueryClient, event: E) => void;
 }
 
 // The binding of a service's events. names lists every name of E, and
-// only those, which the type checks.
+// only those, which the type checks. handle must be safe to run twice with
+// the same event (ADR 0072): it sets by ID what a thing is now, and never
+// counts or adds to what the cache has. Nothing checks this but the
+// service's tests.
 export function defineStreamBinding<E extends StreamEvent>({
   queryKey,
   names,

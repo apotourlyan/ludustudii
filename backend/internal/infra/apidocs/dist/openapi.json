@@ -1063,18 +1063,6 @@
         ],
         "type": "object"
       },
-      "CreatedLearningCard": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/CardId"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
       "Email": {
         "description": "The account's email in canonical form: NFC, trimmed and lowercased. It\nis a bare address in RFC 5322 syntax (no display name, angle brackets,\ncomment or quotes); the domain isn't checked. Length is counted in code\npoints. It is the login name, and it isn't verified.\n",
         "example": "user@example.com",
@@ -1709,11 +1697,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedLearningCard"
+                  "$ref": "#/components/schemas/LearningCard"
                 }
               }
             },
-            "description": "Card created. The body contains its ID and Location contains its\nrelative URL.\n",
+            "description": "Card created. The body contains the card as stored, as its GET\nreturns it, and Location contains its relative URL.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -1880,8 +1868,15 @@
           "$ref": "#/components/requestBodies/LearningCardInput"
         },
         "responses": {
-          "204": {
-            "description": "Card updated successfully. No response body.",
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningCard"
+                }
+              }
+            },
+            "description": "Card updated. The body contains the card as the update left it, as its\nGET returns it.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"

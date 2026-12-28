@@ -133,7 +133,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards",
 			status:  http.StatusCreated,
 			headers: jsonHeaders("Location", "/api/library/cards/"+validID),
-			body:    `{"id":"` + validID + `"}`,
+			body:    cardBody,
 		},
 		{
 			name:    "201 POST missing Location header fails",
@@ -141,7 +141,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards",
 			status:  http.StatusCreated,
 			headers: jsonHeaders(),
-			body:    `{"id":"` + validID + `"}`,
+			body:    cardBody,
 			wantErr: `header "Location" missing`,
 		},
 		{

@@ -38,8 +38,6 @@ export interface LearningCardFormProps {
 }
 
 // A card as the form saved it: its ID and the title and description sent.
-// The API answers a create with the new card's ID and an update with no
-// body, so anything else about the card comes from the next read.
 export type SavedLearningCard = Pick<LearningCard, "id" | "title" | "description">;
 
 // What the form saves to, decided once from its card: a new card, or the

@@ -4,6 +4,7 @@ package create
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
@@ -20,7 +21,11 @@ type request struct {
 }
 
 type response struct {
-	ID string `json:"id"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type creator interface {
@@ -53,9 +58,10 @@ func NewHandler(s creator, p publisher) *Handler {
 // Handle sanitizes and validates the JSON title and description, inserts the
 // card, owned by the user that authn.UserID reports (ADR 0055), publishes it
 // as stored, as a contract.CardCreated, which the event stream carries to the
-// owner (ADR 0065), and responds 201 with its ID in the body and its URL in
-// the Location header. The event is published once the store has returned, so
-// only a stored card is; a subscriber can't fail the request (ADR 0066).
+// owner (ADR 0065), and responds 201 with the card as stored in the body, as
+// its GET returns it (ADR 0072), and its URL in the Location header. The event
+// is published once the store has returned, so only a stored card is; a
+// subscriber can't fail the request (ADR 0066).
 // Invalid input gets 400. An oversized body (413) or an unsupported
 // Content-Type (415) is returned for the router's error handler to report.
 // The API rejects anonymous requests before Handle runs; the handler still
@@ -115,8 +121,16 @@ func toParams(req request, ownerID string) createParams {
 	}
 }
 
+// toResp returns the card with its timestamps in UTC, which JSON encodes as
+// RFC 3339.
 func toResp(data createResult) response {
-	return response{ID: data.ID}
+	return response{
+		ID:          data.ID,
+		Title:       data.Title,
+		Description: data.Description,
+		CreatedAt:   data.CreatedAt.UTC(),
+		UpdatedAt:   data.UpdatedAt.UTC(),
+	}
 }
 
 func toEvent(data createResult, ownerID string) contract.CardCreated {

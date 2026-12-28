@@ -1,24 +1,26 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 
-import { lcardQueries } from "@/api/lcards";
+import { DELETED_CARD, lcardQueries } from "@/api/lcards";
 
 import {
   LearningCardDeleteButton,
   LearningCardEditLink,
 } from "../components/learning-card-actions";
 import { LearningCardDisplay } from "../components/learning-card-display";
+import { LearningCardDeletedPage } from "./learning-card-deleted-page";
 import { LearningCardNotFoundPage } from "./learning-card-not-found-page";
 import { isMissingCard } from "./learning-card-page.load";
 
 // One learning card, its title the page's heading. Reads what
 // loadLearningCardPage, in learning-card-page.load.ts, fills; a missing card
-// never reaches it. A card deleted while its page is open, which the event
-// stream reports by invalidating the card (ADR 0065), refetches into a 404:
-// the query keeps the card it had, and the page shows the route's
-// not-found page instead, as if it had loaded without it. It renders that
-// page rather than throwing notFound(), which React warns about after a
-// suspending read.
+// never reaches it. A card deleted while its page is open, here or elsewhere,
+// is marked deleted in the cache, and the page shows so (ADR 0072). A
+// deletion the app never heard of, while the event stream was down, shows
+// when the card is next refetched, into a 404: the query keeps the card it
+// had, and the page shows the route's not-found page instead, as if it had
+// loaded without it. It renders that page rather than throwing notFound(),
+// which React warns about after a suspending read.
 //
 // The card sits where the preview does on the edit page, in the first of
 // the same two columns, below a row as tall as that page's heading, so
@@ -27,12 +29,15 @@ import { isMissingCard } from "./learning-card-page.load";
 export function LearningCardPage({ cardId }: { cardId: string }) {
   const { data: card, error } = useSuspenseQuery(lcardQueries.detail(cardId));
   const navigate = useNavigate();
+  if (card === DELETED_CARD) {
+    return <LearningCardDeletedPage />;
+  }
   if (isMissingCard(error)) {
     return <LearningCardNotFoundPage />;
   }
 
-  // The card is gone, so its page replaces itself in the history with the
-  // list, and Back doesn't show "Card not found".
+  // The card is gone, and this page shows so until the list opens. The list
+  // replaces it in the history, so Back doesn't show "Card deleted".
   function handleDeleted() {
     void navigate({ to: "/library/cards", replace: true });
   }

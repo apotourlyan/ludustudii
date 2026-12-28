@@ -151,8 +151,6 @@ components:
       $ref: './components/schemas/lcard.yml#/LearningCardInput'
     LearningCard:
       $ref: './components/schemas/lcard.yml#/LearningCard'
-    CreatedLearningCard:
-      $ref: './components/schemas/lcard.yml#/CreatedLearningCard'
     LearningCardPage:
       $ref: './components/schemas/lcard.yml#/LearningCardPage'
     UserId:

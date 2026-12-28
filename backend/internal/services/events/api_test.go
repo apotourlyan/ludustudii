@@ -218,8 +218,8 @@ func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	id := createCard(t, srv, owner, "Owner's")
 	s, others := open(t, srv, owner), open(t, srv, other)
 
-	if got := changeCard(t, srv, owner, http.MethodPut, id); got != http.StatusNoContent {
-		t.Fatalf("update: got %d, want 204", got)
+	if got := changeCard(t, srv, owner, http.MethodPut, id); got != http.StatusOK {
+		t.Fatalf("update: got %d, want 200", got)
 	}
 	assertEvent(t, s.Next(t), "card.updated", getCard(t, srv, owner, id))
 

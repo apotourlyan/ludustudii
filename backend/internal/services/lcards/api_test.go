@@ -474,7 +474,8 @@ func TestCreate(t *testing.T) {
 		if err := json.Unmarshal(resp.Body, &got); err != nil {
 			t.Fatalf("unmarshal response: %v\n%s", err, resp.Body)
 		}
-		testkit.AssertJSON(t, resp.Body, fmt.Sprintf(`{"id":%q}`, got.ID))
+		// The body is the card as its GET returns it (ADR 0072).
+		testkit.AssertJSON(t, resp.Body, string(getCardBody(t, srv, u, got.ID)))
 
 		wantLocation := "/api/library/cards/" + got.ID
 		if location := resp.Header.Get("Location"); location != wantLocation {
@@ -633,10 +634,9 @@ func TestUpdate(t *testing.T) {
 			ContentType: "application/json",
 			Body:        `{"title":"\t Cafe\u0301 New Title \n","description":"\t Cafe\u0301 New Description \n"}`,
 		})
-		testkit.AssertStatus(t, resp, http.StatusNoContent)
-		if len(resp.Body) != 0 {
-			t.Errorf("body: got %q, want empty", resp.Body)
-		}
+		testkit.AssertStatus(t, resp, http.StatusOK)
+		// The body is the card as its GET returns it (ADR 0072).
+		testkit.AssertJSON(t, resp.Body, string(getCardBody(t, srv, u, id)))
 
 		wantRow := cardRow{
 			Title:       "Caf\u00E9 New Title",
@@ -841,10 +841,8 @@ func TestLifecycle(t *testing.T) {
 		ContentType: "application/json",
 		Body:        `{"title":"Updated Title","description":"Updated Description"}`,
 	})
-	testkit.AssertStatus(t, resp, http.StatusNoContent)
-	if len(resp.Body) != 0 {
-		t.Errorf("PUT body: got %q, want empty", resp.Body)
-	}
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	assertContent(t, resp.Body, cardContent{created.ID, "Updated Title", "Updated Description"})
 
 	// 4. GET after update
 	resp = do(t, srv, u, testkit.DoOpts{
@@ -948,7 +946,7 @@ func TestTimestamps(t *testing.T) {
 			ContentType: "application/json",
 			Body:        `{"title":"New Title","description":"New Description"}`,
 		})
-		testkit.AssertStatus(t, resp, http.StatusNoContent)
+		testkit.AssertStatus(t, resp, http.StatusOK)
 
 		after := readTimes(t, getCardBody(t, srv, u, id))
 		if !after.CreatedAt.Equal(before.CreatedAt) {

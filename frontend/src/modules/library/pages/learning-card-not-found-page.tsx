@@ -4,7 +4,8 @@ import { Card, CardContent } from "@/shared/ui/card";
 
 import { LEARNING_CARD_NOT_FOUND } from "../model/learning-card-error-message";
 
-// Shown for a card ID that doesn't exist, or that can't be one.
+// Shown for a card ID that the server doesn't find, or that can't be one. A
+// card the app knows was deleted has its own page, LearningCardDeletedPage.
 export function LearningCardNotFoundPage() {
   return (
     <div className="mx-auto max-w-xl p-6">

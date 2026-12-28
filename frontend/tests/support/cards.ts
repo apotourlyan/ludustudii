@@ -2,8 +2,14 @@
 
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { recordApiRequests } from "./requests";
+
 // The text of the not-found page for a card.
 export const NOT_FOUND_TEXT = "This card doesn't exist. It may have been deleted.";
+
+// The heading of the page that shows instead of a card's page or its editor
+// once the app knows that the card was deleted.
+export const DELETED_HEADING = "Card deleted";
 
 // The card ID in the path of a card's page, /library/cards/<id>, or of its
 // editor, /library/cards/<id>/edit.
@@ -28,6 +34,14 @@ export async function openCardFromList(page: Page, item: Locator): Promise<strin
   await item.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(new RegExp(`/library/cards/${id}$`));
   return id;
+}
+
+// Counts the page's requests to read this card, from now on. A test that
+// expects no more of them starts it before the card's page asks for the
+// card, so the count shows that it hears them.
+export function countCardReads(page: Page, id: string): () => number {
+  const requests = recordApiRequests(page);
+  return () => requests.filter((request) => request === `GET /api/library/cards/${id}`).length;
 }
 
 // Deletes the card shown in `scope`, an overview's item or the card's page,
@@ -69,19 +83,25 @@ export async function deleteCardElsewhere(page: Page, id: string): Promise<void>
 // From now on, answers the page's every request for the card with 404, as
 // the server does for a card that is gone, without the event that would
 // tell the page so. A request that holdRequests already holds gets the fake
-// backend's answer, as one the server read before the card went. Call
+// backend's answer, as one the server read before the card went. Returns
+// the methods of the requests answered with 404 so far, in order. Call
 // interceptFetch (support/fetch.ts) before page.goto.
-export async function loseCard(page: Page, id: string): Promise<void> {
-  await page.evaluate((path) => {
-    window.fetchInterceptors!.push(({ url }) =>
-      url.pathname === path
-        ? Promise.resolve(
-            new Response(JSON.stringify({ code: "not_found" }), {
-              status: 404,
-              headers: { "Content-Type": "application/json" },
-            }),
-          )
-        : undefined,
-    );
+export async function loseCard(page: Page, id: string): Promise<() => Promise<string[]>> {
+  const answered = await page.evaluateHandle((path) => {
+    const methods: string[] = [];
+    window.fetchInterceptors!.push(({ url, method }) => {
+      if (url.pathname !== path) {
+        return undefined;
+      }
+      methods.push(method);
+      return Promise.resolve(
+        new Response(JSON.stringify({ code: "not_found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    return methods;
   }, `/api/library/cards/${id}`);
+  return () => answered.jsonValue();
 }

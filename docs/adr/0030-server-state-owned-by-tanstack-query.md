@@ -9,7 +9,11 @@
   no `version`), Amended by
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (the event
   stream writes into the cache, and sets the stale time and the refetch on
-  focus of the queries it keeps current)
+  focus of the queries it keeps current), Amended by
+  [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
+  (a card mutation writes its answer into the cache, a 404 as a deletion,
+  instead of invalidating, and asks identity's client whether the user is
+  still the same one)
 - Date: 2026-11-09
 - Tags: front-end, architecture, api
 

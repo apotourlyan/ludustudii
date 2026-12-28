@@ -1,9 +1,10 @@
 # 0069. An invalidated query stays stale until a later fetch
 
-- Status: Accepted
+- Status: Superseded by
+  [0072](../0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
 - Date: 2026-12-26
 - Tags: front-end, architecture
-- Amends: [0065](0065-card-changes-pushed-over-server-sent-events.md) (an
+- Amends: [0065](../0065-card-changes-pushed-over-server-sent-events.md) (an
   event never makes an invalidated query fresh, and the stream's opening, a
   deletion's event and a mutation's 404 let a fetch under way finish)
 
@@ -11,7 +12,7 @@
 
 An invalidation says that a query's data may be older than the server's. The
 stream's opening, a deletion's event and the mutations all invalidate
-([0065](0065-card-changes-pushed-over-server-sent-events.md)). TanStack Query
+([0065](../0065-card-changes-pushed-over-server-sent-events.md)). TanStack Query
 loses or misapplies that mark in three ways:
 
 - **A write clears it.** Writing an event into a query counts as fetching it.
@@ -59,7 +60,7 @@ loses or misapplies that mark in three ways:
   stream's process can import. Lint forbids `invalidateQueries` elsewhere.
 
 Clearing the cache when the user changes
-([0067](0067-the-tabs-session-owned-by-a-client-outside-react.md)) isn't an
+([0067](../0067-the-tabs-session-owned-by-a-client-outside-react.md)) isn't an
 invalidation: it still cancels what's under way, whose answer is the last
 user's.
 

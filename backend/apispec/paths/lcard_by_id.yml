@@ -57,13 +57,19 @@ put:
   requestBody:
     $ref: '../components/requestBodies.yml#/LearningCardInput'
   responses:
-    '204':
-      description: Card updated successfully. No response body.
+    '200':
+      description: |
+        Card updated. The body contains the card as the update left it, as its
+        GET returns it.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/lcard.yml#/LearningCard'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidReplaceInput'
     '401':

@@ -6,7 +6,12 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { NOT_FOUND_TEXT, openCardFromList } from "../support/cards";
+import {
+  DELETED_HEADING,
+  deleteCardElsewhere,
+  NOT_FOUND_TEXT,
+  openCardFromList,
+} from "../support/cards";
 import { fastForwardUntil } from "../support/clock";
 import { cardAt, cardItems } from "../support/overview";
 
@@ -55,6 +60,15 @@ const pages: { name: string; heading: string; open: (page: Page) => Promise<void
       await page.goto("/library/cards");
       await cardAt(page, 1).getByRole("link", { name: "Edit" }).click();
       await expect(page.getByRole("button", { name: "Save card" })).toBeEnabled();
+    },
+  },
+  {
+    name: "the page of a card that was deleted",
+    heading: DELETED_HEADING,
+    open: async (page) => {
+      await page.goto("/library/cards");
+      await deleteCardElsewhere(page, await openCardFromList(page, cardAt(page, 1)));
+      await expect(page.getByText("This card has been deleted.", { exact: true })).toBeVisible();
     },
   },
   ...["", "/edit"].map((suffix) => ({

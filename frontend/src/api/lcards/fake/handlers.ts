@@ -93,10 +93,9 @@ export function lcardsHandlers(
 
       const card = store.create(ownerId, content);
       events.publish(ownerId, { name: "card.created", data: card } satisfies CardEvent);
-      return response(201).json(
-        { id: card.id },
-        { headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` } },
-      );
+      return response(201).json(card, {
+        headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` },
+      });
     }),
 
     http.get("/api/library/cards/{id}", ({ params, response }) => {
@@ -142,7 +141,7 @@ export function lcardsHandlers(
           return response(404).json({ code: "not_found" }, { headers });
         case "replaced":
           events.publish(ownerId, { name: "card.updated", data: result.card } satisfies CardEvent);
-          return response(204).empty({ headers });
+          return response(200).json(result.card, { headers });
       }
     }),
 

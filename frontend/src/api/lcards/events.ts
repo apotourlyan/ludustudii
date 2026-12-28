@@ -1,9 +1,10 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
+import { parseTimestamp } from "@/kit/timestamp";
+
 import { defineStreamBinding } from "../events";
-import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
-import { lcardKeys } from "./queries";
+import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type Schemas = components["schemas"];
@@ -20,7 +21,7 @@ export type CardEvent =
 type CardListData = InfiniteData<LearningCardPage, string | null>;
 
 // The card events, bound to the event stream (ADR 0065): the stream keeps
-// the card queries current, and each card event is written into the cache
+// the card queries current, and each card event is applied to the cache
 // by handleCardEvent.
 export const lcardsStream = defineStreamBinding<CardEvent>({
   queryKey: lcardKeys.all,
@@ -28,11 +29,12 @@ export const lcardsStream = defineStreamBinding<CardEvent>({
   handle: handleCardEvent,
 });
 
-// Writes a card event into the cache, next to the mutations whose changes
+// Applies a card event to the cache, next to the mutations whose changes
 // it reports (ADR 0030), in every tab, the one that made the change
-// included. The writes are by the card's ID and idempotent, so an event that
+// included. It works by the card's ID and is idempotent, so an event that
 // arrives twice, or after a refetch that already shows its change, changes
-// nothing.
+// nothing, and one about an earlier version of a card than the cache has
+// doesn't replace it (ADR 0072).
 function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
@@ -60,31 +62,47 @@ function handleCreated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Replaces the card wherever a loaded list has it, and in its detail query
-// when that has data. A list without it doesn't gain it.
+// when that has data, unless what they have is a later version, or the
+// detail is marked deleted. A list without the card doesn't gain it, and a
+// detail nobody read isn't made.
 function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
   updateLists(queryClient, (data) => withUpdated(data, card));
-  updateDetail(queryClient, card);
+  if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
+    setDetail(queryClient, card);
+  }
 }
 
 // Removes the card from every loaded list, which keeps the cursors as a
-// removal on the server does, and invalidates its detail query, so a page
-// showing the card refetches it and finds it gone.
+// removal on the server does, and marks its detail query deleted when the
+// cache has one, so a page that shows the card, or is loading it for the
+// first time, shows that it was deleted. The mark is final: a card's ID is
+// never used again.
 function handleDeleted(queryClient: QueryClient, id: string): void {
   updateLists(queryClient, (data) => withDeleted(data, id));
-  invalidateDetail(queryClient, id);
+  const detailKey = lcardKeys.detail(id);
+  if (queryClient.getQueryState(detailKey) !== undefined) {
+    queryClient.setQueryData<LearningCardDetail>(detailKey, DELETED_CARD);
+  }
 }
 
 // Updates every loaded card list's data. A list that isn't loaded is left
 // alone: there's nothing to write into, and its first fetch reads the
-// change. An update that returns undefined leaves the list as it was, and
-// as fresh as it was: writing the same data would count as fetching it.
+// change. An update that returns undefined leaves the list as it was. A
+// write says what one card is, not that the rest is current, so the list
+// keeps the time of its last fetch, which its age counts from (ADR 0072).
 function updateLists(
   queryClient: QueryClient,
   update: (data: CardListData) => CardListData | undefined,
 ): void {
-  queryClient.setQueriesData<CardListData>({ queryKey: lcardKeys.lists() }, (data) =>
-    data === undefined ? undefined : update(data),
-  );
+  for (const { queryKey, state } of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: lcardKeys.lists() })) {
+    queryClient.setQueryData<CardListData>(
+      queryKey,
+      (data) => (data === undefined ? undefined : update(data)),
+      { updatedAt: state.dataUpdatedAt },
+    );
+  }
 }
 
 // The list with the card at the top of its first page, or undefined when a
@@ -98,14 +116,14 @@ function withCreated(data: CardListData, card: LearningCard): CardListData | und
 }
 
 // The list with the card replaced where a page has it, or undefined when
-// none does.
+// none does, or has a later version.
 function withUpdated(data: CardListData, card: LearningCard): CardListData | undefined {
-  if (!data.pages.some((page) => hasCard(page, card.id))) {
+  if (!data.pages.some((page) => page.items.some((item) => isReplacedBy(item, card)))) {
     return undefined;
   }
   return mapPages(data, (page) => ({
     ...page,
-    items: page.items.map((item) => (item.id === card.id ? card : item)),
+    items: page.items.map((item) => (isReplacedBy(item, card) ? card : item)),
   }));
 }
 
@@ -129,35 +147,34 @@ function mapPages(
   return { ...data, pages: data.pages.map(change) };
 }
 
-// Whether a delete of the card is waiting for its answer in this tab.
-function isDeleting(queryClient: QueryClient, id: string): boolean {
-  return queryClient
-    .getMutationCache()
-    .findAll({ mutationKey: lcardKeys.deletion(), status: "pending" })
-    .some(({ state }) => isCardRef(state.variables) && state.variables.id === id);
+// Sets the card's detail query to the card, or makes it: called for the
+// server's answer to this tab's own change, so the card's page opens
+// without a request. A later version, which an event brought before the
+// answer, stays as it was, and so does the mark of a deleted card (ADR
+// 0072).
+export function setDetail(queryClient: QueryClient, card: LearningCard): void {
+  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(card.id), (cached) => {
+    // Returning undefined leaves the detail as it was.
+    if (cached === DELETED_CARD) {
+      return undefined;
+    }
+    if (cached !== undefined && !isReplacedBy(cached, card)) {
+      return undefined;
+    }
+    return card;
+  });
 }
 
-function isCardRef(variables: unknown): variables is { id: string } {
-  return typeof variables === "object" && variables !== null && "id" in variables;
-}
-
-// Sets the card's detail query to the card, when it has data: an entry
-// nobody read isn't made.
-function updateDetail(queryClient: QueryClient, card: LearningCard): void {
-  const key = lcardKeys.detail(card.id);
-  if (queryClient.getQueryData(key) !== undefined) {
-    queryClient.setQueryData(key, card);
-  }
-}
-
-// Invalidates the card's detail query, unless a delete of the card is
-// waiting for its answer in this tab. That detail is left to the delete,
-// which removes it once it succeeds: the event can arrive before the answer,
-// and the card's page, about to leave, would fetch the card into a 404.
-function invalidateDetail(queryClient: QueryClient, id: string): void {
-  if (!isDeleting(queryClient, id)) {
-    invalidateKey(queryClient, lcardKeys.detail(id));
-  }
+// Whether the incoming card replaces the cached one: it's the same card, and
+// not an earlier version of it. A fetch and an event can bring two versions
+// in either order, and the later updated_at tells which is newer (ADR 0072).
+// They're compared as times, to the millisecond: as text, .12Z would come
+// after .123Z.
+function isReplacedBy(cached: LearningCard, incoming: LearningCard): boolean {
+  return (
+    cached.id === incoming.id &&
+    parseTimestamp(incoming.updated_at) >= parseTimestamp(cached.updated_at)
+  );
 }
 
 function hasCard(page: LearningCardPage, id: string): boolean {

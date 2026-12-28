@@ -3,8 +3,8 @@ import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { identityQueries } from "@/api/identity";
+import { parseTimestamp } from "@/kit/timestamp";
 import { formatDayAndTime } from "@/shared/lib/format-day-and-time";
-import { parseTimestamp } from "@/shared/lib/timestamp";
 import { useNow } from "@/shared/lib/use-now";
 
 // How long before a session's end the alert shows.

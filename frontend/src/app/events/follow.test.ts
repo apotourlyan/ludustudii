@@ -1,12 +1,13 @@
 // What following the stream does with an event that lands while one of its
 // binding's queries is fetching: the fetch would store data without the
-// event, so the query is refetched once the fetch ends. The list is the
-// cards', fetched through a query function that reads a server of the
-// test's own, one card a page, newest first, and that holds a later
-// page's fetch, fails, or stalls, when the test says. An event written into
-// a list that was invalidated leaves it so, however a fetch under way ends
-// (ADR 0069). And what it does with the end of the stream's session: it
-// reports it to the session client, on that message alone (ADR 0067).
+// event, so it's applied again to what the fetch stored, without another
+// fetch. The list is the cards', fetched through a query function that reads
+// a server of the test's own, one card a page, newest first, and that holds
+// a later page's fetch, fails, or stalls, when the test says. An event
+// applied to a list that was invalidated leaves it so, however a fetch
+// under way ends (ADR 0072). And what it does with the end of the stream's
+// session: it reports it to the session client, on that message alone (ADR
+// 0067).
 
 import {
   focusManager,
@@ -147,7 +148,7 @@ function listedIds(observer: ListObserver): string[] | undefined {
   return observer.getCurrentResult().data?.pages.flatMap((page) => page.items.map(({ id }) => id));
 }
 
-test("a card created while the next page loads is in the list once it has refetched", async () => {
+test("a card created while the next page loads stays in the list, without another fetch", async () => {
   const [older, newer] = makeCards(2);
   const server = cardServer([newer!, older!]);
   const { relay, observer } = shownList(server);
@@ -161,13 +162,13 @@ test("a card created while the next page loads is in the list once it has refetc
   server.release();
   await nextPage;
 
-  await vi.waitFor(() => {
-    expect(listedIds(observer)).toEqual([created.id, newer!.id]);
-    expect(observer.getCurrentResult().isFetching).toBe(false);
-  });
+  expect(listedIds(observer)).toEqual([created.id, newer!.id, older!.id]);
+  // Lets a fetch that would follow start.
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(server.count()).toBe(2);
 });
 
-test("a card created while a refetch loads its second page is in the list once it has refetched", async () => {
+test("a card created while a refetch loads its second page stays in the list, without another fetch", async () => {
   const [older, newer] = makeCards(2);
   const server = cardServer([newer!, older!]);
   const { relay, observer } = shownList(server);
@@ -185,10 +186,10 @@ test("a card created while a refetch loads its second page is in the list once i
   server.release();
   await refetched;
 
-  await vi.waitFor(() => {
-    expect(listedIds(observer)).toEqual([created.id, newer!.id]);
-    expect(observer.getCurrentResult().isFetching).toBe(false);
-  });
+  expect(listedIds(observer)).toEqual([created.id, newer!.id, older!.id]);
+  // Lets a fetch that would follow start.
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(server.count()).toBe(4);
 });
 
 test("an event that leaves a fetching list as it was doesn't refetch it", async () => {
@@ -212,7 +213,7 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
 
 // The refetch the opening starts fails, so the list lacks a card created
 // while the stream was down, whose event never arrives. An event that comes
-// afterwards is written into the list, but says nothing about that card.
+// afterwards is applied to the list, but says nothing about that card.
 test("an event after a failed refetch leaves the list stale, without a request, and the next read asks", async () => {
   const [older] = makeCards(1);
   const server = cardServer([older!]);

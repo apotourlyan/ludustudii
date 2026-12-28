@@ -3,9 +3,11 @@
 - Status: Accepted, Amended by
   [0068](0068-registration-creates-an-account-and-no-session.md) (a
   registration deletes no session, so it ends no stream),
-  [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) (an
-  event never makes an invalidated query fresh, and the stream's opening, a
-  deletion's event and a mutation's 404 let a fetch under way finish)
+  [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
+  (a create and an update answer with the card, the later version of a card
+  wins, a deletion marks the card's detail deleted instead of invalidating
+  it, an event never makes an invalidated query fresh, and an event or an
+  invalidation lets a fetch under way finish)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the

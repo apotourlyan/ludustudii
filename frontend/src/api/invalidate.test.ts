@@ -1,7 +1,6 @@
 // An invalidation marks the queries under a key stale (invalidateKey), and
-// lets a fetch under way finish (ADR 0069), after which the query is marked
-// again, however the fetch ended. With cancelFetches, it replaces the fetch
-// of a query on screen instead. Those tests fetch through a query function
+// lets a fetch under way finish (ADR 0072), after which the query is marked
+// again, however the fetch ended. Those tests fetch through a query function
 // they finish themselves. The queries are a service's, as any key the app
 // invalidates is.
 
@@ -213,51 +212,4 @@ test("a query invalidated during a paused fetch that goes on and is then cancell
 
   expect(fetches.count()).toBe(2);
   await expectNextReadAsks(shown);
-});
-
-// The fetch it cancels is marked stale after too, which must not cause a
-// third.
-test("with cancelFetches, a query on screen is fetched once more, and not twice", async () => {
-  const { queryClient, fetches } = refetchingOnScreen();
-
-  invalidateKey(queryClient, SERVICE_KEY, { cancelFetches: true });
-
-  expect(fetches.count()).toBe(2);
-  await fetches.finishAll();
-  expect(fetches.count()).toBe(2);
-  expect(queryClient.getQueryState(DETAIL_KEY)).toMatchObject({
-    isInvalidated: false,
-    fetchStatus: "idle",
-  });
-});
-
-test("with cancelFetches, a query left during the new fetch stays stale", async () => {
-  const shown = refetchingOnScreen();
-
-  invalidateKey(shown.queryClient, SERVICE_KEY, { cancelFetches: true });
-  await settle();
-  shown.leave();
-  await settle();
-
-  expect(shown.fetches.count()).toBe(2);
-  await expectNextReadAsks(shown);
-});
-
-// The cached thing differs from the server's: a cancelled fetch answers with
-// what is cached.
-test("with cancelFetches, a fetch of a query nobody shows finishes, and leaves it stale", async () => {
-  const queryClient = new QueryClient();
-  queryClient.setQueryData(DETAIL_KEY, { id: "cached" });
-  const fetches = heldFetches();
-  const fetched = queryClient.query({ queryKey: DETAIL_KEY, queryFn: fetches.queryFn });
-
-  invalidateKey(queryClient, SERVICE_KEY, { cancelFetches: true });
-  await fetches.finishAll();
-
-  await expect(fetched).resolves.toEqual(THING);
-  expect(fetches.count()).toBe(1);
-  expect(queryClient.getQueryState(DETAIL_KEY)).toMatchObject({
-    isInvalidated: true,
-    fetchStatus: "idle",
-  });
 });
