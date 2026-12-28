@@ -1,13 +1,13 @@
-// Going to another page while a card is created or saved, against the fake
-// backend, with the change's request held meanwhile: once it's answered, the
-// user stays on the page they chose, whether it has loaded or not, and the
-// change is made all the same. fetch-under-way.spec.ts covers the other
-// order, a save after a link whose page is still loading, which opens the
-// card's page.
+// Going to another page while a card is created, saved or deleted, against
+// the fake backend, with the change's request held meanwhile: once it's
+// answered, the user stays on the page they chose, whether it has loaded or
+// not, and the change is made all the same. fetch-under-way.spec.ts covers
+// the other order, a save after a link whose page is still loading, which
+// opens the card's page.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { openCardFromList } from "../support/cards";
+import { deleteCard, openCardFromList } from "../support/cards";
 import { reopenStream, watchEventRelay, watchEventStreams } from "../support/event-streams";
 import {
   answerHeld,
@@ -97,6 +97,16 @@ test("a new form, after Back and Forward while a card is created, stays", async 
   await expectCardAt(page, 1, "Krebs cycle", 9);
 });
 
+// Confirms the deletion of the card on its page, and holds its request.
+// Returns the dialog, which says so meanwhile.
+async function deleteCardHeld(page: Page, id: string): Promise<Locator> {
+  await holdRequests(page, "DELETE", new RegExp(`^/api/library/cards/${id}$`));
+  const dialog = await deleteCard(page, page.getByRole("main"));
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await expect(dialog.getByRole("button", { name: "Deleting…" })).toBeVisible();
+  return dialog;
+}
+
 // The stream opening again makes the list ask for its cards when it opens,
 // so its page takes as long to load as the test holds the answer.
 test("a page still loading when an edit is saved opens, not the card's page", async ({ page }) => {
@@ -120,4 +130,27 @@ test("a page still loading when an edit is saved opens, not the card's page", as
   await expectCardAt(page, 1, "Mitochondrion", 8);
   await expect(page).toHaveURL(LIST_URL);
   expect(await shownHeadings(page)).toEqual(["Edit card", "Learning cards"]);
+});
+
+// The history holds the new card's form, the list, then the card's page.
+test("Back past the list while a card is deleted stays there", async ({ page }) => {
+  await openOverview(page);
+  await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
+  await listLink(page).click();
+  const id = await openCardFromList(page, cardAt(page, 1));
+  const dialog = await deleteCardHeld(page, id);
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Learning cards");
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Add card");
+  await expect(dialog).toBeHidden();
+  await recordHeadings(page);
+
+  await answerChange(page, "DELETE");
+
+  await expect(page).toHaveURL(/\/library\/cards\/new$/);
+  expect(await shownHeadings(page)).toEqual(["Add card"]);
+  // Forward still leads to the list, without the card.
+  await page.goForward();
+  await expectCardAt(page, 1, "日本語: は vs. が", 7);
 });
