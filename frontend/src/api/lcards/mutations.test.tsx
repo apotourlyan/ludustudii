@@ -3,7 +3,7 @@
 // the list and the card's detail, and a delete takes the card out of the list
 // and marks its detail deleted, without a request, unless the user has
 // changed since (ADR 0072). A save or a delete that finds the card gone
-// writes that deletion the same way.
+// applies that deletion the same way.
 
 import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse, type JsonBodyType } from "msw";
@@ -13,7 +13,7 @@ import { logInSampleUser, secondUser } from "@/api/identity/fake/factories";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
-import { writeEvent } from "../events";
+import { applyEvent } from "../events";
 import { ApiError } from "../http";
 import { clearUserData, identityQueries } from "../identity";
 import { lcardsStream, type CardEvent } from "./events";
@@ -252,7 +252,7 @@ test.each(
     fakeBackend.use(
       handler(path, () => {
         if (order === "before") {
-          writeEvent(queryClient, lcardsStream, event);
+          applyEvent(queryClient, lcardsStream, event);
           expect(cachedCards(queryClient)).toEqual(cards);
         }
         return answer;
@@ -264,7 +264,7 @@ test.each(
     });
     expect(cachedCards(queryClient)).toEqual(cards);
     if (order === "after") {
-      writeEvent(queryClient, lcardsStream, event);
+      applyEvent(queryClient, lcardsStream, event);
     }
 
     expect(cachedCards(queryClient)).toEqual(cards);
@@ -303,7 +303,7 @@ test.each(
     { ...change, event: "another user's login", nextUser: secondUser() },
   ]),
 )(
-  "the $answer to the $change after $event isn't written",
+  "the $answer to the $change after $event isn't applied",
   async ({ send, nextUser, answerWith, ...request }) => {
     const rendered = await renderMutations();
     const { act, queryClient, older } = rendered;
@@ -312,7 +312,7 @@ test.each(
     const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
 
     const answered = act(async () => {
-      // A 404 fails the change, and what it writes is checked below.
+      // A 404 fails the change, and what it changes is checked below.
       await send(rendered).catch(() => undefined);
     });
     await expect.poll(held).toBe(true);
@@ -346,7 +346,7 @@ test("after a delete, the card is out of the list and its detail is marked delet
 });
 
 test.each(CHANGES_OF_A_CARD)(
-  "a $change of a card deleted elsewhere fails, and writes the deletion, without a request",
+  "a $change of a card deleted elsewhere fails, and applies the deletion, without a request",
   async ({ send, handler, path }) => {
     const rendered = await renderMutations();
     const { act, queryClient, older, newer } = rendered;

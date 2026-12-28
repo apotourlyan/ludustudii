@@ -998,7 +998,7 @@ frontend/
 │   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
-│   │   ├── events/         # the event stream: opening it, how a service binds its events to it, and how an event is written into the cache
+│   │   ├── events/         # the event stream: opening it, how a service binds its events to it, and how an event is applied to the cache
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
@@ -1584,7 +1584,7 @@ reload.
   `apiBaseUrls.events` and parses the events of the names
   it's given, ignoring any other, and `defineStreamBinding` (`binding.ts`)
   is how a service binds its events to it: its queries' root key, its
-  events' names, and the handler that writes them into the cache. The cards'
+  events' names, and the handler that applies them to the cache. The cards'
   binding, `lcardsStream`, and what a card event does to the cache, in
   `src/api/lcards/` (`events.ts`). The process in `src/app/events/`,
   one file per step: `use-event-stream.ts` starts it from the root layout,
@@ -1618,20 +1618,20 @@ reload.
   (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
   client's defaults for each binding's key, as functions that read the status,
   so a service's queries carry no rule of the stream's.
-- **This tab's own changes** are written from the server's answer, connected
+- **This tab's own changes** are applied from the server's answer, connected
   or not, and no request follows. The create, the edit and the delete each
-  write what their event would (`src/api/lcards/mutations.ts`), through the
+  apply what their event would (`src/api/lcards/mutations.ts`), through the
   same function. A create and an edit also make the card's detail if it isn't
   loaded, so the card's page opens at once. The change's event reaches the
   tab too, before the answer or after it, and whichever comes second changes
   nothing. A 404 to an edit or a delete says that the card was deleted
-  elsewhere, and is written as that deletion; its error still shows. An
+  elsewhere, and is applied as that deletion; its error still shows. An
   answer that comes after a logout, or once another user has logged in, isn't
-  written.
-- **A change and a fetch under way**: an event or an answer is written at
-  once, and again onto the result of each fetch of the service's queries that
-  was under way, before anything shows it (`writeEvent`,
-  `src/api/events/write.ts`). The fetch may have read the server before the
+  applied.
+- **A change and a fetch under way**: an event or an answer is applied at
+  once, and again to the result of each fetch of the service's queries that
+  was under way, before anything shows it (`applyEvent`,
+  `src/api/events/cache.ts`). The fetch may have read the server before the
   change, and `fetchNextPage` builds its pages from the data it started
   with. A query whose fetch fails or is cancelled is only marked stale.
 - **A deleted card** stays deleted: its detail, if loaded, holds the mark
@@ -1644,9 +1644,9 @@ reload.
 - **An invalidation and a fetch under way**: the stream's opening invalidates
   through `invalidateKey` (`src/api/invalidate.ts`), which lets the fetch
   finish, and invalidates the query again once it has, since that fetch may have
-  read the server before the change. The mark also survives a fetch that fails
-  or is cancelled, as when the page that shows the query leaves, without a
-  request: the query's next read asks. So after a fetch that fails, a page on
+  read the server before the change. The query stays invalidated, without a
+  request, through a fetch that fails or is cancelled, as when the page that
+  shows it leaves: its next read asks. So after a fetch that fails, a page on
   screen can stay outdated until it's read again. A paused fetch, a retry
   waiting while the tab is hidden, counts as under way. TanStack Query's own
   `invalidateQueries` cancels the fetch, and a page's load that waits for it
@@ -1657,7 +1657,7 @@ reload.
   `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
   tests; nothing else changes (AGENTS.md, "Binding a service's events to the
   stream").
-- **Events are written by the card's ID**, so each is safe to apply twice:
+- **Events are applied by the card's ID**, so each is safe to apply twice:
   `card.created` puts the card at the top of the first page of each list
   loaded that lacks it, `card.updated` replaces it wherever a list has it
   and sets its detail if one is loaded, and `card.deleted` removes it from
@@ -1732,7 +1732,7 @@ reload.
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
   `connection.ts`, `backoff.ts`, `watchdog.ts` and `follow.ts`, beside each
   binding's handler (`src/api/lcards/events.ts`), and beside
-  `src/api/events/write.ts`, `src/api/invalidate.ts` and `src/kit/`'s
+  `src/api/events/cache.ts`, `src/api/invalidate.ts` and `src/kit/`'s
   `leadership.ts` and `tab-relay.ts`. Holding the stream and
   handing it over between tabs (`lead.ts`) are covered by integration
   tests with two pages of one context, as two tabs

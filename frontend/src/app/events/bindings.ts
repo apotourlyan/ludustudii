@@ -3,7 +3,7 @@ import { lcardsStream } from "@/api/lcards";
 
 // The services whose events the stream carries, each by the binding its
 // client declares (ADR 0065): the stream listens to their names, the relay
-// carries their events, every tab writes each into its cache through its
+// carries their events, every tab applies each to its cache through its
 // binding (follow.ts), and each opening of the stream invalidates their
 // keys. A service whose events the stream carries adds its binding here,
 // and nothing else in the process changes.

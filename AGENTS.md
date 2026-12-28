@@ -271,7 +271,7 @@ the reference slice.
    the spec; behavior mismatches need checking by hand. A fake handler
    that changes a resource a user owns publishes the stream event the
    server would, to the events fake's store, once the change is stored,
-   as the card fake does; the client app writes the event into its cache
+   as the card fake does; the client app applies the event to its cache
    through the service's binding (see "Binding a service's events to the
    stream").
 
@@ -285,7 +285,7 @@ as `lcards` does. A service's events take:
 - **its binding**, in `frontend/src/api/<svc>/`, exported from its index:
   `defineStreamBinding<E>` over the service's own union of its events,
   each a name and its data schema from `schema.gen.ts`, with its queries'
-  root key, every name of `E`, and the handler that writes each event into
+  root key, every name of `E`, and the handler that applies each event to
   the cache, by ID, next to its mutations (`lcardsStream` in `events.ts`).
   The handler runs again with the same event after a fetch that was under
   way, so it must be safe to run twice;
@@ -299,15 +299,15 @@ carries their events, every tab dispatches each event to its binding, each
 opening invalidates every binding's key, and the query client sets each
 key's stale time and refetch on focus while the stream is connected.
 
-A mutation that succeeds writes the server's answer as the event its change
-causes, through `writeEvent` (`frontend/src/api/events/write.ts`), and only
-if the user is still the one who sent the request (`rememberCurrentUser`), as
-`lcards`' `mutations.ts` does. A 404 that says the resource was deleted is
-written the same way, as its deletion. A deletion is a mark in the resource's
-detail, `DELETED_CARD` for a card, never the detail's removal or
-invalidation. Anything that does invalidate goes through `invalidateKey`
-(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
-checks it ([ADR
+A mutation that succeeds applies the server's answer as the event its change
+causes, through `applyEvent` (`frontend/src/api/events/cache.ts`), and only if
+the user is still the one who sent the request (`currentUserId` in `onMutate`,
+then `isCurrentUser`), as `lcards`' `mutations.ts` does. A 404 that says the
+resource was deleted is applied the same way, as its deletion. A deletion is a
+mark in the resource's detail, `DELETED_CARD` for a card, never the detail's
+removal or invalidation. Anything that does invalidate goes through
+`invalidateKey` (`frontend/src/api/invalidate.ts`), which lets a fetch under
+way finish; lint checks it ([ADR
 0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
 Nothing in `frontend/src/api/` reads whether the stream is connected.
 

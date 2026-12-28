@@ -45,8 +45,8 @@ function invalidateAfterFetch(queryClient: QueryClient, query: Query): void {
       ),
     // A failed or cancelled fetch stores no data. When a query's last
     // watcher leaves, TanStack Query cancels the fetch and restores the
-    // state from before it, without the mark. Marking sends no request: the
-    // query's next read asks.
+    // state from before it, no longer invalidated. Invalidating the query
+    // itself sends no request: its next read asks.
     () => query.invalidate(),
   );
 }

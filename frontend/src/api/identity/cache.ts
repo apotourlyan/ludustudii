@@ -50,21 +50,22 @@ export function refetchCurrentSession(queryClient: QueryClient): void {
   void queryClient.refetchQueries(filters);
 }
 
-// Whether the user with this ID is the one the tab has cached as logged in,
-// without asking the server: false when none is cached. The session's
-// listener asks it whose login another tab's was (ADR 0070).
-export function isCurrentUser(queryClient: QueryClient, userId: string): boolean {
-  return queryClient.getQueryData(currentUserKey)?.id === userId;
+// The ID of the user the tab has cached as logged in, without asking the
+// server, or undefined when none is cached. A mutation keeps it from when it
+// sends its request, to ask isCurrentUser once it's answered.
+export function currentUserId(queryClient: QueryClient): string | undefined {
+  return queryClient.getQueryData(currentUserKey)?.id;
 }
 
-// Remembers who is logged in now, and returns whether they still are, for a
-// mutation that writes its answer into the cache: the request goes on after
-// a logout, and another user may be logged in by the time it's answered
-// (ADR 0072). While nobody is logged in, there's nobody to remember, and
-// the answer is no.
-export function rememberCurrentUser(queryClient: QueryClient): () => boolean {
-  const userId = queryClient.getQueryData(currentUserKey)?.id;
-  return () => userId !== undefined && isCurrentUser(queryClient, userId);
+// Whether the user with this ID is the one the tab has cached as logged in,
+// without asking the server: false when none is cached, and for no ID, as
+// for a request sent while nobody was logged in. The session's listener asks
+// it whose login another tab's was (ADR 0070), and a mutation whether its
+// answer is still for the user who sent the request: the request goes on
+// after a logout, and another user may be logged in by the time it's
+// answered (ADR 0072).
+export function isCurrentUser(queryClient: QueryClient, userId: string | undefined): boolean {
+  return userId !== undefined && currentUserId(queryClient) === userId;
 }
 
 // The logged-in user, or undefined when nobody is, for a route's

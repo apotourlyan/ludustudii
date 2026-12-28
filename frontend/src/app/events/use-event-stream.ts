@@ -9,7 +9,7 @@ import { setStreamConnected } from "./status";
 
 // Keeps the cache current from the event stream, shared by the browser's
 // tabs (ADR 0065), while a user is logged in: one tab holds the stream and
-// relays what it hears to every tab, and every tab writes each event into
+// relays what it hears to every tab, and every tab applies each event to
 // its cache, and knows whether the stream is connected. A tab that starts
 // requests the status from the tab that holds the stream, if any, so it
 // knows at once. userId is the logged-in user's ID, or undefined while

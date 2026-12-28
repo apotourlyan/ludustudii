@@ -1,10 +1,10 @@
 // What following the stream does with an event that lands while one of its
 // binding's queries is fetching: the fetch would store data without the
-// event, so it's written again onto what the fetch stored, without another
+// event, so it's applied again to what the fetch stored, without another
 // fetch. The list is the cards', fetched through a query function that reads
 // a server of the test's own, one card a page, newest first, and that holds
 // a later page's fetch, fails, or stalls, when the test says. An event
-// written into a list that was invalidated leaves it so, however a fetch
+// applied to a list that was invalidated leaves it so, however a fetch
 // under way ends (ADR 0072). And what it does with the end of the stream's
 // session: it reports it to the session client, on that message alone (ADR
 // 0067).
@@ -213,7 +213,7 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
 
 // The refetch the opening starts fails, so the list lacks a card created
 // while the stream was down, whose event never arrives. An event that comes
-// afterwards is written into the list, but says nothing about that card.
+// afterwards is applied to the list, but says nothing about that card.
 test("an event after a failed refetch leaves the list stale, without a request, and the next read asks", async () => {
   const [older] = makeCards(1);
   const server = cardServer([older!]);

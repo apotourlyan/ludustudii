@@ -1,5 +1,5 @@
-// How an event is written into the cache while a fetch is under way for one
-// of its service's queries (ADR 0072): now, and again onto what the fetch
+// How an event is applied to the cache while a fetch is under way for one
+// of its service's queries (ADR 0072): now, and again to what the fetch
 // stores, before anything that waits for the fetch goes on. A fetch that
 // fails or is cancelled leaves its query stale instead. The service is made
 // up, a list of names, so nothing here is the cards' own.
@@ -8,7 +8,7 @@ import { notifyManager, QueryClient, QueryObserver } from "@tanstack/react-query
 import { expect, onTestFinished, test } from "vitest";
 
 import { defineStreamBinding } from "./binding";
-import { writeEvent } from "./write";
+import { applyEvent } from "./cache";
 
 const LIST_KEY = ["things", "list"] as const;
 const COUNT_KEY = ["things", "count"] as const;
@@ -64,12 +64,12 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve));
 }
 
-test("an event during a refetch is written now, and again before the refetch's caller goes on", async () => {
+test("an event during a refetch is applied now, and again before the refetch's caller goes on", async () => {
   const queryClient = new QueryClient();
   const list = heldQuery(queryClient, LIST_KEY, ["a"]);
   const load = queryClient.query(list.options).then(() => queryClient.getQueryData(LIST_KEY));
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
 
   expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "b"]);
   // What the server had before the event.
@@ -94,11 +94,11 @@ test("a watcher never sees what a refetch stored without the event", async () =>
       }),
     ),
   );
-  // It has the data from before the event, until the event is written.
+  // It has the data from before the event, until the event is applied.
   await settle();
   seen.length = 0;
 
-  writeEvent(queryClient, thingsStream, deleted("b"));
+  applyEvent(queryClient, thingsStream, deleted("b"));
   list.answer(["a", "b"]);
   await expect.poll(() => queryClient.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle");
   await settle();
@@ -107,12 +107,12 @@ test("a watcher never sees what a refetch stored without the event", async () =>
   expect(seen).not.toContainEqual(["a", "b"]);
 });
 
-test("an event during a query's first fetch is written onto its result", async () => {
+test("an event during a query's first fetch is applied to its result", async () => {
   const queryClient = new QueryClient();
   const list = heldQuery<string[]>(queryClient, LIST_KEY);
   const load = queryClient.query(list.options);
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
 
   expect(queryClient.getQueryData(LIST_KEY)).toBeUndefined();
   list.answer(["a"]);
@@ -120,14 +120,14 @@ test("an event during a query's first fetch is written onto its result", async (
   expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a", "b"]);
 });
 
-test("several events during one fetch are written again in order, and then forgotten", async () => {
+test("several events during one fetch are applied again in order, and then forgotten", async () => {
   const queryClient = new QueryClient();
   const list = heldQuery(queryClient, LIST_KEY, ["a"]);
   const load = queryClient.query(list.options);
 
-  writeEvent(queryClient, thingsStream, created("b"));
-  writeEvent(queryClient, thingsStream, deleted("b"));
-  writeEvent(queryClient, thingsStream, created("c"));
+  applyEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, deleted("b"));
+  applyEvent(queryClient, thingsStream, created("c"));
   list.answer(["a"]);
   await load;
 
@@ -138,14 +138,15 @@ test("several events during one fetch are written again in order, and then forgo
   expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a"]);
 });
 
-// The count's fetch says nothing about the list, and writing again is safe.
-test("an event during another query's fetch leaves what it wrote as it is", async () => {
+// The count's fetch says nothing about the list, and applying the event
+// again is safe.
+test("an event during another query's fetch leaves what it changed as it is", async () => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(LIST_KEY, ["a"]);
   const count = heldQuery(queryClient, COUNT_KEY, 1);
   const load = queryClient.query(count.options);
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
   count.answer(2);
   await load;
 
@@ -158,7 +159,7 @@ test("a query whose fetch fails after an event is stale, without another fetch",
   const list = heldQuery(queryClient, LIST_KEY, ["a"]);
   const load = queryClient.query(list.options);
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
   list.fail();
   await expect(load).rejects.toThrow("the server is down");
   await settle();
@@ -175,7 +176,7 @@ test("a query whose fetch is cancelled after an event is stale, and keeps the ev
   const list = heldQuery(queryClient, LIST_KEY, ["a"]);
   const leave = new QueryObserver(queryClient, list.options).subscribe(() => undefined);
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
   leave();
   await settle();
 
@@ -191,11 +192,11 @@ test("a query that was invalidated before an event stays so, and one that wasn't
   const queryClient = new QueryClient();
   queryClient.setQueryData(LIST_KEY, ["a"]);
 
-  writeEvent(queryClient, thingsStream, created("b"));
+  applyEvent(queryClient, thingsStream, created("b"));
   expect(queryClient.getQueryState(LIST_KEY)?.isInvalidated).toBe(false);
 
   queryClient.getQueryCache().find({ queryKey: LIST_KEY })?.invalidate();
-  writeEvent(queryClient, thingsStream, created("c"));
+  applyEvent(queryClient, thingsStream, created("c"));
   expect(queryClient.getQueryState(LIST_KEY)).toMatchObject({
     data: ["a", "b", "c"],
     isInvalidated: true,

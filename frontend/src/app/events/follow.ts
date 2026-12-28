@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { writeEvent, type StreamEvent } from "@/api/events";
+import { applyEvent, type StreamEvent } from "@/api/events";
 import { invalidateKey } from "@/api/invalidate";
 import { sessionClient } from "@/session";
 
@@ -82,17 +82,17 @@ function handleStatus(connected: boolean): void {
   setStreamConnected(connected);
 }
 
-// Writes the event into the cache through the binding of its name. The
+// Applies the event to the cache through the binding of its name. The
 // relay carries only events of a binding's names, with the data the server
 // sent (relay.ts), so the event is one of its binding's service's: the
 // binding's type, which the list holds as never (bindings.ts).
-// How it's written, so a fetch under way doesn't undo it, is writeEvent's
-// (src/api/events/write.ts).
+// How it's applied, so a fetch under way doesn't undo it, is applyEvent's
+// (src/api/events/cache.ts).
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);
   if (binding === undefined) {
     return;
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
-  writeEvent(queryClient, binding, event as never);
+  applyEvent(queryClient, binding, event as never);
 }

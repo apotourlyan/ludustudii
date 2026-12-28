@@ -1,7 +1,7 @@
 // How a card's detail is fetched once the card may be marked deleted (ADR
 // 0072), against the fake backend: a marked detail doesn't ask the server,
 // and a mark made during a request wins over its answer. The deletion is
-// written as an event, as the event stream and the mutations write it.
+// applied as an event, as the event stream and the mutations apply it.
 
 import { QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse, type JsonBodyType } from "msw";
@@ -10,7 +10,7 @@ import { beforeEach, expect, test } from "vitest";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { fakeBackend } from "@/test/fake-backend";
 
-import { writeEvent } from "../events";
+import { applyEvent } from "../events";
 import { lcardsStream } from "./events";
 import { makeCard } from "./fake/factories";
 import { cardStore } from "./fake/store";
@@ -34,18 +34,18 @@ beforeEach(async () => {
     .invalidate();
 });
 
-function writeDeletion(): void {
-  writeEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id: card.id } });
+function applyDeletedCard(): void {
+  applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id: card.id } });
 }
 
 // Has the next request for the card answered with this, once the deletion
-// has been written during it. Returns how many requests were sent.
+// has been applied during it. Returns how many requests were sent.
 function answerAfterDeletion(answer: () => HttpResponse<JsonBodyType>) {
   let requests = 0;
   fakeBackend.use(
     http.get(CARD_PATH, () => {
       requests += 1;
-      writeDeletion();
+      applyDeletedCard();
       return answer();
     }),
   );
@@ -60,7 +60,7 @@ test("a stale detail that is marked deleted doesn't ask the server", async () =>
       return undefined;
     }),
   );
-  writeDeletion();
+  applyDeletedCard();
   queryClient
     .getQueryCache()
     .find({ queryKey: lcardKeys.detail(card.id) })!

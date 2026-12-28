@@ -40,33 +40,37 @@ export const lcardQueries = {
   detail: (id: string) =>
     queryOptions({
       queryKey: lcardKeys.detail(id),
-      queryFn: ({ client, signal }) => fetchDetail(client, id, signal),
+      queryFn: detailQueryFn(id),
     }),
 };
 
-// Fetches the card, unless its detail is marked deleted: asking could only
-// answer 404. A mark made while the request runs wins over its failure too,
-// so a page's load that waits for the request opens the page, which shows
-// the card as deleted, rather than as not found. Only a 401 stays an error,
-// since it tells the app that the session ended (ADR 0054). Over a card the
-// server read before the deletion, the mark is written again (writeEvent,
-// ADR 0072).
-async function fetchDetail(
-  queryClient: QueryClient,
-  id: string,
-  signal: AbortSignal,
-): Promise<LearningCardDetail> {
-  if (isMarkedDeleted(queryClient, id)) {
-    return DELETED_CARD;
-  }
-  try {
-    return await getLearningCard(id, signal);
-  } catch (error) {
-    if (isMarkedDeleted(queryClient, id) && !isUnauthenticated(error)) {
+// The query function of the card's detail. It fetches the card, unless its
+// detail is marked deleted: asking could only answer 404. A mark made while
+// the request runs wins over its failure too, so a page's load that waits
+// for the request opens the page, which shows the card as deleted, rather
+// than as not found. Only a 401 stays an error, since it tells the app that
+// the session ended (ADR 0054). Over a card the server read before the
+// deletion, the mark is made again (applyEvent, ADR 0072).
+function detailQueryFn(id: string) {
+  return async ({
+    client,
+    signal,
+  }: {
+    client: QueryClient;
+    signal: AbortSignal;
+  }): Promise<LearningCardDetail> => {
+    if (isMarkedDeleted(client, id)) {
       return DELETED_CARD;
     }
-    throw error;
-  }
+    try {
+      return await getLearningCard(id, signal);
+    } catch (error) {
+      if (isMarkedDeleted(client, id) && !isUnauthenticated(error)) {
+        return DELETED_CARD;
+      }
+      throw error;
+    }
+  };
 }
 
 function isMarkedDeleted(queryClient: QueryClient, id: string): boolean {

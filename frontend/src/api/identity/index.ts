@@ -5,9 +5,9 @@ export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from
 export { identityQueries } from "./queries";
 export {
   clearUserData,
+  currentUserId,
   currentUserOrNone,
   isCurrentUser,
   refetchCurrentSession,
-  rememberCurrentUser,
 } from "./cache";
 export { useLogIn, useLogOut, useRegister } from "./mutations";

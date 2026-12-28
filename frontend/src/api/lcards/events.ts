@@ -21,7 +21,7 @@ export type CardEvent =
 type CardListData = InfiniteData<LearningCardPage, string | null>;
 
 // The card events, bound to the event stream (ADR 0065): the stream keeps
-// the card queries current, and each card event is written into the cache
+// the card queries current, and each card event is applied to the cache
 // by handleCardEvent.
 export const lcardsStream = defineStreamBinding<CardEvent>({
   queryKey: lcardKeys.all,
@@ -29,9 +29,9 @@ export const lcardsStream = defineStreamBinding<CardEvent>({
   handle: handleCardEvent,
 });
 
-// Writes a card event into the cache, next to the mutations whose changes
+// Applies a card event to the cache, next to the mutations whose changes
 // it reports (ADR 0030), in every tab, the one that made the change
-// included. The writes are by the card's ID and idempotent, so an event that
+// included. It works by the card's ID and is idempotent, so an event that
 // arrives twice, or after a refetch that already shows its change, changes
 // nothing, and one about an earlier version of a card than the cache has
 // doesn't replace it (ADR 0072).
@@ -62,11 +62,14 @@ function handleCreated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Replaces the card wherever a loaded list has it, and in its detail query
-// when that has data, unless what they have is a later version. A list
-// without it doesn't gain it.
+// when that has data, unless what they have is a later version, or the
+// detail is marked deleted. A list without the card doesn't gain it, and a
+// detail nobody read isn't made.
 function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
   updateLists(queryClient, (data) => withUpdated(data, card));
-  updateDetail(queryClient, card);
+  if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
+    setDetail(queryClient, card);
+  }
 }
 
 // Removes the card from every loaded list, which keeps the cursors as a
@@ -142,25 +145,22 @@ function mapPages(
   return { ...data, pages: data.pages.map(change) };
 }
 
-// Sets the card's detail query to the card when it has data, as setDetail
-// does: an entry nobody read isn't made.
-function updateDetail(queryClient: QueryClient, card: LearningCard): void {
-  if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
-    setDetail(queryClient, card);
-  }
-}
-
 // Sets the card's detail query to the card, or makes it: called for the
 // server's answer to this tab's own change, so the card's page opens
 // without a request. A later version, which an event brought before the
 // answer, stays as it was, and so does the mark of a deleted card (ADR
 // 0072).
 export function setDetail(queryClient: QueryClient, card: LearningCard): void {
-  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(card.id), (cached) =>
-    cached === undefined || (cached !== DELETED_CARD && isReplacedBy(cached, card))
-      ? card
-      : undefined,
-  );
+  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(card.id), (cached) => {
+    // Returning undefined leaves the detail as it was.
+    if (cached === DELETED_CARD) {
+      return undefined;
+    }
+    if (cached !== undefined && !isReplacedBy(cached, card)) {
+      return undefined;
+    }
+    return card;
+  });
 }
 
 // Whether the incoming card replaces the cached one: it's the same card, and
