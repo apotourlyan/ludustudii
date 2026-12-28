@@ -506,10 +506,12 @@ Where a service's code goes:
   `func(T) error` that says only what is wrong with the value, and a text
   check never quotes the text, which can be a password. Its caller adds the
   name: `env` the variable's, a constructor the parameter's, with
-  `check.Value`, and `kit/validator` the field and the code. A check with a
-  single user stays in that user's file, as `postgresURL` does in `env` and
-  `wellFormedName` in `internal/jobs`, and a service's rule goes in its
-  domain, never in `kit/check` or `kit/validator`.
+  `check.Value`, and `kit/validator` the field and the code. A generic check
+  goes in `kit/check` even with a single user, with what's specific to that
+  user as its parameter, as a job name's pattern is in
+  `check.Matches(namePattern)`. Only a check that can't be split that way,
+  such as `env`'s `postgresURL`, stays in its user's file. A service's rule
+  goes in its domain, never in `kit/check` or `kit/validator`.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
 - A service has no shared packages besides `domain` and `contract`.
@@ -544,13 +546,14 @@ Surfaces and startup).
   `func(string) (T, error)`: the standard library's, a general one that any
   area may use, such as `parseUint32`, in `parse.go`, or one of the area's
   own values, such as `parsePort`, in the area's file. The checks are
-  `func(T) error`: a generic one comes from `kit/check`, and one that only
-  a setting needs, such as `postgresURL`, goes in the area's file. When
-  none fits, add a check with its unit test, rather than a helper that
-  combines a type with a range. They run in order up to the first that
-  fails, on a default too, so a setting reports one error, and `Load`
-  reports every problem at once. A check says only what is wrong with the
-  value and never quotes a secret; `env` adds the variable's name.
+  `func(T) error`: a generic one comes from `kit/check`, even when only
+  one setting uses it, and one that can't be made generic, such as
+  `postgresURL`, goes in the area's file. When none fits, add a check with
+  its unit test, rather than a helper that combines a type with a range. They
+  run in order up to the first that fails, on a default too, so a setting
+  reports one error, and `Load` reports every problem at once. A check says
+  only what is wrong with the value and never quotes a secret; `env` adds the
+  variable's name.
 - A rule across variables goes in the step at the end of `Load`
   (`checkAcross`), which skips the rules of a variable that failed.
 - Reject a value nobody could mean, even if the code would cope with it:
