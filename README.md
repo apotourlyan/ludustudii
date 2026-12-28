@@ -1624,8 +1624,9 @@ reload.
   same function. A create and an edit also make the card's detail if it isn't
   loaded, so the card's page opens at once. The change's event reaches the
   tab too, before the answer or after it, and whichever comes second changes
-  nothing. A 404 to an edit or a delete says that the card was deleted
-  elsewhere, and is applied as that deletion; its error still shows. An
+  nothing. A `404 not_found` to an edit or a delete says that the card was
+  deleted elsewhere, and is applied as that deletion; its error still shows.
+  Any other 404, such as a proxy's, changes nothing, like any other failure. An
   answer that comes after a logout, or once another user has logged in, isn't
   applied.
 - **A change and a fetch under way**: an event or an answer is applied at
@@ -1633,16 +1634,18 @@ reload.
   was under way, before anything shows it (`applyEvent`,
   `src/api/events/cache.ts`). The fetch may have read the server before the
   change, and `fetchNextPage` builds its pages from the data it started
-  with. The same goes for a fetch under way by the time it's applied again,
-  such as the one that follows an invalidation. A query whose fetch fails or
-  is cancelled is left invalidated.
+  with. A fetch that starts later, such as the one that follows an
+  invalidation, has the change already. A query whose fetch fails or is
+  cancelled is left invalidated.
 - **A deleted card** stays deleted: its detail, if it's loaded or being
   fetched, its first load included, holds the mark `DELETED_CARD` instead of
   the card (`src/api/lcards/queries.ts`), which every reader has to check for,
   and no answer or event puts the card back. A fetch of it that was under way
   ends with the mark, unless it's answered `401`, and a later one, such as
-  after the stream's opening, sends no request. The mark goes with the cache,
-  so after a reload the same address shows `LearningCardNotFoundPage`.
+  after the stream's opening, sends no request. The exception is an opening
+  and then the deletion during one fetch of the card: it's asked for once
+  more, and still shows as deleted. The mark goes with the cache, so after a
+  reload the same address shows `LearningCardNotFoundPage`.
 - **An invalidation and a fetch under way**: the stream's opening invalidates
   through `invalidateKey` (`src/api/invalidate.ts`), which lets the fetch
   finish, and invalidates the query again once it has, since that fetch may have

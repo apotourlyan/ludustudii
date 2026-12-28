@@ -45,14 +45,14 @@ request goes on after a logout, which clears the cache.
   is made if it isn't loaded and is then fresh, so the card's page opens
   without a request.
 - **Every deletion is written the same way**, whether it comes from this tab's
-  delete, an event, or a 404 to a save or a delete: the card is taken out of
-  the lists, and its detail, if it's loaded or being fetched, its first load
-  included, is marked deleted. A detail's data is a card or that mark, and
-  its type makes every reader check which.
+  delete, an event, or a 404 `not_found` to a save or a delete: the card is
+  taken out of the lists, and its detail, if it's loaded or being fetched, its
+  first load included, is marked deleted. A detail's data is a card or that
+  mark, and its type makes every reader check which.
 - **Deleted is final for the detail.** No answer or event puts the card back
   into it. A fetch of it that was running ends with the mark, however it's
   answered, except by a 401, which ends the session. A later one doesn't ask
-  the server.
+  the server, with one exception (see Consequences).
 - **A page whose card is marked deleted shows "Card deleted".** "Card not
   found" stays for a 404 when the page asks the server: a wrong address, a
   card deleted earlier, or a deletion missed while the stream was down.
@@ -65,7 +65,9 @@ request goes on after a logout, which clears the cache.
   one logged in**, checked once, before it's first written. The mutation may
   ask identity's client who is logged in when it sends the request, and
   whether they still are when it's answered, and nothing else.
-- **A failure other than a 404 changes nothing.**
+- **Only a 404 with the API's own code, `not_found`, counts as a deletion.**
+  Any other failure changes nothing, and any other 404, such as a proxy's, is
+  a failure like the rest.
 
 ### A write during a fetch
 
@@ -73,10 +75,10 @@ request goes on after a logout, which clears the cache.
   is being fetched. If the fetch succeeded, it's made onto the result, before
   anything renders; several are made in order, then forgotten. If the fetch
   failed or was cancelled, its query is left invalidated.
-- **A write made again follows the same rule.** If another fetch is under way
-  by then, such as the one that follows an invalidation, it's made again
-  after that one too, and a fetch that fails or is cancelled leaves its query
-  invalidated.
+- **It's made once after each fetch that was under way when the change
+  came.** If another fetch is under way by then, such as the one that follows
+  an invalidation, that one started after the change, so it has it. If that
+  one fails or is cancelled, its query stays invalidated.
 - **A write made again covers the lists and a loaded detail.** It never makes
   a detail: the card may have been deleted since.
 - **It needs no check of the user**: clearing the cache cancels the fetch.
@@ -124,6 +126,8 @@ request goes on after a logout, which clears the cache.
   that fetch instead, the card is asked for at its next visit.
 - An invalidation during a fetch costs one more request, and the first
   answer may show for a moment.
+- If the stream opens and a card is then deleted during one fetch of it, the
+  card is asked for once more. Its page still shows "Card deleted".
 - When a fetch fails after an invalidation, a page on screen can stay
   outdated until it's next read. A list does too, though it goes on following
   events.
