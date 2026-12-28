@@ -10,6 +10,8 @@ package pubsub
 import (
 	"errors"
 	"sync"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Errors Subscribe returns.
@@ -53,17 +55,11 @@ type Broker struct {
 // subscription that can't hold an event would be closed by the first one,
 // and a limit less than 1 would refuse every subscription.
 func NewBroker(o Options) (*Broker, error) {
-	var errs []error
-	if o.Buffer < 1 {
-		errs = append(errs, errors.New("pubsub: buffer must be positive"))
-	}
-	if o.Total < 1 {
-		errs = append(errs, errors.New("pubsub: total limit must be positive"))
-	}
-	if o.PerKey < 1 {
-		errs = append(errs, errors.New("pubsub: limit per key must be positive"))
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := errors.Join(
+		check.Value("pubsub: buffer", o.Buffer, check.AtLeast(1)),
+		check.Value("pubsub: total limit", o.Total, check.AtLeast(1)),
+		check.Value("pubsub: limit per key", o.PerKey, check.AtLeast(1)),
+	); err != nil {
 		return nil, err
 	}
 	return &Broker{opts: o, subs: map[string]map[*Subscription]struct{}{}}, nil

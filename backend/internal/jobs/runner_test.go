@@ -437,12 +437,12 @@ func TestNewRunner(t *testing.T) {
 		{
 			name:     "zero interval",
 			periodic: []kitjobs.Periodic{{Name: "identity.x", Handle: handle}},
-			want:     []string{`periodic job "identity.x": interval must be positive, got 0s`},
+			want:     []string{`periodic job "identity.x": interval: must be positive, got 0s`},
 		},
 		{
 			name:     "negative interval",
 			periodic: []kitjobs.Periodic{{Name: "identity.x", Interval: -time.Hour, Handle: handle}},
-			want:     []string{`periodic job "identity.x": interval must be positive, got -1h0m0s`},
+			want:     []string{`periodic job "identity.x": interval: must be positive, got -1h0m0s`},
 		},
 		{
 			name:     "nil handler",
@@ -454,7 +454,7 @@ func TestNewRunner(t *testing.T) {
 			periodic: []kitjobs.Periodic{{Name: "Identity.x"}, job("identity.y"), {Name: "identity.z", Interval: time.Hour}},
 			want: []string{
 				`periodic job "Identity.x": name must match`,
-				`periodic job "Identity.x": interval must be positive`,
+				`periodic job "Identity.x": interval: must be positive`,
 				`periodic job "Identity.x": handler must not be nil`,
 				`periodic job "identity.z": handler must not be nil`,
 			},

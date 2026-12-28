@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 	kitjobs "github.com/apotourlyan/ludustudii/internal/kit/jobs"
 )
 
@@ -69,8 +70,8 @@ func validateJob(p kitjobs.Periodic) []error {
 	if !namePattern.MatchString(p.Name) {
 		errs = append(errs, fmt.Errorf("name must match %s", namePattern))
 	}
-	if p.Interval <= 0 {
-		errs = append(errs, fmt.Errorf("interval must be positive, got %v", p.Interval))
+	if err := check.Value("interval", p.Interval, check.Positive); err != nil {
+		errs = append(errs, err)
 	}
 	if p.Handle == nil {
 		errs = append(errs, errors.New("handler must not be nil"))

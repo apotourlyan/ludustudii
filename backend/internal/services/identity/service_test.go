@@ -85,28 +85,28 @@ func TestNew_Errors(t *testing.T) {
 		{
 			name:   "invalid login IP limit",
 			modify: func(c *Config) { c.LoginIPLimit.Count = 0 },
-			want:   []string{"create login IP limiter: validate limit: count must be at least 1, got 0"},
+			want:   []string{"create login IP limiter: validate limit: count: must be at least 1, got 0"},
 			absent: []string{"create password hasher", "create session policy", "create login account limiter"},
 		},
 		{
 			name:   "zero login IP limit",
 			modify: func(c *Config) { c.LoginIPLimit = ratelimit.Limit{} },
 			want: []string{
-				"create login IP limiter: validate limit: count must be at least 1, got 0",
-				"validate limit: period must be positive, got 0s",
+				"create login IP limiter: validate limit: count: must be at least 1, got 0",
+				"validate limit: period: must be positive, got 0s",
 			},
 			absent: []string{"create password hasher", "create session policy"},
 		},
 		{
 			name:   "invalid login account limit",
 			modify: func(c *Config) { c.LoginAccountLimit.Per = -time.Minute },
-			want:   []string{"create login account limiter: validate limit: period must be positive, got -1m0s"},
+			want:   []string{"create login account limiter: validate limit: period: must be positive, got -1m0s"},
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter"},
 		},
 		{
 			name:   "invalid register IP limit",
 			modify: func(c *Config) { c.RegisterIPLimit.Count = -1 },
-			want:   []string{"create register IP limiter: validate limit: count must be at least 1, got -1"},
+			want:   []string{"create register IP limiter: validate limit: count: must be at least 1, got -1"},
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter", "create login account limiter"},
 		},
 		{
@@ -132,9 +132,9 @@ func TestNew_Errors(t *testing.T) {
 			want: []string{
 				"create password hasher: validate argon2id params:",
 				"create session policy: validate idle timeout:",
-				"create login IP limiter: validate limit: period must be positive, got 0s",
-				"create login account limiter: validate limit: count must be at least 1, got 0",
-				"create register IP limiter: validate limit: period must be positive, got -1h0m0s",
+				"create login IP limiter: validate limit: period: must be positive, got 0s",
+				"create login account limiter: validate limit: count: must be at least 1, got 0",
+				"create register IP limiter: validate limit: period: must be positive, got -1h0m0s",
 			},
 		},
 	}

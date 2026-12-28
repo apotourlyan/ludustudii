@@ -2,10 +2,10 @@ package domain
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 	"github.com/apotourlyan/ludustudii/internal/kit/token"
 )
 
@@ -40,14 +40,10 @@ type SessionPolicy struct {
 // Max-Age of 0 would make the cookie last only the browser session. It
 // reports each invalid timeout, joined when both fail.
 func NewSessionPolicy(idle, absolute time.Duration) (SessionPolicy, error) {
-	var errs []error
-	if idle <= 0 {
-		errs = append(errs, fmt.Errorf("validate idle timeout: must be positive, got %v", idle))
-	}
-	if absolute < time.Second {
-		errs = append(errs, fmt.Errorf("validate absolute timeout: must be at least 1s, got %v", absolute))
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := errors.Join(
+		check.Value("validate idle timeout", idle, check.Positive),
+		check.Value("validate absolute timeout", absolute, check.AtLeast(time.Second)),
+	); err != nil {
 		return SessionPolicy{}, err
 	}
 	return SessionPolicy{idleTimeout: idle, absoluteTimeout: absolute}, nil
