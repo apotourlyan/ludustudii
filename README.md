@@ -1633,14 +1633,16 @@ reload.
   was under way, before anything shows it (`applyEvent`,
   `src/api/events/cache.ts`). The fetch may have read the server before the
   change, and `fetchNextPage` builds its pages from the data it started
-  with. A query whose fetch fails or is cancelled is only marked stale.
-- **A deleted card** stays deleted: its detail, if loaded, holds the mark
-  `DELETED_CARD` instead of the card (`src/api/lcards/queries.ts`), which
-  every reader has to check for, and no answer or event puts the card back.
-  A fetch of it that was under way ends with the mark, unless it's answered
-  `401`, and a later one, such as after the stream's opening, sends no
-  request. The mark goes with the cache, so after a reload the same address
-  shows `LearningCardNotFoundPage`.
+  with. The same goes for a fetch under way by the time it's applied again,
+  such as the one that follows an invalidation. A query whose fetch fails or
+  is cancelled is left invalidated.
+- **A deleted card** stays deleted: its detail, if it's loaded or being
+  fetched, its first load included, holds the mark `DELETED_CARD` instead of
+  the card (`src/api/lcards/queries.ts`), which every reader has to check for,
+  and no answer or event puts the card back. A fetch of it that was under way
+  ends with the mark, unless it's answered `401`, and a later one, such as
+  after the stream's opening, sends no request. The mark goes with the cache,
+  so after a reload the same address shows `LearningCardNotFoundPage`.
 - **An invalidation and a fetch under way**: the stream's opening invalidates
   through `invalidateKey` (`src/api/invalidate.ts`), which lets the fetch
   finish, and invalidates the query again once it has, since that fetch may have
@@ -1661,15 +1663,15 @@ reload.
   `card.created` puts the card at the top of the first page of each list
   loaded that lacks it, `card.updated` replaces it wherever a list has it
   and sets its detail if one is loaded, and `card.deleted` removes it from
-  every list and marks its detail deleted if one is loaded, so its open page
-  shows `LearningCardDeletedPage`. A card with an earlier `updated_at`
-  than the cached one replaces nothing. An event that changes nothing
-  leaves the query's state alone, and a list that isn't loaded stays
-  unloaded. An event says what one card is now, not that the rest is
-  current: a list keeps the time of its last fetch, which its age counts
-  from, and a query that was invalidated before an event, such as one whose
-  refetch failed, stays invalidated after it, without a request, so the next
-  read still asks the server ([ADR
+  every list and marks its detail deleted if one is loaded or being fetched,
+  so its page, open or still loading, shows `LearningCardDeletedPage`. A card
+  with an earlier `updated_at` than the cached one replaces nothing. An event
+  that changes nothing leaves the query's state alone, and a list that isn't
+  loaded stays unloaded. An event says what one card is now, not that the
+  rest is current: a list keeps the time of its last fetch, which its age
+  counts from, and a query that was invalidated before an event, such as one
+  whose refetch failed, stays invalidated after it, without a request, so the
+  next read still asks the server ([ADR
   0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
   An event whose data isn't JSON is a bug, which `reportError` reports naming
   the event, never its data.
