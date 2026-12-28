@@ -56,7 +56,7 @@ func validateJobs(periodic []kitjobs.Periodic) error {
 			errs = append(errs, fmt.Errorf("periodic job %q: %w", p.Name, err))
 		}
 		if seen[p.Name] {
-			errs = append(errs, fmt.Errorf("periodic job %q: name must be unique", p.Name))
+			errs = append(errs, fmt.Errorf("periodic job %q: name: must be unique", p.Name))
 		}
 		seen[p.Name] = true
 	}
@@ -67,16 +67,24 @@ func validateJobs(periodic []kitjobs.Periodic) error {
 // its name is unique depends on the other jobs, so validateJobs checks that.
 func validateJob(p kitjobs.Periodic) []error {
 	var errs []error
-	if !namePattern.MatchString(p.Name) {
-		errs = append(errs, fmt.Errorf("name must match %s", namePattern))
+	if err := check.Value("name", p.Name, wellFormedName); err != nil {
+		errs = append(errs, err)
 	}
 	if err := check.Value("interval", p.Interval, check.Positive); err != nil {
 		errs = append(errs, err)
 	}
 	if p.Handle == nil {
-		errs = append(errs, errors.New("handler must not be nil"))
+		errs = append(errs, errors.New("handler: must not be nil"))
 	}
 	return errs
+}
+
+// wellFormedName checks that a job's name matches namePattern.
+func wellFormedName(val string) error {
+	if !namePattern.MatchString(val) {
+		return fmt.Errorf("must match %s", namePattern)
+	}
+	return nil
 }
 
 // Run runs every job in its own goroutine until ctx is cancelled, and

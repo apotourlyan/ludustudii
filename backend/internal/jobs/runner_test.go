@@ -432,7 +432,7 @@ func TestNewRunner(t *testing.T) {
 		{
 			name:     "duplicate name",
 			periodic: []kitjobs.Periodic{job("identity.x"), job("identity.y"), job("identity.x")},
-			want:     []string{`periodic job "identity.x": name must be unique`},
+			want:     []string{`periodic job "identity.x": name: must be unique`},
 		},
 		{
 			name:     "zero interval",
@@ -447,16 +447,16 @@ func TestNewRunner(t *testing.T) {
 		{
 			name:     "nil handler",
 			periodic: []kitjobs.Periodic{{Name: "identity.x", Interval: time.Hour}},
-			want:     []string{`periodic job "identity.x": handler must not be nil`},
+			want:     []string{`periodic job "identity.x": handler: must not be nil`},
 		},
 		{
 			name:     "several jobs and rules",
 			periodic: []kitjobs.Periodic{{Name: "Identity.x"}, job("identity.y"), {Name: "identity.z", Interval: time.Hour}},
 			want: []string{
-				`periodic job "Identity.x": name must match`,
+				`periodic job "Identity.x": name: must match`,
 				`periodic job "Identity.x": interval: must be positive`,
-				`periodic job "Identity.x": handler must not be nil`,
-				`periodic job "identity.z": handler must not be nil`,
+				`periodic job "Identity.x": handler: must not be nil`,
+				`periodic job "identity.z": handler: must not be nil`,
 			},
 		},
 	}
@@ -471,7 +471,7 @@ func TestNewRunner(t *testing.T) {
 		}{
 			name:     fmt.Sprintf("name %q", name),
 			periodic: []kitjobs.Periodic{job(name)},
-			want:     []string{fmt.Sprintf("periodic job %q: name must match %s", name, namePattern)},
+			want:     []string{fmt.Sprintf("periodic job %q: name: must match %s", name, namePattern)},
 		})
 	}
 	for _, tt := range tests {
