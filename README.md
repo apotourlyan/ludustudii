@@ -33,7 +33,9 @@ reference under `/docs`.
 backend/
 ├── cmd/
 │   ├── server/api/        # main: the HTTP server
-│   └── tools/bundlespec/  # bundles the OpenAPI spec into one JSON file
+│   └── tools/
+│       ├── bundlespec/    # bundles the OpenAPI spec into one JSON file
+│       └── migratedb/     # migrates the end-to-end tests' database
 ├── apispec/               # OpenAPI spec (openapi.yml, paths/, components/), embedded
 ├── migrations/            # goose SQL migrations, embedded (see goose.md)
 ├── tools/                 # separate module for pinned development tools
@@ -2794,8 +2796,9 @@ docker volume rm <project>_claude-config
 ### Database migrations
 
 Migrations live in `backend/migrations` as goose SQL files. Only tests use
-embedded migrations, applying them through `migrations.Up`. From the repository
-root, with `DB_CONNECTION` set:
+embedded migrations, applying them through `migrations.Up`; `make test-e2e` does
+so with the `migratedb` command. From the repository root, with `DB_CONNECTION`
+set:
 
 | Command | Purpose |
 | --- | --- |
@@ -3079,10 +3082,12 @@ down a layer or makes the slow tests faster.
 `make test-e2e` builds the client app and the binary, creates a database with
 a unique name (`ludustudii_e2e_<time>_<random>`) on the server in
 `DB_TEST_CONNECTION` with `psql` (the devcontainer installs it; GitHub's
-Ubuntu runners have it), migrates it with goose and runs the tests. The binary
-gets that database's URL from `E2E_DB_CONNECTION`, so running the end-to-end
-config without the target fails with a hint. The database is dropped
-afterwards, also when a test fails or the run is interrupted with Ctrl+C.
+Ubuntu runners have it), migrates it and runs the tests. The migrations run
+through `backend/cmd/tools/migratedb` rather than the goose CLI, which takes
+much longer to compile. The binary gets that database's URL from
+`E2E_DB_CONNECTION`, so running the end-to-end config without the target fails
+with a hint. The database is dropped afterwards, also when a migration or a test
+fails or the run is interrupted with Ctrl+C.
 
 Each kind has its own config, `frontend/playwright.integration.config.ts` and
 `frontend/playwright.e2e.config.ts`, with the shared settings in

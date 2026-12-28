@@ -13,9 +13,8 @@
 #
 # Arguments: passed on to Playwright (make test-e2e ARGS=...).
 # Environment: DB_TEST_CONNECTION (a postgres:// or postgresql:// URL),
-# FRONTEND_DIR, GO_TOOL (the command that runs a backend tool, such as goose),
-# MIGRATIONS_DIR (relative to the backend module) and MAKE (the make that
-# builds the binary; default: make).
+# FRONTEND_DIR, BACKEND_DIR and MAKE (the make that builds the binary; default:
+# make).
 set -euo pipefail
 
 # A PostgreSQL URL, split so the run can swap its database: 1 is the scheme
@@ -33,7 +32,6 @@ echo "==> Building the client app..."
 (cd "$FRONTEND_DIR" && npm run --silent build)
 "${MAKE:-make}" --no-print-directory be-build
 
-read -ra tool_cmd <<<"$GO_TOOL"
 name="ludustudii_e2e_$(date -u +%Y%m%d%H%M%S)_$RANDOM"
 url="$server/$name$query"
 admin() { psql "$DB_TEST_CONNECTION" -X -q -v ON_ERROR_STOP=1 -c "$1"; }
@@ -42,7 +40,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 echo "==> Creating database $name..."
 admin "CREATE DATABASE $name"
-"${tool_cmd[@]}" goose -dir "$MIGRATIONS_DIR" postgres "$url" up
+# CGO_ENABLED=0, as in be-build: with another value, Go would compile again the
+# packages the command shares with the binary.
+CGO_ENABLED=0 go -C "$BACKEND_DIR" run ./cmd/tools/migratedb "$url"
 echo "==> Running end-to-end tests..."
 cd "$FRONTEND_DIR"
 E2E_DB_CONNECTION="$url" npm run --silent test:e2e -- --forbid-only "$@"
