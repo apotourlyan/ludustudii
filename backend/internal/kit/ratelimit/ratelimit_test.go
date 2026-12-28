@@ -35,13 +35,13 @@ func TestNewKeyed(t *testing.T) {
 		limit Limit
 		want  []string
 	}{
-		{Limit{0, time.Minute}, []string{"validate limit: count must be at least 1, got 0"}},
-		{Limit{-1, time.Minute}, []string{"validate limit: count must be at least 1, got -1"}},
-		{Limit{1, 0}, []string{"validate limit: period must be positive, got 0s"}},
-		{Limit{1, -time.Second}, []string{"validate limit: period must be positive, got -1s"}},
+		{Limit{0, time.Minute}, []string{"count: must be at least 1, got 0"}},
+		{Limit{-1, time.Minute}, []string{"count: must be at least 1, got -1"}},
+		{Limit{1, 0}, []string{"period: must be positive, got 0s"}},
+		{Limit{1, -time.Second}, []string{"period: must be positive, got -1s"}},
 		{Limit{}, []string{
-			"validate limit: count must be at least 1, got 0",
-			"validate limit: period must be positive, got 0s",
+			"count: must be at least 1, got 0",
+			"period: must be positive, got 0s",
 		}},
 	} {
 		k, err := NewKeyed(tt.limit)

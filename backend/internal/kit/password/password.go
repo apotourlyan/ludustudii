@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Bounds for Params, which keep the configuration sane. Verify applies them to
@@ -50,23 +52,14 @@ type Params struct {
 // MinMemory per lane to MaxMemory KiB, 1 to MaxIterations iterations,
 // parallelism of at least 1, and salt and key lengths within their bounds.
 func (p Params) Validate() error {
-	var errs []error
-	if p.Parallelism < 1 {
-		errs = append(errs, errors.New("parallelism must be at least 1"))
-	}
-	if minMemory := MinMemory * max(uint32(p.Parallelism), 1); p.Memory < minMemory || p.Memory > MaxMemory {
-		errs = append(errs, fmt.Errorf("memory must be %d to %d KiB, got %d", minMemory, MaxMemory, p.Memory))
-	}
-	if p.Iterations < 1 || p.Iterations > MaxIterations {
-		errs = append(errs, fmt.Errorf("iterations must be 1 to %d, got %d", MaxIterations, p.Iterations))
-	}
-	if p.SaltLength < MinSaltLength || p.SaltLength > MaxSaltLength {
-		errs = append(errs, fmt.Errorf("salt length must be %d to %d bytes, got %d", MinSaltLength, MaxSaltLength, p.SaltLength))
-	}
-	if p.KeyLength < MinKeyLength || p.KeyLength > MaxKeyLength {
-		errs = append(errs, fmt.Errorf("key length must be %d to %d bytes, got %d", MinKeyLength, MaxKeyLength, p.KeyLength))
-	}
-	return errors.Join(errs...)
+	minMemory := MinMemory * max(uint32(p.Parallelism), 1)
+	return errors.Join(
+		check.Value("parallelism", p.Parallelism, check.AtLeast[uint8](1)),
+		check.Value("memory (KiB)", p.Memory, check.Between(minMemory, MaxMemory)),
+		check.Value("iterations", p.Iterations, check.Between[uint32](1, MaxIterations)),
+		check.Value("salt length (bytes)", p.SaltLength, check.Between[uint32](MinSaltLength, MaxSaltLength)),
+		check.Value("key length (bytes)", p.KeyLength, check.Between[uint32](MinKeyLength, MaxKeyLength)),
+	)
 }
 
 // Hasher hashes passwords under configured parameters and verifies them
@@ -89,9 +82,7 @@ func NewHasher(p Params, concurrency int) (*Hasher, error) {
 	if err := p.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("validate argon2id params: %w", err))
 	}
-	if concurrency < 1 {
-		errs = append(errs, fmt.Errorf("validate concurrency: must be at least 1, got %d", concurrency))
-	}
+	errs = append(errs, check.Value("concurrency", concurrency, check.AtLeast(1)))
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}

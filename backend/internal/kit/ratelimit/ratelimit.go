@@ -8,13 +8,14 @@ package ratelimit
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strconv"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Limit allows Count events per Per for each bucket: a bucket of Count
@@ -32,14 +33,10 @@ func (l Limit) String() string {
 // validate reports a count below 1 and a period that isn't positive, joined
 // when both fail.
 func (l Limit) validate() error {
-	var errs []error
-	if l.Count < 1 {
-		errs = append(errs, fmt.Errorf("validate limit: count must be at least 1, got %d", l.Count))
-	}
-	if l.Per <= 0 {
-		errs = append(errs, fmt.Errorf("validate limit: period must be positive, got %v", l.Per))
-	}
-	return errors.Join(errs...)
+	return errors.Join(
+		check.Value("count", l.Count, check.AtLeast(1)),
+		check.Value("period", l.Per, check.Positive),
+	)
 }
 
 // perSecond returns the rate l's bucket refills at, in tokens per second.

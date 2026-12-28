@@ -35,10 +35,10 @@ func TestNewSessionPolicy_Invalid(t *testing.T) {
 		idle, absolute time.Duration
 		want           []string
 	}{
-		{name: "zero idle", idle: 0, absolute: day, want: []string{"validate idle timeout: must be positive, got 0s"}},
-		{name: "negative absolute", idle: day, absolute: -time.Hour, want: []string{"validate absolute timeout: must be at least 1s, got -1h0m0s"}},
-		{name: "absolute under a second", idle: day, absolute: 500 * time.Millisecond, want: []string{"validate absolute timeout: must be at least 1s, got 500ms"}},
-		{name: "both", want: []string{"validate idle timeout: ", "validate absolute timeout: "}},
+		{name: "zero idle", idle: 0, absolute: day, want: []string{"idle timeout: must be positive, got 0s"}},
+		{name: "negative absolute", idle: day, absolute: -time.Hour, want: []string{"absolute timeout: must be at least 1s, got -1h0m0s"}},
+		{name: "absolute under a second", idle: day, absolute: 500 * time.Millisecond, want: []string{"absolute timeout: must be at least 1s, got 500ms"}},
+		{name: "both", want: []string{"idle timeout: ", "absolute timeout: "}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

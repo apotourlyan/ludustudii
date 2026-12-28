@@ -53,8 +53,8 @@ func TestNewHasher_Invalid(t *testing.T) {
 		want        []string
 	}{
 		{name: "params", params: Params{}, concurrency: 1, want: []string{"validate argon2id params: "}},
-		{name: "concurrency", params: cheap, concurrency: 0, want: []string{"validate concurrency: must be at least 1, got 0"}},
-		{name: "both", params: Params{}, concurrency: 0, want: []string{"validate argon2id params: ", "validate concurrency: "}},
+		{name: "concurrency", params: cheap, concurrency: 0, want: []string{"concurrency: must be at least 1, got 0"}},
+		{name: "both", params: Params{}, concurrency: 0, want: []string{"validate argon2id params: ", "concurrency: "}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

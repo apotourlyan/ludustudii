@@ -64,22 +64,37 @@ func assertReceived(t *testing.T, s *Subscription, want []string, wantOpen bool)
 	}
 }
 
-// NewBroker reports each option less than 1, joined.
+// NewBroker reports each option less than 1, by its own name, joined when
+// several are.
 func TestNewBroker_Errors(t *testing.T) {
 	t.Parallel()
-	for _, o := range []Options{{}, {Buffer: -1, Total: -1, PerKey: -1}} {
-		b, err := NewBroker(o)
-		if err == nil {
-			t.Fatalf("%+v: got no error", o)
-		}
-		if b != nil {
-			t.Errorf("%+v: got a broker with the error", o)
-		}
-		for _, want := range []string{"buffer", "total limit", "limit per key"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%+v: error %q doesn't name the %s", o, err, want)
+	for _, tt := range []struct {
+		name string
+		opts Options
+		want []string
+	}{
+		{name: "buffer", opts: Options{Buffer: 0, Total: 1, PerKey: 1}, want: []string{"buffer: must be at least 1, got 0"}},
+		{name: "total limit", opts: Options{Buffer: 1, Total: 0, PerKey: 1}, want: []string{"total limit: must be at least 1, got 0"}},
+		{name: "limit per key", opts: Options{Buffer: 1, Total: 1, PerKey: 0}, want: []string{"limit per key: must be at least 1, got 0"}},
+		{name: "every option", opts: Options{Buffer: -1, Total: -2, PerKey: -3}, want: []string{
+			"buffer: must be at least 1, got -1",
+			"total limit: must be at least 1, got -2",
+			"limit per key: must be at least 1, got -3",
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b, err := NewBroker(tt.opts)
+			if err == nil {
+				t.Fatal("got no error")
 			}
-		}
+			if b != nil {
+				t.Error("got a broker with the error")
+			}
+			if want := strings.Join(tt.want, "\n"); err.Error() != want {
+				t.Errorf("error: got %q, want %q", err, want)
+			}
+		})
 	}
 	if _, err := NewBroker(Options{Buffer: 1, Total: 1, PerKey: 1}); err != nil {
 		t.Errorf("options of 1: unexpected error: %v", err)
