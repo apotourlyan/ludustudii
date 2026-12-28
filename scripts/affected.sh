@@ -31,9 +31,10 @@ add_checks() {
 		*.md) ;;
 		# Read by both halves or by the repository's own checks: the API spec
 		# and its bundle, the versions of Scalar, which the backend embeds, and
-		# of Node, and the pins of the tools, ShellCheck among them.
+		# of Node, the pins of the tools, ShellCheck among them, and the client
+		# app's tools, which render every suite's test summary on CI.
 		backend/apispec/* | backend/internal/infra/apidocs/dist/* | backend/tools/* | \
-			frontend/package.json | frontend/package-lock.json | *.sh)
+			frontend/package.json | frontend/package-lock.json | frontend/tools/* | *.sh)
 			frontend=1 backend=1 repo=1
 			;;
 		frontend/*) frontend=1 ;;
