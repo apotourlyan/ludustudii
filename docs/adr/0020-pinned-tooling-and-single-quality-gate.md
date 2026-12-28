@@ -1,6 +1,9 @@
 # 0020. Pinned tooling and a single quality gate
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0071](0071-only-the-checks-a-change-needs.md) (a commit and a pull
+  request run the checks their files need, not all of `make check`; every
+  push to `main` still runs everything)
 - Date: 2026-11-05
 - Tags: back-end, tooling
 

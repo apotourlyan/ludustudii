@@ -9,22 +9,29 @@ backend source paths and `PKG` values below are relative to `backend/`.
 
 ## Definition of done
 
-- Every commit must pass `make check-commit`: `make check-static`, which runs
-  no test suite, for a `docs` commit, and the whole `make check` for any
-  other. Verify it once, before pushing, with
+- Every commit must pass `make check-commit`, which runs the static checks and
+  unit tests the commit's files need. Verify each once, before pushing, with
   `git rebase -x 'make check-commit' origin/main` (see "Commits").
-  `make check` needs `DB_TEST_CONNECTION` (set in the devcontainer).
-- `make check` waits while another clone on the machine runs it, and says so;
-  let it wait. Run it as one command rather than its suites on their own,
-  which don't wait and slow the other clone's tests until they time out.
+- Then run `make check-branch` once, before each push: it runs every suite the
+  branch's files need, the end-to-end tests included. For review fixes, compare
+  with the pushed branch instead: `make check-branch BASE=origin/<branch>`. A
+  commit inside the branch can break an integration or end-to-end test that only
+  this run finds ([ADR 0071](docs/adr/0071-only-the-checks-a-change-needs.md)).
+- `scripts/affected.sh` maps files to checks. When a check starts reading a file
+  of the other half of the repository, or of the root, add the file to the
+  script and to its test's table (`scripts/affected-test.sh`).
+- The integration and end-to-end tests need `DB_TEST_CONNECTION` (set in the
+  devcontainer).
+- `make check`, `check-commit` and `check-branch` wait while another clone on
+  the machine runs its tests, and say so; let them wait. Run them rather than
+  their suites on their own, which don't wait and slow the other clone's tests
+  until they time out.
 - Before each push, review fixes included, run the self-review skill
   (`.claude/skills/self-review`) on the branch, and fix what it finds
   before verifying.
-- CI runs the whole `make check` on every push to a pull request or to
-  `main`, whatever the commits' types (`.github/workflows/ci.yml`), so it
-  stays the gate of
-  [ADR 0020](docs/adr/0020-pinned-tooling-and-single-quality-gate.md). A
-  failing CI run means the change isn't done.
+- On a pull request, CI runs the checks its files need, as parallel jobs,
+  whatever the commits' types, and on `main` it runs everything
+  (`.github/workflows/ci.yml`). A failing CI run means the change isn't done.
 - While iterating, use focused tests, for example:
 
   ```sh
@@ -57,12 +64,12 @@ backend source paths and `PKG` values below are relative to `backend/`.
   force-push. The maintainer reviews and squash-merges.
 - When asked to resolve a pull request's conflicts with `main`, merge
   `origin/main` into the branch (`git fetch origin main`,
-  `git merge origin/main`), resolve the conflicts in that merge commit, and
-  push it as a new commit. Never rebase a pushed branch onto `main`: it
-  rewrites commits already reviewed and needs a force-push, and the
-  squash-merge folds the merge commit away anyway. Verify the merge commit
-  with one `make check` before pushing it, not with `git rebase -x`, which
-  drops merge commits and checks something other than what's pushed.
+  `git merge origin/main`), resolve the conflicts in that merge commit, and push
+  it as a new commit. Never rebase a pushed branch onto `main`: it rewrites
+  commits already reviewed and needs a force-push, and the squash-merge folds
+  the merge commit away anyway. Verify the merge commit with one
+  `make check-branch` before pushing it, not with `git rebase -x`, which drops
+  merge commits and checks something other than what's pushed.
 - Commits are authored by the maintainer only. Don't add `Co-authored-by`
   trailers, "Generated with" lines, or any other agent attribution to commit
   messages, pull request text, issues or issue comments.
@@ -89,23 +96,23 @@ reader can follow in order, one feature at a time.
 - **Subjects use the pull request title format**: `type: summary`, with a
   type from "Git workflow" and the same rules, such as a lowercase start and
   no trailing period. The body, when there is one, says why.
-- **A commit that changes only Markdown or code comments has the type
-  `docs`, and a `docs` commit changes nothing else.** `make check-commit`
-  trusts the type and runs no test suite for it. A comment that a tool
-  reads, such as `//go:build`, `//go:embed`, `//nolint`, `oxlint-disable` or
-  `@ts-expect-error`, is code, and so is the API spec's text, which is built
-  into the bundle.
-- **Every commit passes `make check-commit`.** Verify each commit once,
-  before pushing it. For the first push, run
-  `git rebase -x 'make check-commit' origin/main`, which checks every commit
-  of the branch by its type. For later pushes, such as review fixes, run it
-  from the pushed branch instead
-  (`git rebase -x 'make check-commit' origin/<branch>`), so only the new
-  commits are checked; the pushed ones were checked before and haven't
-  changed. A merge of `main` into the branch is the exception, verified with
-  one `make check`; see "Git workflow". Don't also run `make check-commit` or
-  `make check` after each commit while working; use focused tests for that
-  (see "Definition of done").
+- **A commit that changes only Markdown or code comments has the type `docs`,
+  and a `docs` commit changes nothing else.** Readers skim such a commit on its
+  type, so nothing that runs may hide in one; the checks go by the files, not
+  the type. A comment that a tool reads, such as `//go:build`, `//go:embed`,
+  `//nolint`, `oxlint-disable` or `@ts-expect-error`, is code, and so is the API
+  spec's text, which is built into the bundle.
+- **Every commit passes `make check-commit`.** Verify each commit once, before
+  pushing it. For the first push, run
+  `git rebase -x 'make check-commit' origin/main`, which checks every commit of
+  the branch by its files. For later pushes, such as review fixes, run it from
+  the pushed branch instead
+  (`git rebase -x 'make check-commit' origin/<branch>`), so only the new commits
+  are checked; the pushed ones were checked before and haven't changed.
+  `make check-branch` follows, once per push. A merge of `main` into the branch
+  needs only `make check-branch`; see "Git workflow". Don't also run any of
+  them, or `make check`, after each commit while working; use focused tests for
+  that (see "Definition of done").
 - **No fixup commits before review.** Fold a fix into the commit it belongs
   to while the branch is still yours. Once the pull request is open, fixes
   requested in review go on as new commits (see "Git workflow").
