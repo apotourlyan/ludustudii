@@ -207,8 +207,9 @@ the reference slice.
    path, which fields are optional, lists, maps and nested objects, as
    `validator.Validate` over `Field`, `Slice`, `Map`, `PointerOrNil` and
    `All` rules over the domain's rules, with `validator.OrNil` or
-   `validator.OrEmpty` for an optional value. `kit/validator` holds checks
-   and combinators, no rule of a service.
+   `validator.OrEmpty` for an optional value. `kit/validator` holds
+   `kit/check`'s checks with a field and a code, and combinators, no rule
+   of a service.
 4. One subpackage per endpoint. `handler.go` is always there; other files
    come as the endpoint needs them: `store.go` when it reads or writes the
    database, and a file per concern a handler splits out (`clienterrors`' has
@@ -499,11 +500,14 @@ Where a service's code goes:
   domain's rules.
 - SQL goes only in the endpoint's store (`<slice>/` with embedded `.sql`
   files), even when two endpoints write the same table.
-- Generic code with no service knowledge goes in `kit/`; `kit/check`
-  holds range checks, each a `func(T) error` that says only what is wrong
-  with a value, for a caller that says which value it is; `kit/validator`
-  holds a request's field checks, with their codes, and combinators.
-  Neither holds a rule of a service.
+- Generic code with no service knowledge goes in `kit/`.
+- A generic check of a value, of a range, a text or any other, goes in
+  `kit/check`, with its sentinel error, and in no other package. It is a
+  `func(T) error` that says only what is wrong with the value, and a text
+  check never quotes the text, which can be a password. Its caller adds the
+  name: `env` the variable's, a constructor the parameter's, with
+  `check.Value`, and `kit/validator` the field and the code. A service's
+  rule goes in its domain, never in `kit/check` or `kit/validator`.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
 - A service has no shared packages besides `domain` and `contract`.
@@ -538,7 +542,7 @@ Surfaces and startup).
   `func(string) (T, error)`: the standard library's, a general one that any
   area may use, such as `parseUint32`, in `parse.go`, or one of the area's
   own values, such as `parsePort`, in the area's file. The checks are
-  `func(T) error`: a range check comes from `kit/check`, and one that only
+  `func(T) error`: a generic one comes from `kit/check`, and one that only
   a setting needs, such as `postgresURL`, goes in the area's file. When
   none fits, add a check with its unit test, rather than a helper that
   combines a type with a range. They run in order up to the first that
@@ -553,8 +557,11 @@ Surfaces and startup).
   a documented meaning, such as a 0 that turns something off. When it
   isn't clear which one a value is, ask the maintainer.
 - A constructor in `kit/` or a service's `domain/` also checks its input
-  and returns an error, as a guard, since any code can call it. Code in
-  `infra/` or `app/` that only `app.Run` calls trusts the loaded value.
+  and returns an error, as a guard, since any code can call it. It joins a
+  `check.Value(name, value, checks...)` per parameter, so it reports every
+  invalid one at once, and checks by hand only what no check in `kit/check`
+  fits, such as a nil handler. Code in `infra/` or `app/` that only
+  `app.Run` calls trusts the loaded value.
 - Tests cover each side of each bound in `env`.
 
 ## Rules not enforced by tooling
