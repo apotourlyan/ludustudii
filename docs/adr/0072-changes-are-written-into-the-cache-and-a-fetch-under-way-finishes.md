@@ -46,8 +46,9 @@ request goes on after a logout, which clears the cache.
   without a request.
 - **Every deletion is written the same way**, whether it comes from this tab's
   delete, an event, or a 404 to a save or a delete: the card is taken out of
-  the lists, and its detail, if loaded, is marked deleted. A detail's data is
-  a card or that mark, and its type makes every reader check which.
+  the lists, and its detail, if it's loaded or being fetched, its first load
+  included, is marked deleted. A detail's data is a card or that mark, and
+  its type makes every reader check which.
 - **Deleted is final for the detail.** No answer or event puts the card back
   into it. A fetch of it that was running ends with the mark, however it's
   answered, except by a 401, which ends the session. A later one doesn't ask
@@ -71,13 +72,16 @@ request goes on after a logout, which clears the cache.
 - **It's made again once the fetch ends**, whichever of the service's queries
   is being fetched. If the fetch succeeded, it's made onto the result, before
   anything renders; several are made in order, then forgotten. If the fetch
-  failed or was cancelled, the query is only marked stale.
+  failed or was cancelled, its query is left invalidated.
+- **A write made again follows the same rule.** If another fetch is under way
+  by then, such as the one that follows an invalidation, it's made again
+  after that one too, and a fetch that fails or is cancelled leaves its query
+  invalidated.
 - **A write made again covers the lists and a loaded detail.** It never makes
   a detail: the card may have been deleted since.
 - **It needs no check of the user**: clearing the cache cancels the fetch.
-- **Events do the same, for every service**: `handleStreamEvent` calls the
-  binding's `handle` again. So a `handle` must be safe to run twice with the
-  same event.
+- **Events do the same, for every service**: `applyEvent` calls the binding's
+  `handle` again. So a `handle` must be safe to run twice with the same event.
 
 ### Invalidating
 
@@ -126,8 +130,14 @@ request goes on after a logout, which clears the cache.
 - `updated_at` can't order a change against a deletion. A created card that
   another device deletes before its answer comes, or during the fetch it's
   written onto while the stream is down, shows until the next fetch.
+- `updated_at` is when a save's transaction started. Of two overlapping saves
+  of a card, the one stored last can have the earlier time, and tabs then
+  show the other until the next fetch.
+- A new card that another device edits before the create is answered opens
+  with the original text until its next fetch.
 - `PUT /api/library/cards/{id}` answers 200 instead of 204, a change that
   ships with the client app.
 - Lint enforces `invalidateKey`. Unit tests cover each order of answer, event
-  and fetch, and each way a fetch ends; browser tests cover page loads. Only
-  this record says that a `handle` must be safe to run twice.
+  and fetch, and each way a fetch ends; browser tests cover page loads.
+  Nothing but each service's tests checks that a `handle` is safe to run
+  twice.
