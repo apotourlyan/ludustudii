@@ -3288,7 +3288,7 @@ first row that matches it, and the change runs the checks of all its files:
 | Changed file | Static checks | Tests |
 | --- | --- | --- |
 | Markdown, anywhere | `text-check` | None |
-| `backend/apispec/`, `backend/internal/infra/apidocs/dist/`, `backend/tools/`, `frontend/package.json` and its lockfile, any `*.sh` | All | All |
+| `backend/apispec/`, `backend/internal/infra/apidocs/dist/`, `backend/tools/`, `frontend/package.json` and its lockfile, `frontend/tools/`, any `*.sh` | All | All |
 | The rest of `frontend/` | `text-check`, `fe-static-check` | `fe-test-unit`, `fe-test-integration`, `test-e2e` |
 | The rest of `backend/` | `text-check`, `be-static-check` | `be-test-unit`, `be-test-integration`, `test-e2e` |
 | Any other path, such as `scripts/`, `make/` and `.github/` | All | All |
@@ -3297,9 +3297,10 @@ first row that matches it, and the change runs the checks of all its files:
 row holds the files that the other half, or the repository's own checks, read:
 the client app's types and one of its tests read the spec's bundle, the backend
 embeds Scalar from the client app's packages, `versions-check` reads the Node
-version, and `scripts-lint` runs the ShellCheck of `backend/tools/`. A check
-that starts reading another such file adds it there. `make affected-test`, part
-of `make check`, holds the table.
+version, `scripts-lint` runs the ShellCheck of `backend/tools/`, and every test
+job on CI, the backend's included, renders its summary with `frontend/tools/`. A
+check that starts reading another such file adds it there. `make affected-test`,
+part of `make check`, holds the table.
 
 `make be-generate-check` includes the committed OpenAPI bundle. It leaves
 regenerated files on disk for review and ignores pre-existing edits that
