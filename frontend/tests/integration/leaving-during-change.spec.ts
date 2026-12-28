@@ -40,6 +40,14 @@ async function openOverview(page: Page): Promise<void> {
   await expect(cardItems(page)).toHaveCount(8);
 }
 
+// Opens the newest card, "Mitochondria", from the overview, waits until its
+// page shows, and returns its ID.
+async function openNewestCard(page: Page): Promise<string> {
+  const id = await openCardFromList(page, cardAt(page, 1));
+  await expect(heading(page)).toHaveText("Mitochondria");
+  return id;
+}
+
 // Lets the held change through, and waits until the app has had its answer
 // and shown what follows.
 async function answerChange(page: Page, method: string): Promise<void> {
@@ -111,7 +119,7 @@ async function deleteCardHeld(page: Page, id: string): Promise<Locator> {
 // so its page takes as long to load as the test holds the answer.
 test("a page still loading when an edit is saved opens, not the card's page", async ({ page }) => {
   await openOverview(page);
-  const id = await openCardFromList(page, cardAt(page, 1));
+  const id = await openNewestCard(page);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Title").fill("Mitochondrion");
   await holdRequests(page, "PUT", new RegExp(`^/api/library/cards/${id}$`));
@@ -137,7 +145,7 @@ test("Back past the list while a card is deleted stays there", async ({ page }) 
   await openOverview(page);
   await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
   await listLink(page).click();
-  const id = await openCardFromList(page, cardAt(page, 1));
+  const id = await openNewestCard(page);
   const dialog = await deleteCardHeld(page, id);
   await page.goBack();
   await expect(heading(page)).toHaveText("Learning cards");
@@ -161,7 +169,7 @@ test("Back to another card's page while a card is deleted stays there, without t
   page,
 }) => {
   await openOverview(page);
-  await openCardFromList(page, cardAt(page, 1));
+  await openNewestCard(page);
   await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
   await page.getByLabel("Title").fill("Krebs cycle");
   await page.getByLabel("Description").fill("Created by a test.");
