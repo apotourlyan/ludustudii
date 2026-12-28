@@ -8,6 +8,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { cardIdFromPath, deleteCard, openCardFromList } from "../support/cards";
+import { pauseClock } from "../support/clock";
 import { reopenStream, watchEventRelay, watchEventStreams } from "../support/event-streams";
 import {
   answerHeld,
@@ -20,6 +21,7 @@ import {
 } from "../support/fetch";
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardAt, cardItems, expectCardAt } from "../support/overview";
+import { recordApiRequests } from "../support/requests";
 
 const LIST_URL = /\/library\/cards\?view=list$/;
 
@@ -103,6 +105,44 @@ test("a new form, after Back and Forward while a card is created, stays", async 
   expect(await shownHeadings(page)).toEqual(["Add card"]);
   await listLink(page).click();
   await expectCardAt(page, 1, "Krebs cycle", 9);
+});
+
+// The card exists, so its form is used up. The page's clock stands still but
+// for the time the test gives it, well under the second after which "Loading…"
+// replaces the form, however long the test really takes.
+test("a card created while the chosen page still loads leaves an empty form, which can't create it again", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await createCardHeld(page);
+  const requests = recordApiRequests(page);
+  await reopenStream(page);
+  await holdNextAnswer(page, "/api/library/cards");
+  await pauseClock(page);
+  await listLink(page).click();
+  await expect.poll(() => answerHeld(page)).toBe(true);
+  await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
+
+  await releaseRequests(page);
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(10);
+      return page.getByLabel("Title").inputValue();
+    })
+    .toBe("");
+  await expect(page.getByLabel("Description")).toHaveValue("");
+  await page.getByRole("button", { name: "Create card" }).click();
+  await page.clock.runFor(100);
+
+  await expect(page.getByText("Title is required")).toBeVisible();
+  await expect(heading(page)).toHaveText("Add card");
+  expect(requests.filter((request) => request.startsWith("POST"))).toEqual([
+    "POST /api/library/cards",
+  ]);
+  await releaseAnswer(page);
+  await page.clock.resume();
+  await expectCardAt(page, 1, "Krebs cycle", 9);
+  await expect(page).toHaveURL(LIST_URL);
 });
 
 // Confirms the deletion of the card on its page, and holds its request.
