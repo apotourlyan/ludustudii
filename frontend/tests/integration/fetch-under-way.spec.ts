@@ -199,6 +199,35 @@ test("a list left during its refetch, after an event, is asked for again when it
   await expect(cardItems(page)).toHaveCount(3);
 });
 
+// The first refetch reads the list before "Glycolysis" is created, of which
+// the stream carries nothing. The stream opens again during it, so a second
+// refetch follows it, which leaving the list cancels. The event of
+// "Fermentation" is applied to the first one's answer meanwhile.
+test("a list left during the refetch that follows the stream's opening, after an event, is asked for again when it's next opened", async ({
+  page,
+}) => {
+  await openOverview(page);
+  await refetchWithHeldAnswer(page, "/api/library/cards");
+  await createCardElsewhere(page, "Glycolysis");
+  await reopenStream(page);
+  await createCardElsewhere(page, "Fermentation");
+  await expect(cardItem(page, "Fermentation")).toBeVisible();
+  await holdRequests(page, "GET", /^\/api\/library\/cards$/);
+  await releaseAnswer(page);
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await expect(cardItem(page, "Fermentation")).toBeVisible();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  const navigation = page.getByRole("navigation");
+
+  await navigation.getByRole("link", { name: "Add card" }).click();
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await releaseRequests(page);
+  await listLink(page).click();
+
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  await expect(cardItems(page)).toHaveCount(3);
+});
+
 // Has the page refetch what it shows from this path, with an answer from
 // before what the test does next, held until releaseAnswer. The stream says
 // nothing of what comes after.

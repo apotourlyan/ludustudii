@@ -7,6 +7,7 @@
 import { notifyManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, onTestFinished, test } from "vitest";
 
+import { invalidateKey } from "../invalidate";
 import { defineStreamBinding } from "./binding";
 import { applyEvent } from "./cache";
 
@@ -138,6 +139,47 @@ test("several events during one fetch are applied again in order, and then forgo
   expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a"]);
 });
 
+// The deletion waits for both fetches, and the creation for the list's alone
+// until that one ends.
+test("an event applied again during another fetch comes before the later ones after that one too", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const count = heldQuery(queryClient, COUNT_KEY, 1);
+  const listLoad = queryClient.query(list.options);
+  applyEvent(queryClient, thingsStream, created("b"));
+  const countLoad = queryClient.query(count.options);
+  applyEvent(queryClient, thingsStream, deleted("b"));
+
+  list.answer(["a"]);
+  await listLoad;
+  count.answer(2);
+  await countLoad;
+
+  expect(queryClient.getQueryData(LIST_KEY)).toEqual(["a"]);
+});
+
+test("an event during several fetches is applied once after each", async () => {
+  const queryClient = new QueryClient();
+  let applied = 0;
+  const countingStream = defineStreamBinding<ThingEvent>({
+    queryKey: ["things"],
+    names: { "thing.created": true, "thing.deleted": true },
+    handle: () => {
+      applied += 1;
+    },
+  });
+  const queries = ["1", "2", "3", "4"].map((id) => heldQuery(queryClient, ["things", id], id));
+  const loads = queries.map(({ options }) => queryClient.query(options));
+
+  applyEvent(queryClient, countingStream, created("b"));
+  for (const [index, query] of queries.entries()) {
+    query.answer("answered");
+    await loads[index];
+  }
+
+  expect(applied).toBe(1 + queries.length);
+});
+
 // The count's fetch says nothing about the list, and applying the event
 // again is safe.
 test("an event during another query's fetch leaves what it changed as it is", async () => {
@@ -186,6 +228,31 @@ test("a query whose fetch is cancelled after an event is stale, and keeps the ev
     fetchStatus: "idle",
   });
   expect(list.count()).toBe(1);
+});
+
+// The invalidation, as the stream's opening makes it, starts the second fetch
+// as soon as the first ends, before the event is applied to its result.
+test("a query whose fetch after an invalidation is cancelled is still stale, after an event during the first", async () => {
+  const queryClient = new QueryClient();
+  const list = heldQuery(queryClient, LIST_KEY, ["a"]);
+  const observer = new QueryObserver(queryClient, { ...list.options, staleTime: Infinity });
+  const leave = observer.subscribe(() => undefined);
+  void observer.refetch();
+
+  invalidateKey(queryClient, thingsStream.queryKey);
+  applyEvent(queryClient, thingsStream, created("b"));
+  list.answer(["a"]);
+  await settle();
+  expect(list.count()).toBe(2);
+  leave();
+  await settle();
+
+  expect(queryClient.getQueryState(LIST_KEY)).toMatchObject({
+    data: ["a", "b"],
+    isInvalidated: true,
+    fetchStatus: "idle",
+  });
+  expect(list.count()).toBe(2);
 });
 
 test("a query that was invalidated before an event stays so, and one that wasn't stays fresh", async () => {
