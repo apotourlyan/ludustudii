@@ -506,8 +506,10 @@ Where a service's code goes:
   `func(T) error` that says only what is wrong with the value, and a text
   check never quotes the text, which can be a password. Its caller adds the
   name: `env` the variable's, a constructor the parameter's, with
-  `check.Value`, and `kit/validator` the field and the code. A service's
-  rule goes in its domain, never in `kit/check` or `kit/validator`.
+  `check.Value`, and `kit/validator` the field and the code. A check with a
+  single user stays in that user's file, as `postgresURL` does in `env` and
+  `wellFormedName` in `internal/jobs`, and a service's rule goes in its
+  domain, never in `kit/check` or `kit/validator`.
 - Orchestration (calling the store, the hasher and the domain rules in
   order) goes in the handler.
 - A service has no shared packages besides `domain` and `contract`.
@@ -559,9 +561,13 @@ Surfaces and startup).
 - A constructor in `kit/` or a service's `domain/` also checks its input
   and returns an error, as a guard, since any code can call it. It joins a
   `check.Value(name, value, checks...)` per parameter, so it reports every
-  invalid one at once, and checks by hand only what no check in `kit/check`
-  fits, such as a nil handler. Code in `infra/` or `app/` that only
-  `app.Run` calls trusts the loaded value.
+  invalid one at once, and checks by hand only what isn't a check of one
+  value, such as a name used twice, or a nil handler. The name says only
+  which value it is, in plain words, with its unit in parentheses when it
+  needs one: "idle timeout" or "memory (KiB)". It gives no action
+  ("validate idle timeout") and no package ("pubsub: buffer"), since the
+  constructor's caller adds the context. Code in `infra/` or `app/` that
+  only `app.Run` calls trusts the loaded value.
 - Tests cover each side of each bound in `env`.
 
 ## Rules not enforced by tooling

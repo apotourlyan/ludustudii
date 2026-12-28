@@ -15,9 +15,14 @@ import (
 )
 
 // Value runs checks on val in order, up to the first that fails, and
-// returns that failure prefixed with name, which says which value it is, or
-// nil when every check passes. A constructor joins the results for its
-// parameters with errors.Join, to report every invalid one at once.
+// returns that failure prefixed with name, or nil when every check passes. A
+// constructor joins the results for its parameters with errors.Join, to
+// report every invalid one at once.
+//
+// name says only which value it is, in plain words, with its unit in
+// parentheses when it needs one, such as "idle timeout" or "memory (KiB)".
+// It gives no action and no package: the constructor's caller adds the
+// context.
 func Value[T any](name string, val T, checks ...func(T) error) error {
 	for _, check := range checks {
 		if err := check(val); err != nil {
