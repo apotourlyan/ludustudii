@@ -1,0 +1,123 @@
+// Going to another page while a card is created or saved, against the fake
+// backend, with the change's request held meanwhile: once it's answered, the
+// user stays on the page they chose, whether it has loaded or not, and the
+// change is made all the same. fetch-under-way.spec.ts covers the other
+// order, a save after a link whose page is still loading, which opens the
+// card's page.
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { openCardFromList } from "../support/cards";
+import { reopenStream, watchEventRelay, watchEventStreams } from "../support/event-streams";
+import {
+  answerHeld,
+  heldRequests,
+  holdNextAnswer,
+  holdRequests,
+  interceptFetch,
+  releaseAnswer,
+  releaseRequests,
+} from "../support/fetch";
+import { recordHeadings, shownHeadings } from "../support/headings";
+import { cardAt, cardItems, expectCardAt } from "../support/overview";
+
+const LIST_URL = /\/library\/cards\?view=list$/;
+
+function heading(page: Page): Locator {
+  return page.getByRole("heading", { level: 1 });
+}
+
+function listLink(page: Page): Locator {
+  return page.getByRole("navigation").getByRole("link", { name: "Learning cards" });
+}
+
+// Opens the overview, with its 8 cards, the newest "Mitochondria".
+async function openOverview(page: Page): Promise<void> {
+  await interceptFetch(page);
+  await watchEventStreams(page);
+  await watchEventRelay(page);
+  await page.goto("/library/cards");
+  await expect(cardItems(page)).toHaveCount(8);
+}
+
+// Lets the held change through, and waits until the app has had its answer
+// and shown what follows.
+async function answerChange(page: Page, method: string): Promise<void> {
+  const answered = page.waitForResponse((response) => response.request().method() === method);
+  await releaseRequests(page);
+  await answered;
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+// Presses "Create card" for a new card, "Krebs cycle", from the list's own
+// link to the form, and holds its request.
+async function createCardHeld(page: Page): Promise<void> {
+  await openOverview(page);
+  await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
+  await page.getByLabel("Title").fill("Krebs cycle");
+  await page.getByLabel("Description").fill("Created by a test.");
+  await holdRequests(page, "POST", /^\/api\/library\/cards$/);
+  await page.getByRole("button", { name: "Create card" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+}
+
+test("the list opened while a card is created stays, and shows the card", async ({ page }) => {
+  await createCardHeld(page);
+  await listLink(page).click();
+  await expect(cardItems(page)).toHaveCount(8);
+  await recordHeadings(page);
+
+  await answerChange(page, "POST");
+
+  await expectCardAt(page, 1, "Krebs cycle", 9);
+  await expect(page).toHaveURL(LIST_URL);
+  expect(await shownHeadings(page)).toEqual(["Learning cards"]);
+  // The list is still an entry of its own, after the form's.
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Add card");
+});
+
+test("a new form, after Back and Forward while a card is created, stays", async ({ page }) => {
+  await createCardHeld(page);
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Learning cards");
+  await page.goForward();
+  await expect(heading(page)).toHaveText("Add card");
+  await expect(page.getByLabel("Title")).toHaveValue("");
+  await recordHeadings(page);
+
+  await answerChange(page, "POST");
+
+  await expect(page).toHaveURL(/\/library\/cards\/new$/);
+  await expect(page.getByLabel("Title")).toHaveValue("");
+  expect(await shownHeadings(page)).toEqual(["Add card"]);
+  await listLink(page).click();
+  await expectCardAt(page, 1, "Krebs cycle", 9);
+});
+
+// The stream opening again makes the list ask for its cards when it opens,
+// so its page takes as long to load as the test holds the answer.
+test("a page still loading when an edit is saved opens, not the card's page", async ({ page }) => {
+  await openOverview(page);
+  const id = await openCardFromList(page, cardAt(page, 1));
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Mitochondrion");
+  await holdRequests(page, "PUT", new RegExp(`^/api/library/cards/${id}$`));
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await reopenStream(page);
+  await holdNextAnswer(page, "/api/library/cards");
+  await listLink(page).click();
+  await expect.poll(() => answerHeld(page)).toBe(true);
+  await recordHeadings(page);
+
+  await answerChange(page, "PUT");
+  await expect(heading(page)).toHaveText("Edit card");
+  await releaseAnswer(page);
+
+  await expectCardAt(page, 1, "Mitochondrion", 8);
+  await expect(page).toHaveURL(LIST_URL);
+  expect(await shownHeadings(page)).toEqual(["Edit card", "Learning cards"]);
+});

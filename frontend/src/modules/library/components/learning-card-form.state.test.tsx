@@ -33,16 +33,24 @@ afterEach(() => {
   vi.mocked(notifyError).mockClear();
 });
 
-// The hook with its fields mounted as the view mounts them, with their
-// validators, so the form validates and holds field errors as in the app.
+// The hook in a router, with its fields mounted as the view mounts them, with
+// their validators, so the form validates and holds field errors as in the
+// app.
 async function renderForm(props: Partial<LearningCardFormProps> = {}) {
   const onSaved = vi.fn<LearningCardFormProps["onSaved"]>();
-  const rendered = await renderHookWithProviders(() => {
-    const state = useLearningCardForm({ cancelLink: { to: "/library/cards" }, onSaved, ...props });
-    useField({ form: state.form, name: "title", validators: state.title.validators });
-    useField({ form: state.form, name: "description", validators: state.description.validators });
-    return state;
-  });
+  const rendered = await renderHookWithProviders(
+    () => {
+      const state = useLearningCardForm({
+        cancelLink: { to: "/library/cards" },
+        onSaved,
+        ...props,
+      });
+      useField({ form: state.form, name: "title", validators: state.title.validators });
+      useField({ form: state.form, name: "description", validators: state.description.validators });
+      return state;
+    },
+    { url: "/library/cards/new" },
+  );
   return { ...rendered, onSaved };
 }
 
@@ -173,16 +181,50 @@ test("a network failure notifies, without logging", async () => {
   expect(form.onSaved).not.toHaveBeenCalled();
 });
 
-// Holds every create and update until release() is called, then lets
-// the fake answer them.
-function holdSaves() {
+// Holds every create and update until release() is called, then answers
+// them with `answer`, or lets the fake answer them.
+function holdSaves(answer?: () => HttpResponse<null>) {
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   const wait = async () => {
     await held;
+    return answer?.();
   };
   fakeBackend.use(http.post("/api/library/cards", wait), http.put("/api/library/cards/:id", wait));
   return release;
 }
+
+describe("someone who leaves", () => {
+  test("while the card saves isn't followed by onSaved, and the card is saved", async () => {
+    const release = holdSaves();
+    const form = await renderForm();
+    await fill(form, "A title", "A description");
+    const submitted = form.act(() => form.result.current.form.handleSubmit());
+    await expect.poll(() => form.result.current.submitDisabled).toBe(true);
+
+    await form.act(() => form.router.navigate({ to: "/library/cards" }));
+    release();
+    await submitted;
+
+    expect(cardStore.list(owner, { limit: 10 }).items).toMatchObject([{ title: "A title" }]);
+    expect(form.onSaved).not.toHaveBeenCalled();
+  });
+
+  test("is no longer watched for once a save fails", async () => {
+    const release = holdSaves(() => HttpResponse.error());
+    const form = await renderForm();
+    await fill(form, "A title", "A description");
+    const { subscribers } = form.router;
+    const before = subscribers.size;
+
+    const submitted = form.act(() => form.result.current.form.handleSubmit());
+    await expect.poll(() => subscribers.size).toBe(before + 1);
+    release();
+    await submitted;
+
+    expect(notifyError).toHaveBeenCalledOnce();
+    expect(subscribers.size).toBe(before);
+  });
+});
 
 describe("the submit button", () => {
   test.each([

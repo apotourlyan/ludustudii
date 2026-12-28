@@ -5,6 +5,7 @@ import { useRef, useState, type Dispatch, type SetStateAction, type SubmitEvent 
 import { useCreateLearningCard, useUpdateLearningCard, type LearningCard } from "@/api/lcards";
 import { keepServerErrorsOnBlur } from "@/shared/lib/keep-server-errors-on-blur";
 import { useFormFailure } from "@/shared/lib/use-form-failure";
+import { useWatchForLeaving } from "@/shared/lib/use-watch-for-leaving";
 
 import {
   canonicalize,
@@ -32,8 +33,10 @@ export interface LearningCardFormProps {
   cancelLink: LinkOptions;
   // Called with the saved card after a successful save, and awaited; what
   // follows a save, such as going to the card's page, is the page's
-  // (ADR 0036). Required: the form keeps its values after a save, so a page
-  // that stayed on it would let the same card be created twice.
+  // (ADR 0036). Not called if the user has gone to another page since
+  // submitting, even one that's still loading: they stay on the page they
+  // chose. Required: the form keeps its values after a save, so a page that
+  // stayed on it would let the same card be created twice.
   onSaved: (card: SavedLearningCard) => void | Promise<void>;
 }
 
@@ -110,6 +113,7 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
   const formRef = useRef<HTMLFormElement>(null);
   const createLearningCard = useCreateLearningCard();
   const updateLearningCard = useUpdateLearningCard();
+  const watchForLeaving = useWatchForLeaving();
   const target: LearningCardSaveTarget = card
     ? {
         mode: "edit",
@@ -140,7 +144,8 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
   const saveFailure = useFormFailure(form, LEARNING_CARD_FIELDS, formRef);
 
   // Saves the card: creates it, or updates the given one, with its fields
-  // canonicalized as the server stores them, then hands it to onSaved.
+  // canonicalized as the server stores them, then hands it to onSaved,
+  // unless the user has left meanwhile.
   async function save(value: { title: string; description: string }) {
     // Trying again replaces what the last attempt reported.
     saveFailure.clear();
@@ -148,6 +153,7 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
       title: canonicalize(value.title),
       description: canonicalize(value.description),
     };
+    const leaving = watchForLeaving();
     let id: string;
     try {
       id = await target.save(input);
@@ -156,6 +162,11 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
       // toast, and a bug or a contract mismatch is logged
       // (model/learning-card-form.ts).
       saveFailure.report(learningCardSaveFailure(error, target.mode));
+      return;
+    } finally {
+      leaving.stop();
+    }
+    if (leaving.left()) {
       return;
     }
     // The form keeps its values after a save: its page leaves it.
