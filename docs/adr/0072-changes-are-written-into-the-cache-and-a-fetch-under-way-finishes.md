@@ -62,7 +62,8 @@ request goes on after a logout, which clears the cache.
   a detail that was invalidated fresh either.
 - **An answer is written only if the user who sent the request is still the
   one logged in**, checked once, before it's first written. The mutation may
-  ask identity's client that, and nothing else.
+  ask identity's client who is logged in when it sends the request, and
+  whether they still are when it's answered, and nothing else.
 - **A failure other than a 404 changes nothing.**
 
 ### A write during a fetch
