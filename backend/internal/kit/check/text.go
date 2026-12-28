@@ -4,22 +4,10 @@ import (
 	"net/mail"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 )
-
-// The checks below are of text, which can be a secret, such as a password.
-// Their errors never hold it, nor an error of a parser that quotes it.
-
-// Required checks that val is not empty.
-func Required(val string) error {
-	if val == "" {
-		return ErrRequired
-	}
-	return nil
-}
 
 // Trimmed checks that val has no leading or trailing white space.
 func Trimmed(val string) error {
@@ -44,22 +32,6 @@ func Lowercase(val string) error {
 		return ErrNotLowercase
 	}
 	return nil
-}
-
-// MinLength returns a check that a text has at least lowest characters,
-// counted in runes.
-func MinLength(lowest int) func(string) error {
-	return func(val string) error {
-		return MinCount(lowest)(utf8.RuneCountInString(val))
-	}
-}
-
-// MaxLength returns a check that a text has at most highest characters,
-// counted in runes.
-func MaxLength(highest int) func(string) error {
-	return func(val string) error {
-		return MaxCount(highest)(utf8.RuneCountInString(val))
-	}
 }
 
 // UUID checks that val is a UUID of any version in canonical form:

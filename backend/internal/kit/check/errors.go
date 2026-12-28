@@ -18,13 +18,3 @@ var (
 	ErrInvalidEmail      = errors.New("is not a valid email address")
 	ErrInvalidCharacters = errors.New("contains characters that are not allowed")
 )
-
-// rangeError is a range check's error. It says which values are in range
-// rather than ErrOutOfRange's text, and still is ErrOutOfRange to errors.Is.
-type rangeError struct {
-	msg string
-}
-
-func (e *rangeError) Error() string { return e.msg }
-
-func (e *rangeError) Unwrap() error { return ErrOutOfRange }

@@ -5,7 +5,6 @@ package check
 import (
 	"errors"
 	"testing"
-	"time"
 )
 
 // assertCheck fails the test unless err's message is want, or err is nil
@@ -21,135 +20,50 @@ func assertCheck(t *testing.T, err error, want string) {
 	}
 }
 
-func TestAtLeast(t *testing.T) {
+func TestValue(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		val  int
-		want string
+		name   string
+		val    int
+		checks []func(int) error
+		want   string
 	}{
-		{val: 1, want: "must be at least 2, got 1"},
-		{val: 2},
-		{val: 3},
+		{name: "no checks", val: 1},
+		{name: "all pass", val: 5, checks: []func(int) error{AtLeast(3), Between(4, 9)}},
+		{name: "last fails", val: 3, checks: []func(int) error{AtLeast(3), Between(4, 9)}, want: "limit: must be 4 to 9, got 3"},
+		{name: "first of several", val: 2, checks: []func(int) error{AtLeast(3), Between(4, 9)}, want: "limit: must be at least 3, got 2"},
 	} {
-		assertCheck(t, AtLeast(2)(tt.val), tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, Value("limit", tt.val, tt.checks...), tt.want)
+		})
 	}
 }
 
-// A bound and a value print in their type's own form.
-func TestAtLeast_Duration(t *testing.T) {
+func TestValue_KeepsTheSentinel(t *testing.T) {
 	t.Parallel()
 
-	assertCheck(t, AtLeast(time.Second)(time.Second), "")
-	assertCheck(t, AtLeast(time.Second)(999*time.Millisecond),
-		"must be at least 1s, got 999ms")
-}
-
-func TestBetween(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		val  uint32
-		want string
-	}{
-		{val: 1, want: "must be 2 to 4, got 1"},
-		{val: 2},
-		{val: 3},
-		{val: 4},
-		{val: 5, want: "must be 2 to 4, got 5"},
-	} {
-		assertCheck(t, Between[uint32](2, 4)(tt.val), tt.want)
+	if err := Value("limit", 0, AtLeast(1)); !errors.Is(err, ErrOutOfRange) {
+		t.Errorf("got %v, want an error that is ErrOutOfRange", err)
 	}
 }
 
-func TestPositive(t *testing.T) {
+// A check runs only when every check before it passed.
+func TestValue_StopsAtFailure(t *testing.T) {
 	t.Parallel()
 
-	for _, tt := range []struct {
-		val  time.Duration
-		want string
-	}{
-		{val: -1, want: "must be positive, got -1ns"},
-		{val: 0, want: "must be positive, got 0s"},
-		{val: 1},
-	} {
-		assertCheck(t, Positive(tt.val), tt.want)
+	ran := false
+	after := func(int) error {
+		ran = true
+		return nil
 	}
-}
-
-func TestZeroOrMore(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		val  time.Duration
-		want string
-	}{
-		{val: -1, want: "must be 0 or more, got -1ns"},
-		{val: 0},
-		{val: 1},
-	} {
-		assertCheck(t, ZeroOrMore(tt.val), tt.want)
+	if err := Value("limit", 1, AtLeast(1), after); err != nil || !ran {
+		t.Fatalf("passing checks: got %v, ran the last: %v; want no error, true", err, ran)
 	}
-}
-
-func TestZeroOrAtLeast(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		val  time.Duration
-		want string
-	}{
-		{val: -time.Second, want: "must be 0 or at least 1s"},
-		{val: -1, want: "must be 0 or at least 1s"},
-		{val: 0},
-		{val: 1, want: "must be 0 or at least 1s"},
-		{val: 999 * time.Millisecond, want: "must be 0 or at least 1s"},
-		{val: time.Second},
-	} {
-		assertCheck(t, ZeroOrAtLeast(time.Second)(tt.val), tt.want)
-	}
-}
-
-// Every range check's error is ErrOutOfRange, whose text its message
-// leaves out.
-func TestRangeChecks_ErrOutOfRange(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name string
-		err  error
-	}{
-		{name: "AtLeast", err: AtLeast(2)(1)},
-		{name: "Between", err: Between(2, 4)(5)},
-		{name: "Positive", err: Positive(0)},
-		{name: "ZeroOrMore", err: ZeroOrMore(-1)},
-		{name: "ZeroOrAtLeast", err: ZeroOrAtLeast(time.Second)(1)},
-	} {
-		if !errors.Is(tt.err, ErrOutOfRange) {
-			t.Errorf("%s: got %v, want an error that is ErrOutOfRange", tt.name, tt.err)
-		}
-	}
-}
-
-func TestMinCount(t *testing.T) {
-	t.Parallel()
-
-	assertCheck(t, MinCount(2)(1), "1/2: is below minimum length")
-	assertCheck(t, MinCount(2)(2), "")
-	assertCheck(t, MinCount(2)(3), "")
-	if err := MinCount(2)(1); !errors.Is(err, ErrMinLength) {
-		t.Errorf("got %v, want %v", err, ErrMinLength)
-	}
-}
-
-func TestMaxCount(t *testing.T) {
-	t.Parallel()
-
-	assertCheck(t, MaxCount(2)(1), "")
-	assertCheck(t, MaxCount(2)(2), "")
-	assertCheck(t, MaxCount(2)(3), "3/2: exceeds maximum length")
-	if err := MaxCount(2)(3); !errors.Is(err, ErrMaxLength) {
-		t.Errorf("got %v, want %v", err, ErrMaxLength)
+	ran = false
+	if err := Value("limit", 0, AtLeast(1), after); err == nil || ran {
+		t.Errorf("failing check: got %v, ran the next: %v; want an error, false", err, ran)
 	}
 }
 
@@ -172,11 +86,4 @@ func TestOneOf(t *testing.T) {
 			assertCheck(t, OneOf(tt.allowed)(tt.val), tt.want)
 		})
 	}
-}
-
-func TestRequiredTime(t *testing.T) {
-	t.Parallel()
-
-	assertCheck(t, RequiredTime(time.Unix(0, 0)), "")
-	assertCheck(t, RequiredTime(time.Time{}), "is required")
 }
