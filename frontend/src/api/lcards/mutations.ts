@@ -15,10 +15,10 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // the user who sent the request is logged in: a logout clears the cache, and
 // the request goes on (ADR 0072).
 //
-// A 404 to a save or a delete says that the card was deleted elsewhere, and
-// is applied as that deletion, under the same rules. The mutation still
-// fails, so its error is shown (a toast, ADR 0041). Any other failure changes
-// nothing.
+// A 404 not_found to a save or a delete says that the card was deleted
+// elsewhere, and is applied as that deletion, under the same rules. The
+// mutation still fails, so its error is shown (a toast, ADR 0041). Any other
+// failure changes nothing.
 
 // What a mutation keeps from when it sends its request until the answer.
 interface MutationContext {
@@ -95,6 +95,14 @@ function applyDeletedCard(queryClient: QueryClient, id: string): void {
   applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id } });
 }
 
+// Whether the API answered that the card is gone. A 404 without the API's
+// code, such as a proxy's, says nothing about the card, and a deletion's mark
+// is final (ADR 0072).
 function isNotFound(error: Error): boolean {
-  return error instanceof ApiError && error.failure.kind === "http" && error.failure.status === 404;
+  return (
+    error instanceof ApiError &&
+    error.failure.kind === "http" &&
+    error.failure.status === 404 &&
+    error.failure.code === "not_found"
+  );
 }

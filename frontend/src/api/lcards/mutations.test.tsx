@@ -205,6 +205,9 @@ const CHANGES = [...SAVES.map(({ save, ...rest }) => ({ change: save, ...rest })
 // The changes that can find the card gone.
 const CHANGES_OF_A_CARD = [CHANGES[1]!, DELETE];
 
+// A 404 that isn't the API's, such as a proxy's: it has no code.
+const proxyNotFound = () => HttpResponse.html("<h1>404 Not Found</h1>", { status: 404 });
+
 // The event of each change, the answer to its request, and the list after
 // both.
 const EVENTS = [
@@ -272,27 +275,39 @@ test.each(
   },
 );
 
-test.each(CHANGES)("a $change that fails changes nothing", async ({ send, handler, path }) => {
-  const rendered = await renderMutations();
-  const { act, queryClient, older, newer } = rendered;
-  queryClient.setQueryData(lcardKeys.detail(older.id), older);
-  const reads = countReads();
-  fakeBackend.use(
-    handler(path, () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 })),
-  );
+test.each([
+  ...CHANGES.map((change) => ({
+    ...change,
+    answer: "a 500",
+    answerWith: () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 }),
+  })),
+  ...CHANGES_OF_A_CARD.map((change) => ({
+    ...change,
+    answer: "a 404 with an HTML body",
+    answerWith: proxyNotFound,
+  })),
+])(
+  "a $change that fails with $answer changes nothing",
+  async ({ send, handler, path, answerWith }) => {
+    const rendered = await renderMutations();
+    const { act, queryClient, older, newer } = rendered;
+    queryClient.setQueryData(lcardKeys.detail(older.id), older);
+    const reads = countReads();
+    fakeBackend.use(handler(path, answerWith));
 
-  await act(async () => {
-    await expect(send(rendered)).rejects.toBeInstanceOf(ApiError);
-  });
+    await act(async () => {
+      await expect(send(rendered)).rejects.toBeInstanceOf(ApiError);
+    });
 
-  expect(cachedCards(queryClient)).toEqual([newer, older]);
-  expect(queryClient.getQueryState(lcardKeys.detail(older.id))).toMatchObject({
-    data: older,
-    isInvalidated: false,
-  });
-  expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
-  expect(reads()).toBe(0);
-});
+    expect(cachedCards(queryClient)).toEqual([newer, older]);
+    expect(queryClient.getQueryState(lcardKeys.detail(older.id))).toMatchObject({
+      data: older,
+      isInvalidated: false,
+    });
+    expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+    expect(reads()).toBe(0);
+  },
+);
 
 test.each(
   [
