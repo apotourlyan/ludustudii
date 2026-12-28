@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 
 import { DELETED_CARD, lcardQueries } from "@/api/lcards";
+import { useLeaving } from "@/shared/lib/use-leaving";
 
 import {
   LearningCardDeleteButton,
@@ -29,6 +30,7 @@ import { isMissingCard } from "./learning-card-page.load";
 export function LearningCardPage({ cardId }: { cardId: string }) {
   const { data: card, error } = useSuspenseQuery(lcardQueries.detail(cardId));
   const navigate = useNavigate();
+  const leaving = useLeaving();
   if (card === DELETED_CARD) {
     return <LearningCardDeletedPage />;
   }
@@ -38,8 +40,11 @@ export function LearningCardPage({ cardId }: { cardId: string }) {
 
   // The card is gone, and this page shows so until the list opens. The list
   // replaces it in the history, so Back doesn't show "Card deleted".
+  // Someone who has gone to another page since confirming stays there.
   function handleDeleted() {
-    void navigate({ to: "/library/cards", replace: true });
+    if (!leaving.left()) {
+      void navigate({ to: "/library/cards", replace: true });
+    }
   }
 
   return (
@@ -60,7 +65,11 @@ export function LearningCardPage({ cardId }: { cardId: string }) {
             actions={
               <div className="flex gap-2">
                 <LearningCardEditLink card={card} />
-                <LearningCardDeleteButton card={card} onDeleted={handleDeleted} />
+                <LearningCardDeleteButton
+                  card={card}
+                  onDeleteStart={leaving.watch}
+                  onDeleted={handleDeleted}
+                />
               </div>
             }
           />

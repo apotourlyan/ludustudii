@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { linkOptions, useNavigate } from "@tanstack/react-router";
 
 import { DELETED_CARD, lcardQueries } from "@/api/lcards";
+import { useLeaving } from "@/shared/lib/use-leaving";
 
 import { LearningCardForm } from "../components/learning-card-form";
 import { LearningCardDeletedPage } from "./learning-card-deleted-page";
@@ -19,6 +20,7 @@ import { isMissingCard } from "./learning-card-page.load";
 export function LearningCardEditPage({ cardId }: { cardId: string }) {
   const { data: card, error } = useSuspenseQuery(lcardQueries.detail(cardId));
   const navigate = useNavigate();
+  const leaving = useLeaving();
   const cancelLink = linkOptions({ to: "/library/cards/$cardId", params: { cardId } });
   if (card === DELETED_CARD) {
     return <LearningCardDeletedPage />;
@@ -28,15 +30,24 @@ export function LearningCardEditPage({ cardId }: { cardId: string }) {
   }
 
   // The promise is returned, not voided: the form awaits onSaved and stays
-  // in its saving state until the card's page has loaded.
-  function handleSaved() {
-    return navigate({ to: "/library/cards/$cardId", params: { cardId } });
+  // in its saving state until the card's page has loaded. Someone who has gone
+  // to another page since the save started stays there.
+  async function handleSaved() {
+    if (leaving.left()) {
+      return;
+    }
+    await navigate({ to: "/library/cards/$cardId", params: { cardId } });
   }
 
   return (
     <div className="mx-auto max-w-6xl p-6">
       <h1 className="mb-6 text-xl font-semibold">Edit card</h1>
-      <LearningCardForm card={card} cancelLink={cancelLink} onSaved={handleSaved} />
+      <LearningCardForm
+        card={card}
+        cancelLink={cancelLink}
+        onSaveStart={leaving.watch}
+        onSaved={handleSaved}
+      />
     </div>
   );
 }

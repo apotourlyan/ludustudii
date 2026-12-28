@@ -50,14 +50,16 @@ export function LearningCardEditLink({ card }: { card: Pick<LearningCard, "id"> 
   );
 }
 
-// Deletes the card after the user confirms. onDeleted is called after the
-// card is deleted; the page decides what follows, such as leaving the
-// card's page (ADR 0036).
+// Deletes the card after the user confirms. onDeleteStart is called when they
+// do, before the request, and onDeleted after the card is deleted; the page
+// decides what follows, such as leaving the card's page (ADR 0036).
 export function LearningCardDeleteButton({
   card,
+  onDeleteStart,
   onDeleted,
 }: {
   card: Pick<LearningCard, "id">;
+  onDeleteStart?: () => void;
   onDeleted?: () => void;
 }) {
   const deleteCard = useDeleteLearningCard();
@@ -67,6 +69,7 @@ export function LearningCardDeleteButton({
       description="This action cannot be undone. The card will be permanently removed."
       onConfirm={() => deleteCard.mutateAsync({ id: card.id })}
       failureMessage={(error) => learningCardErrorMessage(error, "delete the card")}
+      onDeleteStart={onDeleteStart}
       onDeleted={onDeleted}
     />
   );
