@@ -13,10 +13,12 @@ on:
     branches: [main]
   pull_request:
 
-# A newer push to a pull request cancels its older run. Runs on main always
-# finish, so every commit there gets a result.
+# A newer push to a pull request cancels its older run. Each push to main gets
+# a group of its own, by its commit, so every push there gets a result: in a
+# shared group, a new run cancels one that is still pending, also without
+# cancel-in-progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
