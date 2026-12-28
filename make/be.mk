@@ -86,6 +86,20 @@ endif
 	cd $(BACKEND_DIR) && CGO_ENABLED=0 go build $(API_DOCS_TAGS) -ldflags="-w -s" -o ../$(BUILD_DIR)/$(BINARY_NAME) $(MAIN_REL_DIR)
 	@echo "==> Build complete: $(BUILD_DIR)/$(BINARY_NAME)"
 
+.PHONY: be-static-check
+
+## be-static-check: Runs the backend's checks before its tests
+# versions-check reads backend/go.mod; when another file it reads changes,
+# every check runs (scripts/affected.sh).
+be-static-check:
+	$(MAKE) versions-check
+	$(MAKE) be-fmt-check
+	$(MAKE) be-test-tags-check
+	$(MAKE) be-test-main-check
+	$(MAKE) be-lint
+	$(MAKE) be-tidy-check
+	$(MAKE) be-generate-check
+
 .PHONY: be-lint be-lint-fix be-lint-config-check be-fmt be-fmt-check
 
 ## be-lint: Lints the backend and tagged tests with API docs enabled

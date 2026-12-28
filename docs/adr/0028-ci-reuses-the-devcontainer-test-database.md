@@ -1,6 +1,9 @@
 # 0028. CI reuses the devcontainer test database and tool versions
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0071](0071-only-the-checks-a-change-needs.md) (CI's gate for code is the
+  Make targets a change needs, run as parallel jobs, and a job named
+  `make check` that requires them to pass, not the `make check` target)
 - Date: 2026-11-07
 - Tags: back-end, tooling
 

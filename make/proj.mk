@@ -10,46 +10,36 @@ help:
 	@awk '/^##@ /{ printf "%s%s (%s)\n", (n++ ? "\n" : ""), substr($$0, 5), FILENAME; next } \
 		/^## /{ print "  " substr($$0, 4) }' $(MAKEFILE_LIST)
 
-.PHONY: check check-static check-commit
+.PHONY: check check-static check-commit check-branch
 
-## check: Runs every gate a change must pass (fast to slow). Agents and CI run this.
-## ---- With several clones' devcontainers on one machine, waits while another clone runs it
+# What check runs, fast to slow. scripts/affected.sh names the same targets;
+# affected-test fails when the two disagree.
+STATIC_CHECKS := repo-check text-check fe-static-check be-static-check
+TEST_SUITES := fe-test-unit fe-test-integration be-test-unit be-test-integration
+
+## check: Runs every static check, unit test and integration test, in order (fast to slow)
+## ---- With several clones' devcontainers on one machine, waits while another clone runs its tests
 # The script runs each gate it's given with a make of its own, which preserves
 # their order and stops on failure, including with -j.
 check:
-	@MAKE='$(MAKE_COMMAND)' scripts/check.sh \
-		check-static \
-		fe-test-unit \
-		fe-test-integration \
-		be-test-unit \
-		be-test-integration
+	@MAKE='$(MAKE_COMMAND)' scripts/check.sh $(STATIC_CHECKS) $(TEST_SUITES)
 
 ## check-static: Runs every step of check before the test suites
-# The linters are part of it: they read comments too (godot, revive, oxlint's
-# unused disable directives).
 check-static:
-	$(MAKE) versions-check
-	$(MAKE) be-fmt-check
-	$(MAKE) fe-fmt-check
-	$(MAKE) be-test-tags-check
-	$(MAKE) be-test-main-check
-	$(MAKE) pr-title-check-test
-	$(MAKE) scripts-lint
-	$(MAKE) line-width-check-test
-	$(MAKE) line-width-check
-	$(MAKE) be-lint
-	$(MAKE) be-tidy-check
-	$(MAKE) be-generate-check
-	$(MAKE) fe-api-types-check
-	$(MAKE) fe-typecheck
-	$(MAKE) fe-lint
+	@MAKE='$(MAKE_COMMAND)' scripts/check.sh $(STATIC_CHECKS)
 
-## check-commit: Runs the gate the last commit needs: check-static for a docs commit, check for any other
-# A docs commit changes only Markdown or comments, which no test suite reads
-# (AGENTS.md: Commits). The subject's first word decides, and a subject that
-# can't be read gets the whole gate.
+## check-commit: Runs the static checks and unit tests the last commit's files need
+# scripts/affected.sh maps the files to them (ADR 0071). check-branch runs
+# the other suites, once before a push.
 check-commit:
-	$(MAKE) $(if $(filter docs:,$(firstword $(shell git log -1 --format=%s))),check-static,check)
+	@gates=$$(scripts/affected.sh commit) && MAKE='$(MAKE_COMMAND)' scripts/check.sh $$gates
+
+BASE ?= origin/main
+
+## check-branch: Runs every check and test suite the branch's files need, the end-to-end tests included; run it before each push
+## ---- BASE is what the branch is compared with (default: origin/main), for example BASE=origin/feat/decks for review fixes
+check-branch:
+	@gates=$$(scripts/affected.sh branch '$(BASE)') && MAKE='$(MAKE_COMMAND)' scripts/check.sh $$gates
 
 .PHONY: build clean
 

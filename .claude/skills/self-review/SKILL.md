@@ -150,10 +150,13 @@ them.
 - **Each commit is one feature, complete, and passes
   `make check-commit`** (AGENTS.md "Commits"). Subjects follow the title
   format, at most 64 characters.
-- **A commit that changes only Markdown or code comments is a `docs`
-  commit, and a `docs` commit changes nothing else.** Its type skips the
-  test suites, so read its diff for anything a tool reads: a directive such
-  as `//nolint`, or the API spec's text.
+- **A commit that changes only Markdown or code comments is a `docs` commit, and
+  a `docs` commit changes nothing else.** A reader skips over it on its type, so
+  read its diff for anything a tool reads: a directive such as `//nolint`, or
+  the API spec's text.
+- **A check that reads a new file across the repository's halves has it in
+  `scripts/affected.sh`** and in its test's table; otherwise a change to that
+  file skips the check (AGENTS.md "Definition of done").
 - **The pull request description states the end result**: what the
   branch does and why, how it was verified, the ADRs affected, and
   Follow-ups. Never the history of review rounds ("commits 9 to 11

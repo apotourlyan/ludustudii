@@ -84,18 +84,18 @@ Records in force. Superseded records are kept as history in
 | [0017](0017-migration-policy.md) | Migration policy | Accepted | back-end, database |
 | [0018](0018-configuration-from-environment-variables.md) | Configuration from environment variables | Accepted | back-end, configuration |
 | [0019](0019-structured-logging-with-slog.md) | Structured logging with slog | Accepted | back-end, observability |
-| [0020](0020-pinned-tooling-and-single-quality-gate.md) | Pinned tooling and a single quality gate | Accepted | back-end, tooling |
+| [0020](0020-pinned-tooling-and-single-quality-gate.md) | Pinned tooling and a single quality gate | Accepted, Amended by [0071](0071-only-the-checks-a-change-needs.md) | back-end, tooling |
 | [0022](0022-opaque-pagination-cursor-contract.md) | Opaque pagination cursor contract | Accepted | back-end, api |
 | [0025](0025-error-responses.md) | Error responses | Accepted | back-end, front-end, api |
 | [0026](0026-request-ids-and-request-logging.md) | Request IDs and request logging | Accepted, Amended by [0050](0050-client-disconnects-are-not-errors.md) | back-end, api, observability |
 | [0027](0027-liveness-and-readiness-probes.md) | Liveness and readiness probes | Accepted | back-end, operations, observability |
-| [0028](0028-ci-reuses-the-devcontainer-test-database.md) | CI reuses the devcontainer test database and tool versions | Accepted | back-end, tooling |
+| [0028](0028-ci-reuses-the-devcontainer-test-database.md) | CI reuses the devcontainer test database and tool versions | Accepted, Amended by [0071](0071-only-the-checks-a-change-needs.md) | back-end, tooling |
 | [0029](0029-http-surfaces-composed-in-one-place.md) | HTTP surfaces composed in one place | Accepted, Amended by [0060](0060-middleware-before-routing-and-per-route.md) | back-end, architecture |
 | [0030](0030-server-state-owned-by-tanstack-query.md) | Server state owned by TanStack Query, organized by backend service | Accepted, Amended by [0031](0031-generated-api-types-and-typed-fetch-client.md), [0036](0036-pages-read-route-data-components-take-props.md), [0039](0039-last-write-wins-for-user-edited-resources.md), [0065](0065-card-changes-pushed-over-server-sent-events.md) | front-end, architecture, api |
 | [0031](0031-generated-api-types-and-typed-fetch-client.md) | Generated API types and a typed fetch client | Accepted | front-end, api, tooling |
 | [0032](0032-stateful-fake-backend-with-msw.md) | Stateful fake backend with MSW | Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, testing, api |
 | [0033](0033-oxlint-and-oxfmt-for-the-client-app.md) | Oxlint and oxfmt for the client app | Accepted, Amended by [0037](0037-client-lint-config-written-in-typescript.md) | front-end, tooling |
-| [0034](0034-browser-tests-with-playwright.md) | Browser tests with Playwright | Accepted | front-end, testing, tooling |
+| [0034](0034-browser-tests-with-playwright.md) | Browser tests with Playwright | Accepted, Amended by [0071](0071-only-the-checks-a-change-needs.md) | front-end, testing, tooling |
 | [0035](0035-client-app-modules-by-user-activity.md) | Client app modules by user activity | Accepted, Amended by [0036](0036-pages-read-route-data-components-take-props.md), [0042](0042-component-structure-logic-state-and-view.md), [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | front-end, architecture |
 | [0036](0036-pages-read-route-data-components-take-props.md) | Pages read route data, components take props, widgets own theirs | Accepted, Amended by [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
 | [0037](0037-client-lint-config-written-in-typescript.md) | Client lint config written in TypeScript | Accepted | front-end, tooling |
@@ -132,3 +132,4 @@ Records in force. Superseded records are kept as history in
 | [0068](0068-registration-creates-an-account-and-no-session.md) | Registration creates an account and no session | Accepted | back-end, front-end, security, api |
 | [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) | An invalidated query stays stale until a later fetch | Accepted | front-end, architecture |
 | [0070](0070-another-tabs-login-says-who-logged-in.md) | Another tab's login says who logged in | Accepted | front-end, architecture, security |
+| [0071](0071-only-the-checks-a-change-needs.md) | Only the checks a change needs | Accepted | back-end, front-end, testing, tooling |
