@@ -46,11 +46,12 @@ export const lcardQueries = {
 
 // The query function of the card's detail. It fetches the card, unless its
 // detail is marked deleted: asking could only answer 404. A mark made while
-// the request runs wins over its failure too, so a page's load that waits
-// for the request opens the page, which shows the card as deleted, rather
-// than as not found. Only a 401 stays an error, since it tells the app that
-// the session ended (ADR 0054). Over a card the server read before the
-// deletion, the mark is made again (applyEvent, ADR 0072).
+// the request runs, the first one included, wins over its failure too, so a
+// page's load that waits for the request opens the page, which shows the
+// card as deleted, rather than as not found. Only a 401 stays an error,
+// since it tells the app that the session ended (ADR 0054). Over a card the
+// server read before the deletion, the mark is made again (applyEvent, ADR
+// 0072).
 function detailQueryFn(id: string) {
   return async ({
     client,

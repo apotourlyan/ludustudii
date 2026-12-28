@@ -73,14 +73,16 @@ function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Removes the card from every loaded list, which keeps the cursors as a
-// removal on the server does, and marks its detail query deleted when that
-// has data, so a page showing the card shows that it was deleted. The mark
-// is final: a card's ID is never used again.
+// removal on the server does, and marks its detail query deleted when the
+// cache has one, so a page that shows the card, or is loading it for the
+// first time, shows that it was deleted. The mark is final: a card's ID is
+// never used again.
 function handleDeleted(queryClient: QueryClient, id: string): void {
   updateLists(queryClient, (data) => withDeleted(data, id));
-  queryClient.setQueryData<LearningCardDetail>(lcardKeys.detail(id), (cached) =>
-    cached === undefined ? undefined : DELETED_CARD,
-  );
+  const detailKey = lcardKeys.detail(id);
+  if (queryClient.getQueryState(detailKey) !== undefined) {
+    queryClient.setQueryData<LearningCardDetail>(detailKey, DELETED_CARD);
+  }
 }
 
 // Updates every loaded card list's data. A list that isn't loaded is left

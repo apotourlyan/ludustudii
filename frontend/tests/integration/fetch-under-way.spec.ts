@@ -471,6 +471,50 @@ test("a card deleted elsewhere while its page loads shows as deleted, and isn't 
   expect(await requestsSinceHold(page)).toBe(1);
 });
 
+// Opens a card's page from the list, with its first request held until
+// releaseRequests, so the server reads the card after what the test does
+// next. The list shows meanwhile.
+async function openCardWithHeldRequest(
+  page: Page,
+): Promise<{ item: Locator; id: string; reads: () => number }> {
+  await openOverview(page);
+  const item = await createUnloadedCard(page);
+  const id = await cardIdOf(item);
+  const reads = countCardReads(page, id);
+  await holdRequests(page, "GET", new RegExp(`^/api/library/cards/${id}$`));
+  await item.getByRole("link", { name: "Open" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await recordHeadings(page);
+  return { item, id, reads };
+}
+
+test("a card deleted from the list before the server reads it for its page shows as deleted", async ({
+  page,
+}) => {
+  const { item, reads } = await openCardWithHeldRequest(page);
+  await silenceStreams(page);
+
+  const dialog = await deleteCard(page, item);
+  await expect(dialog).toBeHidden();
+  await releaseRequests(page);
+
+  await expectCardDeleted(page, "Learning cards");
+  expect(reads()).toBe(1);
+});
+
+test("a card deleted elsewhere before the server reads it for its page shows as deleted", async ({
+  page,
+}) => {
+  const { item, id, reads } = await openCardWithHeldRequest(page);
+
+  await deleteCardElsewhere(page, id);
+  await expect(item).toHaveCount(0);
+  await releaseRequests(page);
+
+  await expectCardDeleted(page, "Learning cards");
+  expect(reads()).toBe(1);
+});
+
 // The page opens before the server has deleted the card, and shows it until
 // the delete is answered.
 test("a card's page opened during its delete from the list shows it as deleted, and isn't asked for again", async ({

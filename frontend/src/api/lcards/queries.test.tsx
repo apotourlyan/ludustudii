@@ -22,7 +22,8 @@ const CARD_PATH = "/api/library/cards/:id";
 let queryClient: QueryClient;
 let card: LearningCard;
 
-// The card's detail is loaded, and stale.
+// The card's detail is loaded, and stale. A test of its first request removes
+// it.
 beforeEach(async () => {
   queryClient = new QueryClient();
   card = makeCard();
@@ -71,18 +72,35 @@ test("a stale detail that is marked deleted doesn't ask the server", async () =>
   expect(requests).toBe(0);
 });
 
-test.each([
-  ["the card", () => HttpResponse.json(card)],
-  ["404", () => HttpResponse.json({ code: "not_found" }, { status: 404 })],
-  ["500", () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 })],
-])("a card deleted during a request answered with %s is marked deleted", async (_, answer) => {
-  const requests = answerAfterDeletion(answer);
+test.each(
+  [
+    { answer: "the card", answerWith: () => HttpResponse.json(card) },
+    {
+      answer: "404",
+      answerWith: () => HttpResponse.json({ code: "not_found" }, { status: 404 }),
+    },
+    {
+      answer: "500",
+      answerWith: () => HttpResponse.json({ code: "unexpected_error" }, { status: 500 }),
+    },
+  ].flatMap((scenario) => [
+    { ...scenario, request: "a request" },
+    { ...scenario, request: "its first request" },
+  ]),
+)(
+  "a card deleted during $request, answered with $answer, is marked deleted",
+  async ({ request, answerWith }) => {
+    if (request === "its first request") {
+      queryClient.removeQueries({ queryKey: lcardKeys.detail(card.id) });
+    }
+    const requests = answerAfterDeletion(answerWith);
 
-  await queryClient.query(lcardQueries.detail(card.id));
+    await queryClient.query(lcardQueries.detail(card.id));
 
-  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
-  expect(requests()).toBe(1);
-});
+    expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
+    expect(requests()).toBe(1);
+  },
+);
 
 // The session's listener learns from the error that the session ended.
 test("a 401 during a card's deletion stays an error", async () => {

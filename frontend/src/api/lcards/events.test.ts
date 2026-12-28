@@ -195,7 +195,7 @@ test("an updated card replaces its detail's data", () => {
 test.each<[string, CardEvent]>([
   ["an updated", { name: "card.updated", data: makeCard() }],
   ["a deleted", { name: "card.deleted", data: { id: makeCard().id } }],
-])("%s card makes neither a list nor a detail that isn't loaded", (_, event) => {
+])("%s card makes neither a list nor a detail that the cache doesn't have", (_, event) => {
   const queryClient = new QueryClient();
 
   lcardsStream.handle(queryClient, event);
