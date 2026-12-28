@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { linkOptions, useNavigate } from "@tanstack/react-router";
 
 import { DELETED_CARD, lcardQueries } from "@/api/lcards";
-import { useLeaving } from "@/shared/lib/use-leaving";
+import { useNavigationWatch } from "@/shared/lib/use-navigation-watch";
 
 import { LearningCardForm } from "../components/learning-card-form";
 import { LearningCardDeletedPage } from "./learning-card-deleted-page";
@@ -20,7 +20,7 @@ import { isMissingCard } from "./learning-card-page.load";
 export function LearningCardEditPage({ cardId }: { cardId: string }) {
   const { data: card, error } = useSuspenseQuery(lcardQueries.detail(cardId));
   const navigate = useNavigate();
-  const leaving = useLeaving();
+  const navigationWatch = useNavigationWatch();
   const cancelLink = linkOptions({ to: "/library/cards/$cardId", params: { cardId } });
   if (card === DELETED_CARD) {
     return <LearningCardDeletedPage />;
@@ -33,7 +33,7 @@ export function LearningCardEditPage({ cardId }: { cardId: string }) {
   // in its saving state until the card's page has loaded. Someone who has gone
   // to another page since the save started stays there.
   async function handleSaved() {
-    if (leaving.left()) {
+    if (navigationWatch.hasNavigatedAway()) {
       return;
     }
     await navigate({ to: "/library/cards/$cardId", params: { cardId } });
@@ -45,7 +45,7 @@ export function LearningCardEditPage({ cardId }: { cardId: string }) {
       <LearningCardForm
         card={card}
         cancelLink={cancelLink}
-        onSaveStart={leaving.watch}
+        onSaveStart={navigationWatch.start}
         onSaved={handleSaved}
       />
     </div>

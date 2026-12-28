@@ -2,7 +2,7 @@ import { linkOptions, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import type { LearningCard } from "@/api/lcards";
-import { useLeaving } from "@/shared/lib/use-leaving";
+import { useNavigationWatch } from "@/shared/lib/use-navigation-watch";
 
 import { LearningCardForm } from "../components/learning-card-form";
 
@@ -10,7 +10,7 @@ import { LearningCardForm } from "../components/learning-card-form";
 // list.
 export function LearningCardNewPage() {
   const navigate = useNavigate();
-  const leaving = useLeaving();
+  const navigationWatch = useNavigationWatch();
   // The form's key: a new one gives the page a new, empty form.
   const [formKey, setFormKey] = useState(0);
   const cancelLink = linkOptions({ to: "/library/cards" });
@@ -22,7 +22,7 @@ export function LearningCardNewPage() {
   // to another page since the save started stays there. While that page still
   // loads, this one shows a new form: the old one would create the card again.
   async function handleSaved(card: Pick<LearningCard, "id">) {
-    if (leaving.left()) {
+    if (navigationWatch.hasNavigatedAway()) {
       setFormKey((key) => key + 1);
       return;
     }
@@ -35,7 +35,7 @@ export function LearningCardNewPage() {
       <LearningCardForm
         key={formKey}
         cancelLink={cancelLink}
-        onSaveStart={leaving.watch}
+        onSaveStart={navigationWatch.start}
         onSaved={handleSaved}
       />
     </div>
