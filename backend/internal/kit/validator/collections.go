@@ -19,10 +19,10 @@ type Bounds struct {
 // Min and CodeMaxLength above Max, as for a string too short or too long.
 func (b Bounds) count(field string, n int) error {
 	if err := check.MinCount(b.Min)(n); err != nil {
-		return fieldError(field, CodeMinLength, err)
+		return toFieldError(field, CodeMinLength, err)
 	}
 	if b.Max > 0 {
-		return fieldError(field, CodeMaxLength, check.MaxCount(b.Max)(n))
+		return toFieldError(field, CodeMaxLength, check.MaxCount(b.Max)(n))
 	}
 	return nil
 }

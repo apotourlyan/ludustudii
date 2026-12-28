@@ -39,9 +39,9 @@ func NewFieldError(field, code string, err error) *FieldError {
 	}
 }
 
-// fieldError returns err, the result of a check of field's value, as a
+// toFieldError returns err, the result of a check of field's value, as a
 // *FieldError with code that names the field, or nil when the check passed.
-func fieldError(field, code string, err error) error {
+func toFieldError(field, code string, err error) error {
 	if err == nil {
 		return nil
 	}

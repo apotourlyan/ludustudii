@@ -39,18 +39,18 @@ const (
 // UUID7 checks that val is a UUID version 7 (RFC 9562 variant) in canonical
 // form, as UUID checks it.
 func UUID7(field, val string) error {
-	return fieldError(field, CodeInvalidUUID7, check.UUID7(val))
+	return toFieldError(field, CodeInvalidUUID7, check.UUID7(val))
 }
 
 // UUID checks that val is a UUID of any version in canonical form:
 // lowercase and hyphenated, without braces or a urn:uuid: prefix.
 func UUID(field, val string) error {
-	return fieldError(field, CodeInvalidFormat, check.UUID(val))
+	return toFieldError(field, CodeInvalidFormat, check.UUID(val))
 }
 
 // OneOf checks that val is one of allowed.
 func OneOf[T comparable](field string, val T, allowed []T) error {
-	return fieldError(field, CodeInvalidFormat, check.OneOf(allowed)(val))
+	return toFieldError(field, CodeInvalidFormat, check.OneOf(allowed)(val))
 }
 
 // Satisfies checks val with valid, a rule of the caller's, and reports code
@@ -64,30 +64,30 @@ func Satisfies[T any](field string, val T, valid func(T) bool, code string, err 
 
 // Trimmed checks that val has no leading or trailing white space.
 func Trimmed(field, val string) error {
-	return fieldError(field, CodeUntrimmed, check.Trimmed(val))
+	return toFieldError(field, CodeUntrimmed, check.Trimmed(val))
 }
 
 // Normalized checks that val is in Unicode NFC.
 func Normalized(field, val string) error {
-	return fieldError(field, CodeNormalized, check.Normalized(val))
+	return toFieldError(field, CodeNormalized, check.Normalized(val))
 }
 
 // Lowercase checks that val has no uppercase letters, as strings.ToLower
 // leaves it. It reports CodeNormalized: like Normalized, it fails only for
 // input the sanitizer would have changed.
 func Lowercase(field, val string) error {
-	return fieldError(field, CodeNormalized, check.Lowercase(val))
+	return toFieldError(field, CodeNormalized, check.Lowercase(val))
 }
 
 // Required checks that val is not empty.
 func Required(field, val string) error {
-	return fieldError(field, CodeRequired, check.Required(val))
+	return toFieldError(field, CodeRequired, check.Required(val))
 }
 
 // RequiredTime checks that t is not the zero time, which is how an absent
 // or null timestamp binds.
 func RequiredTime(field string, t time.Time) error {
-	return fieldError(field, CodeRequired, check.RequiredTime(t))
+	return toFieldError(field, CodeRequired, check.RequiredTime(t))
 }
 
 // First runs checks on val, the value of field, in order, and returns the
@@ -108,7 +108,7 @@ func First[T any](field string, val T, checks ...func(field string, val T) error
 
 // MaxLength checks that val has at most max characters, counted in runes.
 func MaxLength(field, val string, max int) error {
-	return fieldError(field, CodeMaxLength, check.MaxLength(max)(val))
+	return toFieldError(field, CodeMaxLength, check.MaxLength(max)(val))
 }
 
 // MaxLengthOf returns MaxLength with max fixed, a check First and Field
@@ -129,7 +129,7 @@ func SatisfiesOf[T any](valid func(T) bool, code string, err error) func(field s
 
 // MinLength checks that val has at least min characters, counted in runes.
 func MinLength(field, val string, min int) error {
-	return fieldError(field, CodeMinLength, check.MinLength(min)(val))
+	return toFieldError(field, CodeMinLength, check.MinLength(min)(val))
 }
 
 // MinLengthOf returns MinLength with min fixed, a check First and Field
@@ -142,7 +142,7 @@ func MinLengthOf(min int) func(field, val string) error {
 
 // IntRange checks that min <= val <= max.
 func IntRange(field string, val, min, max int) error {
-	return fieldError(field, CodeOutOfRange, check.Between(min, max)(val))
+	return toFieldError(field, CodeOutOfRange, check.Between(min, max)(val))
 }
 
 // Email checks that val is an email address in the syntax of RFC 5322, as
@@ -150,11 +150,11 @@ func IntRange(field string, val, min, max int) error {
 // comment or quotes that the parser drops make it invalid. It checks syntax
 // only, not that the domain is a host name or receives mail.
 func Email(field, val string) error {
-	return fieldError(field, CodeInvalidFormat, check.Email(val))
+	return toFieldError(field, CodeInvalidFormat, check.Email(val))
 }
 
 // NoControlCharacters checks that val has no control characters (Unicode
 // category Cc) and no U+FFFD, which stands in for invalid UTF-8.
 func NoControlCharacters(field, val string) error {
-	return fieldError(field, CodeInvalidCharacters, check.NoControlCharacters(val))
+	return toFieldError(field, CodeInvalidCharacters, check.NoControlCharacters(val))
 }
