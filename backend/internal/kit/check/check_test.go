@@ -3,6 +3,7 @@
 package check
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -107,4 +108,75 @@ func TestZeroOrAtLeast(t *testing.T) {
 	} {
 		assertCheck(t, ZeroOrAtLeast(time.Second)(tt.val), tt.want)
 	}
+}
+
+// Every range check's error is ErrOutOfRange, whose text its message
+// leaves out.
+func TestRangeChecks_ErrOutOfRange(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{name: "AtLeast", err: AtLeast(2)(1)},
+		{name: "Between", err: Between(2, 4)(5)},
+		{name: "Positive", err: Positive(0)},
+		{name: "ZeroOrMore", err: ZeroOrMore(-1)},
+		{name: "ZeroOrAtLeast", err: ZeroOrAtLeast(time.Second)(1)},
+	} {
+		if !errors.Is(tt.err, ErrOutOfRange) {
+			t.Errorf("%s: got %v, want an error that is ErrOutOfRange", tt.name, tt.err)
+		}
+	}
+}
+
+func TestMinCount(t *testing.T) {
+	t.Parallel()
+
+	assertCheck(t, MinCount(2)(1), "1/2: is below minimum length")
+	assertCheck(t, MinCount(2)(2), "")
+	assertCheck(t, MinCount(2)(3), "")
+	if err := MinCount(2)(1); !errors.Is(err, ErrMinLength) {
+		t.Errorf("got %v, want %v", err, ErrMinLength)
+	}
+}
+
+func TestMaxCount(t *testing.T) {
+	t.Parallel()
+
+	assertCheck(t, MaxCount(2)(1), "")
+	assertCheck(t, MaxCount(2)(2), "")
+	assertCheck(t, MaxCount(2)(3), "3/2: exceeds maximum length")
+	if err := MaxCount(2)(3); !errors.Is(err, ErrMaxLength) {
+		t.Errorf("got %v, want %v", err, ErrMaxLength)
+	}
+}
+
+func TestOneOf(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name    string
+		allowed []int
+		val     int
+		want    string
+	}{
+		{name: "first", allowed: []int{1, 2}, val: 1},
+		{name: "last", allowed: []int{1, 2}, val: 2},
+		{name: "another", allowed: []int{1, 2}, val: 3, want: "is not an allowed value"},
+		{name: "nothing allowed", val: 1, want: "is not an allowed value"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, OneOf(tt.allowed)(tt.val), tt.want)
+		})
+	}
+}
+
+func TestRequiredTime(t *testing.T) {
+	t.Parallel()
+
+	assertCheck(t, RequiredTime(time.Unix(0, 0)), "")
+	assertCheck(t, RequiredTime(time.Time{}), "is required")
 }

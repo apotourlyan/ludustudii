@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
 )
 
 // Bounds limit how many entries a list or a map has. A zero field means no
@@ -16,13 +18,11 @@ type Bounds struct {
 // count checks that n entries are within b. It reports CodeMinLength below
 // Min and CodeMaxLength above Max, as for a string too short or too long.
 func (b Bounds) count(field string, n int) error {
-	if b.Min > 0 && n < b.Min {
-		return NewFieldError(field, CodeMinLength,
-			fmt.Errorf("%q %d/%d: %w", field, n, b.Min, ErrMinLength))
+	if err := check.MinCount(b.Min)(n); err != nil {
+		return fieldError(field, CodeMinLength, err)
 	}
-	if b.Max > 0 && n > b.Max {
-		return NewFieldError(field, CodeMaxLength,
-			fmt.Errorf("%q %d/%d: %w", field, n, b.Max, ErrMaxLength))
+	if b.Max > 0 {
+		return fieldError(field, CodeMaxLength, check.MaxCount(b.Max)(n))
 	}
 	return nil
 }

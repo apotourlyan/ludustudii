@@ -1,21 +1,25 @@
 package validator
 
-import "errors"
+import (
+	"fmt"
 
-// Sentinel errors wrapped by FieldError, one per check.
+	"github.com/apotourlyan/ludustudii/internal/kit/check"
+)
+
+// Sentinel errors wrapped by FieldError, one per check: kit/check's own.
 var (
-	ErrInvalidUUID7      = errors.New("is invalid uuid v7")
-	ErrInvalidUUID       = errors.New("is not a canonical uuid")
-	ErrNotAllowed        = errors.New("is not an allowed value")
-	ErrUntrimmed         = errors.New("contains leading or trailing whitespace")
-	ErrNormalized        = errors.New("is not normalized")
-	ErrRequired          = errors.New("is required")
-	ErrMaxLength         = errors.New("exceeds maximum length")
-	ErrMinLength         = errors.New("is below minimum length")
-	ErrOutOfRange        = errors.New("is out of range")
-	ErrNotLowercase      = errors.New("is not lowercase")
-	ErrInvalidEmail      = errors.New("is not a valid email address")
-	ErrInvalidCharacters = errors.New("contains characters that are not allowed")
+	ErrInvalidUUID7      = check.ErrInvalidUUID7
+	ErrInvalidUUID       = check.ErrInvalidUUID
+	ErrNotAllowed        = check.ErrNotAllowed
+	ErrUntrimmed         = check.ErrUntrimmed
+	ErrNormalized        = check.ErrNormalized
+	ErrRequired          = check.ErrRequired
+	ErrMaxLength         = check.ErrMaxLength
+	ErrMinLength         = check.ErrMinLength
+	ErrOutOfRange        = check.ErrOutOfRange
+	ErrNotLowercase      = check.ErrNotLowercase
+	ErrInvalidEmail      = check.ErrInvalidEmail
+	ErrInvalidCharacters = check.ErrInvalidCharacters
 )
 
 // FieldError reports a failed check on one input field. Field and Code are
@@ -33,6 +37,15 @@ func NewFieldError(field, code string, err error) *FieldError {
 		Code:  code,
 		Err:   err,
 	}
+}
+
+// fieldError returns err, the result of a check of field's value, as a
+// *FieldError with code that names the field, or nil when the check passed.
+func fieldError(field, code string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return NewFieldError(field, code, fmt.Errorf("%q: %w", field, err))
 }
 
 // Error returns the message of the wrapped error.
