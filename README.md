@@ -1890,9 +1890,11 @@ decides what each kind of file in a module may do:
 - **What the user did last wins:** once a save or a delete is answered, its page
   opens the next one only if the user hasn't gone to another since starting it.
   A page that's still loading counts, and so does one they have come back from.
-  The component that sends the request watches for it with
-  `useWatchForLeaving` (`src/shared/lib/use-watch-for-leaving.ts`), and calls
-  `onSaved` or `onDeleted` only for a user who hasn't left.
+  The page knows it from `useLeaving()` (`src/shared/lib/use-leaving.ts`): it
+  passes `watch` as the component's start callback (`onSaveStart`,
+  `onDeleteStart`), which comes right before the request, and its handler for
+  the success doesn't navigate when `left()`. The component reports each start
+  and each success, and knows nothing of navigation.
 - **Each card has a page of its own:** the routes of a card's page and its
   editor set `remountDeps` to their params, so going from one card straight to
   another mounts the page anew, and no dialog or typed text carries over.
