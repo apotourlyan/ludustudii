@@ -17,4 +17,5 @@ var (
 	ErrNotLowercase      = errors.New("is not lowercase")
 	ErrInvalidEmail      = errors.New("is not a valid email address")
 	ErrInvalidCharacters = errors.New("contains characters that are not allowed")
+	ErrNoMatch           = errors.New("does not match")
 )

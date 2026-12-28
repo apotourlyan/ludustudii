@@ -4,6 +4,7 @@ package check
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -106,5 +107,25 @@ func TestTextChecks(t *testing.T) {
 				assertCheck(t, err, tt.wantErr.Error())
 			}
 		})
+	}
+}
+
+// The message of a refusal gives the pattern and nothing of the text.
+func TestMatches(t *testing.T) {
+	t.Parallel()
+
+	check := Matches(regexp.MustCompile(`^[a-z]+\.[a-z]+$`))
+	for _, val := range []string{"a.b", "service.job"} {
+		if err := check(val); err != nil {
+			t.Errorf("%q: unexpected error: %v", val, err)
+		}
+	}
+	for _, val := range []string{"", "secret", "Secret.job", "secret.job.x", " secret.job"} {
+		err := check(val)
+		if !errors.Is(err, ErrNoMatch) {
+			t.Errorf("%q: got %v, want %v", val, err, ErrNoMatch)
+			continue
+		}
+		assertCheck(t, err, `does not match ^[a-z]+\.[a-z]+$`)
 	}
 }

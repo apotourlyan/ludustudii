@@ -453,7 +453,7 @@ func TestNewRunner(t *testing.T) {
 			name:     "several jobs and rules",
 			periodic: []kitjobs.Periodic{{Name: "Identity.x"}, job("identity.y"), {Name: "identity.z", Interval: time.Hour}},
 			want: []string{
-				`periodic job "Identity.x": name: must match`,
+				`periodic job "Identity.x": name: does not match`,
 				`periodic job "Identity.x": interval: must be positive`,
 				`periodic job "Identity.x": handler: must not be nil`,
 				`periodic job "identity.z": handler: must not be nil`,
@@ -471,7 +471,7 @@ func TestNewRunner(t *testing.T) {
 		}{
 			name:     fmt.Sprintf("name %q", name),
 			periodic: []kitjobs.Periodic{job(name)},
-			want:     []string{fmt.Sprintf("periodic job %q: name: must match %s", name, namePattern)},
+			want:     []string{fmt.Sprintf("periodic job %q: name: does not match %s", name, namePattern)},
 		})
 	}
 	for _, tt := range tests {

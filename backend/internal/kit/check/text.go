@@ -1,7 +1,9 @@
 package check
 
 import (
+	"fmt"
 	"net/mail"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -32,6 +34,17 @@ func Lowercase(val string) error {
 		return ErrNotLowercase
 	}
 	return nil
+}
+
+// Matches returns a check that pattern matches a text, or a part of it when
+// the pattern isn't anchored with ^ and $. Its error gives the pattern.
+func Matches(pattern *regexp.Regexp) func(string) error {
+	return func(val string) error {
+		if !pattern.MatchString(val) {
+			return fmt.Errorf("%w %s", ErrNoMatch, pattern)
+		}
+		return nil
+	}
 }
 
 // UUID checks that val is a UUID of any version in canonical form:
