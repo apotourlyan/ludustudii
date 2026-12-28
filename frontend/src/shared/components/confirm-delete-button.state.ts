@@ -14,6 +14,8 @@ export interface ConfirmDeleteButtonProps {
   // undefined for no toast, as errorMessage gives for a session that
   // ended.
   failureMessage: (error: unknown) => string | undefined;
+  // Called when the user confirms, right before onConfirm.
+  onDeleteStart?: () => void;
   // Called after the delete succeeds; the page decides what follows, such
   // as leaving the deleted thing's page (ADR 0036).
   onDeleted?: () => void;
@@ -29,6 +31,7 @@ export function useConfirmDeleteButton({
   description,
   onConfirm,
   failureMessage,
+  onDeleteStart,
   onDeleted,
 }: ConfirmDeleteButtonProps) {
   const [open, setOpen] = useState(false);
@@ -42,6 +45,7 @@ export function useConfirmDeleteButton({
     // Trying again replaces what the last attempt reported.
     deleteError.clear();
     setDeleting(true);
+    onDeleteStart?.();
     try {
       await onConfirm();
     } catch (error) {

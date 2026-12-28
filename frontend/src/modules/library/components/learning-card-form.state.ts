@@ -30,6 +30,9 @@ export interface LearningCardFormProps {
   // Where Cancel goes, which is the page's decision.
   // Build it with linkOptions(); the prop's type doesn't check the route.
   cancelLink: LinkOptions;
+  // Called right before each save's request, so not when the form's own
+  // checks stop the submit.
+  onSaveStart?: () => void;
   // Called with the saved card after a successful save, and awaited; what
   // follows a save, such as going to the card's page, is the page's
   // (ADR 0036). Required: the form keeps its values after a save, so a page
@@ -105,7 +108,12 @@ function useFieldProps(
 // The card form's state and its save workflow: the form and its fields,
 // what it saves to, which field is being edited, and what a save does on
 // success and failure. Returns what LearningCardFormView renders.
-export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardFormProps) {
+export function useLearningCardForm({
+  card,
+  cancelLink,
+  onSaveStart,
+  onSaved,
+}: LearningCardFormProps) {
   const focus = useState<LearningCardField | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const createLearningCard = useCreateLearningCard();
@@ -148,6 +156,7 @@ export function useLearningCardForm({ card, cancelLink, onSaved }: LearningCardF
       title: canonicalize(value.title),
       description: canonicalize(value.description),
     };
+    onSaveStart?.();
     let id: string;
     try {
       id = await target.save(input);

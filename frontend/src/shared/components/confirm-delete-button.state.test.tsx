@@ -32,6 +32,7 @@ function failureMessage(error: unknown) {
 
 async function renderDelete(onConfirm: () => Promise<unknown> = () => Promise.resolve()) {
   const confirmed = vi.fn(onConfirm);
+  const onDeleteStart = vi.fn();
   const onDeleted = vi.fn();
   const rendered = await renderHook(() =>
     useConfirmDeleteButton({
@@ -39,12 +40,13 @@ async function renderDelete(onConfirm: () => Promise<unknown> = () => Promise.re
       description: "It will be gone.",
       onConfirm: confirmed,
       failureMessage,
+      onDeleteStart,
       onDeleted,
     }),
   );
   // Opens the dialog, as pressing the button does.
   await rendered.act(() => rendered.result.current.onOpenChange(true));
-  return { ...rendered, confirmed, onDeleted };
+  return { ...rendered, confirmed, onDeleteStart, onDeleted };
 }
 
 async function confirm({ act, result }: Awaited<ReturnType<typeof renderDelete>>) {
@@ -125,6 +127,16 @@ test("while deleting, the dialog stays open and the button says so", async () =>
   await expect.poll(() => button.result.current.open).toBe(false);
   expect(button.result.current).toMatchObject({ deleting: false, confirmLabel: "Delete" });
   expect(button.onDeleted).toHaveBeenCalledOnce();
+});
+
+test("onDeleteStart comes when the user confirms, before the delete", async () => {
+  const button = await renderDelete();
+  expect(button.onDeleteStart).not.toHaveBeenCalled();
+
+  await confirm(button);
+
+  expect(button.onDeleteStart).toHaveBeenCalledOnce();
+  expect(button.onDeleteStart).toHaveBeenCalledBefore(button.confirmed);
 });
 
 test("the dialog opens and closes while nothing runs", async () => {

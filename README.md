@@ -1139,8 +1139,10 @@ card, and `LearningCardDeletedPage` once the app knows that the card was
 deleted, here or elsewhere, also in place of a page that's open. The edit
 page drops any unsaved input then: the card is the user's own, and no save
 can succeed.
-Creating a card and saving an edit end on the card's page; Cancel goes to
-the card's page from its editor, and to the list from the new card's form.
+Creating a card and saving an edit end on the card's page, and deleting a
+card from its page ends on the list, unless the user has gone to another page
+meanwhile. Cancel goes to the card's page from its editor, and to the list
+from the new card's form.
 Deleting a card on its page ends on the list; deleting one in the list
 stays there.
 
@@ -1888,6 +1890,20 @@ decides what each kind of file in a module may do:
   or removes what it shows (a delete), a page navigates with
   `replace: true`, so Back doesn't return to an empty form or to a missing
   card. Any other navigation pushes.
+- **What the user did last wins:** once a save or a delete is answered, its page
+  opens the next one only if the user hasn't gone to another since starting it.
+  A page that's still loading counts, and so does one they have come back from.
+  The page knows it from `useNavigationWatch()`
+  (`src/shared/lib/use-navigation-watch.ts`): it passes `start` as the
+  component's start callback (`onSaveStart`, `onDeleteStart`), which comes right
+  before the request, and its handler for the success doesn't navigate when
+  `hasNavigatedAway()`. The component reports each start and each success, and
+  knows nothing of navigation. While the chosen page still loads after a create,
+  the new card's page shows a new, empty form, so the same card can't be created
+  twice.
+- **Each card has a page of its own:** the routes of a card's page and its
+  editor set `remountDeps` to their params, so going from one card straight to
+  another mounts the page anew, and no dialog or typed text carries over.
 - **Display state**, such as the overview's chosen view, lives in the URL's
   search params, so a reload, Back or a shared link keeps it. The route checks
   them with `validateSearch`, which calls the page's validator in
@@ -3042,7 +3058,7 @@ project:
 
 | Command | Tests | Runs against | Covers | Runs in |
 | --- | --- | --- | --- | --- |
-| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, the alert before a session's end, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check`, `make check-branch` and CI, when the change needs them; daily, repeated |
+| `make fe-test-integration` | `frontend/tests/integration/` | The client app in the mock mode, port 5183, with the [fake backend](#running-without-the-backend); no Go server or database. On Vite's dev server, or on a build of the mock mode with `MOCK_BUILD=1`, as CI runs it | Flows across pages and what only the whole app shows: logging in and registering and where each leads, the navigation logged in and out, the alert before a session's end, a page that needs a user sending a logged-out visitor to log in and back, create, edit, delete and cancel and where each ends, staying on a page chosen during one, Back after a create or a delete, a card deleted or changed elsewhere, the view in the URL and the history, the overview's virtualization (rendering only what is near the window, tabbing through the actions, Back to the same position), routing and not-found pages, the error and pending pages, the navigation's progress bar, one heading and one main landmark per page, and layout at a viewport size (the grid's columns, cut titles, the editor and its preview, where a toast sits) | `make check`, `make check-branch` and CI, when the change needs them; daily, repeated |
 | `make test-e2e` | `frontend/tests/e2e/` | The built binary with the client app embedded, port 8183, on a database made for the run | Success paths through the real API and database: logging in from a page that needs a user and back, a wrong password, a redirect to another site; create a card and land on its page, find it in the list, edit it and land on its page, find it in the grid and open it, delete it on its page; open a card's page and its editor by URL; a nonexistent card | `make check-branch` and CI, when the change needs them; daily, repeated |
 
 Both targets pass `ARGS` on to Playwright, for example

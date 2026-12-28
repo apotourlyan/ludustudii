@@ -184,6 +184,46 @@ function holdSaves() {
   return release;
 }
 
+describe("onSaveStart", () => {
+  test.each([
+    { mode: "create", card: undefined },
+    { mode: "edit", card: makeCard() },
+  ])("in $mode mode comes once, before the request", async ({ card }) => {
+    if (card) {
+      cardStore.seed(owner, [card]);
+    }
+    const steps: string[] = [];
+    const request = () => {
+      steps.push("request");
+    };
+    fakeBackend.use(
+      http.post("/api/library/cards", request),
+      http.put("/api/library/cards/:id", request),
+    );
+    const form = await renderForm({ card, onSaveStart: () => steps.push("start") });
+    await fill(form, "A title", "A description");
+
+    await submit(form);
+
+    expect(steps).toEqual(["start", "request"]);
+    expect(form.onSaved).toHaveBeenCalledOnce();
+  });
+
+  test("doesn't come for a save the form's checks stop", async () => {
+    const onSaveStart = vi.fn();
+    const form = await renderForm({ onSaveStart });
+    await fill(form, "", "A description");
+
+    await submit(form);
+    expect(form.result.current.title.invalid).toBe(true);
+    expect(onSaveStart).not.toHaveBeenCalled();
+
+    await fill(form, "A title", "A description");
+    await submit(form);
+    expect(onSaveStart).toHaveBeenCalledOnce();
+  });
+});
+
 describe("the submit button", () => {
   test.each([
     { mode: "create", card: undefined, label: "Create card", saving: "Creating…" },
