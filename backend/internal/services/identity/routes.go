@@ -45,7 +45,7 @@ func (s *Service) RegisterRoutes(api *httpkit.API) {
 // session (ADR 0060). It is authenticate.Handler's Handle adapted with
 // httpkit.Before, so a store error is returned and the route doesn't run.
 func (s *Service) Authenticate() httpkit.RouteMiddleware {
-	h := authenticate.NewHandler(authenticate.NewStore(s.db), s.policy)
+	h := authenticate.NewHandler(authenticate.NewStore(s.db), s.sessionLookupTimeout, s.policy)
 	return httpkit.Before(h.Handle)
 }
 

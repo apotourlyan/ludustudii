@@ -14,8 +14,11 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
+	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
+	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
 const (
@@ -162,5 +165,65 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 	}
 	if n := db.Stats().InUse; n != 0 {
 		t.Errorf("connections in use: %d, want 0", n)
+	}
+}
+
+// The event stream's request has no limit, but both of identity's lookups of
+// its session have one of their own: on a database that never answers, the
+// login check before the stream answers a 500, and the question whether the
+// session is active fails, each once it runs out of time, and neither leaves
+// a connection in use (ADR 0076).
+func TestDatabaseSilent_SessionLookups(t *testing.T) {
+	t.Parallel()
+	db, proxy := testkit.NewProxiedDB(t)
+	dispatcher := dispatch.New(discardLogger())
+	cfg := identitytest.Config()
+	cfg.SessionLookupTimeout = testLimit
+	s := apitest.Build(t, db, apitest.Services{
+		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
+	})
+	srv, _ := newLimitedServers(t, s)
+	u := apitest.NewUser(t, srv)
+
+	proxy.Silence()
+	assertTimesOut(t, srv, u, "/api/events")
+	if n := db.Stats().InUse; n != 0 {
+		t.Errorf("connections in use after the login check: %d, want 0", n)
+	}
+
+	start := time.Now()
+	_, err := dispatcher.Asker().Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](
+		t.Context(), contract.IsSessionActive{UserID: u.ID, SessionID: u.ID})
+	if elapsed := time.Since(start); elapsed > testPatience {
+		t.Errorf("the question took %v, want about %v", elapsed, testLimit)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the question's error: got %v, want %v", err, context.DeadlineExceeded)
+	}
+	if n := db.Stats().InUse; n != 0 {
+		t.Errorf("connections in use after the question: %d, want 0", n)
+	}
+}
+
+// An event stream stays open past the limit of a request: it still carries a
+// change made after it.
+func TestEventStream_OutlivesRequestLimit(t *testing.T) {
+	t.Parallel()
+	working, limited := newLimitedServers(t, apitest.Build(t, testkit.NewDB(t), apitest.Services{}))
+	u := apitest.NewUser(t, working)
+	stream := testkit.OpenStream(t, limited, testkit.DoOpts{
+		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},
+	})
+	stream.Next(t) // The heartbeat it starts with.
+
+	time.Sleep(2 * testLimit)
+	resp := testkit.Do(t, working, testkit.DoOpts{
+		Method: http.MethodPost, Path: "/api/library/cards", ContentType: "application/json",
+		Body: `{"title":"Title","description":"Description"}`, Cookies: []*http.Cookie{u.Cookie},
+	})
+	testkit.AssertStatus(t, resp, http.StatusCreated)
+
+	if e := stream.Next(t); e.Name != "card.created" {
+		t.Errorf("event: got %s %s, want card.created", e.Name, e.Data)
 	}
 }

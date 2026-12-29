@@ -21,6 +21,9 @@ const (
 	userID    = "019a0000-0000-7000-8000-000000000001"
 	sessionID = "019a0000-0000-7000-8000-000000000002"
 	day       = 24 * time.Hour
+
+	// lookupTimeout is the test Handler's, which no lookup reaches.
+	lookupTimeout = time.Hour
 )
 
 // The fixed clock of the test Handler.
@@ -59,9 +62,10 @@ func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 		setup(s)
 	}
 	return &Handler{
-		store:  s,
-		policy: testPolicy(t),
-		now:    func() time.Time { return now },
+		store:         s,
+		lookupTimeout: lookupTimeout,
+		policy:        testPolicy(t),
+		now:           func() time.Time { return now },
 	}
 }
 
@@ -158,17 +162,14 @@ func TestHandler_NotFound(t *testing.T) {
 
 // A session used within the touch interval carries itself and its user,
 // and no use to record. The store gets the hash of the cookie's
-// token, the clock's time and the request's context.
+// token and the clock's time.
 func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
 	cookie, tok := sessionCookie()
 	r := newRequest(t, cookie)
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(ctx context.Context, p findSessionParams) (findSessionResult, error) {
-			if ctx != r.Context() {
-				t.Error("find: got a context other than the request's")
-			}
+		s.findFn = func(_ context.Context, p findSessionParams) (findSessionResult, error) {
 			if !bytes.Equal(p.TokenHash, tok.Hash) {
 				t.Errorf("find: got hash %x, want the cookie token's %x", p.TokenHash, tok.Hash)
 			}
@@ -230,6 +231,40 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
 	assertNoUse(t, got)
+}
+
+// The lookup gets the request's context with a limit, which the request
+// Handle returns doesn't carry: it lives on after the lookup.
+func TestHandler_LookupTimeout(t *testing.T) {
+	t.Parallel()
+
+	type key struct{}
+	var lookup context.Context
+	h := testHandler(t, func(s *mockStore) {
+		s.findFn = func(ctx context.Context, _ findSessionParams) (findSessionResult, error) {
+			lookup = ctx
+			return findSessionResult{ID: sessionID, UserID: userID, LastSeenAt: now, CreatedAt: now}, nil
+		}
+	})
+	cookie, _ := sessionCookie()
+	r := newRequest(t, cookie)
+	r = r.WithContext(context.WithValue(r.Context(), key{}, "request"))
+	before := time.Now()
+	got, err := h.Handle(r)
+	assertSession(t, got, err, sessionID, userID)
+
+	if lookup.Value(key{}) != "request" {
+		t.Error("the lookup's context isn't derived from the request's")
+	}
+	if d, ok := lookup.Deadline(); !ok || d.Before(before.Add(lookupTimeout)) || d.After(time.Now().Add(lookupTimeout)) {
+		t.Errorf("lookup deadline: got %v (%t), want %v from its start", d, ok, lookupTimeout)
+	}
+	if d, ok := got.Context().Deadline(); ok {
+		t.Errorf("returned request: got deadline %v, want none", d)
+	}
+	if err := got.Context().Err(); err != nil {
+		t.Errorf("returned request: context ended with %v", err)
+	}
 }
 
 // A store error is returned as is, along with a nil request.

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/server"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
@@ -99,7 +100,7 @@ func Run() (err error) {
 	// package holds: each takes the role it sends with.
 	dispatcher := dispatch.New(log)
 
-	identity, err := identity.New(db, dispatcher, identityConfig(&ev.AuthVars))
+	identity, err := identity.New(db, dispatcher, identityConfig(&ev.AuthVars, ev.AppOperationTimeout))
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
 	}
@@ -170,8 +171,9 @@ func serverConfig(
 }
 
 // identityConfig returns the identity service's configuration from the AUTH_
-// variables in vars.
-func identityConfig(vars *env.AuthVars) identity.Config {
+// variables in vars, with operationTimeout as the limit of a session lookup
+// (ADR 0076).
+func identityConfig(vars *env.AuthVars, operationTimeout time.Duration) identity.Config {
 	return identity.Config{
 		Argon2: password.Params{
 			Memory:      vars.AuthArgon2Memory,
@@ -183,6 +185,7 @@ func identityConfig(vars *env.AuthVars) identity.Config {
 		HashConcurrency:        vars.AuthHashConcurrency,
 		SessionIdleTimeout:     vars.AuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: vars.AuthSessionAbsoluteTimeout,
+		SessionLookupTimeout:   operationTimeout,
 		LoginIPLimit: ratelimit.Limit{
 			Count: vars.AuthLoginIPLimitCount,
 			Per:   vars.AuthLoginIPLimitPeriod,

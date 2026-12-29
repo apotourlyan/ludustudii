@@ -97,7 +97,7 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 
 			log := slog.New(slog.DiscardHandler)
 			dispatcher := dispatch.New(log)
-			if _, err := identity.New(nil, dispatcher, identityConfig(&ev.AuthVars)); err != nil {
+			if _, err := identity.New(nil, dispatcher, identityConfig(&ev.AuthVars, ev.AppOperationTimeout)); err != nil {
 				t.Errorf("create identity service: %v", err)
 			}
 			if _, err := jobs.NewRunner(log, nil, jobs.Config{RunTimeout: ev.AppOperationTimeout}); err != nil {

@@ -10,7 +10,7 @@ import (
 //
 //	IsSessionActive  whether a session is active, and its expiry (sessionactive)
 func (s *Service) Answers() []dispatch.Answer {
-	sa := sessionactive.NewHandler(sessionactive.NewStore(s.db))
+	sa := sessionactive.NewHandler(sessionactive.NewStore(s.db), s.sessionLookupTimeout)
 
 	return []dispatch.Answer{
 		dispatch.Answering(sa.Handle),
