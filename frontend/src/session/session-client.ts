@@ -132,7 +132,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   const listeners = createListeners<SessionChange>();
 
   // The logged-in user's ID, or undefined while the tab has no user.
-  function userIdNow(): string | undefined {
+  function currentUserId(): string | undefined {
     return "userId" in current ? current.userId : undefined;
   }
 
@@ -192,8 +192,8 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       return () => logins > loginsBefore;
     },
     watchForUserChange() {
-      const userBefore = userIdNow();
-      return () => userBefore === undefined || userIdNow() !== userBefore;
+      const userBefore = currentUserId();
+      return () => userBefore === undefined || currentUserId() !== userBefore;
     },
 
     authenticated(userId) {
@@ -239,7 +239,8 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
         switch (announcement.kind) {
           case "logged-in": {
             const { userId } = announcement;
-            const kind = userId === userIdNow() ? "other-tab-renewed" : "other-tab-changed-user";
+            const kind =
+              userId === currentUserId() ? "other-tab-renewed" : "other-tab-changed-user";
             logins += 1;
             transition({ state: "logged-in", userId }, { kind });
             return;
