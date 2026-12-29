@@ -3,7 +3,10 @@
 - Status: Accepted, Amended by
   [0071](0071-only-the-checks-a-change-needs.md) (a pull request that can't
   affect the end-to-end tests skips them, `make check-branch` runs them
-  before a push, and the browser tests also run daily)
+  before a push, and the browser tests also run daily),
+  [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) (CI no
+  longer installs the system libraries Chromium needs, which its runner
+  image has)
 - Date: 2026-11-15
 - Tags: front-end, testing, tooling
 
