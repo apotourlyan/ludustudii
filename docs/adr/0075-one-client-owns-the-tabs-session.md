@@ -16,7 +16,8 @@
   logged in while the tab is logged out; the session client keeps the ID of
   the user, and nothing else of them; another tab's login says whose it
   is, and keeps the page or reloads it; a 401 for a request sent before the
-  last login doesn't end the session),
+  last login doesn't end the session; the app needs `BroadcastChannel`, where
+  0054 has a tab do without it),
   [0057](0057-client-app-error-reports.md) (the error reporter starts over
   after the same user's login in another tab too),
   [0061](0061-generic-client-code-in-kit-and-layered-imports.md) (a
@@ -94,6 +95,8 @@ be written only for the user who sent it
   announces only what it alone knows: its own login and logout, and a 401 on
   its own request. The relay already tells every tab of the stream's end, and
   announcing what another tab said would echo.
+- **The app needs `BroadcastChannel`, and has no fallback for a browser without
+  it.** Every browser the build targets has it.
 - **Listeners hear each change** before the call that reported it returns, and
   before the other tabs are told.
 

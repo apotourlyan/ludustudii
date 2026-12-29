@@ -14,8 +14,9 @@
   current user query, and nothing outside it reads that copy; the channel
   carries the user's ID with a login, not only the kind of change; another
   tab's login clears the cache only by reloading the page, when the user is
-  another; and a 401 for a request sent before the last login doesn't end the
-  session, and the call site reports it), path renamed
+  another; a 401 for a request sent before the last login doesn't end the
+  session, and the call site reports it; and the app needs `BroadcastChannel`,
+  with no fallback for a browser without it), path renamed
   2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current), amended 2026-12-07 (the login page stays open to a
   logged-in user who comes to renew their session)
