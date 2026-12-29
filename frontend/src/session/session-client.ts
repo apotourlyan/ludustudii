@@ -1,10 +1,10 @@
 // The tab's session, owned outside React (ADR 0075): one state, which
 // whatever learns something about the session reports to by name, and
-// which decides alone what follows. It stores nothing of the user, who is
-// server state in the current user query (ADR 0054), and only passes on
-// the ID a login says (ADR 0075). It can also tell whether a login came
-// while something else ran, such as a request (watchForLogin, ADR 0075). It
-// knows nothing of React, TanStack Query or the router: the identity
+// which decides alone what follows. While the tab is logged in, the state
+// has the user's ID, and nothing else of the user, who is server state in
+// the current user query (ADR 0054). It can also tell whether a login came
+// while something else ran, such as a request (watchForLogin). It knows
+// nothing of React, TanStack Query or the router: the identity
 // mutations change the cache for what this tab did, and one listener in
 // src/app/session/ acts on what the tab is told.
 //
@@ -82,8 +82,9 @@ export interface SessionClient {
   // session it had. It subscribes to nothing, so a watch needs no stopping.
   watchForLogin(): () => boolean;
 
-  // The current user query's answers: a user, or 401 unauthenticated.
-  authenticated(): void;
+  // The current user query's answers: a user, with their ID, or 401
+  // unauthenticated.
+  authenticated(userId: string): void;
   unauthenticated(): void;
   // This tab's login succeeded, as the user with this ID, which the other
   // tabs are told.
@@ -105,11 +106,14 @@ export interface SessionClient {
   reset(): void;
 }
 
-// Where the tab's session stands, and, only while logging out, the source
-// of the first end reported meanwhile, which waits for the logout's answer.
+// Where the tab's session stands, with the user's ID exactly while the tab
+// has a user, so only a change of state sets or clears it (ADR 0075). Only
+// while logging out, also the source of the first end reported meanwhile,
+// which waits for the logout's answer.
 type Current =
-  | { state: Exclude<SessionState, "logging-out"> }
-  | { state: "logging-out"; endSource?: SessionEndSource };
+  | { state: "unknown" | "logged-out" }
+  | { state: "logged-in"; userId: string }
+  | { state: "logging-out"; userId: string; endSource?: SessionEndSource };
 
 // A session client that announces on, and listens to, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
@@ -122,8 +126,8 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   // listeners what happened: the only place the state changes, besides
   // reset. A report that announces does so after it, so the listeners run
   // before the other tabs are told.
-  function transition(next: SessionState, change: SessionChange) {
-    current = { state: next };
+  function transition(next: Current, change: SessionChange) {
+    current = next;
     listeners.emit(change);
   }
 
@@ -159,7 +163,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   // announcement is that tab's to make, so either announced again would
   // echo.
   function leaveSession(source: SessionEndSource) {
-    transition("logged-out", { kind: "ended", source });
+    transition({ state: "logged-out" }, { kind: "ended", source });
     if (source === "api-request") {
       channel.announce({ kind: "logged-out" });
     }
@@ -174,38 +178,40 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       return () => logins > loginsBefore;
     },
 
-    authenticated() {
+    authenticated(userId) {
       if (current.state === "unknown" || current.state === "logged-out") {
-        transition("logged-in", { kind: "authenticated" });
+        transition({ state: "logged-in", userId }, { kind: "authenticated" });
       }
     },
     unauthenticated() {
       if (current.state === "unknown") {
-        transition("logged-out", { kind: "unauthenticated" });
+        transition({ state: "logged-out" }, { kind: "unauthenticated" });
       }
     },
     loggedIn(userId) {
       logins += 1;
-      transition("logged-in", { kind: "logged-in" });
+      transition({ state: "logged-in", userId }, { kind: "logged-in" });
       channel.announce({ kind: "logged-in", userId });
     },
     logoutStarted() {
       if (current.state === "logged-in") {
-        transition("logging-out", { kind: "logout-started" });
+        const { userId } = current;
+        transition({ state: "logging-out", userId }, { kind: "logout-started" });
       }
     },
     loggedOut() {
-      transition("logged-out", { kind: "logged-out" });
+      transition({ state: "logged-out" }, { kind: "logged-out" });
       channel.announce({ kind: "logged-out" });
     },
     logoutFailed() {
       if (current.state !== "logging-out") {
         return;
       }
-      if (current.endSource === undefined) {
-        transition("logged-in", { kind: "logout-failed" });
+      const { userId, endSource } = current;
+      if (endSource === undefined) {
+        transition({ state: "logged-in", userId }, { kind: "logout-failed" });
       } else {
-        leaveSession(current.endSource);
+        leaveSession(endSource);
       }
     },
     ended,
@@ -213,10 +219,12 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     listenToOtherTabs() {
       return channel.listen((announcement) => {
         switch (announcement.kind) {
-          case "logged-in":
+          case "logged-in": {
+            const { userId } = announcement;
             logins += 1;
-            transition("logged-in", { kind: "other-tab-logged-in", userId: announcement.userId });
+            transition({ state: "logged-in", userId }, { kind: "other-tab-logged-in", userId });
             return;
+          }
           case "logged-out":
             ended("other-tab");
             return;

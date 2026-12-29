@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 import type { SessionAnnouncement, SessionChannel } from "./session-channel";
 import { createSessionClient, type SessionChange, type SessionState } from "./session-client";
 
-// The user a login says, by ID.
+// The user the server or a login says, by ID.
 const USER_ID = "019a0000-0000-7000-8000-000000000001";
 
 // A client on a channel of the test's own: what the client announced, and
@@ -48,10 +48,10 @@ function clientIn(state: SessionState) {
     case "unknown":
       break;
     case "logged-in":
-      tab.client.authenticated();
+      tab.client.authenticated(USER_ID);
       break;
     case "logging-out":
-      tab.client.authenticated();
+      tab.client.authenticated(USER_ID);
       tab.client.logoutStarted();
       break;
     case "logged-out":
@@ -93,7 +93,7 @@ interface Row {
 const table: Row[] = [
   {
     report: "the server said a user",
-    make: ({ client }) => client.authenticated(),
+    make: ({ client }) => client.authenticated(USER_ID),
     moves: {
       unknown: { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
       "logged-out": { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
@@ -325,7 +325,7 @@ test("reset forgets an end during the logout", () => {
   tab.client.ended("event-stream");
 
   tab.client.reset();
-  tab.client.authenticated();
+  tab.client.authenticated(USER_ID);
   tab.client.logoutStarted();
   tab.client.logoutFailed();
 
@@ -360,11 +360,11 @@ test("a watch tells of nothing but a login", () => {
   const { client, otherTab } = clientIn("unknown");
   const hasLoggedIn = client.watchForLogin();
 
-  client.authenticated();
+  client.authenticated(USER_ID);
   client.logoutStarted();
   client.logoutFailed();
   client.ended("event-stream");
-  client.authenticated();
+  client.authenticated(USER_ID);
   otherTab({ kind: "logged-out" });
   client.unauthenticated();
   client.loggedOut();
@@ -420,7 +420,7 @@ test("a listener that unsubscribed hears nothing more", () => {
   const heard: SessionChange[] = [];
   const unsubscribe = tab.client.changes.on((change) => heard.push(change));
 
-  tab.client.authenticated();
+  tab.client.authenticated(USER_ID);
   unsubscribe();
   tab.client.loggedIn(USER_ID);
 
@@ -429,7 +429,7 @@ test("a listener that unsubscribed hears nothing more", () => {
 
 test("the other tabs aren't heard before listenToOtherTabs, nor after it stops", () => {
   const { client, otherTab } = clientOnTestChannel();
-  client.authenticated();
+  client.authenticated(USER_ID);
 
   otherTab({ kind: "logged-out" });
   expect(client.state()).toBe("logged-in");

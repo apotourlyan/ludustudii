@@ -56,13 +56,13 @@ export const identityQueries = {
 
 // The current user, whose answer the session client hears, whoever asked:
 // a route's check, or the navigation on a page that has none (ADR 0075). A
-// user means the tab has a session, and 401 unauthenticated that it has
-// none. Any other failure, a cancelled request included, says nothing
+// user means the tab has a session, theirs, and 401 unauthenticated that it
+// has none. Any other failure, a cancelled request included, says nothing
 // about the session, and is reported to no one.
 async function currentUserQueryFn({ signal }: { signal: AbortSignal }): Promise<User> {
   try {
     const user = await getCurrentUser(signal);
-    sessionClient.authenticated();
+    sessionClient.authenticated(user.id);
     return user;
   } catch (error) {
     if (isUnauthenticated(error)) {
