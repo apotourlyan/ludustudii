@@ -28,7 +28,7 @@ const (
 	wait = 5 * time.Second
 )
 
-var testOptions = sse.Options{Retry: 3 * time.Second, Heartbeat: time.Hour, WriteTimeout: time.Minute}
+var testConfig = sse.Config{Retry: 3 * time.Second, Heartbeat: time.Hour, WriteTimeout: time.Minute}
 
 // recordingBroker is a broker that records whom it's asked to subscribe,
 // and fails every subscription with err when it's set.
@@ -45,7 +45,7 @@ type recordingBroker struct {
 // the whole server and perUser per user.
 func newBroker(t *testing.T, total, perUser int) *recordingBroker {
 	t.Helper()
-	b, err := pubsub.NewBroker(pubsub.Options{Buffer: 4, Total: total, PerKey: perUser})
+	b, err := pubsub.NewBroker(pubsub.Config{Buffer: 4, Total: total, PerKey: perUser})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,11 @@ func (b *recordingBroker) tries() int {
 	return len(b.keys)
 }
 
-// newHandler returns a Handler on b, with the test's options, that asks
+// newHandler returns a Handler on b, with testConfig, that asks
 // whether a stream's session is active with isSessionActive. Its streams'
 // sessions expire later than any of these tests runs, so it never ends one.
 func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
-	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, func(string, string) {}, testOptions)
+	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, func(string, string) {}, testConfig)
 }
 
 // active answers that every session is active, expiring in an hour.

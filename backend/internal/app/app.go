@@ -45,7 +45,7 @@ func Run() (err error) {
 	if err != nil {
 		return fmt.Errorf("load environment: %w", err)
 	}
-	log, err := logging.New(logging.Options{
+	log, err := logging.New(logging.Config{
 		Level:  ev.LogLevel,
 		Format: ev.LogFormat,
 		Output: os.Stdout,
@@ -78,7 +78,7 @@ func Run() (err error) {
 		}
 	}
 
-	db, err := rdb.Connect(rdb.Options{
+	db, err := rdb.Connect(rdb.Config{
 		ConnectionString: ev.DBConnectionString,
 		MaxOpenConns:     ev.DBMaxOpenConns,
 		MaxIdleConns:     ev.DBMaxIdleConns,

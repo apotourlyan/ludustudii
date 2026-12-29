@@ -63,7 +63,7 @@ func New(log *slog.Logger, asker *dispatch.Asker, cfg Config) (*Service, error) 
 	if asker == nil {
 		panic("events.New: asker is nil")
 	}
-	broker, err := pubsub.NewBroker(pubsub.Options{
+	broker, err := pubsub.NewBroker(pubsub.Config{
 		Buffer: domain.StreamBuffer,
 		Total:  cfg.StreamLimit,
 		PerKey: cfg.StreamLimitPerUser,

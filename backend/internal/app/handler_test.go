@@ -212,7 +212,7 @@ func probeLogger(t *testing.T, logs *bytes.Buffer) *slog.Logger {
 	t.Helper()
 	level := new(slog.LevelVar)
 	level.Set(slog.LevelDebug)
-	log, err := logging.New(logging.Options{Level: level, Format: logging.FormatJSON, Output: logs})
+	log, err := logging.New(logging.Config{Level: level, Format: logging.FormatJSON, Output: logs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestHandler_LoggedRouteIsMatchedPattern(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
-			log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+			log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: &logs})
 			if err != nil {
 				t.Fatal(err)
 			}

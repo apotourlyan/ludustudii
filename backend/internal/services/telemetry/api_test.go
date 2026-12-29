@@ -78,7 +78,7 @@ func newServer(t *testing.T, cfg func(*telemetry.Config)) (*httptest.Server, *sy
 func newServerOn(t *testing.T, db *sql.DB, cfg func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
-	log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: logs})
+	log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: logs})
 	if err != nil {
 		t.Fatal(err)
 	}

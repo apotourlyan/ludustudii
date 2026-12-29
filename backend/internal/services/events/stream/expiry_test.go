@@ -25,7 +25,7 @@ import (
 // These tests run in a synctest bubble, whose clock moves only when every
 // goroutine in it waits, so a session's expiry comes at once, and exactly
 // when it's due. The stream's heartbeat is longer than any test runs.
-var bubbleOptions = sse.Options{Retry: 3 * time.Second, Heartbeat: 1000 * time.Hour, WriteTimeout: time.Minute}
+var bubbleConfig = sse.Config{Retry: 3 * time.Second, Heartbeat: 1000 * time.Hour, WriteTimeout: time.Minute}
 
 // sessionEnds stands in for the endSession a Handler gets: it records each
 // session it's asked to end, as "userID/sessionID", and closes the
@@ -179,7 +179,7 @@ func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordin
 	b := newBroker(t, 4, perUser)
 	var logs bytes.Buffer
 	ends := &sessionEnds{broker: b}
-	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, ends.endSession, bubbleOptions)
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, ends.endSession, bubbleConfig)
 	return h, b, &logs, ends
 }
 

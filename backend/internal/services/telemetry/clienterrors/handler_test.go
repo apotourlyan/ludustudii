@@ -321,7 +321,7 @@ func TestHandler_RecordsCarryTheRequestsAttributes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var logs bytes.Buffer
-			log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+			log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: &logs})
 			if err != nil {
 				t.Fatal(err)
 			}

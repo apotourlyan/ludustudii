@@ -2,7 +2,7 @@
 // browser's EventSource reads, and serves them over HTTP. Its writers write
 // an event, the heartbeat and the reconnection delay to any io.Writer, so
 // an event can be encoded once, with EncodeJSON, and sent to many streams.
-// Serve streams such events as an HTTP response, paced by its Options, with
+// Serve streams such events as an HTTP response, paced by its Config, with
 // a heartbeat when it opens and after each silence, and Reconnect answers
 // one that ends at once, so EventSource reconnects.
 package sse

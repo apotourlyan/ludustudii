@@ -346,7 +346,7 @@ func TestHandler_RequestLogging(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs syncBuffer
-			log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+			log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: &logs})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -414,7 +414,7 @@ func TestHandler_RequestLogging(t *testing.T) {
 			t.Fatal(err)
 		}
 		var logs syncBuffer
-		log, err := logging.New(logging.Options{Format: logging.FormatJSON, Output: &logs})
+		log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: &logs})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -599,7 +599,7 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 	var logs syncBuffer
 	level := new(slog.LevelVar)
 	level.Set(slog.LevelDebug) // A handler's expected errors log at debug.
-	log, err := logging.New(logging.Options{Level: level, Format: logging.FormatJSON, Output: &logs})
+	log, err := logging.New(logging.Config{Level: level, Format: logging.FormatJSON, Output: &logs})
 	if err != nil {
 		t.Fatal(err)
 	}

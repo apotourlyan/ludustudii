@@ -13,8 +13,8 @@ import (
 // never sent (ADR 0050).
 const StatusClientClosedRequest = 499
 
-// RequestLoggerOptions configures request summary logging.
-type RequestLoggerOptions struct {
+// RequestLoggerConfig configures request summary logging.
+type RequestLoggerConfig struct {
 	// QuietPaths is a set of exact URL paths whose summaries use debug at
 	// every status. All other paths keep the normal status-based levels.
 	QuietPaths map[string]struct{}
@@ -26,7 +26,7 @@ type RequestLoggerOptions struct {
 // at info. The route is taken from Request.Pattern,
 // which http.ServeMux sets on the request it receives, so middleware between
 // RequestLogger and the mux must pass the same request on.
-func RequestLogger(log *slog.Logger, options RequestLoggerOptions) Middleware {
+func RequestLogger(log *slog.Logger, cfg RequestLoggerConfig) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -40,7 +40,7 @@ func RequestLogger(log *slog.Logger, options RequestLoggerOptions) Middleware {
 			if abandoned {
 				status = StatusClientClosedRequest
 			}
-			_, quiet := options.QuietPaths[r.URL.Path]
+			_, quiet := cfg.QuietPaths[r.URL.Path]
 			level := slog.LevelInfo
 			switch {
 			case quiet:

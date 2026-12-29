@@ -23,14 +23,14 @@ type broker interface {
 // Handler serves the GET /api/events endpoint.
 type Handler struct {
 	broker          broker
-	opts            sse.Options
+	cfg             sse.Config
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
 	endSession      func(userID, sessionID string)
 	log             *slog.Logger
 }
 
 // NewHandler returns a Handler that streams the events b delivers, within
-// b's limits on streams for the whole server and per user, paced by opts,
+// b's limits on streams for the whole server and per user, paced by cfg,
 // asking identity with isSessionActive whether a stream's session is
 // active, and when it expires, and ending an expired session's streams with
 // endSession, which sends each of them session.ended as its last event. It
@@ -40,11 +40,11 @@ func NewHandler(
 	b broker,
 	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
 	endSession func(userID, sessionID string),
-	opts sse.Options,
+	cfg sse.Config,
 ) *Handler {
 	return &Handler{
 		broker:          b,
-		opts:            opts,
+		cfg:             cfg,
 		isSessionActive: isSessionActive,
 		endSession:      endSession,
 		log:             log,
@@ -53,7 +53,7 @@ func NewHandler(
 
 // Handle streams the events published for the user of the session that
 // authn.CurrentSession reports, each as its publisher encoded it, through
-// sse.Serve with the handler's options. The stream ends when the client
+// sse.Serve with the handler's configuration. The stream ends when the client
 // leaves, the subscription closes (the stream fell behind, its session was
 // deleted or expired, its expiry couldn't be checked, or the server is
 // shutting down) or a write fails. It subscribes in the session's group,
@@ -93,7 +93,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	sub, err := h.broker.Subscribe(session.UserID, session.ID)
 	if errors.Is(err, pubsub.ErrClosed) {
 		// An error would make EventSource give up; this reconnects it.
-		return sse.Reconnect(w, r, h.opts)
+		return sse.Reconnect(w, r, h.cfg)
 	}
 	if errors.Is(err, pubsub.ErrTotalLimit) {
 		return httpkit.ErrServerBusy
@@ -118,5 +118,5 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	stopWatching := h.watchExpiry(r.Context(), sub, session, answer.ExpiresAt)
 	defer stopWatching()
 
-	return sse.Serve(w, r, sub.Events(), h.opts)
+	return sse.Serve(w, r, sub.Events(), h.cfg)
 }

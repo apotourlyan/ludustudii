@@ -26,11 +26,11 @@ func received(s *Subscription) (events []string, open bool) {
 	}
 }
 
-// newBroker returns a broker built from o. It fails the test if the
+// newBroker returns a broker built from cfg. It fails the test if the
 // broker can't be built.
-func newBroker(t *testing.T, o Options) *Broker {
+func newBroker(t *testing.T, cfg Config) *Broker {
 	t.Helper()
-	b, err := NewBroker(o)
+	b, err := NewBroker(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func newBroker(t *testing.T, o Options) *Broker {
 // events, with limits that no test reaches.
 func buffered(t *testing.T, buffer int) *Broker {
 	t.Helper()
-	return newBroker(t, Options{Buffer: buffer, Total: 100, PerKey: 100})
+	return newBroker(t, Config{Buffer: buffer, Total: 100, PerKey: 100})
 }
 
 func subscribe(t *testing.T, b *Broker, key string) *Subscription {
@@ -64,19 +64,19 @@ func assertReceived(t *testing.T, s *Subscription, want []string, wantOpen bool)
 	}
 }
 
-// NewBroker reports each option less than 1, by its own name, joined when
+// NewBroker reports each value less than 1, by its own name, joined when
 // several are.
 func TestNewBroker_Errors(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
-		opts Options
+		cfg  Config
 		want []string
 	}{
-		{name: "buffer", opts: Options{Buffer: 0, Total: 1, PerKey: 1}, want: []string{"buffer: must be at least 1, got 0"}},
-		{name: "total limit", opts: Options{Buffer: 1, Total: 0, PerKey: 1}, want: []string{"total limit: must be at least 1, got 0"}},
-		{name: "limit per key", opts: Options{Buffer: 1, Total: 1, PerKey: 0}, want: []string{"limit per key: must be at least 1, got 0"}},
-		{name: "every option", opts: Options{Buffer: -1, Total: -2, PerKey: -3}, want: []string{
+		{name: "buffer", cfg: Config{Buffer: 0, Total: 1, PerKey: 1}, want: []string{"buffer: must be at least 1, got 0"}},
+		{name: "total limit", cfg: Config{Buffer: 1, Total: 0, PerKey: 1}, want: []string{"total limit: must be at least 1, got 0"}},
+		{name: "limit per key", cfg: Config{Buffer: 1, Total: 1, PerKey: 0}, want: []string{"limit per key: must be at least 1, got 0"}},
+		{name: "every value", cfg: Config{Buffer: -1, Total: -2, PerKey: -3}, want: []string{
 			"buffer: must be at least 1, got -1",
 			"total limit: must be at least 1, got -2",
 			"limit per key: must be at least 1, got -3",
@@ -84,7 +84,7 @@ func TestNewBroker_Errors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, err := NewBroker(tt.opts)
+			b, err := NewBroker(tt.cfg)
 			if err == nil {
 				t.Fatal("got no error")
 			}
@@ -96,8 +96,8 @@ func TestNewBroker_Errors(t *testing.T) {
 			}
 		})
 	}
-	if _, err := NewBroker(Options{Buffer: 1, Total: 1, PerKey: 1}); err != nil {
-		t.Errorf("options of 1: unexpected error: %v", err)
+	if _, err := NewBroker(Config{Buffer: 1, Total: 1, PerKey: 1}); err != nil {
+		t.Errorf("values of 1: unexpected error: %v", err)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestSubscription_Close(t *testing.T) {
 // toward it. Closing one frees its place, whichever way it's closed.
 func TestBroker_Subscribe_Limit(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 1, Total: 100, PerKey: 2})
+	b := newBroker(t, Config{Buffer: 1, Total: 100, PerKey: 2})
 	limited := func(key string) (*Subscription, error) { return b.Subscribe(key, "") }
 	first, err := limited("a")
 	if err != nil {
@@ -202,7 +202,7 @@ func TestBroker_Subscribe_Limit(t *testing.T) {
 // Closing one frees its place, whichever way it's closed.
 func TestBroker_Subscribe_TotalLimit(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 1, Total: 2, PerKey: 100})
+	b := newBroker(t, Config{Buffer: 1, Total: 2, PerKey: 100})
 	subscribeTo := func(key string) (*Subscription, error) { return b.Subscribe(key, "") }
 	first, err := subscribeTo("a")
 	if err != nil {
@@ -246,7 +246,7 @@ func TestBroker_Subscribe_TotalLimit(t *testing.T) {
 // at its total limit, gets ErrTotalLimit.
 func TestBroker_Subscribe_TotalLimitFirst(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 1, Total: 2, PerKey: 1})
+	b := newBroker(t, Config{Buffer: 1, Total: 2, PerKey: 1})
 	for _, key := range []string{"a", "b"} {
 		if _, err := b.Subscribe(key, ""); err != nil {
 			t.Fatal(err)
@@ -262,7 +262,7 @@ func TestBroker_Subscribe_TotalLimitFirst(t *testing.T) {
 // same group of another key, stay open.
 func TestBroker_CloseGroup(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 4, Total: 100, PerKey: 2})
+	b := newBroker(t, Config{Buffer: 4, Total: 100, PerKey: 2})
 	subscribeTo := func(key, group string) *Subscription {
 		t.Helper()
 		s, err := b.Subscribe(key, group)
@@ -292,7 +292,7 @@ func TestBroker_CloseGroup(t *testing.T) {
 // it. The other subscriptions of the key don't receive it.
 func TestBroker_EndGroup(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 2, Total: 100, PerKey: 100})
+	b := newBroker(t, Config{Buffer: 2, Total: 100, PerKey: 100})
 	subscribeTo := func(group string) *Subscription {
 		t.Helper()
 		s, err := b.Subscribe("a", group)
@@ -374,7 +374,7 @@ func TestBroker_Close(t *testing.T) {
 // each subscription once.
 func TestBroker_Concurrent(t *testing.T) {
 	t.Parallel()
-	b := newBroker(t, Options{Buffer: 1, Total: 6, PerKey: 4})
+	b := newBroker(t, Config{Buffer: 1, Total: 6, PerKey: 4})
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {

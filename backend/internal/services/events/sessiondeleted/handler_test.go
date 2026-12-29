@@ -37,7 +37,7 @@ func drain(sub *pubsub.Subscription) (events []string, open bool) {
 
 func newBroker(t *testing.T) *pubsub.Broker {
 	t.Helper()
-	b, err := pubsub.NewBroker(pubsub.Options{Buffer: 1, Total: 8, PerKey: 8})
+	b, err := pubsub.NewBroker(pubsub.Config{Buffer: 1, Total: 8, PerKey: 8})
 	if err != nil {
 		t.Fatal(err)
 	}

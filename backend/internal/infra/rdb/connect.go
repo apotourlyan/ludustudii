@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// Options configures the connection pool opened by Connect. The pool fields
+// Config configures the connection pool opened by Connect. The pool fields
 // are passed to the matching *sql.DB setters.
 //
 // StatementTimeout bounds how long the server runs each statement, its lock
@@ -24,7 +24,7 @@ import (
 // statement_timeout, in whole milliseconds, and overrides one in
 // ConnectionString. Zero sends none, leaving the connection string's or the
 // server's setting.
-type Options struct {
+type Config struct {
 	ConnectionString string
 	MaxOpenConns     int
 	MaxIdleConns     int
@@ -59,25 +59,25 @@ func parseConfig(s string) (*pgx.ConnConfig, error) {
 	return config, nil
 }
 
-// Connect opens a pgx-backed *sql.DB for opts.ConnectionString, configures
+// Connect opens a pgx-backed *sql.DB for cfg.ConnectionString, configures
 // its pool and pings the database, giving up after 5 seconds. If the ping
 // fails, the DB is closed. Otherwise the caller must close the returned DB.
 // A connection string that doesn't parse gets CheckConnectionString's error.
-func Connect(opts Options) (*sql.DB, error) {
-	config, err := parseConfig(opts.ConnectionString)
+func Connect(cfg Config) (*sql.DB, error) {
+	connConfig, err := parseConfig(cfg.ConnectionString)
 	if err != nil {
 		return nil, err
 	}
-	if opts.StatementTimeout > 0 {
-		ms := opts.StatementTimeout.Milliseconds()
-		config.RuntimeParams["statement_timeout"] = strconv.FormatInt(ms, 10)
+	if cfg.StatementTimeout > 0 {
+		ms := cfg.StatementTimeout.Milliseconds()
+		connConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(ms, 10)
 	}
 
-	db := stdlib.OpenDB(*config)
-	db.SetMaxOpenConns(opts.MaxOpenConns)
-	db.SetMaxIdleConns(opts.MaxIdleConns)
-	db.SetConnMaxLifetime(opts.ConnMaxLifetime)
-	db.SetConnMaxIdleTime(opts.ConnMaxIdleTime)
+	db := stdlib.OpenDB(*connConfig)
+	db.SetMaxOpenConns(cfg.MaxOpenConns)
+	db.SetMaxIdleConns(cfg.MaxIdleConns)
+	db.SetConnMaxLifetime(cfg.ConnMaxLifetime)
+	db.SetConnMaxIdleTime(cfg.ConnMaxIdleTime)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -26,8 +26,8 @@ var (
 	ErrKeyLimit = errors.New("pubsub: key subscription limit reached")
 )
 
-// Options are what a broker is built with, fixed for its life.
-type Options struct {
+// Config is what a broker is built with, fixed for its life.
+type Config struct {
 	// Buffer is how many events each subscription holds before it's
 	// closed. Each also holds a place for the last event EndGroup gives
 	// it, besides these.
@@ -41,7 +41,7 @@ type Options struct {
 // Broker delivers each event published for a key to every open
 // subscription of that key. It is safe for concurrent use.
 type Broker struct {
-	opts Options
+	cfg Config
 
 	mu     sync.Mutex
 	subs   map[string]map[*Subscription]struct{}
@@ -50,19 +50,19 @@ type Broker struct {
 }
 
 // NewBroker returns a broker whose subscriptions each buffer up to
-// o.Buffer events, with up to o.Total open at once and o.PerKey of one
-// key. It reports each option less than 1, joined when several are: a
+// cfg.Buffer events, with up to cfg.Total open at once and cfg.PerKey of one
+// key. It reports each value less than 1, joined when several are: a
 // subscription that can't hold an event would be closed by the first one,
 // and a limit less than 1 would refuse every subscription.
-func NewBroker(o Options) (*Broker, error) {
+func NewBroker(cfg Config) (*Broker, error) {
 	if err := errors.Join(
-		check.Value("buffer", o.Buffer, check.AtLeast(1)),
-		check.Value("total limit", o.Total, check.AtLeast(1)),
-		check.Value("limit per key", o.PerKey, check.AtLeast(1)),
+		check.Value("buffer", cfg.Buffer, check.AtLeast(1)),
+		check.Value("total limit", cfg.Total, check.AtLeast(1)),
+		check.Value("limit per key", cfg.PerKey, check.AtLeast(1)),
 	); err != nil {
 		return nil, err
 	}
-	return &Broker{opts: o, subs: map[string]map[*Subscription]struct{}{}}, nil
+	return &Broker{cfg: cfg, subs: map[string]map[*Subscription]struct{}{}}, nil
 }
 
 // Subscription receives the events published for its key from the moment
@@ -76,8 +76,8 @@ type Subscription struct {
 
 // Subscribe returns a new subscription to the events of key, in group.
 // The total limit is checked first: Subscribe returns ErrTotalLimit while
-// the broker has Options.Total open subscriptions, and then ErrKeyLimit
-// while key has Options.PerKey, whatever their groups. A closed
+// the broker has Config.Total open subscriptions, and then ErrKeyLimit
+// while key has Config.PerKey, whatever their groups. A closed
 // subscription frees its place in both, however it was closed. Subscribe
 // returns ErrClosed once the broker is closed.
 func (b *Broker) Subscribe(key, group string) (*Subscription, error) {
@@ -86,15 +86,15 @@ func (b *Broker) Subscribe(key, group string) (*Subscription, error) {
 	if b.closed {
 		return nil, ErrClosed
 	}
-	if b.open >= b.opts.Total {
+	if b.open >= b.cfg.Total {
 		return nil, ErrTotalLimit
 	}
-	if len(b.subs[key]) >= b.opts.PerKey {
+	if len(b.subs[key]) >= b.cfg.PerKey {
 		return nil, ErrKeyLimit
 	}
 	// One more than the buffer: the last place is for EndGroup's final
 	// event, which Publish never takes.
-	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.opts.Buffer+1)}
+	s := &Subscription{broker: b, key: key, group: group, events: make(chan []byte, b.cfg.Buffer+1)}
 	if b.subs[key] == nil {
 		b.subs[key] = map[*Subscription]struct{}{}
 	}
@@ -115,7 +115,7 @@ func (b *Broker) Publish(key string, event []byte) {
 	for s := range b.subs[key] {
 		// Only a subscriber's reads shorten the channel, and every send
 		// holds b.mu, so the event fits if the buffer has room now.
-		if len(s.events) < b.opts.Buffer {
+		if len(s.events) < b.cfg.Buffer {
 			s.events <- event
 		} else {
 			b.remove(s)
