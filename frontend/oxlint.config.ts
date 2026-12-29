@@ -223,11 +223,11 @@ const apiImportsNoLayerAbove: RestrictedPattern = {
 const sessionIndexOnly: RestrictedPattern = {
   regex: "^@/session/",
   message:
-    "Import the tab's session only through its index, @/session; the session channel is the client's alone (ADR 0067).",
+    "Import the tab's session only through its index, @/session; the session channel is the client's alone (ADR 0075).",
 };
 
 const sessionImportsMessage =
-  "src/session/ sits between src/kit/ and src/api/: it imports only src/kit/ from src/, by alias, and its own files relatively (ADR 0067).";
+  "src/session/ sits between src/kit/ and src/api/: it imports only src/kit/ from src/, by alias, and its own files relatively (ADR 0075).";
 
 // Any import by alias but src/kit/'s, src/session/'s own index and files
 // included. A gitignore group, so that @/kit can be negated; no other
@@ -253,7 +253,7 @@ const sessionClimbsOut: RestrictedPattern = {
 const sharedKnowsNoSession: RestrictedPattern = {
   regex: "^(@|\\.{1,2}(/\\.{1,2})*)/session(/|$)",
   message:
-    "src/shared/ has no use for the tab's session: it imports nothing from src/session/ (ADR 0067).",
+    "src/shared/ has no use for the tab's session: it imports nothing from src/session/ (ADR 0075).",
 };
 
 // ---- Feedback (ADR 0041)
