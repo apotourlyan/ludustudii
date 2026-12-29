@@ -3192,15 +3192,15 @@ Tests are TypeScript, type-checked by `make fe-typecheck` (with
 [TypeScript projects](#typescript-projects)), and linted and formatted like the
 client app.
 
-`make fe-deps` installs Chromium's headless shell in the version the
-locked `@playwright/test` expects; it does nothing when that version is
-present. The devcontainer runs the same install in `post-create.sh`, into the
+`make fe-deps` installs Chromium's headless shell in the version the locked
+`@playwright/test` expects; it does nothing when that version is present. The
+devcontainer runs the same install in `post-create.sh`, into the
 `playwright-browsers` volume at `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`),
-so a rebuild keeps the browser. Chromium's system libraries, which the
-`golang` image lacks, are packages in the container: `post-create.sh` installs
-them with `npx playwright install-deps chromium` on every rebuild, as CI does.
-A devcontainer created before these changes needs a rebuild; until then, run
-`make fe-deps` and `npx playwright install-deps chromium` in `frontend/`,
+so a rebuild keeps the browser. Chromium's system libraries, which the `golang`
+image lacks, are packages in the container: `post-create.sh` installs them with
+`npx playwright install-deps chromium` on every rebuild. CI's runner image has
+them. A devcontainer created before these changes needs a rebuild; until then,
+run `make fe-deps` and `npx playwright install-deps chromium` in `frontend/`,
 and the browser goes to Playwright's default cache, `~/.cache/ms-playwright`.
 
 ### API spec and reference
@@ -3590,15 +3590,13 @@ required checks forever.
 
 The jobs set up their tools with the same steps, in
 [`.github/actions/setup`](.github/actions/setup/action.yml): Go from
-`backend/go.mod`, Node from `engines.node` in `frontend/package.json`, the
-frontend dependencies and Playwright's Chromium with `make fe-deps`, and
-Chromium's system libraries with `npx playwright install-deps chromium`. A job
-that runs no Go passes `go: "false"`: the client app's test jobs, and the static
-checks' job when neither the backend's nor the repository's checks are among
-them. A job without browser tests passes `browser: "false"` and gets only the
-dependencies (`make fe-packages`). The libraries come from the Ubuntu mirrors on
-every run, so apt retries each download and the step retries the whole install
-up to three times. The browser directory is cached, keyed by the Playwright
+`backend/go.mod`, Node from `engines.node` in `frontend/package.json`, and the
+frontend dependencies and Playwright's Chromium with `make fe-deps`. The runner
+image has the system libraries Chromium needs. A job that runs no Go passes
+`go: "false"`: the client app's test jobs, and the static checks' job when
+neither the backend's nor the repository's checks are among them. A job without
+browser tests passes `browser: "false"` and gets only the dependencies
+(`make fe-packages`). The browser directory is cached, keyed by the Playwright
 version in `frontend/package-lock.json`, so only an upgrade downloads it. The
 static checks' job also installs golangci-lint with `make ci-lint-install`, when
 the backend's are among them. The jobs that need a database start only `db_test`
