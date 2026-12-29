@@ -16,8 +16,9 @@ func setRequired(t *testing.T) {
 	for _, name := range []string{
 		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
 		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
-		EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
-		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay, EnvAppAPIDocs,
+		EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppOperationTimeout,
+		EnvAppIdleTimeout, EnvAppShutdownTimeout, EnvAppShutdownDrainDelay,
+		EnvAppAPIDocs,
 	} {
 		t.Setenv(name, "")
 	}
@@ -112,8 +113,8 @@ func TestLoad_RangeErrorsFromAllAreasJoined(t *testing.T) {
 	names := slices.Concat([]string{
 		EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBConnMaxLifetime,
 		EnvDBConnMaxIdleTime, EnvDBStatementTimeout,
-		EnvAppPort, EnvAppReadTimeout, EnvAppWriteTimeout, EnvAppIdleTimeout,
-		EnvAppShutdownTimeout, EnvAppShutdownDrainDelay,
+		EnvAppPort, EnvAppReadTimeout, EnvAppWriteTimeout,
+		EnvAppOperationTimeout, EnvAppIdleTimeout, EnvAppShutdownTimeout, EnvAppShutdownDrainDelay,
 	}, authNames, telemetryNames, eventsNames)
 	for _, name := range names {
 		value := "0"
@@ -140,41 +141,63 @@ func TestLoad_RangeErrorsFromAllAreasJoined(t *testing.T) {
 	}
 }
 
-// brokenStatementTimeoutRule reports whether err reports the rule that
-// DB_STATEMENT_TIMEOUT is below APP_WRITE_TIMEOUT as broken.
-func brokenStatementTimeoutRule(err error) bool {
-	return err != nil && strings.Contains(err.Error(),
-		EnvDBStatementTimeout+" must be below "+EnvAppWriteTimeout)
+// The rules that order the timeouts, as Load reports them.
+const (
+	statementBelowOperation = EnvDBStatementTimeout + " must be below " + EnvAppOperationTimeout
+	operationBelowWrite     = EnvAppOperationTimeout + " must be below " + EnvAppWriteTimeout
+)
+
+// setTimeouts sets the three timeouts the rules order. An empty one takes its
+// default.
+func setTimeouts(t *testing.T, statement, operation, write string) {
+	t.Helper()
+	t.Setenv(EnvDBStatementTimeout, statement)
+	t.Setenv(EnvAppOperationTimeout, operation)
+	t.Setenv(EnvAppWriteTimeout, write)
 }
 
-func TestLoad_StatementTimeoutBelowWriteTimeout(t *testing.T) {
+// assertRules checks that err reports the rules in want as broken, and no
+// other rule that orders the timeouts.
+func assertRules(t *testing.T, err error, want ...string) {
+	t.Helper()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	for _, rule := range []string{statementBelowOperation, operationBelowWrite} {
+		if got, want := strings.Contains(msg, rule), slices.Contains(want, rule); got != want {
+			t.Errorf("rule %q reported: got %t, want %t, in %q", rule, got, want, msg)
+		}
+	}
+}
+
+func TestLoad_TimeoutsInOrder(t *testing.T) {
 	for _, tt := range []struct {
-		name      string
-		statement string
-		write     string
-		wantErr   bool
+		name                        string
+		statement, operation, write string
+		// broken holds the rules Load reports, none when it accepts the
+		// timeouts.
+		broken []string
 	}{
-		{name: "defaults", statement: "", write: "", wantErr: false},
-		{name: "below", statement: "999ms", write: "1s", wantErr: false},
-		{name: "equal", statement: "1s", write: "1s", wantErr: true},
-		{name: "above", statement: "2s", write: "1s", wantErr: true},
-		{name: "no statement timeout", statement: "0", write: "1s", wantErr: false},
+		{name: "defaults"},
+		{name: "in order", statement: "998ms", operation: "999ms", write: "1s"},
+		{name: "statement equal", statement: "1s", operation: "1s", write: "2s", broken: []string{statementBelowOperation}},
+		{name: "statement above", statement: "2s", operation: "1s", write: "3s", broken: []string{statementBelowOperation}},
+		{name: "operation equal", statement: "1s", operation: "2s", write: "2s", broken: []string{operationBelowWrite}},
+		{name: "operation above", statement: "1s", operation: "3s", write: "2s", broken: []string{operationBelowWrite}},
+		{name: "reversed", statement: "3s", operation: "2s", write: "1s", broken: []string{statementBelowOperation, operationBelowWrite}},
+		{name: "no statement timeout", statement: "0", operation: "1ns", write: "2ns"},
+		{name: "no statement timeout, operation equal", statement: "0", operation: "1s", write: "1s", broken: []string{operationBelowWrite}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)
-			t.Setenv(EnvDBStatementTimeout, tt.statement)
-			t.Setenv(EnvAppWriteTimeout, tt.write)
+			setTimeouts(t, tt.statement, tt.operation, tt.write)
 
 			v, err := Load()
-			if tt.wantErr {
-				if v != nil || !brokenStatementTimeoutRule(err) {
-					t.Fatalf("configuration: %v, error: %v; want the rule broken", v, err)
-				}
-				return
+			if (err != nil) != (len(tt.broken) > 0) || (v == nil) != (err != nil) {
+				t.Fatalf("configuration: %v, error: %v", v, err)
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			assertRules(t, err, tt.broken...)
 		})
 	}
 }
@@ -183,48 +206,46 @@ func TestLoad_StatementTimeoutBelowWriteTimeout(t *testing.T) {
 // variables' problems.
 func TestLoad_RuleAcrossJoinedWithErrors(t *testing.T) {
 	setRequired(t)
-	t.Setenv(EnvDBStatementTimeout, "10s")
-	t.Setenv(EnvAppWriteTimeout, "5s")
+	setTimeouts(t, "10s", "5s", "20s")
 	t.Setenv(EnvLogLevel, "verbose")
 
 	v, err := Load()
-	if v != nil || !brokenStatementTimeoutRule(err) {
-		t.Fatalf("configuration: %v, error: %v; want the rule broken", v, err)
+	if v != nil || err == nil {
+		t.Fatalf("configuration: %v, error: %v", v, err)
 	}
+	assertRules(t, err, statementBelowOperation)
 	if !strings.Contains(err.Error(), EnvLogLevel) {
 		t.Errorf("error %q does not mention %s", err, EnvLogLevel)
 	}
 }
 
 // A rule across variables isn't checked when one of its variables failed on
-// its own: the variable's own error is reported instead.
+// its own: the variable's own error is reported instead. Each case would
+// break the rule if the failed variable counted as 0, or as its value.
 func TestLoad_RuleAcrossSkippedForFailedVariable(t *testing.T) {
 	for _, tt := range []struct {
-		name      string
-		statement string
-		write     string
-		failed    string
+		name                        string
+		statement, operation, write string
+		failed                      string
 	}{
-		{name: "write timeout doesn't parse", statement: "5s", write: "soon", failed: EnvAppWriteTimeout},
-		{name: "write timeout out of range", statement: "5s", write: "0", failed: EnvAppWriteTimeout},
-		{name: "statement timeout doesn't parse", statement: "later", write: "1ms", failed: EnvDBStatementTimeout},
-		{name: "statement timeout out of range", statement: "500us", write: "100us", failed: EnvDBStatementTimeout},
+		{name: "write timeout doesn't parse", write: "soon", failed: EnvAppWriteTimeout},
+		{name: "write timeout out of range", write: "0", failed: EnvAppWriteTimeout},
+		{name: "operation timeout doesn't parse", operation: "soon", failed: EnvAppOperationTimeout},
+		{name: "operation timeout out of range", operation: "0", failed: EnvAppOperationTimeout},
+		{name: "statement timeout out of range", statement: "500us", operation: "100us", failed: EnvDBStatementTimeout},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			setRequired(t)
-			t.Setenv(EnvDBStatementTimeout, tt.statement)
-			t.Setenv(EnvAppWriteTimeout, tt.write)
+			setTimeouts(t, tt.statement, tt.operation, tt.write)
 
 			v, err := Load()
 			if v != nil || err == nil {
 				t.Fatalf("configuration: %v, error: %v", v, err)
 			}
-			if !strings.Contains(err.Error(), tt.failed) {
+			if !strings.Contains(err.Error(), "parse env "+tt.failed) {
 				t.Errorf("error %q does not mention %s", err, tt.failed)
 			}
-			if brokenStatementTimeoutRule(err) {
-				t.Errorf("error %q reports the rule for a variable that failed", err)
-			}
+			assertRules(t, err)
 		})
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // passThrough stands in for Protected and Active where a test doesn't care
@@ -20,6 +22,7 @@ func TestAPI(t *testing.T) {
 	ok := func(w http.ResponseWriter, _ *http.Request) error { return NoContent(w, http.StatusOK) }
 	var gotErr error
 	api := NewAPI(APIConfig{
+		Timeout: time.Minute,
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
@@ -121,6 +124,7 @@ func TestAPI_PathValues(t *testing.T) {
 	t.Parallel()
 	var deckID, cardID string
 	api := NewAPI(APIConfig{
+		Timeout:   time.Minute,
 		OnError:   func(http.ResponseWriter, *http.Request, error) { t.Error("unexpected handler error") },
 		Protected: []RouteMiddleware{passThrough},
 		Active:    []RouteMiddleware{passThrough},
@@ -154,6 +158,7 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 	}
 	var seen any
 	api := NewAPI(APIConfig{
+		Timeout: time.Minute,
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.WriteHeader(StatusCode(err))
 		},
@@ -231,6 +236,7 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 
 	var gotErr error
 	api := NewAPI(APIConfig{
+		Timeout: time.Minute,
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
@@ -287,6 +293,76 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 	}
 }
 
+// A request's context ends after Timeout on every route but a background one,
+// counted from before the first middleware: Route and the handler see the
+// same deadline. A handler that waits past it fails with a deadline exceeded,
+// which reaches OnError with the original request, whose context is still
+// live.
+func TestAPI_Timeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var deadlines []time.Duration
+		record := func(r *http.Request) {
+			if d, ok := r.Context().Deadline(); ok {
+				deadlines = append(deadlines, d.Sub(start))
+			}
+		}
+		var gotErr error
+		api := NewAPI(APIConfig{
+			OnError: func(w http.ResponseWriter, r *http.Request, err error) {
+				gotErr = err
+				if r.Context().Err() != nil {
+					t.Error("OnError got a request whose context has ended")
+				}
+				w.WriteHeader(http.StatusInternalServerError)
+			},
+			Timeout: time.Minute,
+			Route: []RouteMiddleware{Before(func(r *http.Request) (*http.Request, error) {
+				record(r)
+				return r, nil
+			})},
+			Protected: []RouteMiddleware{passThrough},
+			Active:    []RouteMiddleware{passThrough},
+		})
+		h := func(w http.ResponseWriter, r *http.Request) error {
+			record(r)
+			return NoContent(w, http.StatusNoContent)
+		}
+		wait := func(_ http.ResponseWriter, r *http.Request) error {
+			<-r.Context().Done()
+			return r.Context().Err()
+		}
+		api.HandleFunc("GET /private", h)
+		api.HandlePublicFunc("GET /public", h)
+		api.HandleBackgroundFunc("GET /background", h)
+		api.HandleFunc("GET /wait", wait)
+		get := func(path string) {
+			deadlines, gotErr = nil, nil
+			api.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		}
+
+		for _, path := range []string{"/private", "/public"} {
+			get(path)
+			if want := []time.Duration{time.Minute, time.Minute}; !slices.Equal(deadlines, want) {
+				t.Errorf("%s: deadlines after %v, want %v", path, deadlines, want)
+			}
+		}
+		get("/background")
+		if len(deadlines) != 0 {
+			t.Errorf("/background: deadlines after %v, want none", deadlines)
+		}
+
+		get("/wait")
+		if !errors.Is(gotErr, context.DeadlineExceeded) {
+			t.Errorf("/wait: OnError got %v, want %v", gotErr, context.DeadlineExceeded)
+		}
+		if elapsed := time.Since(start); elapsed != time.Minute {
+			t.Errorf("/wait: took %v, want %v", elapsed, time.Minute)
+		}
+	})
+}
+
 func TestNewAPI_Panics(t *testing.T) {
 	t.Parallel()
 	onError := func(http.ResponseWriter, *http.Request, error) {}
@@ -294,11 +370,13 @@ func TestNewAPI_Panics(t *testing.T) {
 		name string
 		cfg  APIConfig
 	}{
-		{"no OnError", APIConfig{Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{passThrough}}},
-		{"nil Protected", APIConfig{OnError: onError, Active: []RouteMiddleware{passThrough}}},
-		{"empty Protected", APIConfig{OnError: onError, Protected: []RouteMiddleware{}, Active: []RouteMiddleware{passThrough}}},
-		{"nil Active", APIConfig{OnError: onError, Protected: []RouteMiddleware{passThrough}}},
-		{"empty Active", APIConfig{OnError: onError, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{}}},
+		{"no OnError", APIConfig{Timeout: time.Minute, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{passThrough}}},
+		{"no Timeout", APIConfig{OnError: onError, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{passThrough}}},
+		{"negative Timeout", APIConfig{OnError: onError, Timeout: -1, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{passThrough}}},
+		{"nil Protected", APIConfig{OnError: onError, Timeout: time.Minute, Active: []RouteMiddleware{passThrough}}},
+		{"empty Protected", APIConfig{OnError: onError, Timeout: time.Minute, Protected: []RouteMiddleware{}, Active: []RouteMiddleware{passThrough}}},
+		{"nil Active", APIConfig{OnError: onError, Timeout: time.Minute, Protected: []RouteMiddleware{passThrough}}},
+		{"empty Active", APIConfig{OnError: onError, Timeout: time.Minute, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{}}},
 	} {
 		func() {
 			defer func() {

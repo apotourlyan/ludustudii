@@ -73,9 +73,11 @@ func failedVars(errs []error) map[string]bool {
 // DB_MAX_IDLE_CONNS must be at most DB_MAX_OPEN_CONNS: database/sql would
 // silently lower it to that.
 //
-// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_WRITE_TIMEOUT: a
-// request whose statement is cancelled must still be able to write its 500
-// before the write deadline.
+// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_OPERATION_TIMEOUT, so
+// that a database that still answers cancels a statement, and says so,
+// before the server stops waiting for it. APP_OPERATION_TIMEOUT must be below
+// APP_WRITE_TIMEOUT, so that a request that ran out of time can still write
+// its 500 before the write deadline (ADR 0076).
 //
 // AUTH_ARGON2_MEMORY must be at least password.MinMemory KiB for each of the
 // AUTH_ARGON2_PARALLELISM lanes.
@@ -87,11 +89,17 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 			EnvDBMaxIdleConns, EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBMaxOpenConns,
 			v.DBMaxIdleConns, v.DBMaxOpenConns))
 	}
-	if !failed[EnvDBStatementTimeout] && !failed[EnvAppWriteTimeout] &&
-		v.DBStatementTimeout > 0 && v.DBStatementTimeout >= v.AppWriteTimeout {
+	if !failed[EnvDBStatementTimeout] && !failed[EnvAppOperationTimeout] &&
+		v.DBStatementTimeout > 0 && v.DBStatementTimeout >= v.AppOperationTimeout {
 		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
-			EnvDBStatementTimeout, EnvAppWriteTimeout, EnvDBStatementTimeout, EnvAppWriteTimeout,
-			v.DBStatementTimeout, v.AppWriteTimeout))
+			EnvDBStatementTimeout, EnvAppOperationTimeout, EnvDBStatementTimeout, EnvAppOperationTimeout,
+			v.DBStatementTimeout, v.AppOperationTimeout))
+	}
+	if !failed[EnvAppOperationTimeout] && !failed[EnvAppWriteTimeout] &&
+		v.AppOperationTimeout >= v.AppWriteTimeout {
+		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
+			EnvAppOperationTimeout, EnvAppWriteTimeout, EnvAppOperationTimeout, EnvAppWriteTimeout,
+			v.AppOperationTimeout, v.AppWriteTimeout))
 	}
 	if !failed[EnvAuthArgon2Memory] && !failed[EnvAuthArgon2Parallelism] &&
 		v.AuthArgon2Memory < password.MinMemory*uint32(v.AuthArgon2Parallelism) {

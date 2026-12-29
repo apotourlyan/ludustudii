@@ -131,13 +131,14 @@ func Run() (err error) {
 
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
-		identity:  identity,
-		lcards:    cards,
-		telemetry: telemetry,
-		events:    events,
-		readiness: readiness,
-		clientApp: clientApp,
-		docs:      docs,
+		identity:         identity,
+		lcards:           cards,
+		telemetry:        telemetry,
+		events:           events,
+		readiness:        readiness,
+		clientApp:        clientApp,
+		docs:             docs,
+		operationTimeout: ev.AppOperationTimeout,
 	})
 
 	slog.Info("Starting HTTP server", "port", ev.AppPort)

@@ -36,7 +36,7 @@ func TestServerConfig_ShutdownEndsEventStreams(t *testing.T) {
 	onError := router.ErrorHandler(log)
 	db := testkit.NewDB(t)
 	s := apitest.Build(t, db, apitest.Services{})
-	surface := api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, onError)
+	surface := api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, env.DefaultAppOperationTimeout, onError)
 	runner, err := jobs.NewRunner(log, nil)
 	if err != nil {
 		t.Fatal(err)

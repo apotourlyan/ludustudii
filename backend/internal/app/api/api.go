@@ -8,6 +8,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
@@ -39,8 +40,11 @@ type Surface struct {
 // user's activity. A background route (HandleBackgroundFunc), which the app
 // requests on its own, such as the event stream, requires a session without
 // extending it (ADR 0065), and a public route resolves the session without
-// extending it (ADR 0060).
-func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, onError httpkit.ErrorHandler) *Surface {
+// extending it (ADR 0060). A request may take timeout in total, its
+// authentication included, on every route but the event stream's (ADR
+// 0076): past it, whatever waits on its context fails, and the answer is a
+// 500. New panics when timeout isn't positive.
+func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, timeout time.Duration, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the API's mux has set the route's pattern for the request
 	// log (see httpkit.NewAPI). It resolves the session and never rejects.
@@ -49,6 +53,7 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, ev
 	// records the use of the session.
 	api := httpkit.NewAPI(httpkit.APIConfig{
 		OnError:   onError,
+		Timeout:   timeout,
 		Route:     []httpkit.RouteMiddleware{id.Authenticate(), logSession},
 		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 		Active:    []httpkit.RouteMiddleware{id.ExtendSession()},

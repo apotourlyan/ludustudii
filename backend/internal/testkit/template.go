@@ -91,6 +91,12 @@ func NewTemplate(ctx context.Context, migrate func(context.Context, *sql.DB) err
 // or the context deadline, whichever comes first. Cleanup uses an independent
 // 10-second timeout.
 func (t *Template) Clone(ctx context.Context) (*sql.DB, func() error, error) {
+	return t.clone(ctx, func(*pgx.ConnConfig) {})
+}
+
+// clone is Clone, with the configuration of the connection to the copy
+// changed by configure.
+func (t *Template) clone(ctx context.Context, configure func(*pgx.ConnConfig)) (*sql.DB, func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	// Generate a unique name for the clone database.
@@ -108,6 +114,7 @@ func (t *Template) Clone(ctx context.Context) (*sql.DB, func() error, error) {
 	// Open a connection to the clone database.
 	cloneConfig := t.config.Copy()
 	cloneConfig.Database = name
+	configure(cloneConfig)
 	db := stdlib.OpenDB(*cloneConfig)
 	// Create a cleanup function that closes the connection and drops the clone
 	// database.

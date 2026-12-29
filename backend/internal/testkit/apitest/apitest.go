@@ -21,6 +21,10 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
 )
 
+// RequestTimeout is how long a request to the surface New and NewWith return
+// may take, so long that no test reaches it.
+const RequestTimeout = time.Minute
+
 // Services are the services the API serves, and the dispatcher they talk
 // through (ADR 0066). A test sets those it builds itself, from a
 // configuration of its own, such as one with a low limit, and Build builds
@@ -52,7 +56,7 @@ func New(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler) *api.Surface {
 func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services) *api.Surface {
 	t.Helper()
 	s = Build(t, db, s)
-	return api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, onError)
+	return api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, RequestTimeout, onError)
 }
 
 // Build returns s with every service it leaves nil built on db and on

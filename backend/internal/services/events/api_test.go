@@ -509,6 +509,7 @@ func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
 	// with the session in the request's context instead of Authenticate.
 	pass := func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }
 	api := httpkit.NewAPI(httpkit.APIConfig{
+		Timeout:   time.Minute,
 		OnError:   router.ErrorHandler(slog.New(slog.DiscardHandler)),
 		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 		Active:    []httpkit.RouteMiddleware{pass},

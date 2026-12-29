@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
@@ -21,6 +22,7 @@ func TestMiddleware_PanicResponse(t *testing.T) {
 	log := discardLogger()
 	onError := ErrorHandler(log)
 	api := httpkit.NewAPI(httpkit.APIConfig{
+		Timeout:   time.Minute,
 		OnError:   onError,
 		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 		Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},

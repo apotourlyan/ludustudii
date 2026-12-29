@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -206,6 +207,7 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
+				Timeout:   time.Minute,
 				OnError:   onError,
 				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
@@ -272,6 +274,7 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
+				Timeout: time.Minute,
 				OnError: onError,
 				Route: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
 					return func(w http.ResponseWriter, r *http.Request) error {
@@ -365,6 +368,7 @@ func TestMiddleware_Order(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
+				Timeout:   time.Minute,
 				OnError:   onError,
 				Route:     []httpkit.RouteMiddleware{step("route")},
 				Protected: []httpkit.RouteMiddleware{step("protected")},

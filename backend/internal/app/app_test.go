@@ -35,7 +35,9 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 
 		{name: env.EnvAppPort, below: "0", lowest: "1", highest: "65535", above: "65536"},
 		{name: env.EnvAppReadTimeout, below: "0", lowest: "1ns"},
-		{name: env.EnvAppWriteTimeout, below: "0", lowest: "1ns"},
+		// The lowest that is above the lowest APP_OPERATION_TIMEOUT.
+		{name: env.EnvAppWriteTimeout, below: "0", lowest: "2ns"},
+		{name: env.EnvAppOperationTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppIdleTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppShutdownTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppShutdownDrainDelay, below: "-1ns", lowest: "0"},
