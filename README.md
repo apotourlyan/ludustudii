@@ -1675,8 +1675,8 @@ reload.
   fetched, its first load included, holds the mark `DELETED_CARD` instead of
   the card (`src/api/lcards/queries.ts`), which every reader has to check for,
   and no answer or event puts the card back. A fetch of it that was under way
-  ends with the mark, unless it's answered `401`, and a later one, such as
-  after the stream's opening, sends no request. The exception is an opening
+  ends with the mark, unless a `401` ends the session, and a later one, such
+  as after the stream's opening, sends no request. The exception is an opening
   and then the deletion during one fetch of the card: it's asked for once
   more, and still shows as deleted. The mark goes with the cache, so after a
   reload the same address shows `LearningCardNotFoundPage`.

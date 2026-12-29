@@ -35,7 +35,8 @@ export class ApiError extends Error {
   // request ran. A 401 unauthenticated is then about the session that login
   // replaced, not the one the tab has now, so the same request can succeed
   // (ADR 0073). Decided once, when the error is made: a later login doesn't
-  // change it.
+  // change it. Only an HTTP failure says so: it's always false for a network
+  // failure, which says nothing about the session.
   readonly loggedInDuringRequest: boolean;
 
   constructor(
