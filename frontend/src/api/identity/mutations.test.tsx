@@ -21,6 +21,7 @@ import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fa
 import { identityStore } from "./fake/store";
 import { useLogIn, useLogOut, useRegister } from "./mutations";
 import { identityQueries } from "./queries";
+import { getCurrentUser } from "./requests";
 
 const currentSession = identityQueries.currentSession().queryKey;
 
@@ -270,6 +271,36 @@ test("a current user request under way when a login succeeds doesn't overwrite t
   expect(queryClient.isFetching({ queryKey: currentUser })).toBe(0);
   expect(queryClient.getQueryData(currentUser)).toMatchObject({ email: SAMPLE_EMAIL });
   expect(result.current.user.data).toMatchObject({ email: SAMPLE_EMAIL });
+});
+
+// Its late answer would otherwise have the client logged in again, as a user
+// the cache no longer has (ADR 0075).
+test("a current user request under way when a logout succeeds reports nothing", async () => {
+  const { act, queryClient, result } = await renderLoggedIn();
+  const answer = Promise.withResolvers<void>();
+  let sent = false;
+  fakeBackend.use(
+    http.get(
+      "/api/users/current",
+      async () => {
+        sent = true;
+        await answer.promise;
+        return HttpResponse.json({ id: sampleUser().id, email: SAMPLE_EMAIL });
+      },
+      { once: true },
+    ),
+  );
+  const late = queryClient.refetchQueries({ queryKey: currentUser, exact: true });
+  await expect.poll(() => sent).toBe(true);
+
+  await act(() => result.current.logOut.mutateAsync());
+  answer.resolve();
+  await act(() => late);
+  // Asked after the release, so answered after the late answer would be.
+  await getCurrentUser().catch(() => {});
+
+  expect(sessionClient.state()).toBe("logged-out");
+  expect(queryClient.getQueryData(currentUser)).toBeUndefined();
 });
 
 // The session client says the tab is logged out, so asking for the user

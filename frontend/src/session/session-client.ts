@@ -2,11 +2,11 @@
 // whatever learns something about the session reports to by name, and
 // which decides alone what follows. While the tab is logged in, the state
 // has the user's ID, and nothing else of the user, who is server state in
-// the current user query (ADR 0054). It can also tell whether a login came
-// while something else ran, such as a request (watchForLogin). It knows
-// nothing of React, TanStack Query or the router: the identity
-// mutations change the cache for what this tab did, and one listener in
-// src/app/session/ acts on what the tab is told.
+// the current user query (ADR 0054). It says whether the user changed
+// (watchForUserChange), and whether a login came while something else ran,
+// such as a request (watchForLogin). It knows nothing of React, TanStack
+// Query or the router: the identity mutations change the cache for what this
+// tab did, and one listener in src/app/session/ acts on what the tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do
@@ -81,6 +81,12 @@ export interface SessionClient {
   // tab has heard of one since, its own or another tab's, which replaced the
   // session it had. It subscribes to nothing, so a watch needs no stopping.
   watchForLogin(): () => boolean;
+  // Watches the user from now on: the returned function says whether the user
+  // logged in when it's called is another than now, or nobody. It compares
+  // the two moments, not what came between: after a logout and a login of the
+  // same user, the user hasn't changed. With nobody logged in now, it always
+  // says changed. Like watchForLogin's, a watch needs no stopping.
+  watchForUserChange(): () => boolean;
 
   // The current user query's answers: a user, with their ID, or 401
   // unauthenticated.
@@ -121,6 +127,11 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
   // How many logins the tab has heard of, for watchForLogin alone.
   let logins = 0;
   const listeners = createListeners<SessionChange>();
+
+  // The logged-in user's ID, or undefined while the tab has no user.
+  function userIdNow(): string | undefined {
+    return "userId" in current ? current.userId : undefined;
+  }
 
   // Moves to `next`, which forgets an end during the logout, and tells the
   // listeners what happened: the only place the state changes, besides
@@ -176,6 +187,10 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     watchForLogin() {
       const loginsBefore = logins;
       return () => logins > loginsBefore;
+    },
+    watchForUserChange() {
+      const userBefore = userIdNow();
+      return () => userBefore === undefined || userIdNow() !== userBefore;
     },
 
     authenticated(userId) {
