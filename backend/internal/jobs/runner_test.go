@@ -20,6 +20,10 @@ import (
 
 const jobName = "test.job"
 
+// testConfig is the runner's configuration in the tests, with a run timeout
+// no run reaches but the one of its own test.
+var testConfig = Config{RunTimeout: 24 * time.Hour}
+
 // recorder is a slog.Handler that keeps every record, at every level.
 type recorder struct {
 	mu      sync.Mutex
@@ -87,7 +91,7 @@ func assertJobAttrs(t *testing.T, e entry) {
 func startRunner(t *testing.T, periodic ...kitjobs.Periodic) (*recorder, func()) {
 	t.Helper()
 	rec := &recorder{}
-	r, err := NewRunner(slog.New(rec), periodic)
+	r, err := NewRunner(slog.New(rec), periodic, testConfig)
 	if err != nil {
 		t.Fatalf("new runner: %v", err)
 	}
@@ -234,6 +238,45 @@ func TestRunner_Run_Error(t *testing.T) {
 	}
 }
 
+// A run's context ends after the run timeout, counted from the run's start:
+// the run that waits on it is logged at ERROR as failed, and the next one,
+// on schedule, gets the whole timeout again.
+func TestRunner_Run_Timeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newStarts()
+		log, stop := startRunner(t, kitjobs.Periodic{
+			Name: jobName, Interval: 30 * time.Hour,
+			Handle: func(ctx context.Context) error {
+				s.add()
+				<-ctx.Done()
+				return fmt.Errorf("delete: %w", ctx.Err())
+			},
+		})
+
+		time.Sleep(30*time.Hour + testConfig.RunTimeout + time.Minute)
+		synctest.Wait()
+		stop()
+
+		if got, want := s.get(), []time.Duration{0, 30 * time.Hour}; !slices.Equal(got, want) {
+			t.Errorf("runs at %v, want %v", got, want)
+		}
+		errs := log.at(slog.LevelError)
+		if len(errs) != 2 {
+			t.Fatalf("error records: got %d, want 2", len(errs))
+		}
+		for _, e := range errs {
+			assertJobAttrs(t, e)
+			if got, _ := e.attrs["error"].Any().(error); !errors.Is(got, context.DeadlineExceeded) {
+				t.Errorf("error: got %v, want %v", got, context.DeadlineExceeded)
+			}
+			if got := e.attrs["duration"].Duration(); got != testConfig.RunTimeout {
+				t.Errorf("duration: got %v, want %v", got, testConfig.RunTimeout)
+			}
+		}
+	})
+}
+
 // A panic is recovered and logged at ERROR with the job's name, the value
 // and the stack, and the job keeps its schedule.
 func TestRunner_Run_Panic(t *testing.T) {
@@ -297,7 +340,7 @@ func TestRunner_Run_Cancel(t *testing.T) {
 				Name: "test.quick", Interval: time.Minute,
 				Handle: func(context.Context) error { quickRuns.Add(1); return nil },
 			},
-		})
+		}, testConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +396,7 @@ func TestRunner_Run_OwnCopy(t *testing.T) {
 			Name: jobName, Interval: time.Hour,
 			Handle: func(context.Context) error { declared.Add(1); return nil },
 		}}
-		r, err := NewRunner(slog.New(&recorder{}), periodic)
+		r, err := NewRunner(slog.New(&recorder{}), periodic, testConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +429,7 @@ func TestRunner_Run_OwnCopy(t *testing.T) {
 func TestRunner_Run_NoJobs(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		r, err := NewRunner(slog.New(&recorder{}), nil)
+		r, err := NewRunner(slog.New(&recorder{}), nil, testConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,7 +520,7 @@ func TestNewRunner(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r, err := NewRunner(slog.New(&recorder{}), tt.periodic)
+			r, err := NewRunner(slog.New(&recorder{}), tt.periodic, testConfig)
 			if len(tt.want) == 0 {
 				if err != nil || r == nil {
 					t.Fatalf("got %v, %v; want a runner", r, err)
@@ -496,5 +539,24 @@ func TestNewRunner(t *testing.T) {
 				t.Errorf("error %q names a valid job", err)
 			}
 		})
+	}
+}
+
+// A run timeout that isn't positive is an error, reported with the jobs'.
+func TestNewRunner_RunTimeout(t *testing.T) {
+	t.Parallel()
+	for timeout, want := range map[time.Duration]string{
+		0:            "run timeout: must be positive, got 0s",
+		-time.Second: "run timeout: must be positive, got -1s",
+	} {
+		r, err := NewRunner(slog.New(&recorder{}), []kitjobs.Periodic{{Name: "identity.x"}}, Config{RunTimeout: timeout})
+		if err == nil || r != nil {
+			t.Fatalf("%v: got %v, %v; want an error", timeout, r, err)
+		}
+		for _, w := range []string{want, `periodic job "identity.x": interval`} {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%v: error %q doesn't contain %q", timeout, err, w)
+			}
+		}
 	}
 }

@@ -27,23 +27,34 @@ import (
 // namePattern is a job name: "<service>.<job>" in lower snake case.
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
 
-// Runner runs periodic jobs in-process.
-type Runner struct {
-	log      *slog.Logger
-	periodic []kitjobs.Periodic
+// Config is what the Runner is configured with.
+type Config struct {
+	// RunTimeout is how long one run of a job may take (ADR 0076).
+	RunTimeout time.Duration
 }
 
-// NewRunner returns a Runner for periodic, which logs to log. Every job
-// needs a name that matches "<service>.<job>" in lower snake case and that
-// no other job has, a positive interval and a handler. It reports each
-// broken rule with the job's name, joined when several are.
-func NewRunner(log *slog.Logger, periodic []kitjobs.Periodic) (*Runner, error) {
+// Runner runs periodic jobs in-process.
+type Runner struct {
+	log        *slog.Logger
+	periodic   []kitjobs.Periodic
+	runTimeout time.Duration
+}
+
+// NewRunner returns a Runner for periodic, configured by cfg, which logs to
+// log. The run timeout must be positive. Every job needs a name that matches
+// "<service>.<job>" in lower snake case and that no other job has, a positive
+// interval and a handler. It reports each broken rule, a job's with its name,
+// joined when several are.
+func NewRunner(log *slog.Logger, periodic []kitjobs.Periodic, cfg Config) (*Runner, error) {
 	// Validate the runner's own copy, so it runs exactly what passed.
 	periodic = slices.Clone(periodic)
-	if err := validateJobs(periodic); err != nil {
+	if err := errors.Join(
+		check.Value("run timeout", cfg.RunTimeout, check.Positive),
+		validateJobs(periodic),
+	); err != nil {
 		return nil, err
 	}
-	return &Runner{log: log, periodic: periodic}, nil
+	return &Runner{log: log, periodic: periodic, runTimeout: cfg.RunTimeout}, nil
 }
 
 // validateJobs reports each rule a job in periodic breaks, prefixed with the
@@ -84,9 +95,10 @@ func validateJob(p kitjobs.Periodic) []error {
 //
 // A job runs once right away, then at its interval. Its runs never overlap:
 // a run that takes longer than the interval delays the next, and the ticks
-// it missed are dropped rather than queued. Each run gets ctx, so cancelling
-// it cancels a run in progress. A run that fails or panics is logged, and
-// the job keeps its schedule.
+// it missed are dropped rather than queued. Each run gets ctx, which also ends
+// after the run timeout, so cancelling ctx cancels a run in progress. A run
+// that fails, such as by running out of time, or panics is logged, and the
+// job keeps its schedule.
 func (r *Runner) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, p := range r.periodic {
@@ -110,10 +122,10 @@ func (r *Runner) schedule(ctx context.Context, p kitjobs.Periodic) {
 	}
 }
 
-// run runs p once and logs the outcome: a failure or a panic at ERROR, and
-// success at DEBUG. A cancellation once ctx is done is logged at DEBUG too:
-// shutting down isn't a failure (ADR 0050). A panic is recovered, since one
-// in a background goroutine would crash the process.
+// run runs p once, within the run timeout, and logs the outcome: a failure or
+// a panic at ERROR, and success at DEBUG. A cancellation once ctx is done is
+// logged at DEBUG too: shutting down isn't a failure (ADR 0050). A panic is
+// recovered, since one in a background goroutine would crash the process.
 func (r *Runner) run(ctx context.Context, p kitjobs.Periodic) {
 	start := time.Now()
 	defer func() {
@@ -123,7 +135,9 @@ func (r *Runner) run(ctx context.Context, p kitjobs.Periodic) {
 		}
 	}()
 
-	err := p.Handle(ctx)
+	runCtx, cancel := context.WithTimeout(ctx, r.runTimeout)
+	defer cancel()
+	err := p.Handle(runCtx)
 	duration := time.Since(start)
 	switch {
 	case err == nil:

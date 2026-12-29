@@ -217,7 +217,7 @@ func TestService_PeriodicJobs(t *testing.T) {
 	if p.Handle == nil {
 		t.Error("handle: got nil")
 	}
-	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic); err != nil {
+	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic, jobs.Config{RunTimeout: time.Minute}); err != nil {
 		t.Errorf("new runner: %v", err)
 	}
 }

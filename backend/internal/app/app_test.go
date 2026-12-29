@@ -100,6 +100,9 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 			if _, err := identity.New(nil, dispatcher, identityConfig(&ev.AuthVars)); err != nil {
 				t.Errorf("create identity service: %v", err)
 			}
+			if _, err := jobs.NewRunner(log, nil, jobs.Config{RunTimeout: ev.AppOperationTimeout}); err != nil {
+				t.Errorf("create jobs runner: %v", err)
+			}
 			if _, err := telemetry.New(log, telemetryConfig(&ev.TelemetryVars)); err != nil {
 				t.Errorf("create telemetry service: %v", err)
 			}
@@ -143,7 +146,7 @@ func TestServerConfig(t *testing.T) {
 			ran <- struct{}{}
 			return nil
 		},
-	}})
+	}}, jobs.Config{RunTimeout: env.DefaultAppOperationTimeout})
 	if err != nil {
 		t.Fatal(err)
 	}

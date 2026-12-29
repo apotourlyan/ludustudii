@@ -3,6 +3,9 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
 	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 )
@@ -93,4 +97,70 @@ func TestDatabaseBusy_Request(t *testing.T) {
 		Method: http.MethodGet, Path: "/api/library/cards", Cookies: []*http.Cookie{u.Cookie},
 	})
 	testkit.AssertStatus(t, resp, http.StatusOK)
+}
+
+// errorRecorder is a slog.Handler that sends the error of each record at
+// ERROR.
+type errorRecorder chan error
+
+func (errorRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (h errorRecorder) WithAttrs([]slog.Attr) slog.Handler     { return h }
+func (h errorRecorder) WithGroup(string) slog.Handler          { return h }
+
+func (h errorRecorder) Handle(_ context.Context, r slog.Record) error {
+	if r.Level != slog.LevelError {
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		err, ok := a.Value.Any().(error)
+		if ok {
+			h <- err
+		}
+		return !ok
+	})
+	return nil
+}
+
+// A run of identity's job, on a database that never answers, fails once
+// it runs out of time, and leaves no connection in use (ADR 0076).
+func TestDatabaseSilent_JobRun(t *testing.T) {
+	t.Parallel()
+	db, proxy := testkit.NewProxiedDB(t)
+	s := apitest.Build(t, db, apitest.Services{})
+	if err := db.PingContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	periodic := s.Identity.PeriodicJobs()
+	failures := make(errorRecorder, len(periodic))
+	runner, err := jobs.NewRunner(slog.New(failures), periodic, jobs.Config{RunTimeout: testLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proxy.Silence()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		runner.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	timeout := time.After(testPatience)
+	for range periodic {
+		select {
+		case err := <-failures:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("run failed with %v, want %v", err, context.DeadlineExceeded)
+			}
+		case <-timeout:
+			t.Fatalf("a run didn't end within %v", testPatience)
+		}
+	}
+	if n := db.Stats().InUse; n != 0 {
+		t.Errorf("connections in use: %d, want 0", n)
+	}
 }
