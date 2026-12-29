@@ -1480,8 +1480,9 @@ the app does about each change in one listener.
     request goes through, watches for a login from when the request is sent
     (`watchForLogin`), and the `ApiError` of an HTTP failure says whether one
     came, as `loggedInDuringRequest`. That's decided when the error is made,
-    so a later login doesn't change it. `isFromReplacedSession` says whether
-    the error is such a 401.
+    so a later login doesn't change it. The listener, `retry` and
+    `errorMessage` read it once `isUnauthenticated` says that the error is
+    this 401.
   - **It ends nothing**: the session's listener doesn't report it as an end, so
     no tab leaves.
   - **A query** is asked again, in the same fetch, by the query client's
