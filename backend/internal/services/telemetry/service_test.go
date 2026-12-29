@@ -54,19 +54,19 @@ func TestNew_Errors(t *testing.T) {
 	}{
 		{
 			name:   "invalid user limit",
-			modify: func(c *telemetry.Config) { c.ClientErrorsUserLimit.Count = 0 },
+			modify: func(cfg *telemetry.Config) { cfg.ClientErrorsUserLimit.Count = 0 },
 			want:   []string{"create client errors user limiter: count: must be at least 1, got 0"},
 			absent: []string{"IP limiter", "server limiter"},
 		},
 		{
 			name:   "invalid IP limit",
-			modify: func(c *telemetry.Config) { c.ClientErrorsIPLimit.Per = -time.Minute },
+			modify: func(cfg *telemetry.Config) { cfg.ClientErrorsIPLimit.Per = -time.Minute },
 			want:   []string{"create client errors IP limiter: period: must be positive, got -1m0s"},
 			absent: []string{"user limiter", "server limiter"},
 		},
 		{
 			name:   "every limit invalid",
-			modify: func(c *telemetry.Config) { *c = telemetry.Config{} },
+			modify: func(cfg *telemetry.Config) { *cfg = telemetry.Config{} },
 			want: []string{
 				"create client errors user limiter",
 				"create client errors IP limiter",

@@ -66,27 +66,27 @@ func (b *syncBuffer) clientErrors(t *testing.T) []map[string]any {
 }
 
 // newServer serves the API surface alone on a new database, through the
-// router, with the telemetry service built from cfg and every record,
-// reports and request summaries alike, written as JSON to the returned
-// buffer.
-func newServer(t *testing.T, cfg func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
+// router, with the telemetry service built from apitest.TelemetryConfig,
+// changed by modify unless it's nil, and every record, reports and request
+// summaries alike, written as JSON to the returned buffer.
+func newServer(t *testing.T, modify func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
 	t.Helper()
-	return newServerOn(t, testkit.NewDB(t), cfg)
+	return newServerOn(t, testkit.NewDB(t), modify)
 }
 
 // newServerOn is newServer on db, for a test that reads the database.
-func newServerOn(t *testing.T, db *sql.DB, cfg func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
+func newServerOn(t *testing.T, db *sql.DB, modify func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
 	log, err := logging.New(logging.Config{Format: logging.FormatJSON, Output: logs})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := apitest.TelemetryConfig()
-	if cfg != nil {
-		cfg(&c)
+	cfg := apitest.TelemetryConfig()
+	if modify != nil {
+		modify(&cfg)
 	}
-	tel, err := telemetry.New(log, c)
+	tel, err := telemetry.New(log, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,9 +304,9 @@ func TestClientErrors_CrossOrigin(t *testing.T) {
 // their own.
 func TestClientErrors_RateLimited(t *testing.T) {
 	t.Parallel()
-	srv, logs := newServer(t, func(c *telemetry.Config) {
-		c.ClientErrorsIPLimit = ratelimit.Limit{Count: 1, Per: time.Hour}
-		c.ClientErrorsUserLimit = ratelimit.Limit{Count: 1, Per: time.Hour}
+	srv, logs := newServer(t, func(cfg *telemetry.Config) {
+		cfg.ClientErrorsIPLimit = ratelimit.Limit{Count: 1, Per: time.Hour}
+		cfg.ClientErrorsUserLimit = ratelimit.Limit{Count: 1, Per: time.Hour}
 	})
 	user := apitest.NewUser(t, srv)
 	body := `{"reports":[` + report("boom") + `]}`
@@ -330,8 +330,8 @@ func TestClientErrors_RateLimited(t *testing.T) {
 // than the request that tripped it, so without its request ID.
 func TestClientErrors_ServerWideLimit(t *testing.T) {
 	t.Parallel()
-	srv, logs := newServer(t, func(c *telemetry.Config) {
-		c.ClientErrorsServerLimit = ratelimit.Limit{Count: 2, Per: time.Hour}
+	srv, logs := newServer(t, func(cfg *telemetry.Config) {
+		cfg.ClientErrorsServerLimit = ratelimit.Limit{Count: 2, Per: time.Hour}
 	})
 	user := apitest.NewUser(t, srv)
 	body := `{"reports":[` + report("boom") + `]}`

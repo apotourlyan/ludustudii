@@ -60,37 +60,37 @@ func TestNew_Errors(t *testing.T) {
 	}{
 		{
 			name:   "invalid argon2id params",
-			modify: func(c *Config) { c.Argon2.Iterations = 0 },
+			modify: func(cfg *Config) { cfg.Argon2.Iterations = 0 },
 			want:   []string{"create password hasher: validate argon2id params:"},
 			absent: []string{"create session policy"},
 		},
 		{
 			name:   "invalid concurrency",
-			modify: func(c *Config) { c.HashConcurrency = 0 },
+			modify: func(cfg *Config) { cfg.HashConcurrency = 0 },
 			want:   []string{"create password hasher: concurrency:"},
 			absent: []string{"create session policy"},
 		},
 		{
 			name:   "zero idle timeout",
-			modify: func(c *Config) { c.SessionIdleTimeout = 0 },
+			modify: func(cfg *Config) { cfg.SessionIdleTimeout = 0 },
 			want:   []string{"create session policy: idle timeout: must be positive, got 0s"},
 			absent: []string{"create password hasher"},
 		},
 		{
 			name:   "negative absolute timeout",
-			modify: func(c *Config) { c.SessionAbsoluteTimeout = -time.Hour },
+			modify: func(cfg *Config) { cfg.SessionAbsoluteTimeout = -time.Hour },
 			want:   []string{"create session policy: absolute timeout: must be at least 1s, got -1h0m0s"},
 			absent: []string{"create password hasher"},
 		},
 		{
 			name:   "invalid login IP limit",
-			modify: func(c *Config) { c.LoginIPLimit.Count = 0 },
+			modify: func(cfg *Config) { cfg.LoginIPLimit.Count = 0 },
 			want:   []string{"create login IP limiter: count: must be at least 1, got 0"},
 			absent: []string{"create password hasher", "create session policy", "create login account limiter"},
 		},
 		{
 			name:   "zero login IP limit",
-			modify: func(c *Config) { c.LoginIPLimit = ratelimit.Limit{} },
+			modify: func(cfg *Config) { cfg.LoginIPLimit = ratelimit.Limit{} },
 			want: []string{
 				"create login IP limiter: count: must be at least 1, got 0",
 				"period: must be positive, got 0s",
@@ -99,21 +99,21 @@ func TestNew_Errors(t *testing.T) {
 		},
 		{
 			name:   "invalid login account limit",
-			modify: func(c *Config) { c.LoginAccountLimit.Per = -time.Minute },
+			modify: func(cfg *Config) { cfg.LoginAccountLimit.Per = -time.Minute },
 			want:   []string{"create login account limiter: period: must be positive, got -1m0s"},
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter"},
 		},
 		{
 			name:   "invalid register IP limit",
-			modify: func(c *Config) { c.RegisterIPLimit.Count = -1 },
+			modify: func(cfg *Config) { cfg.RegisterIPLimit.Count = -1 },
 			want:   []string{"create register IP limiter: count: must be at least 1, got -1"},
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter", "create login account limiter"},
 		},
 		{
 			name: "both",
-			modify: func(c *Config) {
-				c.Argon2.Iterations = 0
-				c.SessionIdleTimeout = 0
+			modify: func(cfg *Config) {
+				cfg.Argon2.Iterations = 0
+				cfg.SessionIdleTimeout = 0
 			},
 			want: []string{
 				"create password hasher: validate argon2id params:",
@@ -122,12 +122,12 @@ func TestNew_Errors(t *testing.T) {
 		},
 		{
 			name: "every part",
-			modify: func(c *Config) {
-				c.Argon2.Iterations = 0
-				c.SessionIdleTimeout = 0
-				c.LoginIPLimit.Per = 0
-				c.LoginAccountLimit.Count = 0
-				c.RegisterIPLimit.Per = -time.Hour
+			modify: func(cfg *Config) {
+				cfg.Argon2.Iterations = 0
+				cfg.SessionIdleTimeout = 0
+				cfg.LoginIPLimit.Per = 0
+				cfg.LoginAccountLimit.Count = 0
+				cfg.RegisterIPLimit.Per = -time.Hour
 			},
 			want: []string{
 				"create password hasher: validate argon2id params:",
