@@ -309,13 +309,14 @@ key's stale time and refetch on focus while the stream is connected.
 
 A mutation that succeeds applies the server's answer as the event its change
 causes, through `applyEvent` (`frontend/src/api/events/cache.ts`), and only if
-the user is still the one who sent the request (`currentUserId` in `onMutate`,
-then `isCurrentUser`), as `lcards`' `mutations.ts` does. A 404 that says the
-resource was deleted is applied the same way, as its deletion. A deletion is a
-mark in the resource's detail, `DELETED_CARD` for a card, never the detail's
-removal or invalidation. Anything that does invalidate goes through
-`invalidateKey` (`frontend/src/api/invalidate.ts`), which lets a fetch under
-way finish; lint checks it ([ADR
+the user is still the one who sent the request, which the session client says
+(`sessionClient.watchForUserChange()` in `onMutate`), as `lcards`'
+`mutations.ts` does. A 404 that says the resource was deleted is applied the
+same way, as its deletion. A deletion is a mark in the resource's detail,
+`DELETED_CARD` for a card, never the detail's removal or invalidation.
+Anything that does invalidate goes through `invalidateKey`
+(`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
+checks it ([ADR
 0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
 Nothing in `frontend/src/api/` reads whether the stream is connected.
 
