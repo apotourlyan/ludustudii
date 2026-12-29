@@ -299,17 +299,16 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   The three registrations differ in what a route runs, so the decision
   sits next to the route:
 
-  - `HandleFunc` runs `Route`, `Protected` and `Active`: the route requires
-    a session, and its requests are the user's activity, which extends the
+  - `HandleFunc` runs the API's `Routes` list: the route requires a
+    session, and its requests are the user's activity, which extends the
     session. Use it for every route the user's actions call, which is most
     of them.
-  - `HandleBackgroundFunc` runs `Route` and `Protected`, skipping
-    `Active`: the route requires a session but doesn't extend it. Use it
-    for requests the app makes on its own, such as the event stream, so an
-    open tab doesn't keep an idle session alive. It's also the only one
-    without the API's time limit (see
+  - `HandleBackgroundFunc` runs `BackgroundRoutes`: the route requires a
+    session but doesn't extend it. Use it for requests the app makes on its
+    own, such as the event stream, so an open tab doesn't keep an idle
+    session alive. It's also the only one without a time limit (see
     [Time limits on the database](#time-limits-on-the-database)).
-  - `HandlePublicFunc` runs only `Route`: the route is open to anonymous
+  - `HandlePublicFunc` runs `PublicRoutes`: the route is open to anonymous
     requests and resolves a session without extending it. Use it for
     registration, login, logout and client error reports.
 
@@ -339,23 +338,28 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   router does with the server-wide body limit and the API surface with
   cross-origin protection; only they hold the error handler.
   `Recover(onError)` is the one middleware that takes it itself.
-- **A route's steps run in order**: the `Route` middleware of the
-  `httpkit.APIConfig` that `httpkit.NewAPI` takes, its `Protected`
-  middleware, its `Active` middleware, then the route's own, then the
-  handler. `Route` wraps every
-  route after the API mux has matched it, so a middleware that passes on a
-  new request (`r.WithContext`) leaves the matched pattern on the request
-  the request log reads. `Protected` runs only on routes registered with
-  `HandleFunc` or `HandleBackgroundFunc`, and `Active` only on those
-  registered with `HandleFunc`. Unmatched requests (404 and 405) run none
-  of them. `NewAPI` panics without `OnError` or a positive `Timeout`, or
-  with an empty `Protected` or `Active`, so an API can't leave requests
-  without a limit or every route open, or extend no session, by accident:
-  a route that forgets `HandlePublicFunc` fails closed, with a 401.
-  In `api.New`, `Route` holds the identity service's authentication
-  (`Service.Authenticate`), `Protected` holds
-  `httpkit.Before(authn.Require)`, and `Active` holds the step that extends
-  the session (`Service.ExtendSession`) (see Accounts).
+- **A route's steps run in order**: the list of its kind in the
+  `httpkit.APIConfig` that `httpkit.NewAPI` takes, then the route's own
+  middleware, then the handler. Each list is complete, and `api.New` holds
+  all three
+  ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
+
+  | List | Registered with | Steps |
+  | --- | --- | --- |
+  | `Routes` | `HandleFunc` | `timeout`, `authenticate`, `logSession`, `requireSession`, `extendSession` |
+  | `BackgroundRoutes` | `HandleBackgroundFunc` | `authenticate`, `logSession`, `requireSession` |
+  | `PublicRoutes` | `HandlePublicFunc` | `timeout`, `authenticate`, `logSession` |
+
+  `timeout` is `httpkit.Timeout`, `authenticate` and `extendSession` are the
+  identity service's (`Service.Authenticate`, `Service.ExtendSession`), and
+  `requireSession` is `httpkit.Before(authn.Require)` (see Accounts). They
+  run after the API mux has matched the route, so a middleware that passes
+  on a new request (`r.WithContext`) leaves the matched pattern on the
+  request the request log reads. Unmatched requests (404 and 405) run none
+  of them. `NewAPI` panics without `OnError`, or with an empty `Routes` or
+  `BackgroundRoutes`, whose routes would be open, and `Timeout` panics when
+  its limit isn't positive. A route that forgets `HandlePublicFunc` fails
+  closed, with a 401.
 - **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
   has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
   `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
@@ -644,8 +648,8 @@ Routing). The public routes are `POST /api/users` (register),
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
 - **Only the user's activity extends a session**: `Service.ExtendSession`,
-  `extendsession.Handler`'s `Handle`, runs in `Active`, after `Protected`'s
-  `authn.Require`, and records the use `authenticate.Handler` left in the
+  `extendsession.Handler`'s `Handle`, runs last in the API's `Routes`,
+  after `authn.Require`, and records the use `authenticate.Handler` left in the
   request's context (`domain.WithSessionUse`). A session's use is recorded
   at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
   minute: a request whose session was last recorded that long ago or more
@@ -657,8 +661,8 @@ Routing). The public routes are `POST /api/users` (register),
   its own doesn't keep an idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   The event stream requires a session without extending it: it's a
-  background route (`HandleBackgroundFunc`), so it runs `Protected` and
-  skips `Active`, and an open tab doesn't keep an idle session alive
+  background route (`HandleBackgroundFunc`), whose list doesn't extend the
+  session, so an open tab doesn't keep an idle session alive
   ([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
@@ -671,7 +675,7 @@ Routing). The public routes are `POST /api/users` (register),
   session twice. The interval is the constant
   `domain.SessionCleanupInterval`, not configuration.
 - **A route that requires a session rejects a request without one**: the
-  API's `Protected` middleware runs `authn.Require` through
+  API's `Routes` and `BackgroundRoutes` run `authn.Require` through
   `httpkit.Before`, which fails with `401 unauthenticated`, without
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
@@ -921,8 +925,8 @@ only while it answers. `APP_OPERATION_TIMEOUT` is the server's own limit, the
 wait for a free connection included, on:
 
 - **a request**, in total, on every API route but the event stream's: the
-  API's `Timeout` ends the request's context, before authentication, and
-  the answer is a 500;
+  first step, `httpkit.Timeout`, ends the request's context, and the answer
+  is a 500;
 - **a job's run** (`jobs.Config.RunTimeout`);
 - **identity's session lookups** (`identity.Config.SessionLookupTimeout`),
   in `authenticate` and `sessionactive`, since the event stream's request

@@ -231,18 +231,22 @@ the reference slice.
    `<svc>/routes.go`: build the handler from the service's dependencies and
    call one of three registrations on the `*httpkit.API` it receives, one
    call per method and path:
-   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Route`,
-     `Protected` and `Active` middleware: it requires a session and
-     extends it. Use it for a request that's the user's activity, which is
-     most routes.
-   - `api.HandleBackgroundFunc` runs `Route` and `Protected`, not
-     `Active`: it requires a session without extending it. Use it for a
-     request the app makes on its own, such as the event stream. It has no
-     time limit, which the other two do, so whatever it waits on needs a
-     limit of its own (ADR 0077).
-   - `api.HandlePublicFunc` runs only `Route`: it's open to anonymous
+   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Routes`
+     middleware: it requires a session and extends it. Use it for a
+     request that's the user's activity, which is most routes.
+   - `api.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
+     session without extending it. Use it for a request the app makes on
+     its own, such as the event stream. It has no time limit, which the
+     other two do, so whatever it waits on needs a limit of its own (ADR
+     0077).
+   - `api.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
+
+   Each is a complete list in `api.New`, in order, and the route's own
+   middleware follows it
+   ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)). A
+   step every kind runs goes in all three.
 
    A background route's spec operation still marks `sessionCookie`, like any
    route that requires a session. Always include the method; GET also serves
