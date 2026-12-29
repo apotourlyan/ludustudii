@@ -33,7 +33,7 @@ func TestRequestLogger_QuietPaths(t *testing.T) {
 			t.Parallel()
 			var logs bytes.Buffer
 			log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			handler := RequestLogger(log, RequestLoggerOptions{QuietPaths: map[string]struct{}{"/operational": {}}})(
+			handler := RequestLogger(log, RequestLoggerConfig{QuietPaths: map[string]struct{}{"/operational": {}}})(
 				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) }))
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
 			handler.ServeHTTP(NewResponseWriter(httptest.NewRecorder(), r), r)
@@ -90,7 +90,7 @@ func TestRequestLogger_ClientClosedRequest(t *testing.T) {
 			log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			handler := RequestLogger(log, RequestLoggerOptions{})(
+			handler := RequestLogger(log, RequestLoggerConfig{})(
 				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { tc.handler(w, cancel) }))
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/ordinary", nil)
 			handler.ServeHTTP(NewResponseWriter(httptest.NewRecorder(), r), r)

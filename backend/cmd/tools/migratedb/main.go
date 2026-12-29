@@ -32,7 +32,7 @@ func migrate(connection string) error {
 	if err := rdb.CheckConnectionString(connection); err != nil {
 		return err
 	}
-	db, err := rdb.Connect(rdb.Options{ConnectionString: connection})
+	db, err := rdb.Connect(rdb.Config{ConnectionString: connection})
 	if err != nil {
 		return connectError(err)
 	}

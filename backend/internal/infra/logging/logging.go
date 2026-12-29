@@ -74,27 +74,27 @@ func (h ctxHandler) WithGroup(name string) slog.Handler {
 	return ctxHandler{inner: h.inner.WithGroup(name)}
 }
 
-// Options configures a logger built by New.
-type Options struct {
+// Config configures a logger built by New.
+type Config struct {
 	Level  slog.Leveler
 	Format Format
 	Output io.Writer
 }
 
-// New builds a logger that writes opts.Format records at opts.Level or above
-// to opts.Output and includes the attributes of the set in the context (see
-// WithAttrSet). A nil opts.Level means slog.LevelInfo. It returns an error if
-// opts.Format is not FormatJSON or FormatText.
-func New(opts Options) (*slog.Logger, error) {
-	ho := &slog.HandlerOptions{Level: opts.Level}
+// New builds a logger that writes cfg.Format records at cfg.Level or above
+// to cfg.Output and includes the attributes of the set in the context (see
+// WithAttrSet). A nil cfg.Level means slog.LevelInfo. It returns an error if
+// cfg.Format is not FormatJSON or FormatText.
+func New(cfg Config) (*slog.Logger, error) {
+	ho := &slog.HandlerOptions{Level: cfg.Level}
 	var h slog.Handler
-	switch opts.Format {
+	switch cfg.Format {
 	case FormatJSON:
-		h = slog.NewJSONHandler(opts.Output, ho)
+		h = slog.NewJSONHandler(cfg.Output, ho)
 	case FormatText:
-		h = slog.NewTextHandler(opts.Output, ho)
+		h = slog.NewTextHandler(cfg.Output, ho)
 	default:
-		return nil, fmt.Errorf("unknown format %v", opts.Format)
+		return nil, fmt.Errorf("unknown format %v", cfg.Format)
 	}
 	return slog.New(ctxHandler{inner: h}), nil
 }

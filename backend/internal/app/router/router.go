@@ -80,7 +80,7 @@ func withMiddleware(log *slog.Logger, onError httpkit.ErrorHandler, quietPaths m
 		}),
 		// RequestLogger reads the pattern the muxes set on the request, so no
 		// middleware after it may replace the request.
-		httpkit.RequestLogger(log, httpkit.RequestLoggerOptions{QuietPaths: quietPaths}),
+		httpkit.RequestLogger(log, httpkit.RequestLoggerConfig{QuietPaths: quietPaths}),
 		// Handle panics before the logger records the final response.
 		httpkit.Recover(onError),
 		httpkit.AsMiddleware(httpkit.BodyLimit(MaxBodyBytes), onError),

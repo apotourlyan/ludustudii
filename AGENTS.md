@@ -584,6 +584,12 @@ Surfaces and startup).
   more than once, or on several instances at once
   ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)). Say why in
   the handler's doc comment.
+- In the backend, what a constructor, or a function like it such as
+  `rdb.Connect`, is configured with is a `Config`, never an `Options`, with a
+  prefix where the package's name doesn't say whose it is
+  (`httpkit.APIConfig`). A parameter or field that holds one is `cfg`. A type
+  with a meaning of its own, such as `password.Params` or `ratelimit.Limit`,
+  keeps its name.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`

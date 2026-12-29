@@ -17,7 +17,7 @@ import (
 func newJSONLogger(t *testing.T, level slog.Leveler) (*slog.Logger, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
-	log, err := New(Options{Level: level, Format: FormatJSON, Output: &buf})
+	log, err := New(Config{Level: level, Format: FormatJSON, Output: &buf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestNew(t *testing.T) {
 			t.Parallel()
 
 			var buf bytes.Buffer
-			log, err := New(Options{Format: tt.format, Output: &buf})
+			log, err := New(Config{Format: tt.format, Output: &buf})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -275,7 +275,7 @@ func TestNew_UnknownFormat(t *testing.T) {
 			t.Parallel()
 
 			var buf bytes.Buffer
-			log, err := New(Options{Format: f, Output: &buf})
+			log, err := New(Config{Format: f, Output: &buf})
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}

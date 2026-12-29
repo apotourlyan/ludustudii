@@ -12,7 +12,7 @@ import (
 
 func connect(t *testing.T, timeout time.Duration) *sql.DB {
 	t.Helper()
-	db, err := Connect(Options{
+	db, err := Connect(Config{
 		ConnectionString: testkit.ConnectionString(t),
 		MaxOpenConns:     1,
 		MaxIdleConns:     1,

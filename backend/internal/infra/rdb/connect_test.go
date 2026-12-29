@@ -88,7 +88,7 @@ func TestCheckConnectionString_ErrorQuotesNoValue(t *testing.T) {
 
 func TestConnect_ConnectionStringError(t *testing.T) {
 	const conn = "postgres://localhost:5432/db?password=hunter12&sslmode=bogus"
-	db, err := Connect(Options{ConnectionString: conn})
+	db, err := Connect(Config{ConnectionString: conn})
 	if err == nil {
 		_ = db.Close()
 		t.Fatal("expected error, got none")

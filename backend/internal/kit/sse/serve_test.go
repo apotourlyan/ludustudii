@@ -18,7 +18,7 @@ import (
 // fails instead.
 const wait = 5 * time.Second
 
-var testOptions = Options{Retry: 3 * time.Second, Heartbeat: time.Hour, WriteTimeout: time.Minute}
+var testConfig = Config{Retry: 3 * time.Second, Heartbeat: time.Hour, WriteTimeout: time.Minute}
 
 // stream is a Serve running on a real connection, and its client's reader
 // of the response's body.
@@ -28,14 +28,14 @@ type stream struct {
 	cancel context.CancelFunc
 }
 
-// open starts Serve, with opts, on events, and returns the response once
+// open starts Serve, with cfg, on events, and returns the response once
 // the client has its headers, and the stream. The caller closes the
 // response's body.
-func open(t *testing.T, method string, events <-chan []byte, opts Options) (*http.Response, *stream) {
+func open(t *testing.T, method string, events <-chan []byte, cfg Config) (*http.Response, *stream) {
 	t.Helper()
 	done := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done <- Serve(w, r, events, opts)
+		done <- Serve(w, r, events, cfg)
 	}))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
@@ -67,7 +67,7 @@ func (s *stream) next(t *testing.T) string {
 	}
 }
 
-// heartbeat is the heartbeat of testOptions.
+// heartbeat is the heartbeat of testConfig.
 const heartbeat = "event: heartbeat\ndata: {\"interval_ms\":3600000}\n\n"
 
 // started reads what every stream starts with: the retry field, then the
@@ -98,7 +98,7 @@ func (s *stream) returned(t *testing.T) error {
 // its interval.
 func TestServe_Start(t *testing.T) {
 	t.Parallel()
-	res, s := open(t, http.MethodGet, make(chan []byte), testOptions)
+	res, s := open(t, http.MethodGet, make(chan []byte), testConfig)
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("status: got %d, want 200", res.StatusCode)
@@ -115,7 +115,7 @@ func TestServe_Start(t *testing.T) {
 // net/http doesn't send for it.
 func TestServe_Head(t *testing.T) {
 	t.Parallel()
-	res, s := open(t, http.MethodHead, make(chan []byte), testOptions)
+	res, s := open(t, http.MethodHead, make(chan []byte), testConfig)
 	defer func() { _ = res.Body.Close() }()
 	if err := s.returned(t); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestServe_Head(t *testing.T) {
 func TestServe_Events(t *testing.T) {
 	t.Parallel()
 	events := make(chan []byte)
-	res, s := open(t, http.MethodGet, events, testOptions)
+	res, s := open(t, http.MethodGet, events, testConfig)
 	defer func() { _ = res.Body.Close() }()
 	s.started(t)
 	for _, event := range []string{"id: 1\nevent: card.created\ndata: {}\n\n", "id: 2\nevent: card.deleted\ndata: {}\n\n"} {
@@ -145,9 +145,9 @@ func TestServe_Events(t *testing.T) {
 // interval.
 func TestServe_Heartbeat(t *testing.T) {
 	t.Parallel()
-	opts := testOptions
-	opts.Heartbeat = 10 * time.Millisecond
-	res, s := open(t, http.MethodGet, make(chan []byte), opts)
+	cfg := testConfig
+	cfg.Heartbeat = 10 * time.Millisecond
+	res, s := open(t, http.MethodGet, make(chan []byte), cfg)
 	defer func() { _ = res.Body.Close() }()
 	const want = "event: heartbeat\ndata: {\"interval_ms\":10}\n\n"
 	if got := s.next(t); got != "retry: 3000\n\n" {
@@ -170,7 +170,7 @@ func TestServe_Endings(t *testing.T) {
 
 	t.Run("the client left", func(t *testing.T) {
 		t.Parallel()
-		res, s := open(t, http.MethodGet, make(chan []byte), testOptions)
+		res, s := open(t, http.MethodGet, make(chan []byte), testConfig)
 		defer func() { _ = res.Body.Close() }()
 		s.started(t)
 		s.cancel()
@@ -182,7 +182,7 @@ func TestServe_Endings(t *testing.T) {
 	t.Run("the events closed", func(t *testing.T) {
 		t.Parallel()
 		events := make(chan []byte)
-		res, s := open(t, http.MethodGet, events, testOptions)
+		res, s := open(t, http.MethodGet, events, testConfig)
 		defer func() { _ = res.Body.Close() }()
 		s.started(t)
 		close(events)
@@ -201,7 +201,7 @@ func TestServe_ClearFails(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	if err := Serve(rec, r, make(chan []byte), testOptions); !errors.Is(err, http.ErrNotSupported) {
+	if err := Serve(rec, r, make(chan []byte), testConfig); !errors.Is(err, http.ErrNotSupported) {
 		t.Fatalf("got %v, want ErrNotSupported", err)
 	}
 	if rec.Flushed || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
@@ -213,11 +213,11 @@ func TestServe_ClearFails(t *testing.T) {
 // the response is committed.
 func TestServe_WritePastDeadline(t *testing.T) {
 	t.Parallel()
-	opts := testOptions
-	opts.WriteTimeout = -time.Second
+	cfg := testConfig
+	cfg.WriteTimeout = -time.Second
 	done := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done <- Serve(w, r, make(chan []byte), opts)
+		done <- Serve(w, r, make(chan []byte), cfg)
 	}))
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -253,7 +253,7 @@ func TestReconnect(t *testing.T) {
 	t.Parallel()
 	done := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done <- Reconnect(w, r, testOptions)
+		done <- Reconnect(w, r, testConfig)
 	}))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
