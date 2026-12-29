@@ -332,6 +332,46 @@ test("reset forgets an end during the logout", () => {
   expect(tab.client.state()).toBe("logged-in");
 });
 
+// A watch for a login (ADR 0073).
+const logins = [
+  { whose: "this tab's login", logIn: ({ client }: Tab) => client.loggedIn(USER_ID) },
+  {
+    whose: "another tab's login",
+    logIn: ({ otherTab }: Tab) => otherTab({ kind: "logged-in", userId: USER_ID }),
+  },
+];
+
+test.each(logins)(
+  "a watch tells of $whose after it started, and not of one before",
+  ({ logIn }) => {
+    const tab = clientIn("logged-in");
+    const earlier = tab.client.watchForLogin();
+    expect(earlier()).toBe(false);
+
+    logIn(tab);
+    const later = tab.client.watchForLogin();
+
+    expect(earlier()).toBe(true);
+    expect(later()).toBe(false);
+  },
+);
+
+test("a watch tells of nothing but a login", () => {
+  const { client, otherTab } = clientIn("unknown");
+  const hasLoggedIn = client.watchForLogin();
+
+  client.authenticated();
+  client.logoutStarted();
+  client.logoutFailed();
+  client.ended("event-stream");
+  client.authenticated();
+  otherTab({ kind: "logged-out" });
+  client.unauthenticated();
+  client.loggedOut();
+
+  expect(hasLoggedIn()).toBe(false);
+});
+
 // Each listener in turn hears the change, in the new state, before the
 // report returns and before the other tabs are told.
 test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: SessionState }>([

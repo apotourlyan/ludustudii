@@ -2,9 +2,11 @@
 // whatever learns something about the session reports to by name, and
 // which decides alone what follows. It stores nothing of the user, who is
 // server state in the current user query (ADR 0054), and only passes on
-// the ID a login says (ADR 0070). It knows nothing of React, TanStack Query
-// or the router: the identity mutations change the cache for what this tab
-// did, and one listener in src/app/session/ acts on what the tab is told.
+// the ID a login says (ADR 0070). It can also tell whether a login came
+// while something else ran, such as a request (watchForLogin, ADR 0073). It
+// knows nothing of React, TanStack Query or the router: the identity
+// mutations change the cache for what this tab did, and one listener in
+// src/app/session/ acts on what the tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do
@@ -75,6 +77,10 @@ export interface SessionClient {
   isLoggedOut(): boolean;
   // Each change, until the returned function is called.
   readonly changes: Subscribable<SessionChange>;
+  // Watches for a login from now on: the returned function says whether the
+  // tab has heard of one since, its own or another tab's, which replaced the
+  // session it had. It subscribes to nothing, so a watch needs no stopping.
+  watchForLogin(): () => boolean;
 
   // The current user query's answers: a user, or 401 unauthenticated.
   authenticated(): void;
@@ -108,6 +114,8 @@ type Current =
 // A session client that announces on, and listens to, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
   let current: Current = { state: "unknown" };
+  // How many logins the tab has heard of, for watchForLogin alone.
+  let logins = 0;
   const listeners = createListeners<SessionChange>();
 
   // Moves to `next`, which forgets an end during the logout, and tells the
@@ -161,6 +169,10 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     state: () => current.state,
     isLoggedOut: () => current.state === "logged-out",
     changes: listeners,
+    watchForLogin() {
+      const loginsBefore = logins;
+      return () => logins > loginsBefore;
+    },
 
     authenticated() {
       if (current.state === "unknown" || current.state === "logged-out") {
@@ -173,6 +185,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       }
     },
     loggedIn(userId) {
+      logins += 1;
       transition("logged-in", { kind: "logged-in" });
       channel.announce({ kind: "logged-in", userId });
     },
@@ -201,6 +214,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       return channel.listen((announcement) => {
         switch (announcement.kind) {
           case "logged-in":
+            logins += 1;
             transition("logged-in", { kind: "other-tab-logged-in", userId: announcement.userId });
             return;
           case "logged-out":

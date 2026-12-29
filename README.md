@@ -1076,7 +1076,10 @@ frontend/
   wording file once it has such a code. A session that ended, `401
   unauthenticated`, gets no text at all, `undefined`, ahead of any
   module's wording: the session's listener reports it
-  ([Logging in and out](#logging-in-and-out)).
+  ([Logging in and out](#logging-in-and-out)). The same 401 for a request sent
+  before a login does get one, also ahead of any module's, since the app
+  stays: "Couldn't save your edits, because you logged in again at the same
+  time. Try again."
 
 #### The library
 
@@ -1148,9 +1151,7 @@ can succeed.
 Creating a card and saving an edit end on the card's page, and deleting a
 card from its page ends on the list, unless the user has gone to another page
 meanwhile. Cancel goes to the card's page from its editor, and to the list
-from the new card's form.
-Deleting a card on its page ends on the list; deleting one in the list
-stays there.
+from the new card's form. Deleting a card in the list stays there.
 
 A card's Markdown renders through two components in
 `components/learning-card-markdown.tsx`. `LearningCardTitleMarkdown`
@@ -1313,6 +1314,10 @@ the app does about each change in one listener.
     end: the logout's success makes it moot, and its failure leaves the
     session with that end and its source, rather than show a user whose
     session is gone.
+  - **A watch for a login**: `watchForLogin()` returns a function that says
+    whether the tab has heard of a login since the call, its own or another
+    tab's. A request is watched while it runs (below). A watch subscribes to
+    nothing, so it needs no stopping.
   - **Its listeners**: `sessionClient.changes`, a `Subscribable`
     (`src/kit/listeners.ts`), hears each change, by what happened, an
     end with its source. The listeners run before the report returns, and
@@ -1391,7 +1396,7 @@ the app does about each change in one listener.
     error is that 401 (`isUnauthenticated`; login's `invalid_credentials`
     is the form's own), and it isn't the current user query's own
     failure, which means nobody is logged in, and which the query reports
-    itself.
+    itself, nor about a session that a login has replaced (below).
     Whether there was a session to end, which tells a session that ended
     from one that never was, and whether this end is the first, is the
     client's to say: only a `logged-in` tab leaves, and a tab that logs
@@ -1471,6 +1476,28 @@ the app does about each change in one listener.
     A logged-out tab that misses another's login learns of it when it
     opens a page behind the login, whose check still asks (below); until
     then, its login and register pages show.
+- **A request sent before a login**: a login replaces the session, so a
+  request slower than it, such as a save on a slow connection while another
+  tab renews the session, is answered 401 for the session that's gone ([ADR
+  0073](docs/adr/0073-a-401-ends-only-the-session-its-request-was-sent-with.md)).
+  - **What tells it apart**: `unwrap` (`src/api/http.ts`), which every
+    request goes through, watches for a login from when the request is sent
+    (`watchForLogin`), and the `ApiError` of an HTTP failure says whether one
+    came, as `loggedInDuringRequest`. That's decided when the error is made,
+    so a later login doesn't change it. The listener, `retry` and
+    `errorMessage` read it once `isUnauthenticated` says that the error is
+    this 401.
+  - **It ends nothing**: the session's listener doesn't report it as an end, so
+    no tab leaves.
+  - **A query** is asked again, in the same fetch, by the query client's
+    `retry` (`src/app/query-client.ts`), outside its limit of two retries, so
+    a page's load that waits for it goes on waiting. Nothing checks whose
+    login it was: another user's reloads the page, and a login in this tab
+    clears the cache, which cancels its queries.
+  - **A mutation** fails, and isn't sent again on its own. Its call site shows
+    the text `errorMessage` has for it, and a form keeps what was typed.
+  - **What it can't tell**: a 401 that arrives before the tab hears of the
+    login still ends the session.
 - **The session-ending alert** warns before the session's absolute end, which no
   use of the session moves ([ADR
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)):
@@ -1652,8 +1679,8 @@ reload.
   fetched, its first load included, holds the mark `DELETED_CARD` instead of
   the card (`src/api/lcards/queries.ts`), which every reader has to check for,
   and no answer or event puts the card back. A fetch of it that was under way
-  ends with the mark, unless it's answered `401`, and a later one, such as
-  after the stream's opening, sends no request. The exception is an opening
+  ends with the mark, unless a `401` ends the session, and a later one, such
+  as after the stream's opening, sends no request. The exception is an opening
   and then the deletion during one fetch of the card: it's asked for once
   more, and still shows as deleted. The mark goes with the cache, so after a
   reload the same address shows `LearningCardNotFoundPage`.
@@ -2661,8 +2688,9 @@ it asks its own fake, which hasn't changed. After another tab's logout, it
 goes to the login page, which asks nothing, and its fake, still logged in,
 lets it open the library again. After another user's login, it reloads,
 which starts its fake over. Tabs applying each other's session are tested end to
-end (`tests/e2e/session-broadcast.spec.ts`). The integration tests cover only
-what a renewal by the same user keeps on the page
+end (`tests/e2e/session-broadcast.spec.ts`), and so are requests slower than
+another tab's login (`tests/e2e/request-before-login.spec.ts`). The integration
+tests cover only what a renewal by the same user keeps on the page
 (`tests/integration/other-tab-login.spec.ts`). To see the last write win, open a
 card's editor, change the card from the browser console, then save: the form's
 values replace the change.

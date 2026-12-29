@@ -14,7 +14,10 @@
   [0070](0070-another-tabs-login-says-who-logged-in.md) (the channel
   carries the user's ID with a login, not only the kind of change, and
   another tab's login clears the cache only by reloading the page, when the
-  user is another), path renamed
+  user is another),
+  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (a
+  401 for a request sent before the last login doesn't end the session, and
+  the call site reports it), path renamed
   2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current), amended 2026-12-07 (the login page stays open to a
   logged-in user who comes to renew their session)
