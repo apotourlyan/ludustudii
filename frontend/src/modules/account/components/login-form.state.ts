@@ -93,9 +93,10 @@ export function useLoginForm({ onLoggedIn }: LoginFormProps) {
     void form.handleSubmit();
   }
 
-  // Logging in: the form is submitting, or its request is in flight. The
-  // fields stay editable meanwhile; only the button waits.
-  const submitting = useSelector(form.store, (state) => state.isSubmitting) || logIn.isPending;
+  // Logging in, to the user, is all of it: the form is submitting from the
+  // request until the page's callback settles. The fields stay editable
+  // meanwhile; only the button waits.
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
 
   return {
     form,
