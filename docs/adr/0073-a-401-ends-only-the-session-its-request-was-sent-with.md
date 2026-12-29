@@ -8,12 +8,13 @@
   login, where only network failures and server errors were),
   [0054](0054-client-app-authentication.md) (such a 401 doesn't end the
   session, and the call site reports it),
-  [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (an
-  `api-request` end changes the state only if its request was sent after
-  the last login) and
+  [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (the
+  session's listener doesn't report a 401 as an end when a login came during
+  its request) and
   [0070](0070-another-tabs-login-says-who-logged-in.md) (the session client
-  counts the logins, where it stored nothing of them, and a request sent
-  before a login no longer ends the session after it)
+  can say whether a login came since a given moment, where it stored nothing
+  of the logins, and a request sent before a login no longer ends the session
+  after it)
 
 ## Context
 
@@ -32,21 +33,23 @@ its own and the other tabs'.
 
 ### The mark
 
-- **The session client counts the logins the tab hears of**, its own and the
-  other tabs'. Nothing else changes the count.
-- **`unwrap` in `src/api/http.ts` notes the count as the request is sent**,
-  and the `ApiError` of an HTTP failure carries it. Every service's requests
-  go through `unwrap`, so no query or mutation notes anything itself. A
-  query's retry is a new request, with the count of its own time.
-- **The session's listener passes the count on** with the `api-request` end
-  it reports. The client compares it with the count now. If a login came in
-  between, the report changes nothing: the tab stays, no listener hears of
-  it, and the other tabs are told nothing. A logout under way doesn't
-  remember it as an end either.
-- **The rule is the client's alone.** `src/api/http.ts` offers the same
-  question about an error, was its request sent before the last login, and
-  puts it to the client. The query client's retry rule and `errorMessage`
-  ask it there, so `src/shared/` still imports nothing from `src/session/`.
+- **A request is watched for a login while it runs**, the tab's own or
+  another tab's, and its `ApiError` says whether one came. That's decided
+  once, when the error is made: a later login doesn't change it.
+- **The session client does the watching.** It hears of every login, so it
+  can say whether one came since the watch began. How it knows is its own
+  business.
+- **`unwrap` in `src/api/http.ts` starts the watch as the request is sent.**
+  Every service's requests go through `unwrap`, so no query or mutation
+  watches anything itself. A query's retry is a new request, with a watch of
+  its own.
+- **A 401 whose request a login came during is about a replaced session.**
+  `src/api/http.ts` says so of an error, from the error alone. The session's
+  listener, the query client's retry rule and `errorMessage` ask it there, so
+  `src/shared/` still imports nothing from `src/session/`.
+- **The session's listener doesn't report such a 401**, since it isn't an end
+  of the session the tab has now. So the tab stays, the other tabs are told
+  nothing, and a logout under way has no end to remember.
 
 ### What becomes of the 401
 
@@ -62,9 +65,12 @@ Another user's login reloads the other tabs (0070), which drops all three.
   the usual delay. It's still the same fetch, so a page's load that waits for
   it goes on waiting instead of failing, and the listener never hears of the
   401. The limit on retries doesn't apply: each of these takes another login.
+- **Nothing checks whose login it was.** Only the same user's login in another
+  tab leaves a query waiting. Another user's reloads the page (0070), and a
+  login in this tab clears the cache, which cancels its queries.
 - **A mutation fails, and isn't sent again on its own.** The form stays, with
   what was typed, and the user can submit it again.
-- **The event stream needs no mark.** `EventSource` doesn't tell the page
+- **The event stream needs no watch.** `EventSource` doesn't tell the page
   that it got a 401, so the stream's 401 never ends the session: the tab
   that holds the stream opens it again after the backoff (0065). A
   `session.ended` is taken as before: the server doesn't send it for a
@@ -84,7 +90,7 @@ Another user's login reloads the other tabs (0070), which drops all three.
 ## Alternatives considered
 
 - **Asking the server who is logged in after each 401**, and leaving only if
-  nobody is. It needs no mark, but costs a request at each end of a session,
+  nobody is. It needs no watch, but costs a request at each end of a session,
   and the last user's data stays on screen until the answer, or for as long
   as the server can't be reached.
 - **The server accepting the last session for a moment after a login.** A
@@ -93,12 +99,17 @@ Another user's login reloads the other tabs (0070), which drops all three.
   have saved a card whose request is cancelled, and the app couldn't tell.
 - **The time of the login, or the session's ID, as the mark.** A clock can be
   set back. The ID would have to reach every tab, which the session channel
-  doesn't carry on purpose. A count is enough: only the order matters.
-- **Noting the count in each mutation and query.** One that forgets it ends
-  the session again.
-- **An error of its own kind, decided in `unwrap`.** The API layer would then
-  decide what a 401 means for the session, which is the client's to say
-  (0067).
+  doesn't carry on purpose. Whether a login came during the request is
+  enough.
+- **A count of the logins on each error**, for the session client to compare
+  with its own. Every HTTP failure would carry a number that means something
+  only to the client, and what an error means would change with the next
+  login.
+- **Watching in each mutation and query.** One that forgets it ends the
+  session again.
+- **An error of its own kind, made in `unwrap`.** The API layer would then
+  decide what follows from the 401. The error only states a fact, that a
+  login came during its request, and whoever reads it decides what follows.
 - **The listener asking for the query again once it has failed.** A page's
   load that waited for it would have failed too, and shown the error page.
 - **Sending the mutation again on its own.** In the tab that logs in, the new
@@ -122,7 +133,7 @@ Another user's login reloads the other tabs (0070), which drops all three.
 - A user who left the form for the login page reads the message there or on
   the next page, without the form. If someone else logged in, they read it
   instead. It says nothing of the card.
-- Unit tests cover the count and each state a marked 401 finds, browser tests
+- Unit and browser tests cover which logins count, browser tests the listener,
   the retry and the message, and an end-to-end test a query and a save held
   until after another tab's login. Only this record keeps a new request
   function going through `unwrap`.
