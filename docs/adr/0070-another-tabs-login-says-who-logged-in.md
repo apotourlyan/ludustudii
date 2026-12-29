@@ -1,6 +1,9 @@
 # 0070. Another tab's login says who logged in
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (the
+  session client counts the logins, where it stored nothing of them, and a
+  request sent before a login no longer ends the session after it)
 - Date: 2026-12-26
 - Tags: front-end, architecture, security
 - Amends: [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md)
