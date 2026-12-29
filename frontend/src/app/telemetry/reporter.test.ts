@@ -244,7 +244,6 @@ const httpError = (status: number, code: ApiErrorCode | undefined, requestId?: s
     fieldErrors: [],
     requestId,
     retryAfterSeconds: undefined,
-    loginsWhenSent: 0,
   });
 
 // A send refused past a rate limit, with the wait its Retry-After asks
@@ -257,7 +256,6 @@ const tooManyRequests = (retryAfterSeconds: number | undefined) =>
     fieldErrors: [],
     requestId: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
     retryAfterSeconds,
-    loginsWhenSent: 0,
   });
 
 test("after a 429 with a Retry-After, nothing is sent until the wait has passed", async () => {

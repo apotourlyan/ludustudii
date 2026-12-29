@@ -3,7 +3,7 @@ import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { isUnauthenticated } from "@/api/http";
+import { isFromReplacedSession, isUnauthenticated } from "@/api/http";
 import {
   clearUserData,
   identityQueries,
@@ -58,17 +58,21 @@ export function useApplySessionChanges(): void {
 // - login's invalid_credentials, a 401 too, which is the form's own error
 //   (ADR 0053), and any other failure;
 // - the current user query's own 401, which says nobody is logged in, and
-//   which the query reports itself.
-// Whether the session existed, so that it can end, whether this end is the
-// first, and whether the 401 is about the session the tab has now, is the
-// client's to say: the end carries the login count from when the request was
-// sent (ADR 0073).
+//   which the query reports itself;
+// - a 401 about a session that a login has replaced, which isn't an end of
+//   the session the tab has now (ADR 0073).
+// Whether the session existed, so that it can end, and whether this end
+// is the first, is the client's to say.
 export function applySessionChanges(queryClient: QueryClient, router: AnyRouter): () => void {
   const currentUserHash = hashKey(currentUserKey);
 
   function failed(error: unknown, queryHash?: string) {
-    if (isUnauthenticated(error) && queryHash !== currentUserHash) {
-      sessionClient.ended("api-request", error.failure.loginsWhenSent);
+    if (
+      isUnauthenticated(error) &&
+      !isFromReplacedSession(error) &&
+      queryHash !== currentUserHash
+    ) {
+      sessionClient.ended("api-request");
     }
   }
 

@@ -1,13 +1,11 @@
 // What unwrap reads from an HTTP error response's headers: Retry-After as
 // a whole number of seconds, and nothing it can't read that way; that a
-// body lost on the way is a network failure; that an HTTP failure carries
-// the login count from when its request was sent (ADR 0073); and which
-// failures mean nobody is logged in, and which of those are about a session
-// that a login has replaced.
+// body lost on the way is a network failure; which failures mean nobody is
+// logged in; and which of those are about a session that a login has
+// replaced. Which logins count as during a request is tested with the
+// session client, in http.login.test.tsx.
 
 import { afterEach, expect, test, vi } from "vitest";
-
-import { sessionClient } from "@/session";
 
 import {
   ApiError,
@@ -16,12 +14,12 @@ import {
   isUnauthenticated,
   unwrap,
   type ApiErrorCode,
+  type ApiErrorOptions,
 } from "./http";
 import type { paths } from "./schema.gen";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 // The failure unwrap throws for a 429 with these headers.
@@ -113,34 +111,19 @@ test("a body that arrives whole is read", async () => {
   expect(await requestAnswered(response)).toEqual({ id: "1" });
 });
 
-test("an HTTP failure carries the login count from when its request was sent", async () => {
-  const loginCount = vi.spyOn(sessionClient, "loginCount").mockReturnValue(1);
-  const answer = Promise.withResolvers<Response>();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => answer.promise),
-  );
-  const client = createApiClient<paths>("http://localhost");
-  const failed = unwrap(client.GET("/api/users/current")).catch((thrown: unknown) => thrown);
-
-  // The tab hears of a login while the request is under way.
-  loginCount.mockReturnValue(2);
-  answer.resolve(Response.json({ code: "unauthenticated" }, { status: 401 }));
-
-  expect(await failed).toMatchObject({ failure: { status: 401, loginsWhenSent: 1 } });
-});
-
 // An HTTP failure with this status and code.
-const httpError = (status: number, code: ApiErrorCode | undefined) =>
-  new ApiError({
-    kind: "http",
-    status,
-    code,
-    fieldErrors: [],
-    requestId: undefined,
-    retryAfterSeconds: undefined,
-    loginsWhenSent: 0,
-  });
+const httpError = (status: number, code: ApiErrorCode | undefined, options?: ApiErrorOptions) =>
+  new ApiError(
+    {
+      kind: "http",
+      status,
+      code,
+      fieldErrors: [],
+      requestId: undefined,
+      retryAfterSeconds: undefined,
+    },
+    options,
+  );
 
 test("a 401 unauthenticated means nobody is logged in", () => {
   expect(isUnauthenticated(httpError(401, "unauthenticated"))).toBe(true);
@@ -158,24 +141,22 @@ test.each([
   expect(isUnauthenticated(error)).toBe(false);
 });
 
-test("a 401 unauthenticated is about a replaced session once the tab has heard of a login since its request", () => {
-  const hasLoggedInSince = vi.spyOn(sessionClient, "hasLoggedInSince").mockReturnValue(false);
-  const error = httpError(401, "unauthenticated");
+const DURING_A_LOGIN: ApiErrorOptions = { loggedInDuringRequest: true };
 
-  expect(isFromReplacedSession(error)).toBe(false);
-  hasLoggedInSince.mockReturnValue(true);
-  expect(isFromReplacedSession(error)).toBe(true);
-  expect(hasLoggedInSince).toHaveBeenCalledWith(0);
+test("a 401 unauthenticated is about a replaced session only if a login came during its request", () => {
+  const replaced = httpError(401, "unauthenticated", DURING_A_LOGIN);
+
+  expect(isFromReplacedSession(replaced)).toBe(true);
+  expect(isUnauthenticated(replaced)).toBe(true);
+  expect(isFromReplacedSession(httpError(401, "unauthenticated"))).toBe(false);
 });
 
-// Another failure of a request sent before a login is what it says.
+// Another failure is what it says, whatever came during its request.
 test.each([
-  ["a 401 invalid_credentials", httpError(401, "invalid_credentials")],
-  ["a 404", httpError(404, "not_found")],
-  ["a network failure", new ApiError({ kind: "network" })],
+  ["a 401 invalid_credentials", httpError(401, "invalid_credentials", DURING_A_LOGIN)],
+  ["a 404", httpError(404, "not_found", DURING_A_LOGIN)],
+  ["a network failure", new ApiError({ kind: "network" }, DURING_A_LOGIN)],
   ["an error that isn't an API failure", new TypeError("x is undefined")],
-])("%s isn't, whatever logins there were", (_name, error) => {
-  vi.spyOn(sessionClient, "hasLoggedInSince").mockReturnValue(true);
-
+])("%s during a login isn't about a replaced session", (_name, error) => {
   expect(isFromReplacedSession(error)).toBe(false);
 });

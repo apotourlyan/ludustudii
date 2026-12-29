@@ -17,15 +17,7 @@ const httpError = (
     retryAfterSeconds,
   }: { fieldErrors?: ApiFieldError[]; retryAfterSeconds?: number } = {},
 ) =>
-  new ApiError({
-    kind: "http",
-    status,
-    code,
-    fieldErrors,
-    requestId: "req-1",
-    retryAfterSeconds,
-    loginsWhenSent: 0,
-  });
+  new ApiError({ kind: "http", status, code, fieldErrors, requestId: "req-1", retryAfterSeconds });
 
 const SERVER_ERROR = "Something went wrong while trying to register.";
 

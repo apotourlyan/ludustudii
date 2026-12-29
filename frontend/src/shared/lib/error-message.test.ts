@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { ApiError, type ApiFailure } from "@/api/http";
+import { ApiError, type ApiErrorOptions, type ApiFailure } from "@/api/http";
 
 import { errorMessage, tooManyAttemptsMessage, type FailureWording } from "./error-message";
 
@@ -12,17 +12,19 @@ const httpError = (
   status: number,
   code?: Extract<ApiFailure, { kind: "http" }>["code"],
   retryAfterSeconds?: number,
-  loginsWhenSent = 0,
+  options?: ApiErrorOptions,
 ) =>
-  new ApiError({
-    kind: "http",
-    status,
-    code,
-    fieldErrors: [],
-    requestId: "req-1",
-    retryAfterSeconds,
-    loginsWhenSent,
-  });
+  new ApiError(
+    {
+      kind: "http",
+      status,
+      code,
+      fieldErrors: [],
+      requestId: "req-1",
+      retryAfterSeconds,
+    },
+    options,
+  );
 
 describe("a network failure", () => {
   test("asks to check the connection, whatever the module's wording", () => {
@@ -76,15 +78,14 @@ describe("a session that ended", () => {
   });
 });
 
-// A 401 for a request sent before a login, which the listener ignores (ADR
-// 0073). No login is heard of in this file, so the count is 0, and a
-// request from before a login has one below it.
+// A 401 for a request that a login came during, which the listener doesn't
+// report (ADR 0073).
 describe("a session that a login has replaced", () => {
-  const BEFORE_THE_LOGIN = -1;
+  const DURING_A_LOGIN: ApiErrorOptions = { loggedInDuringRequest: true };
 
   test("401 unauthenticated says that the login came in between, whatever the module's wording", () => {
     const wording = vi.fn<FailureWording>(() => "The module's 401.");
-    const error = httpError(401, "unauthenticated", undefined, BEFORE_THE_LOGIN);
+    const error = httpError(401, "unauthenticated", undefined, DURING_A_LOGIN);
 
     expect(errorMessage(error, ACTION, wording)).toBe(
       "Couldn't save your edits, because you logged in again at the same time. Try again.",
@@ -96,7 +97,7 @@ describe("a session that a login has replaced", () => {
   });
 
   test("another failure keeps its wording", () => {
-    const error = httpError(500, "unexpected_error", undefined, BEFORE_THE_LOGIN);
+    const error = httpError(500, "unexpected_error", undefined, DURING_A_LOGIN);
 
     expect(errorMessage(error, ACTION)).toBe(GENERIC);
   });

@@ -18,7 +18,6 @@ const validationError = (fieldErrors: ApiFieldError[]) =>
     fieldErrors,
     requestId: "req-1",
     retryAfterSeconds: undefined,
-    loginsWhenSent: 0,
   });
 
 test("words each mode", () => {
@@ -128,7 +127,6 @@ describe("learningCardSaveFailure", () => {
       fieldErrors: [],
       requestId: "req-1",
       retryAfterSeconds: undefined,
-      loginsWhenSent: 0,
     });
 
     expect(learningCardSaveFailure(ended, "edit")).toEqual({
@@ -146,7 +144,6 @@ describe("learningCardSaveFailure", () => {
       fieldErrors: [],
       requestId: "req-1",
       retryAfterSeconds: undefined,
-      loginsWhenSent: 0,
     });
 
     expect(learningCardSaveFailure(missing, "edit")).toEqual({
@@ -167,7 +164,6 @@ describe("learningCardSaveFailure", () => {
       fieldErrors: [],
       requestId: "req-1",
       retryAfterSeconds: undefined,
-      loginsWhenSent: 0,
     });
 
     expect(learningCardSaveFailure(serverError, mode).notice).toBe(

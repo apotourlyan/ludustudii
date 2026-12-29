@@ -350,6 +350,34 @@ test.each([
   },
 );
 
+// Otherwise the logout's failure would leave with it, as with any end.
+test("a mutation's 401 for a request sent before another tab's login isn't remembered as an end while the tab logs out", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient, result } = watching;
+  const card = await loggedIn(queryClient);
+  const refused = holdRefusedDelete();
+  const deleting = result.current.deletion.mutateAsync({ id: card.id }).catch(() => {});
+  await expect.poll(refused.sent).toBe(true);
+  await act(renewInAnotherTab);
+  const logOutAnswer = Promise.withResolvers<void>();
+  fakeBackend.use(
+    http.delete("/api/sessions/current", async () => {
+      await logOutAnswer.promise;
+      return HttpResponse.json({ code: "unexpected_error" }, { status: 500 });
+    }),
+  );
+  const loggingOut = result.current.logOut.mutateAsync().catch(() => {});
+  await expect.poll(() => sessionClient.state()).toBe("logging-out");
+
+  refused.answer();
+  await act(() => deleting);
+  logOutAnswer.resolve();
+  await act(() => loggingOut);
+
+  expect(sessionClient.state()).toBe("logged-in");
+  expectStayed(watching);
+});
+
 // Answers the requests for the list of cards in turn, each as its answer
 // says, and any after them as the fake does. "refused" is the server's 401
 // for a session it doesn't have, held until answer() is called. asked() is

@@ -17,9 +17,12 @@ const isRetryable = (error: unknown) =>
 
 // Whether a query that failed for the failureCount-th time, counted from
 // 0, is asked again, in the same fetch, so a page's load that waits for it
-// goes on waiting. One whose request was sent before a login always is: the
-// new session can answer it. That needs no limit, since the next request
-// fails this way only after another login (ADR 0073).
+// goes on waiting. One whose request a login came during always is: the new
+// session can answer it. That needs no limit, since the next request fails
+// this way only if another login comes during it. Nor does it check whose
+// login it was: only the same user's login in another tab leaves a query
+// waiting. Another user's reloads the page (ADR 0070), and a login in this
+// tab clears the cache, which cancels its queries (ADR 0073).
 const shouldRetry = (failureCount: number, error: unknown) =>
   isFromReplacedSession(error) || (isRetryable(error) && failureCount < QUERY_MAX_RETRIES);
 

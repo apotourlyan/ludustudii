@@ -42,7 +42,6 @@ test("an API failure isn't reported by the page", async () => {
       fieldErrors: [],
       requestId: undefined,
       retryAfterSeconds: undefined,
-      loginsWhenSent: 0,
     }),
   );
 

@@ -25,34 +25,35 @@ export type ApiFailure =
       // carries (ADR 0048); undefined without the header, or when it isn't a
       // whole number of seconds. The API never sends the HTTP-date form.
       readonly retryAfterSeconds: number | undefined;
-      // How many logins the tab had heard of when it sent the request, which
-      // tells whether a 401 is about the session the tab has now (ADR 0073).
-      // The one field the response doesn't say.
-      readonly loginsWhenSent: number;
     };
-
-// An HTTP error response, among the failures.
-type HttpFailure = Extract<ApiFailure, { kind: "http" }>;
 
 // A failed request. Readers check `failure.kind` to reach the HTTP fields.
 // The message is for developers only; user-facing wording is chosen by the
 // client app from the failure, never from the message.
 export class ApiError extends Error {
+  // Whether the tab heard of a login, its own or another tab's, while the
+  // request ran (ADR 0073). Decided once, when the error is made: a later
+  // login doesn't change it.
+  readonly loggedInDuringRequest: boolean;
+
   constructor(
     readonly failure: ApiFailure,
-    options?: ErrorOptions,
+    { loggedInDuringRequest = false, ...options }: ApiErrorOptions = {},
   ) {
     super(describe(failure), options);
     this.name = "ApiError";
+    this.loggedInDuringRequest = loggedInDuringRequest;
   }
+}
+
+export interface ApiErrorOptions extends ErrorOptions {
+  loggedInDuringRequest?: boolean;
 }
 
 // Whether the error is the 401 unauthenticated any service answers for a
 // request without a valid session: nobody is logged in (ADR 0054).
 // Login's invalid_credentials is a 401 too, but not this one.
-export function isUnauthenticated(
-  error: unknown,
-): error is ApiError & { readonly failure: HttpFailure } {
+export function isUnauthenticated(error: unknown): boolean {
   return (
     error instanceof ApiError &&
     error.failure.kind === "http" &&
@@ -62,11 +63,10 @@ export function isUnauthenticated(
 }
 
 // Whether the error is a 401 unauthenticated about a session that a login
-// has replaced since: the request was sent before the last login the tab
-// has heard of, its own or another tab's. It says nothing about the
-// session the tab has now, so the same request can succeed (ADR 0073).
+// has replaced: the login came while the request ran. It says nothing about
+// the session the tab has now, so the same request can succeed (ADR 0073).
 export function isFromReplacedSession(error: unknown): boolean {
-  return isUnauthenticated(error) && sessionClient.hasLoggedInSince(error.failure.loginsWhenSent);
+  return error instanceof ApiError && error.loggedInDuringRequest && isUnauthenticated(error);
 }
 
 function describe(failure: ApiFailure): string {
@@ -199,22 +199,24 @@ interface FetchResult<T> {
 // already reject with an ApiError (see networkFailures).
 //
 // It's called with the request it waits for, in the step that sends it, so
-// the login count it notes first is the request's own: no login can be heard
-// of in between.
+// its watch for a login starts with the request: no login can be heard of in
+// between.
 export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
-  const loginsWhenSent = sessionClient.loginCount();
+  const hasLoggedIn = sessionClient.watchForLogin();
   const { data, error, response } = await request;
   if (!response.ok) {
     const body = isErrorResponse(error) ? error : undefined;
-    throw new ApiError({
-      kind: "http",
-      status: response.status,
-      code: body?.code,
-      fieldErrors: body?.errors ?? [],
-      requestId: response.headers.get("X-Request-Id") ?? undefined,
-      retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
-      loginsWhenSent,
-    });
+    throw new ApiError(
+      {
+        kind: "http",
+        status: response.status,
+        code: body?.code,
+        fieldErrors: body?.errors ?? [],
+        requestId: response.headers.get("X-Request-Id") ?? undefined,
+        retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
+      },
+      { loggedInDuringRequest: hasLoggedIn() },
+    );
   }
   // A response without a body, such as a 204, has no data.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- responses aren't validated at runtime (ADR 0031); a successful body is trusted to match the spec's type

@@ -12,7 +12,6 @@ const httpError = (status: number, code?: ApiErrorCode) =>
     fieldErrors: [],
     requestId: undefined,
     retryAfterSeconds: undefined,
-    loginsWhenSent: 0,
   });
 
 test("a missing card says the card doesn't exist", () => {

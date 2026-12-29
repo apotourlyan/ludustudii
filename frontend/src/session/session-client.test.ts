@@ -140,7 +140,7 @@ const table: Row[] = [
   },
   {
     report: "a request's 401 said it ended",
-    make: ({ client }) => client.ended("api-request", client.loginCount()),
+    make: ({ client }) => client.ended("api-request"),
     moves: {
       "logged-in": {
         next: "logged-out",
@@ -236,7 +236,7 @@ test("a second end changes nothing, whatever said it", () => {
   const tab = clientIn("logged-in");
 
   tab.client.ended("event-stream");
-  tab.client.ended("api-request", tab.client.loginCount());
+  tab.client.ended("api-request");
   tab.otherTab({ kind: "logged-out" });
   tab.client.ended("event-stream");
 
@@ -250,7 +250,7 @@ test("a second end changes nothing, whatever said it", () => {
 const endsDuringLogout = [
   {
     from: "a request's 401",
-    make: ({ client }: Tab) => client.ended("api-request", client.loginCount()),
+    make: ({ client }: Tab) => client.ended("api-request"),
     source: "api-request",
     announced: [{ kind: "logged-out" }],
   },
@@ -300,7 +300,7 @@ test("of two ends during the logout, a failed logout leaves with the first's sou
   const tab = clientIn("logging-out");
 
   tab.client.ended("event-stream");
-  tab.client.ended("api-request", tab.client.loginCount());
+  tab.client.ended("api-request");
   tab.client.logoutFailed();
 
   expect(tab.heard).toEqual([{ kind: "ended", source: "event-stream" }]);
@@ -332,8 +332,7 @@ test("reset forgets an end during the logout", () => {
   expect(tab.client.state()).toBe("logged-in");
 });
 
-// A login replaces the session, so a 401 for a request sent before it is
-// about the one before (ADR 0073).
+// A watch for a login (ADR 0073).
 const logins = [
   { whose: "this tab's login", logIn: ({ client }: Tab) => client.loggedIn(USER_ID) },
   {
@@ -342,89 +341,35 @@ const logins = [
   },
 ];
 
-test.each(logins)("a 401 for a request sent before $whose changes nothing", ({ logIn }) => {
-  const tab = clientIn("logged-in");
-  const loginsWhenSent = tab.client.loginCount();
-  logIn(tab);
-  const heard = [...tab.heard];
-  const announced = [...tab.announced];
+test.each(logins)(
+  "a watch tells of $whose after it started, and not of one before",
+  ({ logIn }) => {
+    const tab = clientIn("logged-in");
+    const earlier = tab.client.watchForLogin();
+    expect(earlier()).toBe(false);
 
-  tab.client.ended("api-request", loginsWhenSent);
+    logIn(tab);
+    const later = tab.client.watchForLogin();
 
-  expect(tab.client.state()).toBe("logged-in");
-  expect(tab.heard).toEqual(heard);
-  expect(tab.announced).toEqual(announced);
-});
+    expect(earlier()).toBe(true);
+    expect(later()).toBe(false);
+  },
+);
 
-test.each(logins)("a 401 for a request sent after $whose ends the session", ({ logIn }) => {
-  const tab = clientIn("logged-in");
-  logIn(tab);
-  tab.announced.length = 0;
-
-  tab.client.ended("api-request", tab.client.loginCount());
-
-  expect(tab.client.state()).toBe("logged-out");
-  expect(tab.heard.at(-1)).toEqual({ kind: "ended", source: "api-request" });
-  expect(tab.announced).toEqual([{ kind: "logged-out" }]);
-});
-
-test("a 401 for a request sent before a login changes nothing once the tab has logged out", () => {
-  const tab = clientIn("logged-in");
-  const loginsWhenSent = tab.client.loginCount();
-  tab.otherTab({ kind: "logged-in", userId: USER_ID });
-  tab.client.loggedOut();
-  const heard = [...tab.heard];
-  const announced = [...tab.announced];
-
-  tab.client.ended("api-request", loginsWhenSent);
-
-  expect(tab.client.state()).toBe("logged-out");
-  expect(tab.heard).toEqual(heard);
-  expect(tab.announced).toEqual(announced);
-});
-
-test("a 401 for a request sent before a login isn't remembered as an end during a logout", () => {
-  const tab = clientIn("logged-in");
-  const loginsWhenSent = tab.client.loginCount();
-  tab.otherTab({ kind: "logged-in", userId: USER_ID });
-  tab.client.logoutStarted();
-
-  tab.client.ended("api-request", loginsWhenSent);
-  tab.client.logoutFailed();
-
-  expect(tab.client.state()).toBe("logged-in");
-  expect(tab.heard.at(-1)).toEqual({ kind: "logout-failed" });
-});
-
-test.each(logins)("$whose is a login since any count before it, and not since its own", (login) => {
-  const tab = clientIn("logged-in");
-  const before = tab.client.loginCount();
-  expect(tab.client.hasLoggedInSince(before)).toBe(false);
-
-  login.logIn(tab);
-
-  expect(tab.client.hasLoggedInSince(before)).toBe(true);
-  expect(tab.client.hasLoggedInSince(tab.client.loginCount())).toBe(false);
-});
-
-test("only a login changes the login count", () => {
+test("a watch tells of nothing but a login", () => {
   const { client, otherTab } = clientIn("unknown");
-  const before = client.loginCount();
+  const hasLoggedIn = client.watchForLogin();
 
   client.authenticated();
   client.logoutStarted();
   client.logoutFailed();
   client.ended("event-stream");
-  client.unauthenticated();
   client.authenticated();
   otherTab({ kind: "logged-out" });
+  client.unauthenticated();
   client.loggedOut();
-  expect(client.loginCount()).toBe(before);
 
-  client.loggedIn(USER_ID);
-  expect(client.loginCount()).toBe(before + 1);
-  otherTab({ kind: "logged-in", userId: USER_ID });
-  expect(client.loginCount()).toBe(before + 2);
+  expect(hasLoggedIn()).toBe(false);
 });
 
 // Each listener in turn hears the change, in the new state, before the
@@ -444,7 +389,7 @@ test.each<{ report: string; make: (tab: Tab) => void; from: SessionState; next: 
   },
   {
     report: "a request's 401 said it ended",
-    make: ({ client }) => client.ended("api-request", client.loginCount()),
+    make: ({ client }) => client.ended("api-request"),
     from: "logged-in",
     next: "logged-out",
   },

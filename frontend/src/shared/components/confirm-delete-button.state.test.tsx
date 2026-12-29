@@ -88,7 +88,6 @@ test("a delete that fails because the session ended closes the dialog without a 
         fieldErrors: [],
         requestId: "req-1",
         retryAfterSeconds: undefined,
-        loginsWhenSent: 0,
       }),
     ),
   );
