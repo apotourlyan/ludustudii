@@ -46,24 +46,25 @@ func newLimitedServers(t *testing.T, s apitest.Services) (working, limited *http
 	return serve(apitest.RequestTimeout), serve(testLimit)
 }
 
-// assertTimesOut sends u's request for path to srv, and fails the test
-// unless it gets a 500 within testPatience, and not before testLimit.
-func assertTimesOut(t *testing.T, srv *httptest.Server, u apitest.User, path string) {
+// assertTimesOut sends u's request to srv, and fails the test unless it gets
+// a 500 within testPatience, and not before testLimit.
+func assertTimesOut(t *testing.T, srv *httptest.Server, u apitest.User, method, path string) {
 	t.Helper()
 	start := time.Now()
 	resp := testkit.Do(t, srv, testkit.DoOpts{
-		Method: http.MethodGet, Path: path, Cookies: []*http.Cookie{u.Cookie},
+		Method: method, Path: path, Cookies: []*http.Cookie{u.Cookie},
 	})
 	elapsed := time.Since(start)
 	testkit.AssertStatus(t, resp, http.StatusInternalServerError)
 	testkit.AssertJSON(t, resp.Body, `{"code":"unexpected_error"}`)
 	if elapsed < testLimit || elapsed > testPatience {
-		t.Errorf("GET %s took %v, want about %v", path, elapsed, testLimit)
+		t.Errorf("%s %s took %v, want about %v", method, path, elapsed, testLimit)
 	}
 }
 
 // A request to a database that never answers gets a 500 once it runs out of
-// time, and leaves no connection in use (ADR 0077).
+// time, and leaves no connection in use (ADR 0077): on a route that requires
+// a session, and on a public one, such as logout.
 func TestDatabaseSilent_Request(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)
@@ -71,7 +72,8 @@ func TestDatabaseSilent_Request(t *testing.T) {
 	u := apitest.NewUser(t, working)
 
 	proxy.Silence()
-	assertTimesOut(t, limited, u, "/api/library/cards")
+	assertTimesOut(t, limited, u, http.MethodGet, "/api/library/cards")
+	assertTimesOut(t, limited, u, http.MethodDelete, "/api/sessions/current")
 
 	if n := db.Stats().InUse; n != 0 {
 		t.Errorf("connections in use: %d, want 0", n)
@@ -91,7 +93,7 @@ func TestDatabaseBusy_Request(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertTimesOut(t, limited, u, "/api/library/cards")
+	assertTimesOut(t, limited, u, http.MethodGet, "/api/library/cards")
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +188,7 @@ func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	u := apitest.NewUser(t, srv)
 
 	proxy.Silence()
-	assertTimesOut(t, srv, u, "/api/events")
+	assertTimesOut(t, srv, u, http.MethodGet, "/api/events")
 	if n := db.Stats().InUse; n != 0 {
 		t.Errorf("connections in use after the login check: %d, want 0", n)
 	}
