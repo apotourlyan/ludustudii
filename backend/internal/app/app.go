@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 
 	"github.com/apotourlyan/ludustudii/internal/app/server"
@@ -144,30 +143,29 @@ func Run() (err error) {
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
 	// server.Run returns only after its tasks have returned, so the jobs
 	// runner stops before the deferred db.Close runs (ADR 0051).
-	return server.Run(newServer(&ev.AppVars, handler, events.Close), server.Options{
-		OnDrain:         readiness.MarkStopping,
-		DrainDelay:      ev.AppShutdownDrainDelay,
-		ShutdownTimeout: ev.AppShutdownTimeout,
-		Tasks:           []func(context.Context){runner.Run},
-	})
+	return server.Run(handler, serverConfig(&ev.AppVars, readiness, events, runner))
 }
 
-// newServer returns the HTTP server of handler, configured by the APP_
-// variables in vars, which calls closeStreams when it shuts down to end
-// the event streams. A stream never goes idle, so Shutdown would otherwise
-// wait it out until its timeout (ADR 0065). The events service's Close
-// ends every stream and refuses new ones, and package server, which knows
-// no surface, needn't know of it.
-func newServer(vars *env.AppVars, handler http.Handler, closeStreams func()) *http.Server {
-	srv := &http.Server{
-		Addr:         net.JoinHostPort("", vars.AppPort),
-		Handler:      handler,
-		ReadTimeout:  vars.AppReadTimeout,
-		WriteTimeout: vars.AppWriteTimeout,
-		IdleTimeout:  vars.AppIdleTimeout,
+// serverConfig returns the server's configuration: its address, timeouts and
+// drain delay from the APP_ variables in vars, and the parts it calls as it
+// runs, which package server doesn't know. Readiness fails as draining
+// begins, and runner's jobs run for the server's lifetime. Every event
+// stream ends as shutdown begins: a stream never goes idle, so shutdown
+// would otherwise wait it out until its timeout (ADR 0065).
+func serverConfig(
+	vars *env.AppVars, readiness *health.State, streams *events.Service, runner *jobs.Runner,
+) server.Config {
+	return server.Config{
+		Address:         net.JoinHostPort("", vars.AppPort),
+		ReadTimeout:     vars.AppReadTimeout,
+		WriteTimeout:    vars.AppWriteTimeout,
+		IdleTimeout:     vars.AppIdleTimeout,
+		OnDrain:         readiness.MarkStopping,
+		DrainDelay:      vars.AppShutdownDrainDelay,
+		OnShutdown:      []func(){streams.Close},
+		ShutdownTimeout: vars.AppShutdownTimeout,
+		Tasks:           []func(context.Context){runner.Run},
 	}
-	srv.RegisterOnShutdown(closeStreams)
-	return srv
 }
 
 // identityConfig returns the identity service's configuration from the AUTH_

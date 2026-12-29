@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +16,84 @@ import (
 type shutdownFunc func(context.Context) error
 
 func (f shutdownFunc) Shutdown(ctx context.Context) error { return f(ctx) }
+
+func TestNewHTTPServer_Settings(t *testing.T) {
+	t.Parallel()
+	srv := newHTTPServer(http.NotFoundHandler(), Config{
+		Address:      "127.0.0.1:8080",
+		ReadTimeout:  time.Second,
+		WriteTimeout: 2 * time.Second,
+		IdleTimeout:  3 * time.Second,
+	})
+	if want := "127.0.0.1:8080"; srv.Addr != want {
+		t.Errorf("address: %q, want %q", srv.Addr, want)
+	}
+	if want := time.Second; srv.ReadTimeout != want {
+		t.Errorf("read timeout: %v, want %v", srv.ReadTimeout, want)
+	}
+	if want := 2 * time.Second; srv.WriteTimeout != want {
+		t.Errorf("write timeout: %v, want %v", srv.WriteTimeout, want)
+	}
+	if want := 3 * time.Second; srv.IdleTimeout != want {
+		t.Errorf("idle timeout: %v, want %v", srv.IdleTimeout, want)
+	}
+}
+
+// A request that ends only once every OnShutdown function has run doesn't
+// hold Shutdown up.
+func TestNewHTTPServer_ShutdownCallsOnShutdown(t *testing.T) {
+	t.Parallel()
+	const timeout = 10 * time.Second
+	first, second := make(chan struct{}), make(chan struct{})
+	serving := make(chan struct{})
+	handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(serving)
+		for _, called := range []chan struct{}{first, second} {
+			select {
+			case <-called:
+			case <-r.Context().Done():
+				return
+			}
+		}
+	})
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = newHTTPServer(handler, Config{
+		OnShutdown: []func(){func() { close(first) }, func() { close(second) }},
+	})
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	responded := make(chan error, 1)
+	go func() {
+		resp, err := srv.Client().Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		responded <- err
+	}()
+	select {
+	case <-serving:
+	case err := <-responded:
+		t.Fatalf("request ended before shutdown: %v", err)
+	}
+
+	start := time.Now()
+	if err := srv.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v, after %v", err, time.Since(start))
+	}
+	if elapsed := time.Since(start); elapsed > timeout/2 {
+		t.Errorf("Shutdown took %v, want it prompt", elapsed)
+	}
+	if err := <-responded; err != nil {
+		t.Errorf("request: %v", err)
+	}
+}
 
 func TestDrain_CallsOnDrainBeforeDelay(t *testing.T) {
 	t.Parallel()
@@ -125,7 +204,7 @@ func TestStopServing_ListenerErrorDuringDrain(t *testing.T) {
 		shutdowns++
 		return nil
 	})
-	err := stopServing(server, serveErr, Options{
+	err := stopServing(server, serveErr, Config{
 		OnDrain: func(context.Context) {
 			// The listener fails and the server stops serving.
 			serveErr <- want
@@ -148,7 +227,7 @@ func TestStopServing_JoinsListenerAndShutdownErrors(t *testing.T) {
 	shutdownErr := errors.New("shutdown failed")
 	serveErr := make(chan error, 1)
 	serveErr <- listenErr
-	err := stopServing(stopped(serveErr, shutdownErr), serveErr, Options{ShutdownTimeout: time.Second})
+	err := stopServing(stopped(serveErr, shutdownErr), serveErr, Config{ShutdownTimeout: time.Second})
 	if !errors.Is(err, listenErr) || !errors.Is(err, shutdownErr) {
 		t.Fatalf("stopServing error: %v, want both %v and %v", err, listenErr, shutdownErr)
 	}
@@ -157,7 +236,7 @@ func TestStopServing_JoinsListenerAndShutdownErrors(t *testing.T) {
 func TestStopServing_CleanStop(t *testing.T) {
 	t.Parallel()
 	serveErr := make(chan error, 1)
-	err := stopServing(stopped(serveErr, nil), serveErr, Options{ShutdownTimeout: time.Second})
+	err := stopServing(stopped(serveErr, nil), serveErr, Config{ShutdownTimeout: time.Second})
 	if err != nil {
 		t.Fatalf("stopServing error: %v, want nil", err)
 	}
@@ -186,7 +265,7 @@ func TestServe_ClosesAfterShutdown(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Addr: addr, Handler: http.NotFoundHandler()}
+	srv := newHTTPServer(http.NotFoundHandler(), Config{Address: addr})
 	serveErr := serve(srv)
 
 	// Shut down only once the server is serving.
@@ -216,7 +295,7 @@ func TestServe_ListenError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	serveErr := serve(&http.Server{Addr: ln.Addr().String()})
+	serveErr := serve(newHTTPServer(http.NotFoundHandler(), Config{Address: ln.Addr().String()}))
 
 	if err, ok := receive(t, serveErr); !ok || err == nil {
 		t.Fatalf("serve sent %v (open: %v), want the listen error", err, ok)

@@ -1,6 +1,7 @@
-// Package server runs an HTTP server process: it serves until the server fails
-// or the process receives SIGINT or SIGTERM, then drains and shuts down
-// gracefully. It knows nothing about what the server's handler serves.
+// Package server runs an HTTP server process: it builds the server, serves
+// until the server fails or the process receives SIGINT or SIGTERM, then
+// drains and shuts down gracefully. It knows nothing about what the server's
+// handler serves.
 package server
 
 import (
@@ -15,8 +16,20 @@ import (
 	"time"
 )
 
-// Options configures how Run stops the server.
-type Options struct {
+// Config configures how Run serves and how it stops.
+type Config struct {
+	// Address is the TCP address the server listens on, as "host:port". An
+	// empty host listens on every interface.
+	Address string
+	// ReadTimeout is how long reading a whole request may take, its body
+	// included.
+	ReadTimeout time.Duration
+	// WriteTimeout is how long a response may take, from the end of the
+	// request's headers to the last write.
+	WriteTimeout time.Duration
+	// IdleTimeout is how long a kept-alive connection may wait for its next
+	// request.
+	IdleTimeout time.Duration
 	// OnDrain is called when the first SIGINT or SIGTERM arrives, while the
 	// server is still serving. Use it to start failing readiness so load
 	// balancers stop sending new traffic here before shutdown begins. It runs
@@ -26,6 +39,13 @@ type Options struct {
 	// DrainDelay is how long the server keeps serving after OnDrain, so load
 	// balancers can notice the failed readiness and route traffic elsewhere.
 	DrainDelay time.Duration
+	// OnShutdown functions are called as shutdown begins, after the drain
+	// delay. Use them to end what keeps connections open, such as event
+	// streams, which shutdown would otherwise wait for until its timeout.
+	// Each runs in its own goroutine, which nothing waits for, so each must
+	// return promptly. They aren't called when the server fails on its own
+	// before a signal.
+	OnShutdown []func()
 	// ShutdownTimeout is the grace period for in-flight requests after the
 	// drain delay.
 	ShutdownTimeout time.Duration
@@ -36,19 +56,21 @@ type Options struct {
 	Tasks []func(context.Context)
 }
 
-// Run serves srv until it fails or the process receives SIGINT or SIGTERM. On
-// a signal it calls OnDrain, keeps serving for the drain delay, then
-// shuts the server down within the shutdown timeout. A second signal during
+// Run serves handler, as cfg configures, until the server fails or the
+// process receives SIGINT or SIGTERM. On a signal it calls OnDrain, keeps
+// serving for the drain delay, then calls the OnShutdown functions and shuts
+// the server down within the shutdown timeout. A second signal during
 // draining or shutdown terminates the process immediately. The background
 // tasks run until the server has stopped. Run returns the error the server
 // failed with, even during draining, joined with any shutdown error.
-func Run(srv *http.Server, opts Options) error {
+func Run(handler http.Handler, cfg Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	stopTasks := startTasks(opts.Tasks)
+	stopTasks := startTasks(cfg.Tasks)
 	defer stopTasks()
 
+	srv := newHTTPServer(handler, cfg)
 	serveErr := serve(srv)
 	select {
 	case err := <-serveErr:
@@ -59,7 +81,23 @@ func Run(srv *http.Server, opts Options) error {
 		slog.Info("Shutting down HTTP server...")
 	}
 
-	return stopServing(srv, serveErr, opts)
+	return stopServing(srv, serveErr, cfg)
+}
+
+// newHTTPServer returns the HTTP server that serves handler as cfg
+// configures, and calls cfg's OnShutdown functions as its Shutdown begins.
+func newHTTPServer(handler http.Handler, cfg Config) *http.Server {
+	srv := &http.Server{
+		Addr:         cfg.Address,
+		Handler:      handler,
+		ReadTimeout:  cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout,
+		IdleTimeout:  cfg.IdleTimeout,
+	}
+	for _, f := range cfg.OnShutdown {
+		srv.RegisterOnShutdown(f)
+	}
+	return srv
 }
 
 // serve starts srv in its own goroutine. The returned channel receives the
@@ -80,9 +118,9 @@ func serve(srv *http.Server) <-chan error {
 // close. Shutdown makes the server stop serving, so the wait ends. It returns
 // the server's failure, such as one during the drain delay, joined with the
 // shutdown error.
-func stopServing(server shutter, serveErr <-chan error, opts Options) error {
-	drain(opts.OnDrain, opts.DrainDelay)
-	err := shutdown(context.Background(), server, opts.ShutdownTimeout)
+func stopServing(server shutter, serveErr <-chan error, cfg Config) error {
+	drain(cfg.OnDrain, cfg.DrainDelay)
+	err := shutdown(context.Background(), server, cfg.ShutdownTimeout)
 	return errors.Join(<-serveErr, err)
 }
 
