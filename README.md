@@ -257,13 +257,16 @@ the `pubsub.Broker` its streams read from, with the stream's buffer and limits
 dispatcher and checks it (see [How services interact](#how-services-interact)).
 It maps the `TELEMETRY_` variables, with the logger, to a `telemetry.Config`
 and passes it to `telemetry.New`, which builds the limiters of client error
-reports. The server it builds calls the events service's `Close` when it shuts
-down (`http.Server.RegisterOnShutdown`), which ends every open stream. The API
-surface takes the built services and only calls their `RegisterRoutes`, so
-neither it nor the composition root reaches into a service's internals.
-`newHandler` (`internal/app/handler.go`) builds the surfaces and mounts them,
-and `server.Run` owns the process lifecycle: serving, draining and graceful
-shutdown. It also runs the background tasks in `server.Options.Tasks`, each in
+reports. The API surface takes the built services and only calls their
+`RegisterRoutes`, so neither it nor the composition root reaches into a
+service's internals. `newHandler` (`internal/app/handler.go`) builds the
+surfaces and mounts them. `server.Run` takes that handler and a `server.Config`,
+builds the `http.Server` from them, and owns the process lifecycle: serving,
+draining and graceful shutdown. `app.Run` maps the port, the timeouts and the
+drain delay from the `APP_` variables to the `server.Config`. As shutdown
+begins, `server.Run` calls the functions in `server.Config.OnShutdown`:
+`app.Run` passes the events service's `Close`, which ends every open stream.
+`server.Run` also runs the background tasks in `server.Config.Tasks`, each in
 its own goroutine, without knowing what they are: they start before the server
 listens, their context is cancelled once the server has shut down or failed, and
 `Run` returns only after every task has returned. `app.Run` passes the jobs
@@ -826,8 +829,9 @@ so a change made in one tab or device shows in the others.
 
 `internal/infra/health` owns the probes surface (`health.Probes`) and the
 shared `health.State`. The composition root mounts the probes and passes the
-same state's `MarkStopping` to `server.Run` as its `OnDrain` hook, which runs
-when shutdown begins.
+same state's `MarkStopping` to `server.Run` as `server.Config.OnDrain`, which
+runs when the first SIGINT or SIGTERM arrives, before the drain delay, while the
+server still serves.
 
 `GET /livez` (and HEAD) returns 200 whenever the process can answer HTTP. It
 checks no dependencies, including the database. Use it for liveness checks.

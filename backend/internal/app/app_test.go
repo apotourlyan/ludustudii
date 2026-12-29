@@ -3,13 +3,19 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
+	"github.com/apotourlyan/ludustudii/internal/infra/health"
+	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
+	kitjobs "github.com/apotourlyan/ludustudii/internal/kit/jobs"
 	"github.com/apotourlyan/ludustudii/internal/services/events"
 	"github.com/apotourlyan/ludustudii/internal/services/identity"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -118,6 +124,78 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Each APP_ variable reaches its own setting of the server, draining fails
+// readiness (ADR 0029), and the jobs run as the server's task until it stops
+// (ADR 0051). TestServerConfig_ShutdownEndsEventStreams covers OnShutdown.
+func TestServerConfig(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	readiness := health.NewState(log, pingFunc(func(context.Context) error { return nil }))
+	ran := make(chan struct{}, 1)
+	runner, err := jobs.NewRunner(log, []kitjobs.Periodic{{
+		Name:     "test.job",
+		Interval: time.Hour,
+		Handle: func(context.Context) error {
+			ran <- struct{}{}
+			return nil
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := serverConfig(&env.AppVars{
+		AppPort:               "8080",
+		AppReadTimeout:        1 * time.Second,
+		AppWriteTimeout:       2 * time.Second,
+		AppIdleTimeout:        3 * time.Second,
+		AppShutdownDrainDelay: 4 * time.Second,
+		AppShutdownTimeout:    5 * time.Second,
+	}, readiness, new(events.Service), runner)
+
+	if want := ":8080"; cfg.Address != want {
+		t.Errorf("address: %q, want %q", cfg.Address, want)
+	}
+	for _, tt := range []struct {
+		name      string
+		got, want time.Duration
+	}{
+		{"read timeout", cfg.ReadTimeout, 1 * time.Second},
+		{"write timeout", cfg.WriteTimeout, 2 * time.Second},
+		{"idle timeout", cfg.IdleTimeout, 3 * time.Second},
+		{"drain delay", cfg.DrainDelay, 4 * time.Second},
+		{"shutdown timeout", cfg.ShutdownTimeout, 5 * time.Second},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, tt.got, tt.want)
+		}
+	}
+
+	if !readiness.Check(t.Context()) {
+		t.Error("not ready before draining")
+	}
+	if cfg.OnDrain == nil {
+		t.Fatal("no OnDrain")
+	}
+	cfg.OnDrain(t.Context())
+	if readiness.Check(t.Context()) {
+		t.Error("ready while draining")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var tasks sync.WaitGroup
+	for _, task := range cfg.Tasks {
+		tasks.Go(func() { task(ctx) })
+	}
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Error("the tasks didn't run the job")
+	}
+	cancel()
+	tasks.Wait()
 }
 
 // setEnv sets each environment variable in vars for the test.
