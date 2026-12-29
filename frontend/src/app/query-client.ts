@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { QUERY_STALE_TIME_MS } from "@/api/config";
-import { ApiError } from "@/api/http";
+import { ApiError, isFromReplacedSession } from "@/api/http";
 
 import { streamBindings } from "./events/bindings";
 import { streamQueryDefaults } from "./events/status";
@@ -10,9 +10,18 @@ import { streamQueryDefaults } from "./events/status";
 const QUERY_MAX_RETRIES = 2;
 
 // Only network failures and server errors (5xx) are retried (ADR 0031).
-// Client errors, aborts and anything that isn't an ApiError fail at once.
+// Client errors, aborts and anything that isn't an ApiError fail at once,
+// but for a 401 about a session that a login has replaced (shouldRetry).
 const isRetryable = (error: unknown) =>
   error instanceof ApiError && (error.failure.kind === "network" || error.failure.status >= 500);
+
+// Whether a query that failed for the failureCount-th time, counted from
+// 0, is asked again, in the same fetch, so a page's load that waits for it
+// goes on waiting. One whose request was sent before a login always is: the
+// new session can answer it. That needs no limit, since the next request
+// fails this way only after another login (ADR 0073).
+const shouldRetry = (failureCount: number, error: unknown) =>
+  isFromReplacedSession(error) || (isRetryable(error) && failureCount < QUERY_MAX_RETRIES);
 
 // A query client with the app's defaults. By default TanStack Query pauses
 // requests while the browser reports being offline, which leaves a loading
@@ -27,7 +36,7 @@ export function createQueryClient(): QueryClient {
       queries: {
         networkMode: "always",
         staleTime: QUERY_STALE_TIME_MS,
-        retry: (failureCount, error) => isRetryable(error) && failureCount < QUERY_MAX_RETRIES,
+        retry: shouldRetry,
       },
       mutations: {
         networkMode: "always",

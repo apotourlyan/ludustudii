@@ -2,13 +2,21 @@
 // a whole number of seconds, and nothing it can't read that way; that a
 // body lost on the way is a network failure; that an HTTP failure carries
 // the login count from when its request was sent (ADR 0073); and which
-// failures mean nobody is logged in.
+// failures mean nobody is logged in, and which of those are about a session
+// that a login has replaced.
 
 import { afterEach, expect, test, vi } from "vitest";
 
 import { sessionClient } from "@/session";
 
-import { ApiError, createApiClient, isUnauthenticated, unwrap, type ApiErrorCode } from "./http";
+import {
+  ApiError,
+  createApiClient,
+  isFromReplacedSession,
+  isUnauthenticated,
+  unwrap,
+  type ApiErrorCode,
+} from "./http";
 import type { paths } from "./schema.gen";
 
 afterEach(() => {
@@ -148,4 +156,26 @@ test.each([
   ["undefined", undefined],
 ])("%s doesn't", (_name, error) => {
   expect(isUnauthenticated(error)).toBe(false);
+});
+
+test("a 401 unauthenticated is about a replaced session once the tab has heard of a login since its request", () => {
+  const hasLoggedInSince = vi.spyOn(sessionClient, "hasLoggedInSince").mockReturnValue(false);
+  const error = httpError(401, "unauthenticated");
+
+  expect(isFromReplacedSession(error)).toBe(false);
+  hasLoggedInSince.mockReturnValue(true);
+  expect(isFromReplacedSession(error)).toBe(true);
+  expect(hasLoggedInSince).toHaveBeenCalledWith(0);
+});
+
+// Another failure of a request sent before a login is what it says.
+test.each([
+  ["a 401 invalid_credentials", httpError(401, "invalid_credentials")],
+  ["a 404", httpError(404, "not_found")],
+  ["a network failure", new ApiError({ kind: "network" })],
+  ["an error that isn't an API failure", new TypeError("x is undefined")],
+])("%s isn't, whatever logins there were", (_name, error) => {
+  vi.spyOn(sessionClient, "hasLoggedInSince").mockReturnValue(true);
+
+  expect(isFromReplacedSession(error)).toBe(false);
 });

@@ -82,6 +82,9 @@ export interface SessionClient {
   // How many logins the tab has heard of, its own and the other tabs'. A
   // request notes it as it's sent, for the end its 401 may report.
   loginCount(): number;
+  // Whether the tab has heard of a login since the login count was this:
+  // the session it had then has been replaced.
+  hasLoggedInSince(loginCount: number): boolean;
 
   // The current user query's answers: a user, or 401 unauthenticated.
   authenticated(): void;
@@ -132,6 +135,10 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     listeners.emit(change);
   }
 
+  function hasLoggedInSince(loginCount: number): boolean {
+    return loginCount < logins;
+  }
+
   // The session ended, as `source` said.
   function ended(source: SessionEndSource) {
     switch (current.state) {
@@ -175,6 +182,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     isLoggedOut: () => current.state === "logged-out",
     changes: listeners,
     loginCount: () => logins,
+    hasLoggedInSince,
 
     authenticated() {
       if (current.state === "unknown" || current.state === "logged-out") {
@@ -213,7 +221,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     // The stream's end comes without a count: the server doesn't say it of a
     // session that a login replaced (ADR 0065).
     ended(source: SessionEndSource, loginsWhenSent?: number) {
-      if (loginsWhenSent !== undefined && loginsWhenSent < logins) {
+      if (loginsWhenSent !== undefined && hasLoggedInSince(loginsWhenSent)) {
         // The 401 is about a session that a login has replaced.
         return;
       }

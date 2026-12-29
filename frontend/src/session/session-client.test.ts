@@ -396,6 +396,17 @@ test("a 401 for a request sent before a login isn't remembered as an end during 
   expect(tab.heard.at(-1)).toEqual({ kind: "logout-failed" });
 });
 
+test.each(logins)("$whose is a login since any count before it, and not since its own", (login) => {
+  const tab = clientIn("logged-in");
+  const before = tab.client.loginCount();
+  expect(tab.client.hasLoggedInSince(before)).toBe(false);
+
+  login.logIn(tab);
+
+  expect(tab.client.hasLoggedInSince(before)).toBe(true);
+  expect(tab.client.hasLoggedInSince(tab.client.loginCount())).toBe(false);
+});
+
 test("only a login changes the login count", () => {
   const { client, otherTab } = clientIn("unknown");
   const before = client.loginCount();

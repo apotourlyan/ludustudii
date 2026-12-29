@@ -61,6 +61,14 @@ export function isUnauthenticated(
   );
 }
 
+// Whether the error is a 401 unauthenticated about a session that a login
+// has replaced since: the request was sent before the last login the tab
+// has heard of, its own or another tab's. It says nothing about the
+// session the tab has now, so the same request can succeed (ADR 0073).
+export function isFromReplacedSession(error: unknown): boolean {
+  return isUnauthenticated(error) && sessionClient.hasLoggedInSince(error.failure.loginsWhenSent);
+}
+
 function describe(failure: ApiFailure): string {
   if (failure.kind === "network") {
     return "network failure";

@@ -296,15 +296,19 @@ function holdRefusedDelete() {
   return { answer: () => held.resolve(), sent: () => sent };
 }
 
+// Has the same user renew the session in another tab, which the tab has
+// heard of by the time this resolves.
+async function renewInAnotherTab() {
+  logInSampleUser();
+  const done = received();
+  anotherTab().post({ kind: "logged-in", userId: sampleUser().id });
+  await done;
+}
+
 test.each([
   {
     whose: "another tab's login",
-    logIn: async () => {
-      logInSampleUser();
-      const done = received();
-      anotherTab().post({ kind: "logged-in", userId: sampleUser().id });
-      await done;
-    },
+    logIn: renewInAnotherTab,
     announcements: [],
   },
   {
@@ -345,6 +349,77 @@ test.each([
     await expectSentToLogIn(watching, [...announcements, { kind: "logged-out" }]);
   },
 );
+
+// Answers the requests for the list of cards in turn, each as its answer
+// says, and any after them as the fake does. "refused" is the server's 401
+// for a session it doesn't have, held until answer() is called. asked() is
+// the number of requests so far.
+function answerListRequests(answers: ("network failure" | "refused")[]) {
+  const held = Promise.withResolvers<void>();
+  let asked = 0;
+  fakeBackend.use(
+    http.get("/api/library/cards", async () => {
+      const answer = answers[asked];
+      asked += 1;
+      if (answer === "network failure") {
+        return HttpResponse.error();
+      }
+      if (answer === "refused") {
+        await held.promise;
+        return HttpResponse.json({ code: "unauthenticated" }, { status: 401 });
+      }
+      return undefined;
+    }),
+  );
+  return { answer: () => held.resolve(), asked: () => asked };
+}
+
+// Whoever waits for the query, as a page's load does, gets the data. The
+// retries a query has for other failures don't count.
+test.each([
+  { after: "at first", answers: ["refused" as const] },
+  {
+    after: "after its last retry",
+    answers: ["network failure" as const, "network failure" as const, "refused" as const],
+  },
+])(
+  "a query's 401 for a request sent before another tab's login, $after, is asked again and ends nothing",
+  async ({ answers }) => {
+    const watching = await renderWatching();
+    const { act, queryClient } = watching;
+    const card = await loggedIn(queryClient);
+    const requests = answerListRequests(answers);
+    const load = queryClient.infiniteQuery({ ...lcardQueries.list(), staleTime: 0 });
+    await expect.poll(requests.asked).toBe(answers.length);
+
+    await act(renewInAnotherTab);
+    requests.answer();
+
+    await expect(load).resolves.toMatchObject([{ id: card.id }]);
+    expect(requests.asked()).toBe(answers.length + 1);
+    expect(sessionClient.state()).toBe("logged-in");
+    expectStayed(watching);
+  },
+);
+
+test("a query asked again after another tab's login ends the session when that one has ended too", async () => {
+  const watching = await renderWatching();
+  const { act, queryClient } = watching;
+  await loggedIn(queryClient);
+  const requests = answerListRequests(["refused"]);
+  const load = queryClient
+    .infiniteQuery({ ...lcardQueries.list(), staleTime: 0 })
+    .catch((error: unknown) => error);
+  await expect.poll(requests.asked).toBe(1);
+
+  await act(renewInAnotherTab);
+  identityStore.logOut();
+  requests.answer();
+  await act(() => load);
+
+  expect(requests.asked()).toBe(2);
+  await expectSentToLogIn(watching);
+});
 
 // The event stream's session.ended, which the stream reports to the
 // session client. Every tab hears it, so none tells the others.

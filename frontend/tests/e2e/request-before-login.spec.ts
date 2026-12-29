@@ -14,6 +14,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { type Account, expect, test } from "../support/accounts";
+import { cardIdOf } from "../support/cards";
 import { logInThroughUi } from "../support/login";
 import { cardItem } from "../support/overview";
 import { holdNextRequest } from "../support/requests";
@@ -109,6 +110,34 @@ test("a save answered 401 after another tab's login leaves every tab logged in, 
     await expect(cardItem(tab, "Krebs cycle")).toBeVisible();
     await expectLibrary(tab);
   }
+  const messages = await sessionChannelMessages(page);
+  expect(messages.filter((message) => isAnnouncement(message, "logged-out"))).toEqual([]);
+});
+
+// The click's navigation waits for the card, which the page asks for again.
+test("a card whose request was answered 401 after another tab's login opens, and every tab stays logged in", async ({
+  page,
+  context,
+  playwright,
+  freshAccount,
+}) => {
+  await watchSessionChannel(page);
+  await logIn(page, freshAccount);
+  const created = await context.request.post("/api/library/cards", {
+    data: { title: "Krebs cycle", description: "Read before the login." },
+  });
+  expect(created.status()).toBe(201);
+  const item = cardItem(page, "Krebs cycle");
+  const path = `/api/library/cards/${await cardIdOf(item)}`;
+  const read = await holdNextRequest(page, playwright.request, "GET", path);
+  await item.getByRole("link", { name: "Open" }).click();
+  await read.sent;
+
+  const other = await renewElsewhere(context, freshAccount, [page]);
+  expect(await read.deliver()).toBe(401);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
+  await expectLibrary(other);
   const messages = await sessionChannelMessages(page);
   expect(messages.filter((message) => isAnnouncement(message, "logged-out"))).toEqual([]);
 });
