@@ -1,5 +1,5 @@
 // What the session's listener does, against the fake backend (ADR 0043),
-// with the session client it listens to (ADR 0067):
+// with the session client it listens to (ADR 0075):
 // - a 401 unauthenticated from any request but the current user's own, or
 //   the event stream's session.ended, which the stream reports to the
 //   client (ADR 0065), while the tab is logged in, resets the cache and
@@ -9,27 +9,30 @@
 //   logs out, either waits for the logout's answer: its success makes the
 //   end moot, and its failure leaves the session as on any end. A 401 for
 //   a request sent before a login the tab has heard of since, its own or
-//   another tab's, ends nothing (ADR 0073).
+//   another tab's, ends nothing (ADR 0075).
 // - another tab's logout leads a logged-in tab to the login page. Another
 //   tab's login keeps everything when the tab's own user renewed the
 //   session, and asks only for the new session; for anyone else, or when
-//   the tab knows no user, it hides the document and reloads it (ADR 0070),
+//   the tab knows no user, it hides the document and reloads it (ADR 0075),
 //   which a mock stands in for. The tab never announces either back. A
 //   second channel stands in for the other tab
 //   (src/test/session-channel.ts). Each test's fake is the session both
 //   tabs share, as the server is: the test changes it as the other tab's
 //   login or logout does, then announces it.
+// - after each change, the client and the cache agree on who is logged in,
+//   but in a tab about to reload for another user, where the client has the
+//   new user (ADR 0075).
 // - a logout and an end ask nobody who is logged in, the login page's
-//   check included (ADR 0067).
+//   check included (ADR 0075).
 
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, redirect } from "@tanstack/react-router";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse, type JsonBodyType } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { currentUserOrNone, identityQueries, useLogIn, useLogOut } from "@/api/identity";
 import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
-import { identityStore } from "@/api/identity/fake/store";
+import { identityStore, type FakeUser } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
@@ -274,12 +277,11 @@ test("after the listener stops, a 401 does nothing", async () => {
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
 });
 
-// A 401 for a request sent before a login (ADR 0073).
+// A 401 for a request sent before a login (ADR 0075).
 
-// Holds the fake's answer to the next request to delete a card, a 401 as
-// the server gives for the session that a login has replaced, until
-// answer() is called. sent() says whether the request has gone out.
-function holdRefusedDelete() {
+// Holds the answer to the next request to delete a card, the one given,
+// until answer() is called. sent() says whether the request has gone out.
+function holdDelete(answerWith: () => HttpResponse<JsonBodyType>) {
   const held = Promise.withResolvers<void>();
   let sent = false;
   fakeBackend.use(
@@ -288,7 +290,7 @@ function holdRefusedDelete() {
       async () => {
         sent = true;
         await held.promise;
-        return HttpResponse.json({ code: "unauthenticated" }, { status: 401 });
+        return answerWith();
       },
       { once: true },
     ),
@@ -296,13 +298,17 @@ function holdRefusedDelete() {
   return { answer: () => held.resolve(), sent: () => sent };
 }
 
+// The same, with a 401 as the server gives for the session that a login has
+// replaced.
+function holdRefusedDelete() {
+  return holdDelete(() => HttpResponse.json({ code: "unauthenticated" }, { status: 401 }));
+}
+
 // Has the same user renew the session in another tab, which the tab has
 // heard of by the time this resolves.
 async function renewInAnotherTab() {
   logInSampleUser();
-  const done = received();
-  anotherTab().post({ kind: "logged-in", userId: sampleUser().id });
-  await done;
+  await announceFromAnotherTab({ kind: "logged-in", userId: sampleUser().id });
 }
 
 test.each([
@@ -676,6 +682,174 @@ test.each([
   expect(requests).toEqual([]);
   expect(announced()).toEqual([]);
 });
+
+// The client and the cache agree on who is logged in: each has the user's ID
+// from its own source, and a change updates both.
+
+type Watching = Awaited<ReturnType<typeof renderWatching>>;
+
+// The cached user's ID, or undefined when none is cached.
+function cachedUserId(queryClient: QueryClient) {
+  return queryClient.getQueryData(currentUserKey)?.id;
+}
+
+// Logs the user in, in this tab, through its login mutation.
+function logInAs({ result }: Watching, { email, password }: FakeUser) {
+  return result.current.logIn.mutateAsync({ email, password });
+}
+
+// Logs out, in this tab, through its logout mutation.
+function logOut({ result }: Watching) {
+  return result.current.logOut.mutateAsync();
+}
+
+// Announces another tab's change, which the tab has applied by the time
+// this resolves.
+async function announceFromAnotherTab(message: unknown) {
+  const done = received();
+  anotherTab().post(message);
+  await done;
+}
+
+// The current user query's answer, as a route's check asks for it, for a
+// user who logged in without the tab knowing.
+async function askForSampleUser({ queryClient }: Watching) {
+  logInSampleUser();
+  await currentUserOrNone(queryClient);
+}
+
+const asSampleUser = async ({ queryClient }: Watching) => {
+  await loggedIn(queryClient);
+};
+const asNobody = async () => {};
+const asLoggedOut = async (watching: Watching) => {
+  await loggedIn(watching.queryClient);
+  await logOut(watching);
+};
+
+// Each report of the record's table, made by what makes it in the app, with
+// the user cached after it. The tab starts as the sample user, unless
+// `start` says otherwise.
+const REPORTS: {
+  what: string;
+  start?: (watching: Watching) => Promise<void>;
+  report: (watching: Watching) => Promise<unknown>;
+  cached: string | undefined;
+}[] = [
+  {
+    what: "the server said a user, on the first load",
+    start: asNobody,
+    report: askForSampleUser,
+    cached: sampleUser().id,
+  },
+  {
+    what: "the server said a user, while the tab was logged out",
+    start: asLoggedOut,
+    report: askForSampleUser,
+    cached: sampleUser().id,
+  },
+  {
+    what: "this tab logged in as the same user",
+    report: (watching) => logInAs(watching, sampleUser()),
+    cached: sampleUser().id,
+  },
+  {
+    what: "this tab logged in as another user",
+    report: (watching) => logInAs(watching, secondUser()),
+    cached: secondUser().id,
+  },
+  {
+    what: "this tab logged in while logged out",
+    start: asLoggedOut,
+    report: (watching) => logInAs(watching, secondUser()),
+    cached: secondUser().id,
+  },
+  { what: "this tab logged out", report: logOut, cached: undefined },
+  {
+    what: "a request's 401 said the session ended",
+    report: async ({ queryClient }) => {
+      identityStore.logOut();
+      await fetchFailing(queryClient);
+    },
+    cached: undefined,
+  },
+  {
+    what: "the stream said the session ended",
+    report: async () => sessionClient.ended("event-stream"),
+    cached: undefined,
+  },
+  {
+    what: "another tab said the session ended",
+    report: () => announceFromAnotherTab({ kind: "logged-out" }),
+    cached: undefined,
+  },
+  {
+    what: "another tab logged in as the same user",
+    report: renewInAnotherTab,
+    cached: sampleUser().id,
+  },
+];
+
+// Asked again as the cached user logs in in another tab, the client has
+// their ID: a watch says that the user hasn't changed.
+test.each(REPORTS)(
+  "after $what, the user has changed for the client exactly when the cached one has",
+  async ({ start = asSampleUser, report, cached }) => {
+    const watching = await renderWatching();
+    const { act, queryClient } = watching;
+    identityStore.seed([secondUser()]);
+    await act(() => start(watching));
+    const userBefore = cachedUserId(queryClient);
+    const hasUserChanged = sessionClient.watchForUserChange();
+
+    await act(async () => {
+      await report(watching);
+    });
+
+    expect(cachedUserId(queryClient)).toBe(cached);
+    expect(hasUserChanged()).toBe(userBefore === undefined || cached !== userBefore);
+    const hasUserChangedSince = sessionClient.watchForUserChange();
+    // With nobody logged in, a watch says so from the start.
+    expect(hasUserChangedSince()).toBe(cached === undefined);
+    if (cached !== undefined) {
+      await act(() => announceFromAnotherTab({ kind: "logged-in", userId: cached }));
+      expect(hasUserChangedSince()).toBe(false);
+    }
+    expect(reload).not.toHaveBeenCalled();
+  },
+);
+
+// Another user's login is the exception: until the reload, which the mock
+// never does, the cache keeps the last user, and the client has the new one.
+test.each([
+  { whose: "the same user's", user: sampleUser(), reloads: 0, applied: true },
+  { whose: "another user's", user: secondUser(), reloads: 1, applied: false },
+])(
+  "an answer that comes after $whose login in another tab is applied: $applied",
+  async ({ user, reloads, applied }) => {
+    const watching = await renderWatching();
+    const { act, queryClient, result } = watching;
+    const card = await loggedIn(queryClient);
+    const cards = () =>
+      queryClient.getQueryData(lcardQueries.list().queryKey)?.pages.flatMap(({ items }) => items);
+    expect(cards()).toMatchObject([{ id: card.id }]);
+    const deletion = holdDelete(() => new HttpResponse(null, { status: 204 }));
+    const deleting = result.current.deletion.mutateAsync({ id: card.id });
+    await expect.poll(deletion.sent).toBe(true);
+    const hasUserChanged = sessionClient.watchForUserChange();
+    identityStore.seed([user]);
+    identityStore.logIn(user.email, user.password);
+
+    await act(() => announceFromAnotherTab({ kind: "logged-in", userId: user.id }));
+    expect(reload).toHaveBeenCalledTimes(reloads);
+    expect(hasUserChanged()).toBe(!applied);
+    expect(cachedUserId(queryClient)).toBe(sampleUser().id);
+    deletion.answer();
+    await act(() => deleting);
+
+    expect(cards()).toHaveLength(applied ? 0 : 1);
+  },
+);
 
 // The login route's check, as src/routes/account/login.tsx has it: a user
 // who is logged in goes on to where the redirect leads, and while the tab

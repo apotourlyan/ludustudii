@@ -2,7 +2,7 @@
 // navigation shows who is logged in and a way out, a logout leads to the
 // login page with nothing of the user's left and nothing asked, and a
 // failed one keeps the user logged in. Logged out, a page behind the login
-// asks who is logged in (ADR 0067). Every scenario but logged-out starts
+// asks who is logged in (ADR 0075). Every scenario but logged-out starts
 // with the sample user logged in. The fake's session lives in the page,
 // and a reload reruns the scenario, which logs the sample user in again,
 // so a test moves around in the app after logging out instead of calling

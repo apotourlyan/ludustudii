@@ -15,8 +15,8 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 // Clears the last user's data for a change of session, so none of it shows
 // for the next user, or for nobody (ADR 0054). A mutation calls it for what
 // this tab did, a login or a logout, and the session's listener for a
-// session's end (ADR 0067); another user's login in another tab reloads the
-// document instead (ADR 0070). The current user and the current session are
+// session's end (ADR 0075); another user's login in another tab reloads the
+// document instead (ADR 0075). The current user and the current session are
 // reset, to no data, without a request: after a logout or an end the answer
 // could only be a 401, which the session client's logged-out state already
 // says, and after a login the mutation writes the new ones. Every other
@@ -40,7 +40,7 @@ export function clearUserData(queryClient: QueryClient): void {
 }
 
 // Asks for the current session again: the session's listener calls it when
-// the same user's login in another tab has replaced the session (ADR 0070).
+// the same user's login in another tab has replaced the session (ADR 0075).
 // A request for it under way is cancelled first, since its answer would be
 // the last session's: a refetch alone would wait for it while there's no
 // data yet. Until the new one answers, the last session's data stays.
@@ -50,30 +50,12 @@ export function refetchCurrentSession(queryClient: QueryClient): void {
   void queryClient.refetchQueries(filters);
 }
 
-// The ID of the user the tab has cached as logged in, without asking the
-// server, or undefined when none is cached. A mutation keeps it from when it
-// sends its request, to ask isCurrentUser once it's answered.
-export function currentUserId(queryClient: QueryClient): string | undefined {
-  return queryClient.getQueryData(currentUserKey)?.id;
-}
-
-// Whether the user with this ID is the one the tab has cached as logged in,
-// without asking the server: false when none is cached, and for no ID, as
-// for a request sent while nobody was logged in. The session's listener asks
-// it whose login another tab's was (ADR 0070), and a mutation whether its
-// answer is still for the user who sent the request: the request goes on
-// after a logout, and another user may be logged in by the time it's
-// answered (ADR 0072).
-export function isCurrentUser(queryClient: QueryClient, userId: string | undefined): boolean {
-  return userId !== undefined && currentUserId(queryClient) === userId;
-}
-
 // The logged-in user, or undefined when nobody is, for a route's
 // beforeLoad: the current user query, the only source of who is logged in
 // (ADR 0054). After the first load it reads the cache, since the query
 // never goes stale; while logged out, nothing is cached, so it asks again,
 // which only the check of the pages behind the login does in that state
-// (ADR 0067).
+// (ADR 0075).
 // Only 401 unauthenticated means nobody is logged in; any other failure is
 // rethrown, for the route's error page.
 //

@@ -14,7 +14,7 @@ export interface LogOutButtonProps {
 // A failure is a toast, since it isn't about a form, and the user stays
 // logged in (ADR 0041), unless the session ended while the logout ran: the
 // tab has left it, for the login page that says so, and the user is
-// logged out, which nothing need report (ADR 0067). Returns what
+// logged out, which nothing need report (ADR 0075). Returns what
 // LogOutButtonView renders.
 export function useLogOutButton({ onLoggedOut }: LogOutButtonProps) {
   const logOut = useLogOut();

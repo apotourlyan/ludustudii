@@ -1,4 +1,4 @@
-// The tab's session client (ADR 0067): each report in each state, as the
+// The tab's session client (ADR 0075): each report in each state, as the
 // record's table says, what its listeners hear and when, and what it
 // announces to the other tabs. A channel of the test's own stands in for
 // the session channel, so a test hears and announces at once.
@@ -8,8 +8,9 @@ import { expect, test } from "vitest";
 import type { SessionAnnouncement, SessionChannel } from "./session-channel";
 import { createSessionClient, type SessionChange, type SessionState } from "./session-client";
 
-// The user a login says, by ID.
+// The user the server or a login says, by ID, and another one.
 const USER_ID = "019a0000-0000-7000-8000-000000000001";
+const OTHER_USER_ID = "019a0000-0000-7000-8000-000000000002";
 
 // A client on a channel of the test's own: what the client announced, and
 // the other tabs' announcements, which reach it while it listens to them.
@@ -48,10 +49,10 @@ function clientIn(state: SessionState) {
     case "unknown":
       break;
     case "logged-in":
-      tab.client.authenticated();
+      tab.client.authenticated(USER_ID);
       break;
     case "logging-out":
-      tab.client.authenticated();
+      tab.client.authenticated(USER_ID);
       tab.client.logoutStarted();
       break;
     case "logged-out":
@@ -93,7 +94,7 @@ interface Row {
 const table: Row[] = [
   {
     report: "the server said a user",
-    make: ({ client }) => client.authenticated(),
+    make: ({ client }) => client.authenticated(USER_ID),
     moves: {
       unknown: { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
       "logged-out": { next: "logged-in", change: { kind: "authenticated" }, announced: [] },
@@ -172,11 +173,25 @@ const table: Row[] = [
     },
   },
   {
-    report: "another tab logged in",
+    report: "another tab logged in as this tab's user, if it has one",
     make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: USER_ID }),
+    moves: {
+      unknown: { next: "logged-in", change: { kind: "other-tab-changed-user" }, announced: [] },
+      "logged-in": { next: "logged-in", change: { kind: "other-tab-renewed" }, announced: [] },
+      "logging-out": { next: "logged-in", change: { kind: "other-tab-renewed" }, announced: [] },
+      "logged-out": {
+        next: "logged-in",
+        change: { kind: "other-tab-changed-user" },
+        announced: [],
+      },
+    },
+  },
+  {
+    report: "another tab logged in as another user",
+    make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: OTHER_USER_ID }),
     moves: fromAny({
       next: "logged-in",
-      change: { kind: "other-tab-logged-in", userId: USER_ID },
+      change: { kind: "other-tab-changed-user" },
       announced: [],
     }),
   },
@@ -325,14 +340,110 @@ test("reset forgets an end during the logout", () => {
   tab.client.ended("event-stream");
 
   tab.client.reset();
-  tab.client.authenticated();
+  tab.client.authenticated(USER_ID);
   tab.client.logoutStarted();
   tab.client.logoutFailed();
 
   expect(tab.client.state()).toBe("logged-in");
 });
 
-// A watch for a login (ADR 0073).
+// A watch for a change of user (ADR 0075), started while USER_ID is logged
+// in: it compares who is logged in then and when it's asked.
+test.each<{ what: string; make: (tab: Tab) => void; changed: boolean }>([
+  { what: "nothing", make: () => {}, changed: false },
+  {
+    what: "this tab's login as the same user",
+    make: ({ client }) => client.loggedIn(USER_ID),
+    changed: false,
+  },
+  {
+    what: "this tab's login as another user",
+    make: ({ client }) => client.loggedIn(OTHER_USER_ID),
+    changed: true,
+  },
+  {
+    what: "another tab's login as the same user",
+    make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: USER_ID }),
+    changed: false,
+  },
+  {
+    what: "another tab's login as another user",
+    make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: OTHER_USER_ID }),
+    changed: true,
+  },
+  {
+    what: "a logout that hasn't answered",
+    make: ({ client }) => client.logoutStarted(),
+    changed: false,
+  },
+  {
+    what: "a failed logout",
+    make: ({ client }) => {
+      client.logoutStarted();
+      client.logoutFailed();
+    },
+    changed: false,
+  },
+  { what: "a logout", make: ({ client }) => client.loggedOut(), changed: true },
+  { what: "an end", make: ({ client }) => client.ended("event-stream"), changed: true },
+  {
+    what: "a logout and the same user's login",
+    make: ({ client }) => {
+      client.loggedOut();
+      client.loggedIn(USER_ID);
+    },
+    changed: false,
+  },
+  {
+    what: "a logout, after which the server said the same user",
+    make: ({ client }) => {
+      client.loggedOut();
+      client.authenticated(USER_ID);
+    },
+    changed: false,
+  },
+  {
+    what: "a logout, after which the server said another user",
+    make: ({ client }) => {
+      client.loggedOut();
+      client.authenticated(OTHER_USER_ID);
+    },
+    changed: true,
+  },
+  {
+    what: "another user's login and then the same user's",
+    make: ({ client }) => {
+      client.loggedIn(OTHER_USER_ID);
+      client.loggedIn(USER_ID);
+    },
+    changed: false,
+  },
+  { what: "a reset", make: ({ client }) => client.reset(), changed: true },
+])("after $what, a watch says that the user changed: $changed", ({ make, changed }) => {
+  const tab = clientIn("logged-in");
+  const hasUserChanged = tab.client.watchForUserChange();
+
+  make(tab);
+
+  expect(hasUserChanged()).toBe(changed);
+});
+
+test.each(["unknown", "logged-out"] satisfies SessionState[])(
+  "a watch started in %s, with nobody logged in, always says that the user changed",
+  (state) => {
+    const { client } = clientIn(state);
+    const hasUserChanged = client.watchForUserChange();
+    expect(hasUserChanged()).toBe(true);
+
+    client.loggedIn(USER_ID);
+    expect(hasUserChanged()).toBe(true);
+
+    client.loggedOut();
+    expect(hasUserChanged()).toBe(true);
+  },
+);
+
+// A watch for a login (ADR 0075).
 const logins = [
   { whose: "this tab's login", logIn: ({ client }: Tab) => client.loggedIn(USER_ID) },
   {
@@ -360,11 +471,11 @@ test("a watch tells of nothing but a login", () => {
   const { client, otherTab } = clientIn("unknown");
   const hasLoggedIn = client.watchForLogin();
 
-  client.authenticated();
+  client.authenticated(USER_ID);
   client.logoutStarted();
   client.logoutFailed();
   client.ended("event-stream");
-  client.authenticated();
+  client.authenticated(USER_ID);
   otherTab({ kind: "logged-out" });
   client.unauthenticated();
   client.loggedOut();
@@ -420,7 +531,7 @@ test("a listener that unsubscribed hears nothing more", () => {
   const heard: SessionChange[] = [];
   const unsubscribe = tab.client.changes.on((change) => heard.push(change));
 
-  tab.client.authenticated();
+  tab.client.authenticated(USER_ID);
   unsubscribe();
   tab.client.loggedIn(USER_ID);
 
@@ -429,7 +540,7 @@ test("a listener that unsubscribed hears nothing more", () => {
 
 test("the other tabs aren't heard before listenToOtherTabs, nor after it stops", () => {
   const { client, otherTab } = clientOnTestChannel();
-  client.authenticated();
+  client.authenticated(USER_ID);
 
   otherTab({ kind: "logged-out" });
   expect(client.state()).toBe("logged-in");

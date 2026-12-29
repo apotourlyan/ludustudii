@@ -143,7 +143,7 @@ test("a 401 during a card's deletion stays an error", async () => {
   expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
 });
 
-// The query client asks again for a query refused this way (ADR 0073), and
+// The query client asks again for a query refused this way (ADR 0075), and
 // the query then finds the mark.
 test("a card deleted during a request answered with 401, which a login came during too, is marked deleted", async () => {
   queryClient = createTestQueryClient();

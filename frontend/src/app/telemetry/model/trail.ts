@@ -30,20 +30,21 @@ export function routePattern(fullPath: string): string {
   return fullPath.length > 1 && fullPath.endsWith("/") ? fullPath.slice(0, -1) : fullPath;
 }
 
-// What a change of the tab's session does to the trail (ADR 0057, 0067):
+// What a change of the tab's session does to the trail (ADR 0057, 0075):
 // undefined when the session stays the one it was, and otherwise the trail
 // starts over for the next one, so one user's trail never shows in
 // another's report, and then records what `record` says, if anything:
 // another session starting, after this tab's login or another tab's, or the
 // session ending. The same user's login starts it over too, since a report
-// is logged with the session of the request that sends it (ADR 0070). A
+// is logged with the session of the request that sends it (ADR 0075). A
 // logout is the user's own, and records nothing.
 export function sessionTrail(
   change: SessionChange,
 ): { record: NonNullable<ClientTrailEntry["change"]> | undefined } | undefined {
   switch (change.kind) {
     case "logged-in":
-    case "other-tab-logged-in":
+    case "other-tab-renewed":
+    case "other-tab-changed-user":
       return { record: "changed" };
     case "ended":
       return { record: "ended" };

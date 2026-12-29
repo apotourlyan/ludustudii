@@ -1,9 +1,11 @@
 # 0072. Changes are written into the cache, and a fetch under way finishes
 
 - Status: Accepted, Amended by
-  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (a
+  [0075](0075-one-client-owns-the-tabs-session.md) (a
   deleted card's fetch that gets a 401 for a request sent before the last
-  login ends with the mark too, since that 401 doesn't end the session)
+  login ends with the mark too, since that 401 doesn't end the session; and a
+  mutation asks the session client, with `watchForUserChange`, whether the
+  user changed, and nothing of identity's)
 - Date: 2026-12-27
 - Tags: front-end, back-end, api, architecture
 - Supersedes:

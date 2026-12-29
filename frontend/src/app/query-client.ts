@@ -20,8 +20,8 @@ const QUERY_MAX_RETRIES = 2;
 // since the next request fails this way only if another login comes during
 // it. Nor does it check whose login it was: only the same user's login in
 // another tab leaves a query waiting. Another user's reloads the page (ADR
-// 0070), and a login in this tab clears the cache, which cancels its queries
-// (ADR 0073).
+// 0075), and a login in this tab clears the cache, which cancels its queries
+// (ADR 0075).
 function shouldRetry(failureCount: number, error: unknown): boolean {
   if (!(error instanceof ApiError)) {
     return false;

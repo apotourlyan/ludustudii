@@ -215,7 +215,7 @@ const apiImportsNoLayerAbove: RestrictedPattern = {
     "The layers import downwards only: src/api/ imports nothing from src/shared/, src/modules/, src/app/ or src/routes/ (ADR 0061).",
 };
 
-// ---- The tab's session (ADR 0067)
+// ---- The tab's session (ADR 0075)
 
 // The session client's files, the session channel among them, by alias:
 // the layers above import it through its index, @/session. Relative paths
@@ -223,11 +223,11 @@ const apiImportsNoLayerAbove: RestrictedPattern = {
 const sessionIndexOnly: RestrictedPattern = {
   regex: "^@/session/",
   message:
-    "Import the tab's session only through its index, @/session; the session channel is the client's alone (ADR 0067).",
+    "Import the tab's session only through its index, @/session; the session channel is the client's alone (ADR 0075).",
 };
 
 const sessionImportsMessage =
-  "src/session/ sits between src/kit/ and src/api/: it imports only src/kit/ from src/, by alias, and its own files relatively (ADR 0067).";
+  "src/session/ sits between src/kit/ and src/api/: it imports only src/kit/ from src/, by alias, and its own files relatively (ADR 0075).";
 
 // Any import by alias but src/kit/'s, src/session/'s own index and files
 // included. A gitignore group, so that @/kit can be negated; no other
@@ -253,7 +253,7 @@ const sessionClimbsOut: RestrictedPattern = {
 const sharedKnowsNoSession: RestrictedPattern = {
   regex: "^(@|\\.{1,2}(/\\.{1,2})*)/session(/|$)",
   message:
-    "src/shared/ has no use for the tab's session: it imports nothing from src/session/ (ADR 0067).",
+    "src/shared/ has no use for the tab's session: it imports nothing from src/session/ (ADR 0075).",
 };
 
 // ---- Feedback (ADR 0041)
@@ -482,7 +482,7 @@ export default defineConfig({
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
       // notifyError (ADR 0041), and the tab's session through its index
-      // (ADR 0067). A fake inside a service folder gets both messages.
+      // (ADR 0075). A fake inside a service folder gets both messages.
       // src/kit/, src/session/, src/app/, src/mock/, src/shared/ and
       // src/modules/ set their own import rule below; the fetch rule still
       // applies to src/kit/, src/session/, src/app/, src/shared/ and
@@ -544,7 +544,7 @@ export default defineConfig({
       },
     },
     {
-      // src/session/ sits between src/kit/ and src/api/ (ADR 0067): it
+      // src/session/ sits between src/kit/ and src/api/ (ADR 0075): it
       // imports only src/kit/. The packages' boundaries above still apply.
       // Comes after the overrides for src/ and its tests, so it applies to
       // these files instead.

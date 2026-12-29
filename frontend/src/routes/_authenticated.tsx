@@ -10,7 +10,7 @@ import { currentUserOrNone } from "@/api/identity";
 // where to return. Any other failure goes to the route's error page.
 //
 // Unlike the login and register pages' checks, it asks even while the tab
-// is logged out (ADR 0067). A logout or a session's end never runs it,
+// is logged out (ADR 0075). A logout or a session's end never runs it,
 // since both lead to the login page, and it's how a tab that missed
 // another tab's login finds out: opening a page here asks, and a user
 // opens the page and has the session client logged in.

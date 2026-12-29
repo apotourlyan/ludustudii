@@ -15,12 +15,12 @@ import { setStreamConnected } from "./status";
 // knows at once. userId is the logged-in user's ID, or undefined while
 // nobody is. When the server says the stream's session ended, the tab that
 // holds the stream relays it, and every tab reports the end to the session
-// client (ADR 0067).
+// client (ADR 0075).
 //
 // Only a logged-in user's tabs take part: a tab starts once it has a user,
 // and stops when the user logs out. A tab that has stopped works as
 // disconnected. After another user's login, the tab that logs in stops and
-// starts again for the new user, and the others reload (ADR 0070). A tab
+// starts again for the new user, and the others reload (ADR 0075). A tab
 // that reloads keeps its part until its document is gone: if that takes
 // longer than EventSource's delay, its stream opens again with the new
 // user's session, and the hidden page shows none of it.

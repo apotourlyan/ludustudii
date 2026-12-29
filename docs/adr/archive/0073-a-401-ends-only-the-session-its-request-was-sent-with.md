@@ -1,12 +1,13 @@
 # 0073. A 401 ends only the session its request was sent with
 
-- Status: Accepted
+- Status: Superseded by
+  [0075](../0075-one-client-owns-the-tabs-session.md)
 - Date: 2026-12-29
 - Tags: front-end, architecture, security, ux
-- Amends: [0031](0031-generated-api-types-and-typed-fetch-client.md) (a
+- Amends: [0031](../0031-generated-api-types-and-typed-fetch-client.md) (a
   query is also retried after a 401 for a request sent before the last
   login, where only network failures and server errors were),
-  [0054](0054-client-app-authentication.md) (such a 401 doesn't end the
+  [0054](../0054-client-app-authentication.md) (such a 401 doesn't end the
   session, and the call site reports it),
   [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (the
   session's listener doesn't report a 401 as an end when a login came during
@@ -15,7 +16,7 @@
   can say whether a login came since a given moment, where it stored nothing
   of the logins, and a request sent before a login no longer ends the session
   after it) and
-  [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
+  [0072](../0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
   (a deleted card's fetch that gets such a 401 ends with the mark too, where
   any 401 was the exception)
 
@@ -87,7 +88,7 @@ Another user's login reloads the other tabs (0070), which drops all three.
   logged in again at the same time. Try again.", with the call site's action.
   It comes before any module's wording, as the check for an ended session
   does, and shows as a toast, like any failure that no field shows
-  ([0041](0041-feedback-toasts-page-states-and-navigation-progress.md)). The
+  ([0041](../0041-feedback-toasts-page-states-and-navigation-progress.md)). The
   request was refused, so nothing was saved, and trying again is safe.
 - **For any other `401 unauthenticated` it still says nothing**: the app is
   leaving for the login page.

@@ -1,6 +1,6 @@
 // Who the navigation shows the visitor to be, against the fake backend (ADR
 // 0043): the session client's state, with the user from the current user
-// query (ADR 0067). The logged-out scenario: the sample user exists, and
+// query (ADR 0075). The logged-out scenario: the sample user exists, and
 // nobody is logged in.
 
 import { useIsFetching } from "@tanstack/react-query";

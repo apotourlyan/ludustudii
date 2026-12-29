@@ -1,7 +1,7 @@
 # 0031. Generated API types and a typed fetch client
 
 - Status: Accepted, Amended by
-  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (a
+  [0075](0075-one-client-owns-the-tabs-session.md) (a
   query is also retried after a 401 for a request sent before the last
   login, not only after network failures and server errors)
 - Date: 2026-11-11

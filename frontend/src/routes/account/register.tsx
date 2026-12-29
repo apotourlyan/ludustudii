@@ -23,7 +23,7 @@ export const Route = createFileRoute("/account/register")({
       return;
     }
     // Logged out, after the first load's 401, a logout or a session's end,
-    // nobody is logged in, and the page shows without asking (ADR 0067).
+    // nobody is logged in, and the page shows without asking (ADR 0075).
     if (sessionClient.isLoggedOut()) {
       return;
     }

@@ -16,7 +16,7 @@ export const identityKeys = {
 export const identityQueries = {
   // Who is logged in: a user, or a 401 unauthenticated error when nobody is
   // (ADR 0054). It is fetched once per app load, and by the check of the
-  // pages behind the login while the tab is logged out (ADR 0067). A login
+  // pages behind the login while the tab is logged out (ADR 0075). A login
   // writes it, and a logout or a session's end clears it, without a request.
   // Since it changes only then, it never goes stale and is never collected.
   // A failure is an error, not data, so nothing is cached for it, and
@@ -36,9 +36,9 @@ export const identityQueries = {
     }),
   // The session the app uses, for when it ends (ADR 0054). Configured as
   // the current user is. A login writes it, a logout or a session's end
-  // resets it without a request (ADR 0067), and when the same user renews
+  // resets it without a request (ADR 0075), and when the same user renews
   // the session in another tab, the session's listener asks for the new one
-  // (ADR 0070). A session's ends_at never changes, and every request extends
+  // (ADR 0075). A session's ends_at never changes, and every request extends
   // its idle timeout, so asking again otherwise gains nothing and would keep
   // an idle tab's session alive: it never goes stale and is never collected,
   // and doesn't refetch on focus, reconnect or mount.
@@ -55,14 +55,14 @@ export const identityQueries = {
 };
 
 // The current user, whose answer the session client hears, whoever asked:
-// a route's check, or the navigation on a page that has none (ADR 0067). A
-// user means the tab has a session, and 401 unauthenticated that it has
-// none. Any other failure, a cancelled request included, says nothing
+// a route's check, or the navigation on a page that has none (ADR 0075). A
+// user means the tab has a session, theirs, and 401 unauthenticated that it
+// has none. Any other failure, a cancelled request included, says nothing
 // about the session, and is reported to no one.
 async function currentUserQueryFn({ signal }: { signal: AbortSignal }): Promise<User> {
   try {
     const user = await getCurrentUser(signal);
-    sessionClient.authenticated();
+    sessionClient.authenticated(user.id);
     return user;
   } catch (error) {
     if (isUnauthenticated(error)) {

@@ -1,13 +1,13 @@
 // Tells the app's other tabs when the session changes, and hears when one
 // of them does, for the session client alone (session-client.ts): the
-// index doesn't export the channel (ADR 0067). All tabs share the session
+// index doesn't export the channel (ADR 0075). All tabs share the session
 // cookie, so a login or a logout in one is a login or a logout in every
 // one, but each tab learns of it only from its own next request. A
 // BroadcastChannel carries the news between tabs of the same origin in the
 // same browser, with no server.
 //
 // A login carries the user's ID, so a tab that hears it knows at once
-// whether it's its own user's (ADR 0070). Nothing else crosses: no email, no
+// whether it's its own user's (ADR 0075). Nothing else crosses: no email, no
 // session ID. A tab that misses hearing that a session ended still learns
 // it from its next request's 401.
 

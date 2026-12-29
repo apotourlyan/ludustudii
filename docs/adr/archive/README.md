@@ -13,3 +13,6 @@ Numbers are never reused.
 | [0023](0023-liveness-and-readiness-probes.md) | Liveness and readiness probes | [0026](../0026-request-ids-and-request-logging.md), [0027](../0027-liveness-and-readiness-probes.md) |
 | [0024](0024-json-errors-for-unsupported-probe-methods.md) | JSON errors for unsupported probe methods | [0025](../0025-error-responses.md), [0027](../0027-liveness-and-readiness-probes.md) |
 | [0069](0069-an-invalidated-query-stays-stale-until-a-later-fetch.md) | An invalidated query stays stale until a later fetch | [0072](../0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) |
+| [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | [0075](../0075-one-client-owns-the-tabs-session.md) |
+| [0070](0070-another-tabs-login-says-who-logged-in.md) | Another tab's login says who logged in | [0075](../0075-one-client-owns-the-tabs-session.md) |
+| [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | A 401 ends only the session its request was sent with | [0075](../0075-one-client-owns-the-tabs-session.md) |

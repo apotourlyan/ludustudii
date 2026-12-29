@@ -63,7 +63,7 @@ test("this tab doesn't hear its own announcement", async () => {
   await expect.poll(() => heard).toEqual([{ kind: "logged-out" }]);
 });
 
-// A login that doesn't say whose it was among them (ADR 0070).
+// A login that doesn't say whose it was among them (ADR 0075).
 test("a message of any other shape is ignored", async () => {
   const heard = listen();
   const other = anotherTab();

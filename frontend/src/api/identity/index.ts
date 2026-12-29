@@ -3,11 +3,5 @@
 // folder.
 export type { LogInRequest, LogInResponse, RegisterRequest, Session, User } from "./requests";
 export { identityQueries } from "./queries";
-export {
-  clearUserData,
-  currentUserId,
-  currentUserOrNone,
-  isCurrentUser,
-  refetchCurrentSession,
-} from "./cache";
+export { clearUserData, currentUserOrNone, refetchCurrentSession } from "./cache";
 export { useLogIn, useLogOut, useRegister } from "./mutations";

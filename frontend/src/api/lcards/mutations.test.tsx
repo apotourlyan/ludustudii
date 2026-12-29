@@ -9,13 +9,14 @@ import { useSuspenseInfiniteQuery, type QueryClient } from "@tanstack/react-quer
 import { http, HttpResponse, type JsonBodyType } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
-import { logInSampleUser, secondUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
+import { identityStore, type FakeUser } from "@/api/identity/fake/store";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
 import { applyEvent } from "../events";
 import { ApiError } from "../http";
-import { clearUserData, identityQueries } from "../identity";
+import { identityQueries, useLogIn, useLogOut } from "../identity";
 import { lcardsStream, type CardEvent } from "./events";
 import { makeCard, makeCards, sampleCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
@@ -104,14 +105,18 @@ function countReads(): () => number {
 }
 
 // The three mutations, with the current user and the list of two cards
-// cached, as the app has them.
+// cached, as the app has them, and the login and the logout, which another
+// user can use too.
 async function renderMutations() {
   const [older, newer] = makeCards(2);
   cardStore.seed(owner, [older!, newer!]);
+  identityStore.seed([secondUser()]);
   const rendered = await renderHookWithProviders(() => ({
     createCard: useCreateLearningCard(),
     updateCard: useUpdateLearningCard(),
     deleteCard: useDeleteLearningCard(),
+    logIn: useLogIn(),
+    logOut: useLogOut(),
   }));
   await rendered.queryClient.query(identityQueries.currentUser());
   await rendered.queryClient.infiniteQuery(lcardQueries.list());
@@ -309,38 +314,84 @@ test.each([
   },
 );
 
-test.each(
-  [
-    ...CHANGES.map((change) => ({ ...change, answer: "answer", answerWith: undefined })),
-    ...CHANGES_OF_A_CARD.map((change) => ({ ...change, answer: "404", answerWith: notFound })),
-  ].flatMap((change) => [
-    { ...change, event: "a logout", nextUser: undefined },
-    { ...change, event: "another user's login", nextUser: secondUser() },
-  ]),
-)(
-  "the $answer to the $change after $event isn't applied",
-  async ({ send, nextUser, answerWith, ...request }) => {
+// Each change's answer, and the 404 of those that can find the card gone,
+// with the list once it's applied.
+const ANSWERS = [
+  ...EVENTS.map((change) => ({ ...change, answered: "answer" })),
+  ...CHANGES_OF_A_CARD.map((change) => ({
+    ...change,
+    answered: "404",
+    outcome: ({ newer }: RenderedMutations) => ({ answer: notFound(), cards: [newer] }),
+  })),
+];
+
+const logOut = ({ result }: RenderedMutations) => result.current.logOut.mutateAsync();
+const logIn = ({ result }: RenderedMutations, { email, password }: FakeUser) =>
+  result.current.logIn.mutateAsync({ email, password });
+
+// What an answer is worth once the session has changed (ADR 0075): it's
+// applied only if the user who sent the request is logged in when it comes,
+// whoever was in between.
+const SESSION_CHANGES = [
+  { after: "a logout", changeSession: logOut, applied: false },
+  {
+    after: "a logout and the same user's login",
+    changeSession: async (rendered: RenderedMutations) => {
+      await logOut(rendered);
+      await logIn(rendered, sampleUser());
+    },
+    applied: true,
+  },
+  {
+    after: "a logout and another user's login",
+    changeSession: async (rendered: RenderedMutations) => {
+      await logOut(rendered);
+      await logIn(rendered, secondUser());
+    },
+    applied: false,
+  },
+  {
+    after: "another user's login",
+    changeSession: (rendered: RenderedMutations) => logIn(rendered, secondUser()),
+    applied: false,
+  },
+  {
+    after: "another user's login and then the same user's",
+    changeSession: async (rendered: RenderedMutations) => {
+      await logIn(rendered, secondUser());
+      await logIn(rendered, sampleUser());
+    },
+    applied: true,
+  },
+];
+
+test.each(ANSWERS.flatMap((answer) => SESSION_CHANGES.map((change) => ({ ...answer, ...change }))))(
+  "the $answered to the $change that comes after $after is applied: $applied",
+  async ({ send, outcome, changeSession, applied, ...request }) => {
     const rendered = await renderMutations();
-    const { act, queryClient, older } = rendered;
-    const { held, release } = holdAnswer(request, answerWith);
-    // The card is in it, so an update or a delete would change it.
-    const list = { pages: [{ items: [older], next_cursor: null }], pageParams: [null] };
-
-    const answered = act(async () => {
-      // A 404 fails the change, and what it changes is checked below.
-      await send(rendered).catch(() => undefined);
-    });
+    const { act, queryClient, older, newer } = rendered;
+    const { answer, cards } = outcome(rendered);
+    const { held, release } = holdAnswer(request, () => answer);
+    // A 404 fails the change, and what it changes is checked below.
+    const settled = send(rendered).catch(() => undefined);
     await expect.poll(held).toBe(true);
-    clearUserData(queryClient);
-    if (nextUser !== undefined) {
-      queryClient.setQueryData(identityQueries.currentUser().queryKey, nextUser);
-    }
-    queryClient.setQueryData(lcardQueries.list().queryKey, list);
-    release();
-    await answered;
 
-    expect(cachedCards(queryClient)).toEqual([older]);
-    expect(queryClient.getQueryCache().findAll({ queryKey: lcardKeys.all })).toHaveLength(1);
+    await act(async () => {
+      await changeSession(rendered);
+    });
+    expect(cachedCards(queryClient)).toBeUndefined();
+    // Both cards are in it, so an answer that's applied changes it.
+    queryClient.setQueryData(lcardQueries.list().queryKey, {
+      pages: [{ items: [newer, older], next_cursor: null }],
+      pageParams: [null],
+    });
+    release();
+    await act(() => settled);
+
+    expect(cachedCards(queryClient)).toEqual(applied ? cards : [newer, older]);
+    if (!applied) {
+      expect(queryClient.getQueryCache().findAll({ queryKey: lcardKeys.all })).toHaveLength(1);
+    }
   },
 );
 

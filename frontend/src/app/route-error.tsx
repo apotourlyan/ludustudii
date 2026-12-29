@@ -15,7 +15,7 @@ import { useReportRouteError } from "./telemetry/use-report-route-error";
 // to try again (ADR 0041). A failure errorMessage has nothing to say
 // about, a session that ended, shows the pending page instead: the
 // session's listener is already leading to the login page (ADR 0054,
-// 0067), and an error card would flash before it goes.
+// 0075), and an error card would flash before it goes.
 //
 // The error is reported (useReportRouteError).
 export function RouteError({ error }: ErrorComponentProps) {

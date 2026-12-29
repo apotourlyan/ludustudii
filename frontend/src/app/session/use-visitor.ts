@@ -7,7 +7,7 @@ import { sessionClient, type SessionState } from "@/session";
 
 // Who the visitor is, as the navigation shows them, from the session
 // client's state, with the user from the current user query (ADR 0054,
-// 0067):
+// 0075):
 // - user: the tab is logged in, or logging out, for the links, and the
 //   user's email with the logout button;
 // - nobody: the tab is logged out, for the app's name, then the links to
@@ -29,7 +29,7 @@ const UNKNOWN: Visitor = { kind: "unknown" };
 // and observes the current user query, which asks for the user on a page
 // that has no route check of its own, and whose answer the query reports
 // to the client. While the tab is logged out, the query is disabled:
-// nobody is logged in, so mounting the hook asks nothing (ADR 0067).
+// nobody is logged in, so mounting the hook asks nothing (ADR 0075).
 export function useVisitor(): Visitor {
   const state = useSyncExternalStore(onSessionChange, sessionClient.state);
   const { data: user } = useQuery({

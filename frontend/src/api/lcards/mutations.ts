@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { sessionClient } from "@/session";
+
 import { applyEvent } from "../events";
 import { ApiError } from "../http";
-import { currentUserId, isCurrentUser } from "../identity";
 import { lcardsStream, setDetail, type CardEvent } from "./events";
 import { createLearningCard, deleteLearningCard, updateLearningCard } from "./requests";
 
@@ -11,29 +12,25 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // cache changes as the change's event would change it (events.ts), and a
 // saved card's detail is made if it isn't loaded, so its page opens at once.
 // The event reaches this tab as well, before the answer or after it, and
-// whichever comes second changes nothing. The answer is applied only while
-// the user who sent the request is logged in: a logout clears the cache, and
-// the request goes on (ADR 0072).
+// whichever comes second changes nothing. The answer is applied only if the
+// user who sent the request is the one logged in when it comes: a logout
+// clears the cache, and the request goes on (ADR 0072). So a mutation's
+// context, which it makes as it sends the request, is a watch for a change of
+// user (ADR 0075).
 //
 // A 404 not_found to a save or a delete says that the card was deleted
 // elsewhere, and is applied as that deletion, under the same rules. The
 // mutation still fails, so its error is shown (a toast, ADR 0041). Any other
 // failure changes nothing.
 
-// What a mutation keeps from when it sends its request until the answer.
-interface MutationContext {
-  // Who was logged in then, or undefined when nobody was.
-  senderId: string | undefined;
-}
-
 export function useCreateLearningCard() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: createLearningCard,
-    onMutate: (): MutationContext => ({ senderId: currentUserId(queryClient) }),
-    onSuccess: (card, _input, { senderId }) => {
-      if (isCurrentUser(queryClient, senderId)) {
+    onMutate: () => sessionClient.watchForUserChange(),
+    onSuccess: (card, _input, hasUserChanged) => {
+      if (!hasUserChanged()) {
         applySavedCard(queryClient, { name: "card.created", data: card });
       }
     },
@@ -45,14 +42,14 @@ export function useUpdateLearningCard() {
 
   return useMutation({
     mutationFn: updateLearningCard,
-    onMutate: (): MutationContext => ({ senderId: currentUserId(queryClient) }),
-    onSuccess: (card, _input, { senderId }) => {
-      if (isCurrentUser(queryClient, senderId)) {
+    onMutate: () => sessionClient.watchForUserChange(),
+    onSuccess: (card, _input, hasUserChanged) => {
+      if (!hasUserChanged()) {
         applySavedCard(queryClient, { name: "card.updated", data: card });
       }
     },
-    onError: (error, { id }, context) => {
-      if (isNotFound(error) && isCurrentUser(queryClient, context?.senderId)) {
+    onError: (error, { id }, hasUserChanged) => {
+      if (isNotFound(error) && hasUserChanged?.() === false) {
         applyDeletedCard(queryClient, id);
       }
     },
@@ -64,14 +61,14 @@ export function useDeleteLearningCard() {
 
   return useMutation({
     mutationFn: deleteLearningCard,
-    onMutate: (): MutationContext => ({ senderId: currentUserId(queryClient) }),
-    onSuccess: (_data, { id }, { senderId }) => {
-      if (isCurrentUser(queryClient, senderId)) {
+    onMutate: () => sessionClient.watchForUserChange(),
+    onSuccess: (_data, { id }, hasUserChanged) => {
+      if (!hasUserChanged()) {
         applyDeletedCard(queryClient, id);
       }
     },
-    onError: (error, { id }, context) => {
-      if (isNotFound(error) && isCurrentUser(queryClient, context?.senderId)) {
+    onError: (error, { id }, hasUserChanged) => {
+      if (isNotFound(error) && hasUserChanged?.() === false) {
         applyDeletedCard(queryClient, id);
       }
     },

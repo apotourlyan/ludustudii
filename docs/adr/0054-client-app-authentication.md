@@ -4,20 +4,19 @@
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (a tab learns
   that its session ended from the event stream too, not only from a
   request's 401),
-  [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (a
-  session client says whether the tab has a session, which the current
-  user query no longer implies, and the login and registration pages don't
-  ask who is logged in while the tab is logged out),
   [0068](0068-registration-creates-an-account-and-no-session.md) (registering
   doesn't log in: the register form logs in after it, and a login that fails
   then leads to the login page with `reason=registered`),
-  [0070](0070-another-tabs-login-says-who-logged-in.md) (the channel
-  carries the user's ID with a login, not only the kind of change, and
-  another tab's login clears the cache only by reloading the page, when the
-  user is another),
-  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (a
-  401 for a request sent before the last login doesn't end the session, and
-  the call site reports it), path renamed
+  [0075](0075-one-client-owns-the-tabs-session.md) (a session client says
+  whether the tab has a session, which the current user query no longer
+  implies; the login and registration pages don't ask who is logged in while
+  the tab is logged out; the session client keeps the user's ID, beside the
+  current user query, and nothing outside it reads that copy; the channel
+  carries the user's ID with a login, not only the kind of change; another
+  tab's login clears the cache only by reloading the page, when the user is
+  another; a 401 for a request sent before the last login doesn't end the
+  session, and the call site reports it; and the app needs `BroadcastChannel`,
+  with no fallback for a browser without it), path renamed
   2026-12-07 (GET /api/users/me is now GET /api/users/current, to match
   /api/sessions/current), amended 2026-12-07 (the login page stays open to a
   logged-in user who comes to renew their session)

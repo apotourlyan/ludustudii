@@ -1,32 +1,23 @@
 # 0067. The tab's session owned by a client outside React
 
-- Status: Accepted, Amended by
-  [0068](0068-registration-creates-an-account-and-no-session.md) (a
-  registration changes neither the tab's session nor its cache: only a login
-  does),
-  [0070](0070-another-tabs-login-says-who-logged-in.md) (the login
-  message and the session client carry the user's ID, another tab's login
-  makes the state `logged-in` rather than `unknown`, and the listener keeps
-  the page or reloads it),
-  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (the
-  session's listener doesn't report a 401 as an end when a login came during
-  its request)
+- Status: Superseded by
+  [0075](../0075-one-client-owns-the-tabs-session.md)
 - Date: 2026-12-22
 - Tags: front-end, architecture, security
-- Amends: [0054](0054-client-app-authentication.md) (the session client says
+- Amends: [0054](../0054-client-app-authentication.md) (the session client says
   whether the tab has a session, where 0054 inferred it from the current
   user query and ruled out an authentication store; the current user query
   still says who the user is; the login and registration pages don't ask
   who is logged in while the tab is logged out, where 0054 had them ask
   once per visit) and
-  [0061](0061-generic-client-code-in-kit-and-layered-imports.md) (a
+  [0061](../0061-generic-client-code-in-kit-and-layered-imports.md) (a
   `src/session/` layer between `src/kit/` and `src/api/`)
 
 ## Context
 
 A tab learns that its session changed from many sides: its own login,
 registration and logout, a request's 401, another tab, and the event stream
-([0065](0065-card-changes-pushed-over-server-sent-events.md)). Nothing owns
+([0065](../0065-card-changes-pushed-over-server-sent-events.md)). Nothing owns
 the result. Whether the tab has a session is inferred from the query cache,
 where a cached user means logged in and a pending logout mutation means
 logging out. The identity mutations reset the cache and tell the other tabs;
@@ -39,7 +30,7 @@ another tab announces an end this one already followed.
 
 0054 ruled out an authentication store because it would be a second copy of
 the user, who is server state
-([0030](0030-server-state-owned-by-tanstack-query.md)). What is missing isn't
+([0030](../0030-server-state-owned-by-tanstack-query.md)). What is missing isn't
 the user. It's the tab's own state, which no server response holds: that a
 logout is under way, or that this tab already left.
 
@@ -97,14 +88,14 @@ logout is under way, or that this tab already left.
   tells every tab of the stream's end (0065), and announcing what another
   tab said would echo between them.
 - **It offers one subscription**, a set of listeners
-  ([0061](0061-generic-client-code-in-kit-and-layered-imports.md)), which
+  ([0061](../0061-generic-client-code-in-kit-and-layered-imports.md)), which
   hears each change, an end with its source. Listeners run before the call
   that reported it returns, and before the other tabs are told.
 - **A mutation updates the cache for what this tab did, and the listener
   for what the tab was told.** A login, a registration or a logout resets
   the cache in its mutation, which then writes the new user, as any
   mutation writes its answer, and where to go next stays its caller's
-  ([0036](0036-pages-read-route-data-components-take-props.md)). It reports
+  ([0036](../0036-pages-read-route-data-components-take-props.md)). It reports
   to the client last, so whoever hears the report, the listener, the error
   reporter or the other tabs, finds the cache already changed: the new user
   in it, or none.
@@ -205,7 +196,7 @@ logout is under way, or that this tab already left.
   tests of what it does start it themselves; a form or a mutation needs no
   listener.
 - One instance outlives a test, so the browser tests' setup resets it after
-  each one ([0043](0043-unit-and-component-tests-with-vitest.md)).
+  each one ([0043](../0043-unit-and-component-tests-with-vitest.md)).
 - Lint enforces the new layer as it does the others, and `src/session/`'s
   index doesn't export the channel, which keeps the rest of the app off it.
   That a mutation changes the cache for what the tab did, and the listener
