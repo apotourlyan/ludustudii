@@ -108,7 +108,7 @@ test("deleting: a delete leads to the login page", async ({ page }) => {
 
 // The tab is logged out once the 401 says the session ended: the reset
 // drops the current user without asking, and neither the navigation nor
-// the login route's check asks who is logged in (ADR 0067).
+// the login route's check asks who is logged in (ADR 0075).
 test("after landing on the login page, the app doesn't ask who is logged in", async ({ page }) => {
   const id = await openOverview(page);
   const requests = recordApiRequests(page);

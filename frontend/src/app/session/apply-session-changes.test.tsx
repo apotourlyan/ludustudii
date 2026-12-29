@@ -1,5 +1,5 @@
 // What the session's listener does, against the fake backend (ADR 0043),
-// with the session client it listens to (ADR 0067):
+// with the session client it listens to (ADR 0075):
 // - a 401 unauthenticated from any request but the current user's own, or
 //   the event stream's session.ended, which the stream reports to the
 //   client (ADR 0065), while the tab is logged in, resets the cache and
@@ -9,18 +9,18 @@
 //   logs out, either waits for the logout's answer: its success makes the
 //   end moot, and its failure leaves the session as on any end. A 401 for
 //   a request sent before a login the tab has heard of since, its own or
-//   another tab's, ends nothing (ADR 0073).
+//   another tab's, ends nothing (ADR 0075).
 // - another tab's logout leads a logged-in tab to the login page. Another
 //   tab's login keeps everything when the tab's own user renewed the
 //   session, and asks only for the new session; for anyone else, or when
-//   the tab knows no user, it hides the document and reloads it (ADR 0070),
+//   the tab knows no user, it hides the document and reloads it (ADR 0075),
 //   which a mock stands in for. The tab never announces either back. A
 //   second channel stands in for the other tab
 //   (src/test/session-channel.ts). Each test's fake is the session both
 //   tabs share, as the server is: the test changes it as the other tab's
 //   login or logout does, then announces it.
 // - a logout and an end ask nobody who is logged in, the login page's
-//   check included (ADR 0067).
+//   check included (ADR 0075).
 
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, redirect } from "@tanstack/react-router";
@@ -274,7 +274,7 @@ test("after the listener stops, a 401 does nothing", async () => {
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
 });
 
-// A 401 for a request sent before a login (ADR 0073).
+// A 401 for a request sent before a login (ADR 0075).
 
 // Holds the fake's answer to the next request to delete a card, a 401 as
 // the server gives for the session that a login has replaced, until

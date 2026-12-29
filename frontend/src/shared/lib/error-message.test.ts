@@ -79,7 +79,7 @@ describe("a session that ended", () => {
 });
 
 // A 401 for a request that a login came during, which the listener doesn't
-// report (ADR 0073).
+// report (ADR 0075).
 describe("a session that a login has replaced", () => {
   const DURING_A_LOGIN: ApiErrorOptions = { loggedInDuringRequest: true };
 

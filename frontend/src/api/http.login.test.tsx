@@ -1,4 +1,4 @@
-// Which logins an ApiError says came during its request (ADR 0073), against
+// Which logins an ApiError says came during its request (ADR 0075), against
 // the fake backend (ADR 0043), with the tab's session client: this tab's
 // and another tab's, from when the request is sent until its error is made,
 // and none before or after.

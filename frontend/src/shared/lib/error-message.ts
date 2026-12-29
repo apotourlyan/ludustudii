@@ -41,7 +41,7 @@ function plural(count: number, unit: string): string {
 //
 // If a login came during the request, the 401 is about the session it
 // replaced, and ends nothing: the listener doesn't report it, so it does
-// have a text (ADR 0073). The server refused the request, so trying again
+// have a text (ADR 0075). The server refused the request, so trying again
 // repeats nothing.
 export function errorMessage(
   error: unknown,

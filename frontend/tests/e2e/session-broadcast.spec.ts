@@ -6,7 +6,7 @@
 // it; the tab that made the change doesn't apply its own announcement.
 // A login as someone else reloads the other tab, whose page becomes the new
 // user's, and a login as the same user, who renews the session, keeps it
-// (ADR 0070).
+// (ADR 0075).
 // Each test logs in through the UI as a freshAccount of its own, without
 // the worker's saved session (tests/support/accounts.ts).
 //

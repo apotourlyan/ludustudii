@@ -1,4 +1,4 @@
-// The tab's session client (ADR 0067): each report in each state, as the
+// The tab's session client (ADR 0075): each report in each state, as the
 // record's table says, what its listeners hear and when, and what it
 // announces to the other tabs. A channel of the test's own stands in for
 // the session channel, so a test hears and announces at once.
@@ -332,7 +332,7 @@ test("reset forgets an end during the logout", () => {
   expect(tab.client.state()).toBe("logged-in");
 });
 
-// A watch for a login (ADR 0073).
+// A watch for a login (ADR 0075).
 const logins = [
   { whose: "this tab's login", logIn: ({ client }: Tab) => client.loggedIn(USER_ID) },
   {

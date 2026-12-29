@@ -18,11 +18,11 @@ import { NavigationProgress } from "./navigation-progress";
 //
 // While a user is logged in, the alert that their session ends soon shows
 // between the navigation and the page, in its last 24 hours. The layout
-// also runs the session's one listener (ADR 0067), which applies each
+// also runs the session's one listener (ADR 0075), which applies each
 // change of the tab's session that it is told of: it resets the cache and
 // leads to the login page when a session ends while the app is open, in
 // another tab too, and after another tab's login keeps the page or reloads
-// it (ADR 0070). It reports the queries and mutations that fail with a
+// it (ADR 0075). It reports the queries and mutations that fail with a
 // server error or a contract mismatch (ADR 0057), or with an error of their
 // own code (ADR 0064). While a user is logged in, it keeps the cache
 // current from the event stream that the browser's tabs share (ADR 0065),

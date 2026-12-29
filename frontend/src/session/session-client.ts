@@ -1,9 +1,9 @@
-// The tab's session, owned outside React (ADR 0067): one state, which
+// The tab's session, owned outside React (ADR 0075): one state, which
 // whatever learns something about the session reports to by name, and
 // which decides alone what follows. It stores nothing of the user, who is
 // server state in the current user query (ADR 0054), and only passes on
-// the ID a login says (ADR 0070). It can also tell whether a login came
-// while something else ran, such as a request (watchForLogin, ADR 0073). It
+// the ID a login says (ADR 0075). It can also tell whether a login came
+// while something else ran, such as a request (watchForLogin, ADR 0075). It
 // knows nothing of React, TanStack Query or the router: the identity
 // mutations change the cache for what this tab did, and one listener in
 // src/app/session/ acts on what the tab is told.
@@ -57,7 +57,7 @@ export type SessionChange =
   // listener has to handle it.
   | { kind: "other-tab-logged-in"; userId: string };
 
-// The tab's session. Each report moves the state as ADR 0067's table says,
+// The tab's session. Each report moves the state as ADR 0075's table says,
 // or changes nothing in any other state, which is what makes a second
 // report of the same end harmless: it finds logged-out. The one exception
 // is an end reported while logging out, which is remembered: the logout's

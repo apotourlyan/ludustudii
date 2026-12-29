@@ -319,7 +319,7 @@ test.describe("the navigation", () => {
   });
 
   // The first load asks, and its 401 has the tab logged out: from then
-  // on, the login and register pages' checks trust that state (ADR 0067).
+  // on, the login and register pages' checks trust that state (ADR 0075).
   for (const { from, to, heading } of [
     { from: "/account/login", to: "Register", heading: "Register" },
     { from: "/account/register", to: "Log in", heading: "Log in" },

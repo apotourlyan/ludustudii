@@ -3,7 +3,7 @@
 // cached for the last one stays, and the current user and session are the
 // new ones at once, or nobody, without asking the server (ADR 0054). Each
 // changes the cache itself, and then tells the session client, which tells
-// the app's other tabs once it succeeds (ADR 0067), so whoever hears the
+// the app's other tabs once it succeeds (ADR 0075), so whoever hears the
 // report finds the cache changed. Registering does none of it (ADR 0068).
 
 import { type QueryClient, useQuery } from "@tanstack/react-query";
@@ -273,7 +273,7 @@ test("a current user request under way when a login succeeds doesn't overwrite t
 });
 
 // The session client says the tab is logged out, so asking for the user
-// again could only answer 401 (ADR 0067).
+// again could only answer 401 (ADR 0075).
 test("a logout empties the cache, and drops the current user without asking for it", async () => {
   const { act, queryClient, result } = await renderLoggedIn();
   const userRequests = countRequests("/api/users/current");
@@ -375,7 +375,7 @@ test("a failed logout leaves the cache alone, and announces nothing", async () =
 });
 
 // The client knows the tab is logging out, so a session's end the server
-// reports before the logout answers changes nothing (ADR 0067).
+// reports before the logout answers changes nothing (ADR 0075).
 test("while the logout runs, the session client says the tab is logging out", async () => {
   const { act, result } = await renderLoggedIn();
   const answer = Promise.withResolvers<void>();

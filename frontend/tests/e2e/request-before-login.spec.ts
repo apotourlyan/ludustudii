@@ -1,4 +1,4 @@
-// Requests sent just before a login, against the real backend (ADR 0073):
+// Requests sent just before a login, against the real backend (ADR 0075):
 // the login replaces the browser's session and the server deletes the last
 // one, so a request that was slower than the login is answered 401
 // unauthenticated. Pages of one browser context stand in for tabs that

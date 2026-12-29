@@ -7,7 +7,7 @@
 // applied to a list that was invalidated leaves it so, however a fetch
 // under way ends (ADR 0072). And what it does with the end of the stream's
 // session: it reports it to the session client, on that message alone (ADR
-// 0067).
+// 0075).
 
 import {
   focusManager,

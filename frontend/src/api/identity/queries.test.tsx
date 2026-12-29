@@ -1,6 +1,6 @@
 // What the current user query tells the session client, against the fake
 // backend (ADR 0043): its own answer, whoever asked, a user or 401
-// unauthenticated, and nothing for any other failure (ADR 0067).
+// unauthenticated, and nothing for any other failure (ADR 0075).
 
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";

@@ -12,7 +12,7 @@ import { setStreamConnected } from "./status";
 // function stops it (ADR 0065): every tab does, the one that holds the
 // stream included (lead.ts). It handles each message the relay carries,
 // reporting to the session client when the stream's session ended (ADR
-// 0067), and requests the status from the tab that holds the stream, if
+// 0075), and requests the status from the tab that holds the stream, if
 // any, so a tab that starts knows at once whether it's connected; the
 // holder answers.
 export function followEventStream(relay: EventRelay, queryClient: QueryClient): () => void {

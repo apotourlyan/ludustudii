@@ -1,5 +1,5 @@
 // A page that stays open while its own user logs in again in another tab,
-// to renew the session (ADR 0070), against the fake backend: two pages of
+// to renew the session (ADR 0075), against the fake backend: two pages of
 // one browser context stand in for two tabs. Everything on the page stays,
 // down to a half-written form and an open dialog, and only the current
 // session is asked for again.

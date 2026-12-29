@@ -215,7 +215,7 @@ const apiImportsNoLayerAbove: RestrictedPattern = {
     "The layers import downwards only: src/api/ imports nothing from src/shared/, src/modules/, src/app/ or src/routes/ (ADR 0061).",
 };
 
-// ---- The tab's session (ADR 0067)
+// ---- The tab's session (ADR 0075)
 
 // The session client's files, the session channel among them, by alias:
 // the layers above import it through its index, @/session. Relative paths
@@ -482,7 +482,7 @@ export default defineConfig({
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
       // notifyError (ADR 0041), and the tab's session through its index
-      // (ADR 0067). A fake inside a service folder gets both messages.
+      // (ADR 0075). A fake inside a service folder gets both messages.
       // src/kit/, src/session/, src/app/, src/mock/, src/shared/ and
       // src/modules/ set their own import rule below; the fetch rule still
       // applies to src/kit/, src/session/, src/app/, src/shared/ and
@@ -544,7 +544,7 @@ export default defineConfig({
       },
     },
     {
-      // src/session/ sits between src/kit/ and src/api/ (ADR 0067): it
+      // src/session/ sits between src/kit/ and src/api/ (ADR 0075): it
       // imports only src/kit/. The packages' boundaries above still apply.
       // Comes after the overrides for src/ and its tests, so it applies to
       // these files instead.

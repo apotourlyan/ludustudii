@@ -41,7 +41,7 @@ beforeAll(async () => {
 // What a test seeded or changed doesn't reach the next one. Each test
 // renders with its own query client (render.tsx), and vitest-browser-react
 // unmounts what the last one rendered. The tab's one session client
-// outlives a test, so its state starts over (ADR 0067).
+// outlives a test, so its state starts over (ADR 0075).
 afterEach(() => {
   fakeBackend.resetHandlers();
   resetFakeStores();

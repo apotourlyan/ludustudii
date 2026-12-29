@@ -12,7 +12,7 @@ const currentSessionKey = identityQueries.currentSession().queryKey;
 // Logs in, and starts the new session: clears the last user's data, writes
 // the response, a session with its user, as any mutation writes its answer,
 // so the next page needs no request for either, and then tells the session
-// client whose login it was, which tells the other tabs (ADR 0067, 0070).
+// client whose login it was, which tells the other tabs (ADR 0075).
 // It runs in the mutation's own onSuccess, which runs even if the component
 // that started the login has unmounted.
 //
@@ -52,7 +52,7 @@ export function useRegister() {
 // knows the tab is logging out, and a session's end that the server
 // reports before the logout answers waits for the answer: the logout's
 // success makes it moot, and its failure leaves the session with it (ADR
-// 0067).
+// 0075).
 export function useLogOut() {
   const queryClient = useQueryClient();
 

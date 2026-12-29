@@ -31,14 +31,14 @@ export function useApplySessionChanges(): void {
   useEffect(() => applySessionChanges(queryClient, router), [queryClient, router]);
 }
 
-// The one listener to the tab's session (ADR 0067), until the returned
+// The one listener to the tab's session (ADR 0075), until the returned
 // function stops it. It applies each change the session client reports, in
 // every tab alike. For what this tab did, a login or a logout, the mutation
 // has already changed the cache, and the listener does nothing. For what
 // the tab was told:
 // - a session's end clears the last user's data (clearUserData), and leads
 //   to the login page (sendToLogin);
-// - another tab's login says whose it was (ADR 0070). The tab's own user,
+// - another tab's login says whose it was (ADR 0075). The tab's own user,
 //   who renewed the session, keeps the page, the cache and the stream as
 //   they are, and only the current session is asked for again, for the
 //   session-ending alert. For anyone else, or when the tab knows no user,
@@ -47,7 +47,7 @@ export function useApplySessionChanges(): void {
 //   redirect.
 // A logout and an end ask the server nothing: the tab is logged out, and
 // whatever asks who is logged in trusts that state, but the check of the
-// pages behind the login (ADR 0067).
+// pages behind the login (ADR 0075).
 // The error reporter hears the changes on its own, for its trail (ADR
 // 0057).
 //
@@ -60,7 +60,7 @@ export function useApplySessionChanges(): void {
 // - the current user query's own 401, which says nobody is logged in, and
 //   which the query reports itself;
 // - a 401 about a session that a login has replaced, which isn't an end of
-//   the session the tab has now (ADR 0073).
+//   the session the tab has now (ADR 0075).
 // Whether the session existed, so that it can end, and whether this end
 // is the first, is the client's to say.
 export function applySessionChanges(queryClient: QueryClient, router: AnyRouter): () => void {
