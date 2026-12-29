@@ -2922,7 +2922,7 @@ test runs the check. The identity API tests build their service from a changed
 `identitytest.Config()`, such as one with a low limit, on a dispatcher of their
 own, and mount both with `apitest.NewWith`, which builds the services a test
 doesn't pass on that dispatcher; the telemetry API tests do the same with
-`apitest.TelemetryConfig(log)`, generous limits by default, and the events API
+`apitest.TelemetryConfig()`, generous limits by default, and the events API
 tests with `apitest.EventsConfig()`. `apitest.NewUser` registers a user and
 logs them in, and `apitest.LogIn` starts another of their sessions. They are
 their own packages because the services' store tests import `testkit`. A test in
