@@ -183,10 +183,9 @@ func TestNew_RegistersRoutes(t *testing.T) {
 	}
 	var got error
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		Timeout:   time.Minute,
-		OnError:   func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
-		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
-		Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		OnError:          func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
+		Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
 	s.RegisterRoutes(api)
 

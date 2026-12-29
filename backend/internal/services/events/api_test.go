@@ -505,14 +505,13 @@ func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
 	}
 	other := apitest.LogIn(t, srv, u)
 
-	// The stream's routes alone, behind the API's Protected middleware,
-	// with the session in the request's context instead of Authenticate.
+	// The stream's routes alone, behind authn.Require, with the session
+	// in the request's context instead of Authenticate.
 	pass := func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		Timeout:   time.Minute,
-		OnError:   router.ErrorHandler(slog.New(slog.DiscardHandler)),
-		Protected: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
-		Active:    []httpkit.RouteMiddleware{pass},
+		OnError:          router.ErrorHandler(slog.New(slog.DiscardHandler)),
+		Routes:           []httpkit.RouteMiddleware{pass},
+		BackgroundRoutes: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 	})
 	ev.RegisterRoutes(api)
 	r := httptest.NewRequestWithContext(

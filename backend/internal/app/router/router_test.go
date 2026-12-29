@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -207,10 +206,9 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
-				Timeout:   time.Minute,
-				OnError:   onError,
-				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
-				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				OnError:          onError,
+				Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 			api.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
@@ -274,17 +272,15 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
-				Timeout: time.Minute,
 				OnError: onError,
-				Route: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
+				Routes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
 					return func(w http.ResponseWriter, r *http.Request) error {
 						logging.AddAttrs(r.Context(), slog.String("user_id", "u"), slog.String("session_id", "s"))
 						// Pass on a new request, as authentication does.
 						return next(w, r.WithContext(context.WithoutCancel(r.Context())))
 					}
 				}},
-				Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
-				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusOK)
@@ -319,10 +315,10 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 
 // Before routing, the chain runs recovery, request IDs, the request logger
 // and the server-wide body limit; after the API's mux, a route runs the
-// API's Route and Protected middleware, then its own, then the handler. A
-// route's steps see the request ID, and the logger records the response
-// that any of them ends the request with, a panic's too. A body declared
-// over the server-wide limit stops before routing.
+// API's middleware for its kind, then its own, then the handler. A route's
+// steps see the request ID, and the logger records the response that any of
+// them ends the request with, a panic's too. A body declared over the
+// server-wide limit stops before routing.
 func TestMiddleware_Order(t *testing.T) {
 	t.Parallel()
 	errOwn := &httpkit.StatusError{Code: http.StatusTeapot}
@@ -334,9 +330,9 @@ func TestMiddleware_Order(t *testing.T) {
 		route      string
 		steps      []string
 	}{
-		{"passes", "", 0, http.StatusNoContent, "INFO", "GET /api/x", []string{"route", "protected", "own", "handler"}},
-		{"own middleware fails", "error", 0, http.StatusTeapot, "WARN", "GET /api/x", []string{"route", "protected", "own"}},
-		{"own middleware panics", "panic", 0, http.StatusInternalServerError, "ERROR", "GET /api/x", []string{"route", "protected", "own"}},
+		{"passes", "", 0, http.StatusNoContent, "INFO", "GET /api/x", []string{"first", "second", "own", "handler"}},
+		{"own middleware fails", "error", 0, http.StatusTeapot, "WARN", "GET /api/x", []string{"first", "second", "own"}},
+		{"own middleware panics", "panic", 0, http.StatusInternalServerError, "ERROR", "GET /api/x", []string{"first", "second", "own"}},
 		{"body over the server-wide limit", "", MaxBodyBytes + 1, http.StatusRequestEntityTooLarge, "WARN", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -368,11 +364,9 @@ func TestMiddleware_Order(t *testing.T) {
 			}
 			onError := ErrorHandler(log)
 			api := httpkit.NewAPI(httpkit.APIConfig{
-				Timeout:   time.Minute,
-				OnError:   onError,
-				Route:     []httpkit.RouteMiddleware{step("route")},
-				Protected: []httpkit.RouteMiddleware{step("protected")},
-				Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+				OnError:          onError,
+				Routes:           []httpkit.RouteMiddleware{step("first"), step("second")},
+				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
 			api.HandleFunc("GET /api/x", func(w http.ResponseWriter, _ *http.Request) error {
 				steps = append(steps, "handler")

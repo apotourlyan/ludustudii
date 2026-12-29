@@ -15,9 +15,8 @@ import (
 // (ADR 0065). A stream stays open while its tab does, unused, and
 // reconnects on its own, so if it extended its session, an idle session
 // would never expire while a tab is open. It's therefore registered as a
-// background route, which runs the API's Protected middleware, answering a
-// request without a session with 401 unauthenticated, and skips its Active
-// middleware, which would extend the session.
+// background route, whose middleware answers a request without a session with
+// 401 unauthenticated, and has no step that extends the session.
 func (s *Service) RegisterRoutes(api *httpkit.API) {
 	h := stream.NewHandler(s.log, s.broker, s.isSessionActive, s.endSession, sse.Config{
 		Retry:        domain.RetryDelay,

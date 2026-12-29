@@ -3,7 +3,6 @@ package httpkit
 import (
 	"net/http"
 	"slices"
-	"time"
 )
 
 // API serves the API routes from its own http.ServeMux and reports errors,
@@ -15,18 +14,9 @@ import (
 type API struct {
 	mux     *http.ServeMux
 	onError ErrorHandler
-	// timeout is APIConfig.Timeout as middleware: routes registered with
-	// HandleFunc or HandlePublicFunc run it first.
-	timeout RouteMiddleware
-	// route is APIConfig.Route: every route runs it, whichever way it was
-	// registered.
-	route []RouteMiddleware
-	// protected is APIConfig.Protected: routes registered with HandleFunc
-	// or HandleBackgroundFunc run it after route.
-	protected []RouteMiddleware
-	// active is APIConfig.Active: routes registered with HandleFunc run it
-	// after protected.
-	active []RouteMiddleware
+	// routes, background and public are APIConfig's Routes, BackgroundRoutes
+	// and PublicRoutes.
+	routes, background, public []RouteMiddleware
 }
 
 // APIConfig configures an API.
@@ -34,28 +24,15 @@ type APIConfig struct {
 	// OnError reports the errors of every route, its middleware's included,
 	// and the API's own 404 and 405.
 	OnError ErrorHandler
-	// Timeout is how long a request may take in total, all its middleware
-	// included, on every route registered with HandleFunc or
-	// HandlePublicFunc: its context ends after it. Background routes
-	// (HandleBackgroundFunc) have no limit, since the event stream, the only
-	// one, never ends by itself. It must be positive: without it, a request
-	// could wait forever on what it calls.
-	Timeout time.Duration
-	// Route wraps every matched route, in order, after the mux has matched
-	// it (see NewAPI for why).
-	Route []RouteMiddleware
-	// Protected wraps every route registered with HandleFunc or
-	// HandleBackgroundFunc, in order, inside Route; routes registered with
-	// HandlePublicFunc skip it. It must not be empty: an API without it
-	// would leave every route open.
-	Protected []RouteMiddleware
-	// Active runs on routes whose requests are the user's activity, every
-	// route registered with HandleFunc, in order, after Protected and
-	// before the route's own middleware, such as extending the session's
-	// idle expiry. Background routes (HandleBackgroundFunc) skip it, and so
-	// do public ones. It must not be empty: without it, no session would
-	// ever be extended.
-	Active []RouteMiddleware
+	// Routes is what a route registered with HandleFunc runs, complete and in
+	// order, before the route's own middleware. It must not be empty: its
+	// routes would be open to anonymous requests.
+	Routes []RouteMiddleware
+	// BackgroundRoutes is the same for HandleBackgroundFunc, and must not be
+	// empty either.
+	BackgroundRoutes []RouteMiddleware
+	// PublicRoutes is the same for HandlePublicFunc. It may be empty.
+	PublicRoutes []RouteMiddleware
 }
 
 // NewAPI returns an API with an empty mux, configured by cfg. Route
@@ -63,60 +40,54 @@ type APIConfig struct {
 // passes on a new request, such as one with a richer context
 // (r.WithContext), would otherwise hide the route's pattern, which the mux
 // sets on the request, from request logging, which reads it from the
-// request it passed in. Unmatched requests (404 and 405) run none of
-// Route, Protected and Active.
+// request it passed in. Unmatched requests (404 and 405) run none of it.
 //
-// NewAPI panics when cfg.OnError is nil, cfg.Timeout isn't positive, or
-// cfg.Protected or cfg.Active is empty: all are wiring errors. An API without
-// protection would fail open, and one without Active would extend no session.
+// NewAPI panics when cfg.OnError is nil, or cfg.Routes or
+// cfg.BackgroundRoutes is empty: all are wiring errors. It can't tell whether
+// a list that isn't empty requires a session (ADR 0078).
 func NewAPI(cfg APIConfig) *API {
 	if cfg.OnError == nil {
 		panic("httpkit.NewAPI: APIConfig.OnError is nil")
 	}
-	if cfg.Timeout <= 0 {
-		panic("httpkit.NewAPI: APIConfig.Timeout isn't positive, which would leave requests without a limit")
+	if len(cfg.Routes) == 0 {
+		panic("httpkit.NewAPI: APIConfig.Routes is empty, which would leave its routes open")
 	}
-	if len(cfg.Protected) == 0 {
-		panic("httpkit.NewAPI: APIConfig.Protected is empty, which would leave every route open")
-	}
-	if len(cfg.Active) == 0 {
-		panic("httpkit.NewAPI: APIConfig.Active is empty, which would never extend a session")
+	if len(cfg.BackgroundRoutes) == 0 {
+		panic("httpkit.NewAPI: APIConfig.BackgroundRoutes is empty, which would leave its routes open")
 	}
 	return &API{
-		mux:       http.NewServeMux(),
-		onError:   cfg.OnError,
-		timeout:   timeout(cfg.Timeout),
-		route:     slices.Clone(cfg.Route),
-		protected: slices.Clone(cfg.Protected),
-		active:    slices.Clone(cfg.Active),
+		mux:        http.NewServeMux(),
+		onError:    cfg.OnError,
+		routes:     slices.Clone(cfg.Routes),
+		background: slices.Clone(cfg.BackgroundRoutes),
+		public:     slices.Clone(cfg.PublicRoutes),
 	}
 }
 
-// HandleFunc registers h for an http.ServeMux pattern, within the API's
-// Timeout, behind its Route, Protected and Active middleware, then the
-// route's own, in order, and adapts them together, so an error from any of
-// them goes to the API's ErrorHandler. A GET pattern also serves HEAD. It's
-// for requests that are the user's activity, which is most routes. Use
-// HandleBackgroundFunc for a route that needs a session but isn't the user's
-// activity, and HandlePublicFunc for one that's open to anonymous requests.
+// HandleFunc registers h for an http.ServeMux pattern, behind the API's
+// Routes middleware and then the route's own, in order, and adapts them
+// together, so an error from any of them goes to the API's ErrorHandler. A
+// GET pattern also serves HEAD. It's for requests that are the user's
+// activity, which is most routes. Use HandleBackgroundFunc for a route that
+// needs a session but isn't the user's activity, and HandlePublicFunc for one
+// that's open to anonymous requests.
 func (a *API) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat([]RouteMiddleware{a.timeout}, a.route, a.protected, a.active, own))
+	a.handle(pattern, h, slices.Concat(a.routes, own))
 }
 
-// HandleBackgroundFunc registers h like HandleFunc, behind the API's Route
-// and Protected middleware and then the route's own: the route skips
-// Active and the API's Timeout. It's for requests the app makes on its own,
-// which need a session but aren't the user's activity, such as the event
-// stream. What such a route waits on needs a limit of its own.
+// HandleBackgroundFunc registers h like HandleFunc, behind the API's
+// BackgroundRoutes middleware instead. It's for requests the app makes on its
+// own, which need a session but aren't the user's activity, such as the event
+// stream. They have no time limit, so what such a route waits on needs one of
+// its own.
 func (a *API) HandleBackgroundFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.route, a.protected, own))
+	a.handle(pattern, h, slices.Concat(a.background, own))
 }
 
-// HandlePublicFunc registers h like HandleFunc, within the API's Timeout,
-// behind its Route middleware and then the route's own: the route skips
-// Protected and Active, so it's open to anonymous requests.
+// HandlePublicFunc registers h like HandleFunc, behind the API's PublicRoutes
+// middleware instead. It's for routes open to anonymous requests.
 func (a *API) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat([]RouteMiddleware{a.timeout}, a.route, own))
+	a.handle(pattern, h, slices.Concat(a.public, own))
 }
 
 // handle registers h for pattern behind middlewares, adapted once.
