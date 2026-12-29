@@ -24,6 +24,11 @@ import (
 // statement_timeout, in whole milliseconds, and overrides one in
 // ConnectionString. Zero sends none, leaving the connection string's or the
 // server's setting.
+//
+// ConnectTimeout bounds how long opening a connection takes in total,
+// whatever the addresses tried. It must be 0 or more, and zero sets none. A
+// connect_timeout in ConnectionString still applies to each attempt, within
+// it.
 type Config struct {
 	ConnectionString string
 	MaxOpenConns     int
@@ -31,6 +36,7 @@ type Config struct {
 	ConnMaxLifetime  time.Duration
 	ConnMaxIdleTime  time.Duration
 	StatementTimeout time.Duration
+	ConnectTimeout   time.Duration
 }
 
 // errConnectionString is the error of a connection string pgx can't parse.
@@ -73,7 +79,7 @@ func Connect(cfg Config) (*sql.DB, error) {
 		connConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(ms, 10)
 	}
 
-	db := stdlib.OpenDB(*connConfig)
+	db := sql.OpenDB(limitConnector(stdlib.GetConnector(*connConfig), cfg.ConnectTimeout))
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)
 	db.SetConnMaxLifetime(cfg.ConnMaxLifetime)

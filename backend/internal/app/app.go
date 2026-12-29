@@ -86,6 +86,7 @@ func Run() (err error) {
 		ConnMaxLifetime:  ev.DBConnMaxLifetime,
 		ConnMaxIdleTime:  ev.DBConnMaxIdleTime,
 		StatementTimeout: ev.DBStatementTimeout,
+		ConnectTimeout:   ev.AppOperationTimeout,
 	})
 	if err != nil {
 		return fmt.Errorf("connect database: %w", err)

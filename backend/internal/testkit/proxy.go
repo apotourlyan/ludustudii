@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,25 @@ type Proxy struct {
 	// network and address are the database's.
 	network, address string
 	silent           atomic.Bool
+}
+
+// ProxyConnectionString returns ConnectionString with the address of a Proxy
+// in front of its database, and the proxy, for a test of how connections
+// are opened. It needs a connection string in URL form.
+func ProxyConnectionString(t *testing.T) (string, *Proxy) {
+	t.Helper()
+	connection := ConnectionString(t)
+	config, err := pgx.ParseConfig(connection)
+	if err != nil {
+		t.Fatalf("parse %s: %v", dbConnectionStringKey, err)
+	}
+	u, err := url.Parse(connection)
+	if err != nil {
+		t.Fatalf("parse %s: not a URL", dbConnectionStringKey)
+	}
+	p := newProxy(t, config)
+	u.Host = p.listener.Addr().String()
+	return u.String(), p
 }
 
 // newProxy returns a proxy to the database config connects to, which closes
@@ -53,6 +73,12 @@ func newProxy(t *testing.T, config *pgx.ConnConfig) *Proxy {
 // already open.
 func (p *Proxy) Silence() {
 	p.silent.Store(true)
+}
+
+// Restore makes the proxy answer again. What it dropped is lost, so a
+// connection that was waiting for an answer waits on, while a new one works.
+func (p *Proxy) Restore() {
+	p.silent.Store(false)
 }
 
 // dial connects to the proxy, whatever the address.
