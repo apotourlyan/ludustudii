@@ -58,14 +58,16 @@ export function useApplySessionChanges(): void {
 // - login's invalid_credentials, a 401 too, which is the form's own error
 //   (ADR 0053), and any other failure;
 // - the current user query's own 401, which says nobody is logged in, and
-//   which the query reports itself.
+//   which the query reports itself;
+// - a 401 about a session that a login has replaced, which isn't an end of
+//   the session the tab has now (ADR 0073).
 // Whether the session existed, so that it can end, and whether this end
 // is the first, is the client's to say.
 export function applySessionChanges(queryClient: QueryClient, router: AnyRouter): () => void {
   const currentUserHash = hashKey(currentUserKey);
 
   function failed(error: unknown, queryHash?: string) {
-    if (isUnauthenticated(error) && queryHash !== currentUserHash) {
+    if (isUnauthenticated(error) && !error.loggedInDuringRequest && queryHash !== currentUserHash) {
       sessionClient.ended("api-request");
     }
   }

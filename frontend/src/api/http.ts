@@ -1,6 +1,7 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
 import { createListeners, type Subscribable } from "@/kit/listeners";
+import { sessionClient } from "@/session";
 
 import type { components } from "./schema.gen";
 
@@ -30,19 +31,42 @@ export type ApiFailure =
 // The message is for developers only; user-facing wording is chosen by the
 // client app from the failure, never from the message.
 export class ApiError extends Error {
+  // Whether the tab heard of a login, its own or another tab's, while the
+  // request ran. A 401 unauthenticated is then about the session that login
+  // replaced, not the one the tab has now, so the same request can succeed
+  // (ADR 0073). Decided once, when the error is made: a later login doesn't
+  // change it. Only an HTTP failure says so: it's always false for a network
+  // failure, which says nothing about the session.
+  readonly loggedInDuringRequest: boolean;
+
   constructor(
     readonly failure: ApiFailure,
-    options?: ErrorOptions,
+    { loggedInDuringRequest = false, ...options }: ApiErrorOptions = {},
   ) {
     super(describe(failure), options);
     this.name = "ApiError";
+    this.loggedInDuringRequest = loggedInDuringRequest;
   }
 }
+
+export interface ApiErrorOptions extends ErrorOptions {
+  loggedInDuringRequest?: boolean;
+}
+
+// The 401 unauthenticated, as isUnauthenticated tells it from every other
+// ApiError.
+type UnauthenticatedError = ApiError & {
+  readonly failure: {
+    readonly kind: "http";
+    readonly status: 401;
+    readonly code: "unauthenticated";
+  };
+};
 
 // Whether the error is the 401 unauthenticated any service answers for a
 // request without a valid session: nobody is logged in (ADR 0054).
 // Login's invalid_credentials is a 401 too, but not this one.
-export function isUnauthenticated(error: unknown): boolean {
+export function isUnauthenticated(error: unknown): error is UnauthenticatedError {
   return (
     error instanceof ApiError &&
     error.failure.kind === "http" &&
@@ -179,18 +203,26 @@ interface FetchResult<T> {
 // Waits for a request made with a client from createApiClient and returns its
 // data, or throws an ApiError for an HTTP error response. Network failures
 // already reject with an ApiError (see networkFailures).
+//
+// It's called with the request it waits for, in the step that sends it, so
+// its watch for a login starts with the request: no login can be heard of in
+// between.
 export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
+  const hasLoggedIn = sessionClient.watchForLogin();
   const { data, error, response } = await request;
   if (!response.ok) {
     const body = isErrorResponse(error) ? error : undefined;
-    throw new ApiError({
-      kind: "http",
-      status: response.status,
-      code: body?.code,
-      fieldErrors: body?.errors ?? [],
-      requestId: response.headers.get("X-Request-Id") ?? undefined,
-      retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
-    });
+    throw new ApiError(
+      {
+        kind: "http",
+        status: response.status,
+        code: body?.code,
+        fieldErrors: body?.errors ?? [],
+        requestId: response.headers.get("X-Request-Id") ?? undefined,
+        retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
+      },
+      { loggedInDuringRequest: hasLoggedIn() },
+    );
   }
   // A response without a body, such as a 204, has no data.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- responses aren't validated at runtime (ADR 0031); a successful body is trusted to match the spec's type

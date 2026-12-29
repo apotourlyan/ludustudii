@@ -38,13 +38,20 @@ function plural(count: number, unit: string): string {
 // can word it, and a call site that reports through this function, and
 // shows nothing for undefined, stays quiet about it without a check of
 // its own.
+//
+// If a login came during the request, the 401 is about the session it
+// replaced, and ends nothing: the listener doesn't report it, so it does
+// have a text (ADR 0073). The server refused the request, so trying again
+// repeats nothing.
 export function errorMessage(
   error: unknown,
   action: string,
   wording?: FailureWording,
 ): string | undefined {
   if (isUnauthenticated(error)) {
-    return undefined;
+    return error.loggedInDuringRequest
+      ? `Couldn't ${action}, because you logged in again at the same time. Try again.`
+      : undefined;
   }
   if (error instanceof ApiError) {
     const { failure } = error;
