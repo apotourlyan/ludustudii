@@ -133,3 +133,4 @@ Records in force. Superseded records are kept as history in
 | [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) | Changes are written into the cache, and a fetch under way finishes | Accepted, Amended by [0075](0075-one-client-owns-the-tabs-session.md) | front-end, back-end, api, architecture |
 | [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) | CI uses the runner image's libraries for Chromium | Accepted | front-end, testing, tooling |
 | [0075](0075-one-client-owns-the-tabs-session.md) | One client owns the tab's session | Accepted | front-end, architecture, security, ux |
+| [0076](0076-one-time-limit-for-work-that-uses-the-database.md) | One time limit for work that uses the database | Accepted | back-end, database, configuration, operations |
