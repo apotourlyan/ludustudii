@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { linkOptions, useNavigate } from "@tanstack/react-router";
 
 import { DELETED_CARD, lcardQueries } from "@/api/lcards";
+import { notifySuccess } from "@/shared/lib/notify";
 import { useNavigationWatch } from "@/shared/lib/use-navigation-watch";
 
 import { LearningCardForm } from "../components/learning-card-form";
@@ -31,9 +32,11 @@ export function LearningCardEditPage({ cardId }: { cardId: string }) {
 
   // The promise is returned, not voided: the form awaits onSaved and stays
   // in its saving state until the card's page has loaded. Someone who has gone
-  // to another page since the save started stays there.
+  // to another page since the save started stays there, and a toast tells them
+  // that the card was updated (ADR 0076).
   async function handleSaved() {
     if (navigationWatch.hasNavigatedAway()) {
+      notifySuccess("Card updated");
       return;
     }
     await navigate({ to: "/library/cards/$cardId", params: { cardId } });

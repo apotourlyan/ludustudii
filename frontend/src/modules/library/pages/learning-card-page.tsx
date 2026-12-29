@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 
 import { DELETED_CARD, lcardQueries } from "@/api/lcards";
+import { notifySuccess } from "@/shared/lib/notify";
 import { useNavigationWatch } from "@/shared/lib/use-navigation-watch";
 
 import {
@@ -40,11 +41,14 @@ export function LearningCardPage({ cardId }: { cardId: string }) {
 
   // The card is gone, and this page shows so until the list opens. The list
   // replaces it in the history, so Back doesn't show "Card deleted".
-  // Someone who has gone to another page since confirming stays there.
+  // Someone who has gone to another page since confirming stays there, and a
+  // toast tells them that the card was deleted (ADR 0076).
   function handleDeleted() {
-    if (!navigationWatch.hasNavigatedAway()) {
-      void navigate({ to: "/library/cards", replace: true });
+    if (navigationWatch.hasNavigatedAway()) {
+      notifySuccess("Card deleted");
+      return;
     }
+    void navigate({ to: "/library/cards", replace: true });
   }
 
   return (

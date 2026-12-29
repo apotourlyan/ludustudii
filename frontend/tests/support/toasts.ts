@@ -10,9 +10,10 @@ import type { Locator, Page } from "@playwright/test";
 // its message in an alert instead, so the toasts themselves are found with
 // includeHidden.
 export function toasts(page: Page): Locator {
-  return page
-    .getByRole("region", { name: "Notifications" })
-    .getByRole("alertdialog", { includeHidden: true });
+  const region = page.getByRole("region", { name: "Notifications" });
+  return region
+    .getByRole("alertdialog", { includeHidden: true })
+    .or(region.getByRole("dialog", { includeHidden: true }));
 }
 
 // The toast showing the message.

@@ -260,9 +260,10 @@ const sharedKnowsNoSession: RestrictedPattern = {
 
 // Base UI's Toast, through its subpath or its main entry, and the shadcn
 // component built on it. src/shared/lib/notify.ts adds the toasts and src/app/
-// mounts the toaster; everything else reports through notifyError.
+// mounts the toaster; everything else reports through notifyError and
+// notifySuccess.
 const toastMessage =
-  "Report a failure with notifyError from @/shared/lib/notify; only src/shared/ and src/app/ use the toast component (ADR 0041).";
+  "Report with notifyError or notifySuccess from @/shared/lib/notify; only src/shared/ and src/app/ use the toast component (ADR 0041).";
 
 const toastEntryOutsideShell: RestrictedPath = {
   name: "@base-ui/react",
@@ -481,7 +482,7 @@ export default defineConfig({
     {
       // Module boundaries outside the API layer (ADR 0033), and outside a
       // module, its index only (ADR 0035), and no toasts but through
-      // notifyError (ADR 0041), and the tab's session through its index
+      // notify.ts (ADR 0041), and the tab's session through its index
       // (ADR 0075). A fake inside a service folder gets both messages.
       // src/kit/, src/session/, src/app/, src/mock/, src/shared/ and
       // src/modules/ set their own import rule below; the fetch rule still

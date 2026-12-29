@@ -3,8 +3,9 @@ import { useRef } from "react";
 
 // Tells a page whether the user has gone to another page while an action of
 // its own runs, so that once the action succeeds, it opens the next page
-// only for someone who hasn't chosen another. Call start when the action
-// starts, and hasNavigatedAway when it succeeds.
+// only for someone who hasn't chosen another, and tells anyone who has with
+// a toast (notifySuccess, ADR 0076). Call start when the action starts, and
+// hasNavigatedAway when it succeeds.
 //
 // start begins a watch, afresh each time. hasNavigatedAway is whether the
 // user has gone to another URL since start was last called. A page that is
