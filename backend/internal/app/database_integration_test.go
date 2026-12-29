@@ -63,7 +63,7 @@ func assertTimesOut(t *testing.T, srv *httptest.Server, u apitest.User, path str
 }
 
 // A request to a database that never answers gets a 500 once it runs out of
-// time, and leaves no connection in use (ADR 0076).
+// time, and leaves no connection in use (ADR 0077).
 func TestDatabaseSilent_Request(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)
@@ -125,7 +125,7 @@ func (h errorRecorder) Handle(_ context.Context, r slog.Record) error {
 }
 
 // A run of identity's job, on a database that never answers, fails once
-// it runs out of time, and leaves no connection in use (ADR 0076).
+// it runs out of time, and leaves no connection in use (ADR 0077).
 func TestDatabaseSilent_JobRun(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)
@@ -172,7 +172,7 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 // its session have one of their own: on a database that never answers, the
 // login check before the stream answers a 500, and the question whether the
 // session is active fails, each once it runs out of time, and neither leaves
-// a connection in use (ADR 0076).
+// a connection in use (ADR 0077).
 func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)

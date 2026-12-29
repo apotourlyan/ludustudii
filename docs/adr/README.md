@@ -134,4 +134,4 @@ Records in force. Superseded records are kept as history in
 | [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) | CI uses the runner image's libraries for Chromium | Accepted | front-end, testing, tooling |
 | [0075](0075-one-client-owns-the-tabs-session.md) | One client owns the tab's session | Accepted | front-end, architecture, security, ux |
 | [0076](0076-a-success-toast-for-someone-who-left.md) | A success toast for someone who left | Accepted | front-end, ux, accessibility |
-| [0076](0076-one-time-limit-for-work-that-uses-the-database.md) | One time limit for work that uses the database | Accepted | back-end, database, configuration, operations |
+| [0077](0077-one-time-limit-for-work-that-uses-the-database.md) | One time limit for work that uses the database | Accepted | back-end, database, configuration, operations |

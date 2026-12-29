@@ -173,7 +173,7 @@ func serverConfig(
 
 // identityConfig returns the identity service's configuration from the AUTH_
 // variables in vars, with operationTimeout as the limit of a session lookup
-// (ADR 0076).
+// (ADR 0077).
 func identityConfig(vars *env.AuthVars, operationTimeout time.Duration) identity.Config {
 	return identity.Config{
 		Argon2: password.Params{

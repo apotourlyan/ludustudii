@@ -77,7 +77,7 @@ func failedVars(errs []error) map[string]bool {
 // that a database that still answers cancels a statement, and says so,
 // before the server stops waiting for it. APP_OPERATION_TIMEOUT must be below
 // APP_WRITE_TIMEOUT, so that a request that ran out of time can still write
-// its 500 before the write deadline (ADR 0076).
+// its 500 before the write deadline (ADR 0077).
 //
 // AUTH_ARGON2_MEMORY must be at least password.MinMemory KiB for each of the
 // AUTH_ARGON2_PARALLELISM lanes.

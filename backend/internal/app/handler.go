@@ -26,7 +26,7 @@ type parts struct {
 	readiness *health.State
 	clientApp *spa.ClientApp
 	docs      *apidocs.Docs // nil when the API reference is disabled
-	// operationTimeout is how long an API request may take (ADR 0076).
+	// operationTimeout is how long an API request may take (ADR 0077).
 	operationTimeout time.Duration
 }
 

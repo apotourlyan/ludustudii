@@ -915,7 +915,7 @@ must run once per schedule waits for it.
 
 Nothing in the server waits on the database forever, not even on one that
 accepts a query and never answers
-([ADR 0076](docs/adr/0076-one-time-limit-for-work-that-uses-the-database.md)).
+([ADR 0077](docs/adr/0077-one-time-limit-for-work-that-uses-the-database.md)).
 `DB_STATEMENT_TIMEOUT` has the database cancel a slow statement, which works
 only while it answers. `APP_OPERATION_TIMEOUT` is the server's own limit, the
 wait for a free connection included, on:

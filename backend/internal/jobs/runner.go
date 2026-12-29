@@ -29,7 +29,7 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
 
 // Config is what the Runner is configured with.
 type Config struct {
-	// RunTimeout is how long one run of a job may take (ADR 0076).
+	// RunTimeout is how long one run of a job may take (ADR 0077).
 	RunTimeout time.Duration
 }
 

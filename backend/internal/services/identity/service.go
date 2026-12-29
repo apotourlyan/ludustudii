@@ -38,7 +38,7 @@ type Config struct {
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
 	// SessionLookupTimeout is how long the service may look up a session,
-	// to authenticate a request or to answer whether it's active (ADR 0076).
+	// to authenticate a request or to answer whether it's active (ADR 0077).
 	SessionLookupTimeout time.Duration
 	LoginIPLimit         ratelimit.Limit
 	LoginAccountLimit    ratelimit.Limit

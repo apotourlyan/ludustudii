@@ -53,7 +53,7 @@ func NewHandler(s store, lookupTimeout time.Duration, p domain.SessionPolicy) *H
 // cookie.
 //
 // The lookup has a limit of its own, since the event stream's request has
-// none (ADR 0076). It ends with the lookup: the request Handle returns
+// none (ADR 0077). It ends with the lookup: the request Handle returns
 // doesn't carry it, or it would end the stream.
 func (h *Handler) Handle(r *http.Request) (*http.Request, error) {
 	tok, ok := domain.SessionToken(r)

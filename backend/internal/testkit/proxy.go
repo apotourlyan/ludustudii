@@ -15,7 +15,7 @@ import (
 
 // Proxy is a TCP proxy in front of the test database that a test can silence
 // to stand in for a database that accepts a query and never answers (ADR
-// 0076). pg_sleep can't: a database running it still answers a cancellation.
+// 0077). pg_sleep can't: a database running it still answers a cancellation.
 //
 // It closes its connections when the test ends, which also ends what pgx
 // leaves running, for up to 15 seconds, to close a connection whose query

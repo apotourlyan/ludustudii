@@ -42,7 +42,7 @@ type Surface struct {
 // extending it (ADR 0065), and a public route resolves the session without
 // extending it (ADR 0060). A request may take timeout in total, its
 // authentication included, on every route but the event stream's (ADR
-// 0076): past it, whatever waits on its context fails, and the answer is a
+// 0077): past it, whatever waits on its context fails, and the answer is a
 // 500. New panics when timeout isn't positive.
 func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, timeout time.Duration, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per

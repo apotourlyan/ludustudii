@@ -8,7 +8,7 @@ import (
 
 // limitedConnector is a driver.Connector that gives each connection a limit
 // to open in, in total: the lookup of the host's name, every address it
-// tries, and TLS and authentication on each (ADR 0076). pgx's own
+// tries, and TLS and authentication on each (ADR 0077). pgx's own
 // ConnectTimeout counts per address and leaves out the lookup.
 //
 // database/sql needs the limit for a connection it opens in the background,

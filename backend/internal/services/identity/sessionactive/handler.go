@@ -32,7 +32,7 @@ func NewHandler(s store, lookupTimeout time.Duration) *Handler {
 // whether a session has expired. A session the user doesn't have is not
 // active, and expires at the zero time. A store error is returned, for the
 // asker to handle. The lookup has a limit of its own, since the asker's
-// context, an event stream's, has none (ADR 0076).
+// context, an event stream's, has none (ADR 0077).
 func (h *Handler) Handle(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, h.lookupTimeout)
 	defer cancel()

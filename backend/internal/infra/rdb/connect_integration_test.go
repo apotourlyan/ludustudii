@@ -102,7 +102,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// The pool works again once a database that went silent is back (ADR 0076).
+// The pool works again once a database that went silent is back (ADR 0077).
 // Its only connection is lost to a query that gave up while others waited
 // for it, so database/sql opens the next one itself, without a deadline, on
 // the silent database. That one is never answered, and without
