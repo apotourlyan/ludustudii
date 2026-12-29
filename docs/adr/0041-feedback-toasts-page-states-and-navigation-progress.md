@@ -2,7 +2,10 @@
 
 - Status: Accepted, Amended by
   [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) (a rule about
-  the whole form is shown in the form, not as a toast)
+  the whole form is shown in the form, not as a toast),
+  Amended by [0076](0076-a-success-toast-for-someone-who-left.md) (a success
+  toast also tells someone who left while the action ran that it succeeded, even
+  where the result shows)
 - Date: 2026-11-23
 - Tags: front-end, ux, accessibility
 

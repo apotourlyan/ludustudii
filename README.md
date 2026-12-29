@@ -1003,7 +1003,7 @@ frontend/
 │   │       ├── components/ # the pages' parts, which take data as props; one with behavior as <name>.state.ts, <name>.view.tsx and <name>.tsx; private to the module
 │   │       └── model/      # plain TypeScript logic: rules, checks, wording, such as the card fields and messages
 │   ├── shared/             # used by every module, knows none of them; only these three folders
-│   │   ├── lib/            # helpers, hooks and rules, such as the wording for the failures every module shares and notifyError
+│   │   ├── lib/            # helpers, hooks and rules, such as the wording for the failures every module shares, notifyError and notifySuccess
 │   │   ├── components/     # the app's own components every module can use, such as the recent-change mark, ConfirmDeleteButton, how a module deletes something after a confirmation, CollectionViewSwitch, which switches a collection between a list and a grid, VirtualItemList, which renders only the items near the window, FormError, a form's form-level message, and PasswordInput, a password field whose value can be shown
 │   │   └── ui/             # shadcn's components (see UI components)
 │   ├── api/                # one folder per backend service, its fake in <service>/fake/ (ADR 0030, 0032)
@@ -1150,8 +1150,10 @@ page drops any unsaved input then: the card is the user's own, and no save
 can succeed.
 Creating a card and saving an edit end on the card's page, and deleting a
 card from its page ends on the list, unless the user has gone to another page
-meanwhile. Cancel goes to the card's page from its editor, and to the list
-from the new card's form. Deleting a card in the list stays there.
+meanwhile: they stay there, and a toast says "Card created", "Card updated" or
+"Card deleted" ([Feedback](#feedback)). Cancel goes to the card's page from its
+editor, and to the list from the new card's form. Deleting a card in the list
+stays there.
 
 A card's Markdown renders through two components in
 `components/learning-card-markdown.tsx`. `LearningCardTitleMarkdown`
@@ -1942,11 +1944,11 @@ decides what each kind of file in a module may do:
   The page knows it from `useNavigationWatch()`
   (`src/shared/lib/use-navigation-watch.ts`): it passes `start` as the
   component's start callback (`onSaveStart`, `onDeleteStart`), which comes right
-  before the request, and its handler for the success doesn't navigate when
-  `hasNavigatedAway()`. The component reports each start and each success, and
-  knows nothing of navigation. While the chosen page still loads after a create,
-  the new card's page shows a new, empty form, so the same card can't be created
-  twice.
+  before the request, and when `hasNavigatedAway()`, its handler for the success
+  calls `notifySuccess` ([Feedback](#feedback)) instead of navigating. The
+  component reports each start and each success, and knows nothing of
+  navigation. While the chosen page still loads after a create, the new card's
+  page shows a new, empty form, so the same card can't be created twice.
 - **Each card has a page of its own:** the routes of a card's page and its
   editor set `remountDeps` to their params, so going from one card straight to
   another mounts the page anew, and no dialog or typed text carries over.
@@ -2077,8 +2079,17 @@ decides how the client app reports outcomes and waits.
   across the bottom below `sm`.
 - **A confirmation dialog closes when its request settles**; a failure
   becomes a toast, which outlives the dialog and its row.
-- **No success toasts while the result is visible**: a save opens the
-  card's page, and a delete removes the card from view.
+- **A success toast is only for someone who left while the action ran**: a
+  create, an edit or a delete that ends on another page is confirmed by that
+  page, so someone who stayed gets no toast. Someone who left gets one, with
+  `notifySuccess(message)` from `src/shared/lib/notify.ts`, whatever the page
+  they're on shows: only each page knows that, and a list may not have the card
+  in view ([ADR 0076](docs/adr/0076-a-success-toast-for-someone-who-left.md)).
+  It goes by itself after 5 seconds, not counting the time it's hovered or has
+  the focus, nor the time the window has lost the focus, if it lost it with a
+  toast already open. It is announced politely, once assistive technology has
+  finished what it's reading. A repeat replaces it, as with an error. A delete
+  in the overview opens no page, and has no success toast.
 - **A decision is an alert in the page, never a toast**: it stays until the
   user resolves it. None exists yet; the first one chooses its component.
 - **A navigation shows progress**: `NavigationProgress`
@@ -2168,8 +2179,8 @@ decides how the client app reports outcomes and waits.
   tests and the fakes all keep this rule; the fakes have an override of
   their own, since the API layer's other two leave them out.
 - Only `src/shared/` and `src/app/` import the toast component
-  (`@/shared/ui/toast`, or Base UI's `Toast`); everything else reports a
-  failure with `notifyError` (ADR 0041).
+  (`@/shared/ui/toast`, or Base UI's `Toast`); everything else reports with
+  `notifyError` or `notifySuccess` (ADR 0041).
 - Only `src/app/telemetry/` and `src/app/app.tsx`, which provides it,
   import the error reporter's context (`error-reporter-context`); the rest
   of the app reports through the folder's hooks, `useReportRouteError`
