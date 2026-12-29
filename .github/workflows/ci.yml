@@ -71,9 +71,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Go for the backend's checks, and for the repository's, whose
+      # ShellCheck is a Go tool. The others need only Node.
       - name: Set up the tools
         uses: ./.github/actions/setup
         with:
+          go: ${{ contains(needs.affected.outputs.static, 'be-static-check') || contains(needs.affected.outputs.static, 'repo-check') }}
           browser: "false"
 
       - name: Install golangci-lint
@@ -101,6 +104,8 @@ jobs:
       - name: Set up the tools
         id: setup
         uses: ./.github/actions/setup
+        with:
+          go: "false"
 
       # Vitest and Playwright write JUnit reports because GitHub sets CI.
       - name: make fe-test-unit
@@ -126,6 +131,8 @@ jobs:
       - name: Set up the tools
         id: setup
         uses: ./.github/actions/setup
+        with:
+          go: "false"
 
       # MOCK_BUILD=1 runs the tests on a build of the mock mode rather than
       # on Vite's dev server, which transforms every module on every page

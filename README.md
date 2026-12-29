@@ -3593,13 +3593,15 @@ The jobs set up their tools with the same steps, in
 `backend/go.mod`, Node from `engines.node` in `frontend/package.json`, the
 frontend dependencies and Playwright's Chromium with `make fe-deps`, and
 Chromium's system libraries with `npx playwright install-deps chromium`. A job
-without browser tests passes `browser: "false"` and gets only the dependencies
-(`make fe-packages`). The libraries come from the Ubuntu mirrors on every run,
-so apt retries each download and the step retries the whole install up to three
-times. The browser directory is cached, keyed by the Playwright version in
-`frontend/package-lock.json`, so only an upgrade downloads it. The static
-checks' job also installs golangci-lint with `make ci-lint-install`, when the
-backend's are among them. The jobs that need a database start only `db_test`
+that runs no Go passes `go: "false"`: the client app's test jobs, and the static
+checks' job when neither the backend's nor the repository's checks are among
+them. A job without browser tests passes `browser: "false"` and gets only the
+dependencies (`make fe-packages`). The libraries come from the Ubuntu mirrors on
+every run, so apt retries each download and the step retries the whole install
+up to three times. The browser directory is cached, keyed by the Playwright
+version in `frontend/package-lock.json`, so only an upgrade downloads it. The
+static checks' job also installs golangci-lint with `make ci-lint-install`, when
+the backend's are among them. The jobs that need a database start only `db_test`
 from `.devcontainer/docker-compose.yml` (`docker compose up -d --wait db_test`)
 and point `DB_TEST_CONNECTION` at `localhost:5433`. When a job fails, its
 Playwright report, with the traces and screenshots of the failed tests, is

@@ -1,10 +1,13 @@
 name: Set up the tools
 description: >-
-  Go, Node, the frontend dependencies and, for a job that needs it,
+  Node, the frontend dependencies and, for a job that needs them, Go and
   Playwright's Chromium, in the versions the devcontainer uses (ADR 0028,
   ADR 0034). Run after checkout.
 
 inputs:
+  go:
+    description: Whether to install Go.
+    default: "true"
   browser:
     description: Whether to install Chromium and its system libraries.
     default: "true"
@@ -13,6 +16,7 @@ runs:
   using: composite
   steps:
     - name: Set up Go
+      if: inputs.go == 'true'
       uses: actions/setup-go@v7.0.0
       with:
         go-version-file: backend/go.mod
