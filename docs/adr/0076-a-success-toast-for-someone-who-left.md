@@ -29,6 +29,10 @@ result is visible. The rest of 0041 stays in force.
   succeeds, whatever the page they're on shows. Leaving is what the action's
   page already watches for: choosing another page, even one that hasn't opened
   or that they came back from.
+- **A logout or a session's end while the action runs counts as leaving too.**
+  The change did succeed, which someone whose session ended needs to know.
+  The rule of [0075](0075-one-client-owns-the-tabs-session.md) that an answer
+  is worth nothing then is about the cache, and still holds.
 - **Someone who hasn't left gets none.** The page that opens is the result.
 - **Nothing checks whether the result is visible.** Only each page knows what
   it shows, and even a list that has the card may not have it in view.
@@ -54,6 +58,8 @@ result is visible. The rest of 0041 stays in force.
 
 - The toast sometimes repeats what the page shows, such as "Card deleted" over
   the deleted card's page. That is accepted, for a rule with no exceptions.
+- The toast can show on the login page, and to the next user of the tab. That
+  is accepted: it says nothing of the card or of whose it was.
 - A new page gets this without saying what it shows.
 - Someone who looks away for those seconds can miss the toast. The overview
   still shows that the card is new, changed or gone.

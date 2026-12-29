@@ -2086,9 +2086,10 @@ decides how the client app reports outcomes and waits.
   they're on shows: only each page knows that, and a list may not have the card
   in view ([ADR 0076](docs/adr/0076-a-success-toast-for-someone-who-left.md)).
   It goes by itself after 5 seconds, not counting the time it's hovered or has
-  the focus, and is announced politely, once assistive technology has finished
-  what it's reading. A repeat replaces it, as with an error. A delete in the
-  overview opens no page, and has no success toast.
+  the focus, nor the time the window has lost the focus, if it lost it with a
+  toast already open. It is announced politely, once assistive technology has
+  finished what it's reading. A repeat replaces it, as with an error. A delete
+  in the overview opens no page, and has no success toast.
 - **A decision is an alert in the page, never a toast**: it stays until the
   user resolves it. None exists yet; the first one chooses its component.
 - **A navigation shows progress**: `NavigationProgress`

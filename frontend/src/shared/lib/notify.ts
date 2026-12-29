@@ -2,7 +2,9 @@ import { createListeners, type Subscribable } from "@/kit/listeners";
 import { toast } from "@/shared/ui/toast";
 
 // How long a success toast stays, not counting the time it's hovered or has
-// the focus, when the toaster stops its toasts' timers.
+// the focus, when the toaster stops its toasts' timers. The toaster also stops
+// them while the window has lost the focus, but only if it lost it with a
+// toast already open.
 const SUCCESS_TOAST_MS = 5000;
 
 // The open toast's ID for each message, so a message has one toast.
