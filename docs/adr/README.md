@@ -132,5 +132,5 @@ Records in force. Superseded records are kept as history in
 | [0068](0068-registration-creates-an-account-and-no-session.md) | Registration creates an account and no session | Accepted | back-end, front-end, security, api |
 | [0070](0070-another-tabs-login-says-who-logged-in.md) | Another tab's login says who logged in | Accepted, Amended by [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | front-end, architecture, security |
 | [0071](0071-only-the-checks-a-change-needs.md) | Only the checks a change needs | Accepted | back-end, front-end, testing, tooling |
-| [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) | Changes are written into the cache, and a fetch under way finishes | Accepted | front-end, back-end, api, architecture |
+| [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) | Changes are written into the cache, and a fetch under way finishes | Accepted, Amended by [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | front-end, back-end, api, architecture |
 | [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | A 401 ends only the session its request was sent with | Accepted | front-end, architecture, security, ux |

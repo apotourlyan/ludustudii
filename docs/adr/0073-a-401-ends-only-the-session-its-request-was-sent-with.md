@@ -10,11 +10,14 @@
   session, and the call site reports it),
   [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) (the
   session's listener doesn't report a 401 as an end when a login came during
-  its request) and
+  its request),
   [0070](0070-another-tabs-login-says-who-logged-in.md) (the session client
   can say whether a login came since a given moment, where it stored nothing
   of the logins, and a request sent before a login no longer ends the session
-  after it)
+  after it) and
+  [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
+  (a deleted card's fetch that gets such a 401 ends with the mark too, where
+  any 401 was the exception)
 
 ## Context
 
@@ -34,8 +37,9 @@ its own and the other tabs'.
 ### The mark
 
 - **A request is watched for a login while it runs**, the tab's own or
-  another tab's, and its `ApiError` says whether one came. That's decided
-  once, when the error is made: a later login doesn't change it.
+  another tab's, and the `ApiError` of an HTTP failure says whether one came.
+  That's decided once, when the error is made: a later login doesn't change
+  it.
 - **The session client does the watching.** It hears of every login, so it
   can say whether one came since the watch began. How it knows is its own
   business.
