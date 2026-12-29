@@ -102,7 +102,7 @@ Records in force. Superseded records are kept as history in
 | [0038](0038-form-validation-errors.md) | Form validation errors | Accepted, Amended by [0041](0041-feedback-toasts-page-states-and-navigation-progress.md), [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | front-end, forms, api |
 | [0039](0039-last-write-wins-for-user-edited-resources.md) | Last write wins for user-edited resources | Accepted | back-end, front-end, api, database |
 | [0040](0040-row-timestamps-in-the-api.md) | Row timestamps in the API | Accepted | back-end, front-end, api |
-| [0041](0041-feedback-toasts-page-states-and-navigation-progress.md) | Feedback: toasts, page states and navigation progress | Accepted, Amended by [0053](0053-form-level-errors-for-rules-about-the-whole-form.md) | front-end, ux, accessibility |
+| [0041](0041-feedback-toasts-page-states-and-navigation-progress.md) | Feedback: toasts, page states and navigation progress | Accepted, Amended by [0053](0053-form-level-errors-for-rules-about-the-whole-form.md), [0076](0076-a-success-toast-for-someone-who-left.md) | front-end, ux, accessibility |
 | [0042](0042-component-structure-logic-state-and-view.md) | Component structure: logic, state and view | Accepted, Amended by [0044](0044-named-values-in-components.md) | front-end, architecture, testing |
 | [0043](0043-unit-and-component-tests-with-vitest.md) | Unit and component tests with Vitest | Accepted | front-end, testing |
 | [0044](0044-named-values-in-components.md) | Named values in components | Accepted | front-end, architecture |
@@ -133,3 +133,4 @@ Records in force. Superseded records are kept as history in
 | [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) | Changes are written into the cache, and a fetch under way finishes | Accepted, Amended by [0075](0075-one-client-owns-the-tabs-session.md) | front-end, back-end, api, architecture |
 | [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) | CI uses the runner image's libraries for Chromium | Accepted | front-end, testing, tooling |
 | [0075](0075-one-client-owns-the-tabs-session.md) | One client owns the tab's session | Accepted | front-end, architecture, security, ux |
+| [0076](0076-a-success-toast-for-someone-who-left.md) | A success toast for someone who left | Accepted | front-end, ux, accessibility |
