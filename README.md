@@ -1310,10 +1310,10 @@ the app does about each change in one listener.
     end: the logout's success makes it moot, and its failure leaves the
     session with that end and its source, rather than show a user whose
     session is gone.
-  - **The logins it has heard of**: it counts them (`loginCount`), this
-    tab's and the other tabs'. An end from the source `api-request` comes
-    with the count from when the request was sent, and one with an older
-    count changes nothing, in any state (below).
+  - **A watch for a login**: `watchForLogin()` returns a function that says
+    whether the tab has heard of a login since the call, its own or another
+    tab's. A request is watched while it runs (below). A watch subscribes to
+    nothing, so it needs no stopping.
   - **Its listeners**: `sessionClient.changes`, a `Subscribable`
     (`src/kit/listeners.ts`), hears each change, by what happened, an
     end with its source. The listeners run before the report returns, and
@@ -1392,7 +1392,7 @@ the app does about each change in one listener.
     error is that 401 (`isUnauthenticated`; login's `invalid_credentials`
     is the form's own), and it isn't the current user query's own
     failure, which means nobody is logged in, and which the query reports
-    itself.
+    itself, nor about a session that a login has replaced (below).
     Whether there was a session to end, which tells a session that ended
     from one that never was, and whether this end is the first, is the
     client's to say: only a `logged-in` tab leaves, and a tab that logs
@@ -1477,14 +1477,18 @@ the app does about each change in one listener.
   tab renews the session, is answered 401 for the session that's gone ([ADR
   0073](docs/adr/0073-a-401-ends-only-the-session-its-request-was-sent-with.md)).
   - **What tells it apart**: `unwrap` (`src/api/http.ts`), which every
-    request goes through, notes the session client's `loginCount` as the
-    request is sent, and the `ApiError` of an HTTP failure carries it as
-    `loginsWhenSent`. `isFromReplacedSession` says whether the error is a 401
-    whose count is older than the last login the tab has heard of.
-  - **It ends nothing**: the session client ignores it, so no tab leaves.
+    request goes through, watches for a login from when the request is sent
+    (`watchForLogin`), and the `ApiError` of an HTTP failure says whether one
+    came, as `loggedInDuringRequest`. That's decided when the error is made,
+    so a later login doesn't change it. `isFromReplacedSession` says whether
+    the error is such a 401.
+  - **It ends nothing**: the session's listener doesn't report it as an end, so
+    no tab leaves.
   - **A query** is asked again, in the same fetch, by the query client's
     `retry` (`src/app/query-client.ts`), outside its limit of two retries, so
-    a page's load that waits for it goes on waiting.
+    a page's load that waits for it goes on waiting. Nothing checks whose
+    login it was: another user's reloads the page, and a login in this tab
+    clears the cache, which cancels its queries.
   - **A mutation** fails, and isn't sent again on its own. Its call site shows
     the text `errorMessage` has for it, and a form keeps what was typed.
   - **What it can't tell**: a 401 that arrives before the tab hears of the
