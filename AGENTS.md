@@ -359,7 +359,7 @@ Follow the card form (`src/modules/library/`) and the login form
   `errorMessage` has nothing to say for a session that ended (401
   unauthenticated), so a call site that reports through them stays quiet
   about it without checking: the session's listener reports it
-  (ADR 0054, 0067).
+  (ADR 0054, 0075).
 - **Test a form at three levels**: its state (`<form>.state.test.tsx`), its
   view (`<form>.view.test.tsx`), and the composed form against the fake
   backend (`<form>.test.tsx`), which covers focus after a failed submit and

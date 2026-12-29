@@ -60,7 +60,7 @@ loses or misapplies that mark in three ways:
   stream's process can import. Lint forbids `invalidateQueries` elsewhere.
 
 Clearing the cache when the user changes
-([0067](../0067-the-tabs-session-owned-by-a-client-outside-react.md)) isn't an
+([0067](0067-the-tabs-session-owned-by-a-client-outside-react.md)) isn't an
 invalidation: it still cancels what's under way, whose answer is the last
 user's.
 

@@ -1,10 +1,7 @@
 # 0070. Another tab's login says who logged in
 
-- Status: Accepted, Amended by
-  [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) (the
-  session client can say whether a login came since a given moment, where it
-  stored nothing of the logins, and a request sent before a login no longer
-  ends the session after it)
+- Status: Superseded by
+  [0075](../0075-one-client-owns-the-tabs-session.md)
 - Date: 2026-12-26
 - Tags: front-end, architecture, security
 - Amends: [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md)
@@ -12,10 +9,10 @@
   tab's login makes the state `logged-in` rather than `unknown`, and the
   listener keeps the page or reloads it, where 0067 has it reset the cache
   and ask the server),
-  [0054](0054-client-app-authentication.md) (the channel carries the user's
+  [0054](../0054-client-app-authentication.md) (the channel carries the user's
   ID with a login, not only the kind of change, and another tab's login
   clears the cache only by reloading the page, when the user is another) and
-  [0057](0057-client-app-error-reports.md) (the error reporter starts over
+  [0057](../0057-client-app-error-reports.md) (the error reporter starts over
   after the same user's login in another tab too, though the cache stays)
 
 ## Context

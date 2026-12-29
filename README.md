@@ -1011,7 +1011,7 @@ frontend/
 │   │   ├── identity/       # users and sessions: the current user query, registering, and logging in and out
 │   │   ├── lcards/         # learning cards
 │   │   └── telemetry/      # the client app's error reports
-│   ├── session/            # the tab's session: sessionClient, its state and its channel to the other tabs, which imports only src/kit/ (ADR 0067)
+│   ├── session/            # the tab's session: sessionClient, its state and its channel to the other tabs, which imports only src/kit/ (ADR 0075)
 │   ├── kit/                # generic code with no knowledge of the app, which imports nothing from src/ and every layer may import, such as createListeners, lead and createTabRelay (ADR 0061)
 │   ├── mock/               # the mock mode's start-up and scenarios
 │   ├── test/               # what the unit and component tests share: the fake backend in the test page, render helpers
@@ -1022,7 +1022,7 @@ frontend/
 
 - **The layers import downwards only**
   ([ADR 0061](docs/adr/0061-generic-client-code-in-kit-and-layered-imports.md),
-  [ADR 0067](docs/adr/0067-the-tabs-session-owned-by-a-client-outside-react.md),
+  [ADR 0075](docs/adr/0075-one-client-owns-the-tabs-session.md),
   for `src/session/`): `src/kit/` ← `src/session/` ← `src/api/` ←
   `src/shared/` ← `src/modules/`, `src/app/`, `src/routes/`. `src/kit/`
   imports nothing from `src/`; `src/session/` only `src/kit/`; and
@@ -1261,7 +1261,7 @@ user.
 client app knows who is logged in and which pages need a user, and what
 happens when a session ends while the app is open, and warns before a
 session's absolute end.
-[ADR 0067](docs/adr/0067-the-tabs-session-owned-by-a-client-outside-react.md)
+[ADR 0075](docs/adr/0075-one-client-owns-the-tabs-session.md)
 puts whether the tab has a session in a client outside React, and what
 the app does about each change in one listener.
 
@@ -1300,7 +1300,7 @@ the app does about each change in one listener.
   `event-stream`), and the other tabs (below), whose logout is an end from the
   source `other-tab`. An end carries who said it, not why the session ended,
   which the client doesn't know.
-  - **Its transitions**: as ADR 0067's table says, in
+  - **Its transitions**: as ADR 0075's table says, in
     `session-client.ts`. A login, and a logout's success, move from any state;
     the server's user moves from `unknown` or `logged-out`, and its 401 from
     `unknown`; a logout starts from `logged-in` and fails back from
@@ -1438,7 +1438,7 @@ the app does about each change in one listener.
     doesn't receive its own messages, but every other object of the name
     does, in the same tab too. A message is
     `{ kind: "logged-in", userId: "…" }`, which says whose login it was
-    ([ADR 0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)),
+    ([ADR 0075](docs/adr/0075-one-client-owns-the-tabs-session.md)),
     or `{ kind: "logged-out" }`: no other user data, no session ID. A
     message of any other shape is ignored.
   - **Who announces**: the session client, after its listeners, and only
@@ -1479,7 +1479,7 @@ the app does about each change in one listener.
 - **A request sent before a login**: a login replaces the session, so a
   request slower than it, such as a save on a slow connection while another
   tab renews the session, is answered 401 for the session that's gone ([ADR
-  0073](docs/adr/0073-a-401-ends-only-the-session-its-request-was-sent-with.md)).
+  0075](docs/adr/0075-one-client-owns-the-tabs-session.md)).
   - **What tells it apart**: `unwrap` (`src/api/http.ts`), which every
     request goes through, watches for a login from when the request is sent
     (`watchForLogin`), and the `ApiError` of an HTTP failure says whether one
@@ -1645,7 +1645,7 @@ reload.
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part. A change of user starts the part of the tab that logs
-  in again, and reloads the other tabs (ADR 0070).
+  in again, and reloads the other tabs (ADR 0075).
 - **Connected or not**: each `connected` invalidates every binding's key once
   in every tab, since a change made before the stream opened never arrives as
   an event. While the tab is connected, the queries under a binding's key go
@@ -1865,7 +1865,7 @@ The server's side is [Client error reports](#client-error-reports).
   the change, as `sessionTrail` (`model/trail.ts`) says: another session
   starting, after a login or another tab's, or the session ending; a logout
   records nothing. So a report after a renewal lacks the steps before it
-  ([ADR 0070](docs/adr/0070-another-tabs-login-says-who-logged-in.md)).
+  ([ADR 0075](docs/adr/0075-one-client-owns-the-tabs-session.md)).
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
@@ -2143,7 +2143,7 @@ decides how the client app reports outcomes and waits.
 - `src/session/` imports only `src/kit/` from `src/`, by alias, and its
   own files relatively: a gitignore group, `@/**` but `@/kit/**`, and no
   relative path that climbs out of it, nor a `..` after a folder name
-  (ADR 0067). Its tests may also import the helpers in `src/test/`. Like
+  (ADR 0075). Its tests may also import the helpers in `src/test/`. Like
   `src/kit/`, it has no folders, so any `..` climbs out. Every other
   layer but `src/shared/` imports it only through `@/session`, so its
   index, which doesn't export the session channel, keeps the rest of the
@@ -3420,7 +3420,7 @@ Outside `src/api/`, code imports a service only through `@/api/<service>` (plus
 the shared files directly in `src/api/`), doesn't call `fetch` or import
 `openapi-fetch`, `useQuery`, `useMutation` and similar hooks, and only
 `src/mock/` imports the fakes. Modules, `src/shared/` and the code around them
-keep the boundaries of ADR 0035, and the layers those of ADR 0061 and ADR 0067:
+keep the boundaries of ADR 0035, and the layers those of ADR 0061 and ADR 0075:
 `src/kit/` imports nothing from `src/`, `src/session/` only `src/kit/`, which
 the rest of the app imports through `@/session` but `src/shared/` not at all,
 and `src/api/` none of the layers above it
