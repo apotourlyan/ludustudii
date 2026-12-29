@@ -1,6 +1,6 @@
-// What a route's check for the logged-in user sees, whether a user is the
-// cached one, and what asking for the current session again does with a
-// request under way, against the fake backend (ADR 0043).
+// What a route's check for the logged-in user sees, and what asking for the
+// current session again does with a request under way, against the fake
+// backend (ADR 0043).
 
 import { CancelledError, QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -10,14 +10,8 @@ import { fakeBackend } from "@/test/fake-backend";
 import { createTestQueryClient } from "@/test/render";
 
 import { ApiError } from "../http";
-import { currentUserOrNone, isCurrentUser, refetchCurrentSession } from "./cache";
-import {
-  logInSampleUser,
-  SAMPLE_EMAIL,
-  SAMPLE_PASSWORD,
-  sampleUser,
-  secondUser,
-} from "./fake/factories";
+import { currentUserOrNone, refetchCurrentSession } from "./cache";
+import { logInSampleUser, SAMPLE_EMAIL, SAMPLE_PASSWORD, sampleUser } from "./fake/factories";
 import { identityStore } from "./fake/store";
 import { identityQueries } from "./queries";
 
@@ -132,25 +126,6 @@ test("rethrows a second cancellation in a row", async () => {
 
   await expect(user).rejects.toBeInstanceOf(CancelledError);
   expect(requests()).toBe(2);
-});
-
-test.each([
-  { who: "the cached user", cached: true, userId: sampleUser().id, expected: true },
-  { who: "another user", cached: true, userId: secondUser().id, expected: false },
-  {
-    who: "any user, when none is cached,",
-    cached: false,
-    userId: sampleUser().id,
-    expected: false,
-  },
-])("$who is the current user: $expected", async ({ cached, userId, expected }) => {
-  logInSampleUser();
-  const queryClient = createTestQueryClient();
-  if (cached) {
-    await queryClient.query(identityQueries.currentUser());
-  }
-
-  expect(isCurrentUser(queryClient, userId)).toBe(expected);
 });
 
 // The answer under way is the last session's, which a login has replaced.

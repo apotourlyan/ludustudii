@@ -43,7 +43,8 @@ export function sessionTrail(
 ): { record: NonNullable<ClientTrailEntry["change"]> | undefined } | undefined {
   switch (change.kind) {
     case "logged-in":
-    case "other-tab-logged-in":
+    case "other-tab-renewed":
+    case "other-tab-changed-user":
       return { record: "changed" };
     case "ended":
       return { record: "ended" };

@@ -3,10 +3,12 @@
 // which decides alone what follows. While the tab is logged in, the state
 // has the user's ID, and nothing else of the user, who is server state in
 // the current user query (ADR 0054). It says whether the user changed
-// (watchForUserChange), and whether a login came while something else ran,
-// such as a request (watchForLogin). It knows nothing of React, TanStack
-// Query or the router: the identity mutations change the cache for what this
-// tab did, and one listener in src/app/session/ acts on what the tab is told.
+// (watchForUserChange) and whether another tab's login is the user's own,
+// and never gives the ID out (ADR 0075). It also says whether a login came
+// while something else ran, such as a request (watchForLogin). It knows
+// nothing of React, TanStack Query or the router: the identity mutations
+// change the cache for what this tab did, and one listener in
+// src/app/session/ acts on what the tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do
@@ -51,11 +53,12 @@ export type SessionChange =
   | { kind: "logout-failed" }
   // The session ended without this tab's logout.
   | { kind: "ended"; source: SessionEndSource }
-  // Another tab logged in, as the user with this ID: the session is
-  // another, and maybe its user. A kind of its own, rather than logged-in:
-  // no mutation of this tab has changed the cache for it, and every
-  // listener has to handle it.
-  | { kind: "other-tab-logged-in"; userId: string };
+  // Another tab logged in: as this tab's user, who renewed the session, or
+  // as anyone else, any login while this tab has no user included. Kinds of
+  // their own, rather than logged-in: no mutation of this tab has changed
+  // the cache for them, and every listener has to handle them.
+  | { kind: "other-tab-renewed" }
+  | { kind: "other-tab-changed-user" };
 
 // The tab's session. Each report moves the state as ADR 0075's table says,
 // or changes nothing in any other state, which is what makes a second
@@ -236,8 +239,9 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
         switch (announcement.kind) {
           case "logged-in": {
             const { userId } = announcement;
+            const kind = userId === userIdNow() ? "other-tab-renewed" : "other-tab-changed-user";
             logins += 1;
-            transition({ state: "logged-in", userId }, { kind: "other-tab-logged-in", userId });
+            transition({ state: "logged-in", userId }, { kind });
             return;
           }
           case "logged-out":

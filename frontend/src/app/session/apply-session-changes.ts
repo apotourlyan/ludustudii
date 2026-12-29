@@ -4,12 +4,7 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { isUnauthenticated } from "@/api/http";
-import {
-  clearUserData,
-  identityQueries,
-  isCurrentUser,
-  refetchCurrentSession,
-} from "@/api/identity";
+import { clearUserData, identityQueries, refetchCurrentSession } from "@/api/identity";
 import { sessionClient, type SessionChange } from "@/session";
 
 import { reload } from "./reload";
@@ -38,10 +33,10 @@ export function useApplySessionChanges(): void {
 // the tab was told:
 // - a session's end clears the last user's data (clearUserData), and leads
 //   to the login page (sendToLogin);
-// - another tab's login says whose it was (ADR 0075). The tab's own user,
-//   who renewed the session, keeps the page, the cache and the stream as
-//   they are, and only the current session is asked for again, for the
-//   session-ending alert. For anyone else, or when the tab knows no user,
+// - another tab's login as the tab's own user, who renewed the session,
+//   keeps the page, the cache and the stream as they are, and only the
+//   current session is asked for again, for the session-ending alert;
+// - after another tab's login as anyone else, or while the tab had no user,
 //   nothing on screen can be kept: the document is hidden and reloaded, and
 //   the new one asks who is logged in. A login page then goes on to its
 //   redirect.
@@ -104,12 +99,11 @@ function applyChange(change: SessionChange, queryClient: QueryClient, router: An
       clearUserData(queryClient);
       sendToLogin(router);
       return;
-    case "other-tab-logged-in":
-      if (isCurrentUser(queryClient, change.userId)) {
-        refetchCurrentSession(queryClient);
-      } else {
-        reload();
-      }
+    case "other-tab-renewed":
+      refetchCurrentSession(queryClient);
+      return;
+    case "other-tab-changed-user":
+      reload();
       return;
     case "logged-in":
     case "logged-out":

@@ -173,11 +173,25 @@ const table: Row[] = [
     },
   },
   {
-    report: "another tab logged in",
+    report: "another tab logged in as this tab's user, if it has one",
     make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: USER_ID }),
+    moves: {
+      unknown: { next: "logged-in", change: { kind: "other-tab-changed-user" }, announced: [] },
+      "logged-in": { next: "logged-in", change: { kind: "other-tab-renewed" }, announced: [] },
+      "logging-out": { next: "logged-in", change: { kind: "other-tab-renewed" }, announced: [] },
+      "logged-out": {
+        next: "logged-in",
+        change: { kind: "other-tab-changed-user" },
+        announced: [],
+      },
+    },
+  },
+  {
+    report: "another tab logged in as another user",
+    make: ({ otherTab }) => otherTab({ kind: "logged-in", userId: OTHER_USER_ID }),
     moves: fromAny({
       next: "logged-in",
-      change: { kind: "other-tab-logged-in", userId: USER_ID },
+      change: { kind: "other-tab-changed-user" },
       announced: [],
     }),
   },
