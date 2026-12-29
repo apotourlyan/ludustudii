@@ -43,10 +43,11 @@ its own and the other tabs'.
   Every service's requests go through `unwrap`, so no query or mutation
   watches anything itself. A query's retry is a new request, with a watch of
   its own.
-- **A 401 whose request a login came during is about a replaced session.**
-  `src/api/http.ts` says so of an error, from the error alone. The session's
-  listener, the query client's retry rule and `errorMessage` ask it there, so
-  `src/shared/` still imports nothing from `src/session/`.
+- **A 401 whose request a login came during is about the session that login
+  replaced**, not the one the tab has now. The session's listener, the query
+  client's retry rule and `errorMessage` each read that from the error, once
+  they know it's a `401 unauthenticated`, so `src/shared/` still imports
+  nothing from `src/session/`.
 - **The session's listener doesn't report such a 401**, since it isn't an end
   of the session the tab has now. So the tab stays, the other tabs are told
   nothing, and a logout under way has no end to remember.
