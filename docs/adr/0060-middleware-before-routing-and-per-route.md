@@ -4,7 +4,9 @@
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (background
   routes, which require a session without extending it),
   [0068](0068-registration-creates-an-account-and-no-session.md) (a
-  registration replaces no session: it's refused when it carries one)
+  registration replaces no session: it's refused when it carries one),
+  [0078](0078-one-middleware-list-per-kind-of-route.md) (the API takes one
+  complete list of route middleware per kind of route)
 - Date: 2026-12-12
 - Tags: back-end, architecture, api
 - Amends: [0029](0029-http-surfaces-composed-in-one-place.md) (the shared
