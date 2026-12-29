@@ -7,11 +7,14 @@
   [0067](archive/0067-the-tabs-session-owned-by-a-client-outside-react.md),
   [0070](archive/0070-another-tabs-login-says-who-logged-in.md),
   [0073](archive/0073-a-401-ends-only-the-session-its-request-was-sent-with.md)
-- Amends: [0031](0031-generated-api-types-and-typed-fetch-client.md) (a query
+- Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (a card mutation
+  no longer asks identity's client whether the user is still the same one),
+  [0031](0031-generated-api-types-and-typed-fetch-client.md) (a query
   is also retried after a 401 for a request sent before the last login),
   [0054](0054-client-app-authentication.md) (the session client says whether
   the tab has a session; the login and registration pages don't ask who is
-  logged in while the tab is logged out; another tab's login says whose it
+  logged in while the tab is logged out; the session client keeps the ID of
+  the user, and nothing else of them; another tab's login says whose it
   is, and keeps the page or reloads it; a 401 for a request sent before the
   last login doesn't end the session),
   [0057](0057-client-app-error-reports.md) (the error reporter starts over
@@ -22,7 +25,8 @@
   changed in 0067 is stated here) and
   [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
   (a deleted card's fetch that gets a 401 for a request sent before the last
-  login ends with the mark too)
+  login ends with the mark too, and a mutation asks the session client, not
+  identity's, whether the user changed)
 
 ## Context
 
@@ -40,6 +44,10 @@ last session can be answered `401 unauthenticated` after the login, though
 the new session is fine. The 401 doesn't say which session it's about, and
 the client app can't read the cookie.
 
+A request also goes on after a logout, which clears the cache. Its answer may
+be written only for the user who sent it
+([0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
+
 ## Decision
 
 ### The session client
@@ -51,10 +59,10 @@ the client app can't read the cookie.
 - **`src/session/` is a layer of its own**: `src/kit/` ← `src/session/` ←
   `src/api/` ← the rest. It imports only `src/kit/`. The layers above import
   it through its index, except `src/shared/`, which has no use for it.
-- **It stores nothing of the user.** The current user query stays the only
-  source of who is logged in. React reads the state with
-  `useSyncExternalStore`, and shows that query's user in `logged-in` and
-  `logging-out`.
+- **It keeps the user's ID, and nothing else of the user** (see "The user's
+  ID"). The current user query stays the only source of the user the app
+  shows. React reads the state with `useSyncExternalStore`, and shows that
+  query's user in `logged-in` and `logging-out`.
 - **Whatever learns something about the session reports it by name, and the
   client decides what follows:**
 
@@ -89,6 +97,51 @@ the client app can't read the cookie.
 - **Listeners hear each change** before the call that reported it returns, and
   before the other tabs are told.
 
+### The user's ID
+
+- **The ID is part of the state.** `logged-in` and `logging-out` have one, and
+  `unknown` and `logged-out` have none, so only a report that moves the state
+  sets or clears it.
+- **Two places know who is logged in**: the query cache, which has the whole
+  user, and the client, which has the ID. Each change updates both, one right
+  after the other. The table says which goes first:
+
+  | What happened | First | Then |
+  |---|---|---|
+  | The server said a user | the client gets the ID | the cache gets the user |
+  | This tab logged in | the cache gets the user | the client gets the ID |
+  | This tab logged out | the cache drops the user | the client drops the ID |
+  | The session ended | the client drops the ID | the cache drops the user |
+  | Another tab logged in, same user | nothing changes | nothing changes |
+  | Another tab logged in, anyone else | the client gets the new ID | the cache goes with the reload |
+
+- **After both, the client has an ID exactly when a user is cached, and it's
+  that user's.** No answer to a request and no other tab's message is handled
+  in between.
+- **Another user's login in another tab is the exception**: the client has the
+  new ID while the cache keeps the last user until the reload. The user has
+  then changed, so no answer to the last user is written meanwhile.
+- **Nothing else can part them.** A cached user is never asked for again, and
+  clearing the cache cancels a request for the user, which then reports
+  nothing.
+- **The client never gives the ID out.** It compares it, and answers two
+  questions: whether the user changed (`watchForUserChange`), and whether
+  another tab's login is the tab's own user's.
+- **`watchForUserChange()` returns a function that says whether the user
+  logged in now is another than at the call, or nobody.** It compares the two
+  moments, not what came between, where `watchForLogin` tells of any login
+  since. A watch that starts with nobody logged in always says changed. Like
+  `watchForLogin`, it subscribes to nothing.
+- **A mutation starts that watch when it sends its request, and asks it once,
+  before it first writes the answer** (0072). A 404 that says the card was
+  deleted is such an answer too. What the answer is worth:
+  - **after a logout or an end: nothing.** It isn't written, whatever it says.
+    What the server stored is loaded after the next login;
+  - **after a logout and a login of the same user in this tab: as much as
+    before.** It's about that user's own card, and the cache is theirs again,
+    whoever logged in between. A later version of the card still wins (0072);
+  - **after a login as someone else: nothing**, as after a logout.
+
 ### What the app does about a change
 
 - **A mutation changes the cache for what this tab did, and one listener, in
@@ -104,13 +157,14 @@ the client app can't read the cookie.
   the cache.
 - **An end** clears the cache and leads to the login page, which says the
   session ended, with the current URL as `redirect`.
-- **Another tab's login as the tab's own user** keeps the page, the cache and
-  the stream. The listener compares the login's ID with the current user
-  query's. Only the current session is asked for again, since the new one ends
-  later, and a request for it under way is cancelled.
-- **Another tab's login as anyone else, or when the tab knows no user,** hides
-  the whole document, dialogs and toasts included, and reloads it. The browser
-  would show the old one until the new one arrives.
+- **Another tab's login is one of two changes**, which the client tells apart
+  by the ID it had before, so a listener compares nothing:
+  - **`other-tab-renewed`, the tab's own user's**, keeps the page, the cache
+    and the stream. Only the current session is asked for again, since the new
+    one ends later, and a request for it under way is cancelled;
+  - **`other-tab-changed-user`, anyone else's, or any login when the tab has no
+    user**, hides the whole document, dialogs and toasts included, and reloads
+    it. The browser would show the old one until the new one arrives.
 - **`logged-out` is trusted.** Nothing asks the server to confirm it: neither
   the login and registration pages nor the navigation asks who is logged in.
   The check of the pages behind the login (`_authenticated`) still does, which
@@ -144,8 +198,14 @@ the client app can't read the cookie.
 - **The client in another layer.** `src/api/` holds what talks to the server,
   and `src/kit/` knows nothing of the app. `src/api/` uses the client, so it
   can't be in `src/app/`.
-- **A client that holds the user too.** The user is server state in the query
-  cache, and a copy could disagree with it.
+- **A client that holds the whole user.** The user is server state in the
+  query cache, and a component could read a copy that disagrees with it. The
+  ID changes only with the user, and nothing outside the client can read it.
+- **Comparing IDs from the query cache**, as until now. Each mutation of every
+  service would keep the sender's ID and compare it by hand, and the listener
+  too.
+- **Counting the changes of user**, as `watchForLogin` counts logins. It would
+  drop a user's own answer after they logged out and in again.
 - **A client that clears the cache itself.** It would decide both what
   happened and what the app does about it, and need a query client to test.
 - **Asking the server who is logged in** after each change or 401. It costs a
@@ -182,9 +242,9 @@ the client app can't read the cookie.
   answer that overtakes the login's. A tab that hears of the login after it
   left goes back. One that had already heard of it, the tab that logged in
   included, stays on the login page until it opens a page behind the login.
-- The state can be `logged-in` with no user cached only between the current
-  user query's report and the write of its answer, and in a tab about to
-  reload.
+- Clearing the cache drops the marks of deleted cards (0072). So an answer
+  that comes after a logout and a login of the same user can show a card that
+  was deleted elsewhere meanwhile, until the next fetch.
 - Without the listener, an end and another tab's login change nothing in the
   cache. The root layout runs it, and tests of what it does start it.
 - The one instance outlives a test, so the browser tests' setup resets it

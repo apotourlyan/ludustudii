@@ -13,7 +13,9 @@
   [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)
   (a card mutation writes its answer into the cache, a 404 as a deletion,
   instead of invalidating, and asks identity's client whether the user is
-  still the same one)
+  still the same one), Amended by
+  [0075](0075-one-client-owns-the-tabs-session.md) (it asks the session
+  client instead, so it imports nothing of identity's)
 - Date: 2026-11-09
 - Tags: front-end, architecture, api
 
