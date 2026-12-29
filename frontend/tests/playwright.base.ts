@@ -46,7 +46,10 @@ export function baseConfig(kind: "integration" | "e2e") {
     ],
     use: {
       headless: true,
-      trace: "retain-on-failure",
+      // Every test records a trace, and one that passes deletes it, so what
+      // a trace holds costs every test time, the filmstrip the most. Without
+      // it, a trace still has the steps, page snapshots and requests.
+      trace: { mode: "retain-on-failure", screenshots: false },
       screenshot: "only-on-failure",
     },
     projects: [{ name: kind, use: { ...devices["Desktop Chrome"] } }],

@@ -3106,7 +3106,9 @@ the CPU cores, or `PLAYWRIGHT_WORKERS` when it is set, capped at one per GB of
 free memory: each worker's Chromium takes up to about 650 MB, and a renderer
 that runs out of memory crashes its page. CI sets `PLAYWRIGHT_WORKERS=3` for the
 integration tests: on its 4-core runner, 3 workers ran them faster than 2 or 4.
-A failed test keeps its trace and screenshot; the HTML report is in
+A failed test keeps its trace and its last screenshot. The trace has the test's
+steps, the page's snapshots and its requests, but no filmstrip, which slowed
+every test, since a passing one records a trace too. The HTML report is in
 `frontend/playwright-report/<kind>/` (`integration` or `e2e`), and
 `npx playwright show-report playwright-report/<kind> --host 0.0.0.0` in
 `frontend/` serves it on port 9323.
