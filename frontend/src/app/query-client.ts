@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { QUERY_STALE_TIME_MS } from "@/api/config";
-import { ApiError, isFromReplacedSession } from "@/api/http";
+import { ApiError, isUnauthenticated } from "@/api/http";
 
 import { streamBindings } from "./events/bindings";
 import { streamQueryDefaults } from "./events/status";
@@ -9,22 +9,29 @@ import { streamQueryDefaults } from "./events/status";
 // Retries after the first failure, for failures that a retry can fix.
 const QUERY_MAX_RETRIES = 2;
 
-// Only network failures and server errors (5xx) are retried (ADR 0031).
-// Client errors, aborts and anything that isn't an ApiError fail at once,
-// but for a 401 about a session that a login has replaced (shouldRetry).
-const isRetryable = (error: unknown) =>
-  error instanceof ApiError && (error.failure.kind === "network" || error.failure.status >= 500);
-
 // Whether a query that failed for the failureCount-th time, counted from
 // 0, is asked again, in the same fetch, so a page's load that waits for it
-// goes on waiting. One whose request a login came during always is: the new
-// session can answer it. That needs no limit, since the next request fails
-// this way only if another login comes during it. Nor does it check whose
-// login it was: only the same user's login in another tab leaves a query
-// waiting. Another user's reloads the page (ADR 0070), and a login in this
-// tab clears the cache, which cancels its queries (ADR 0073).
-const shouldRetry = (failureCount: number, error: unknown) =>
-  isFromReplacedSession(error) || (isRetryable(error) && failureCount < QUERY_MAX_RETRIES);
+// goes on waiting. Only network failures and server errors (5xx) are, up to
+// the limit (ADR 0031): client errors, aborts and anything that isn't an
+// ApiError fail at once.
+//
+// The one client error asked again is a 401 unauthenticated whose request a
+// login came during: the new session can answer it. That needs no limit,
+// since the next request fails this way only if another login comes during
+// it. Nor does it check whose login it was: only the same user's login in
+// another tab leaves a query waiting. Another user's reloads the page (ADR
+// 0070), and a login in this tab clears the cache, which cancels its queries
+// (ADR 0073).
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  if (isUnauthenticated(error)) {
+    return error.loggedInDuringRequest;
+  }
+  const { failure } = error;
+  return (failure.kind === "network" || failure.status >= 500) && failureCount < QUERY_MAX_RETRIES;
+}
 
 // A query client with the app's defaults. By default TanStack Query pauses
 // requests while the browser reports being offline, which leaves a loading

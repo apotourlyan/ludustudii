@@ -3,7 +3,7 @@ import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { isFromReplacedSession, isUnauthenticated } from "@/api/http";
+import { isUnauthenticated } from "@/api/http";
 import {
   clearUserData,
   identityQueries,
@@ -67,11 +67,7 @@ export function applySessionChanges(queryClient: QueryClient, router: AnyRouter)
   const currentUserHash = hashKey(currentUserKey);
 
   function failed(error: unknown, queryHash?: string) {
-    if (
-      isUnauthenticated(error) &&
-      !isFromReplacedSession(error) &&
-      queryHash !== currentUserHash
-    ) {
+    if (isUnauthenticated(error) && !error.loggedInDuringRequest && queryHash !== currentUserHash) {
       sessionClient.ended("api-request");
     }
   }

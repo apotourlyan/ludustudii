@@ -1,4 +1,4 @@
-import { ApiError, isFromReplacedSession, isUnauthenticated, type ApiFailure } from "@/api/http";
+import { ApiError, isUnauthenticated, type ApiFailure } from "@/api/http";
 
 // A module's wording for an HTTP failure of its own resources, such as a
 // missing card (ADR 0035), or undefined to leave it to errorMessage.
@@ -39,19 +39,19 @@ function plural(count: number, unit: string): string {
 // shows nothing for undefined, stays quiet about it without a check of
 // its own.
 //
-// The same 401 about a session that a login has replaced ends nothing, so
-// the listener does nothing about it, and it does have a text (ADR 0073).
-// The server refused the request, so trying again repeats nothing.
+// If a login came during the request, the 401 is about the session it
+// replaced, and ends nothing: the listener doesn't report it, so it does
+// have a text (ADR 0073). The server refused the request, so trying again
+// repeats nothing.
 export function errorMessage(
   error: unknown,
   action: string,
   wording?: FailureWording,
 ): string | undefined {
-  if (isFromReplacedSession(error)) {
-    return `Couldn't ${action}, because you logged in again at the same time. Try again.`;
-  }
   if (isUnauthenticated(error)) {
-    return undefined;
+    return error.loggedInDuringRequest
+      ? `Couldn't ${action}, because you logged in again at the same time. Try again.`
+      : undefined;
   }
   if (error instanceof ApiError) {
     const { failure } = error;

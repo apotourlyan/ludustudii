@@ -32,8 +32,10 @@ export type ApiFailure =
 // client app from the failure, never from the message.
 export class ApiError extends Error {
   // Whether the tab heard of a login, its own or another tab's, while the
-  // request ran (ADR 0073). Decided once, when the error is made: a later
-  // login doesn't change it.
+  // request ran. A 401 unauthenticated is then about the session that login
+  // replaced, not the one the tab has now, so the same request can succeed
+  // (ADR 0073). Decided once, when the error is made: a later login doesn't
+  // change it.
   readonly loggedInDuringRequest: boolean;
 
   constructor(
@@ -50,23 +52,26 @@ export interface ApiErrorOptions extends ErrorOptions {
   loggedInDuringRequest?: boolean;
 }
 
+// The 401 unauthenticated, as isUnauthenticated tells it from every other
+// ApiError.
+type UnauthenticatedError = ApiError & {
+  readonly failure: {
+    readonly kind: "http";
+    readonly status: 401;
+    readonly code: "unauthenticated";
+  };
+};
+
 // Whether the error is the 401 unauthenticated any service answers for a
 // request without a valid session: nobody is logged in (ADR 0054).
 // Login's invalid_credentials is a 401 too, but not this one.
-export function isUnauthenticated(error: unknown): boolean {
+export function isUnauthenticated(error: unknown): error is UnauthenticatedError {
   return (
     error instanceof ApiError &&
     error.failure.kind === "http" &&
     error.failure.status === 401 &&
     error.failure.code === "unauthenticated"
   );
-}
-
-// Whether the error is a 401 unauthenticated about a session that a login
-// has replaced: the login came while the request ran. It says nothing about
-// the session the tab has now, so the same request can succeed (ADR 0073).
-export function isFromReplacedSession(error: unknown): boolean {
-  return error instanceof ApiError && error.loggedInDuringRequest && isUnauthenticated(error);
 }
 
 function describe(failure: ApiFailure): string {

@@ -1,21 +1,11 @@
 // What unwrap reads from an HTTP error response's headers: Retry-After as
 // a whole number of seconds, and nothing it can't read that way; that a
-// body lost on the way is a network failure; which failures mean nobody is
-// logged in; and which of those are about a session that a login has
-// replaced. Which logins count as during a request is tested with the
-// session client, in http.login.test.tsx.
+// body lost on the way is a network failure; and which failures mean
+// nobody is logged in.
 
 import { afterEach, expect, test, vi } from "vitest";
 
-import {
-  ApiError,
-  createApiClient,
-  isFromReplacedSession,
-  isUnauthenticated,
-  unwrap,
-  type ApiErrorCode,
-  type ApiErrorOptions,
-} from "./http";
+import { ApiError, createApiClient, isUnauthenticated, unwrap, type ApiErrorCode } from "./http";
 import type { paths } from "./schema.gen";
 
 afterEach(() => {
@@ -112,18 +102,15 @@ test("a body that arrives whole is read", async () => {
 });
 
 // An HTTP failure with this status and code.
-const httpError = (status: number, code: ApiErrorCode | undefined, options?: ApiErrorOptions) =>
-  new ApiError(
-    {
-      kind: "http",
-      status,
-      code,
-      fieldErrors: [],
-      requestId: undefined,
-      retryAfterSeconds: undefined,
-    },
-    options,
-  );
+const httpError = (status: number, code: ApiErrorCode | undefined) =>
+  new ApiError({
+    kind: "http",
+    status,
+    code,
+    fieldErrors: [],
+    requestId: undefined,
+    retryAfterSeconds: undefined,
+  });
 
 test("a 401 unauthenticated means nobody is logged in", () => {
   expect(isUnauthenticated(httpError(401, "unauthenticated"))).toBe(true);
@@ -139,24 +126,4 @@ test.each([
   ["undefined", undefined],
 ])("%s doesn't", (_name, error) => {
   expect(isUnauthenticated(error)).toBe(false);
-});
-
-const DURING_A_LOGIN: ApiErrorOptions = { loggedInDuringRequest: true };
-
-test("a 401 unauthenticated is about a replaced session only if a login came during its request", () => {
-  const replaced = httpError(401, "unauthenticated", DURING_A_LOGIN);
-
-  expect(isFromReplacedSession(replaced)).toBe(true);
-  expect(isUnauthenticated(replaced)).toBe(true);
-  expect(isFromReplacedSession(httpError(401, "unauthenticated"))).toBe(false);
-});
-
-// Another failure is what it says, whatever came during its request.
-test.each([
-  ["a 401 invalid_credentials", httpError(401, "invalid_credentials", DURING_A_LOGIN)],
-  ["a 404", httpError(404, "not_found", DURING_A_LOGIN)],
-  ["a network failure", new ApiError({ kind: "network" }, DURING_A_LOGIN)],
-  ["an error that isn't an API failure", new TypeError("x is undefined")],
-])("%s during a login isn't about a replaced session", (_name, error) => {
-  expect(isFromReplacedSession(error)).toBe(false);
 });
