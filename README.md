@@ -1147,9 +1147,7 @@ can succeed.
 Creating a card and saving an edit end on the card's page, and deleting a
 card from its page ends on the list, unless the user has gone to another page
 meanwhile. Cancel goes to the card's page from its editor, and to the list
-from the new card's form.
-Deleting a card on its page ends on the list; deleting one in the list
-stays there.
+from the new card's form. Deleting a card in the list stays there.
 
 A card's Markdown renders through two components in
 `components/learning-card-markdown.tsx`. `LearningCardTitleMarkdown`
