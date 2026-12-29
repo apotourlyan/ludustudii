@@ -11,6 +11,7 @@ import { logInSampleUser } from "@/api/identity/fake/factories";
 import type { LearningCard } from "@/api/lcards";
 import { makeCard } from "@/api/lcards/fake/factories";
 import { cardStore } from "@/api/lcards/fake/store";
+import { sessionClient } from "@/session";
 import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { goOffline } from "@/test/online";
@@ -355,6 +356,36 @@ describe("a save that fails", () => {
 
     expect(notified()).toEqual([EDIT_FAILED, EDIT_FAILED]);
     expect(toasts.closed).toBe(1);
+  });
+
+  // The listener ends nothing for it, so the form says what happened (ADR
+  // 0073).
+  test("with a 401 for a request sent before a login says to try again, and keeps the input", async () => {
+    const answer = Promise.withResolvers<void>();
+    let sent = false;
+    fakeBackend.use(
+      http.put("/api/library/cards/:id", async () => {
+        sent = true;
+        await answer.promise;
+        return HttpResponse.json({ code: "unauthenticated" }, { status: 401 });
+      }),
+    );
+    const { onSaved, submit } = await openForm("edit");
+    await submit.click();
+    await expect.poll(() => sent).toBe(true);
+
+    sessionClient.loggedIn(owner);
+    answer.resolve();
+
+    await expect
+      .poll(notified)
+      .toEqual([
+        "Couldn't save your edits, because you logged in again at the same time. Try again.",
+      ]);
+    await expect.element(title).toHaveValue("Mitochondrion");
+    await expect.element(submit).toBeEnabled();
+    expect(logged()).toEqual([]);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   test("again, then succeeding, closes its toast and reports nothing", async () => {

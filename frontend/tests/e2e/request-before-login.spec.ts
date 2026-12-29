@@ -19,6 +19,7 @@ import { logInThroughUi } from "../support/login";
 import { cardItem } from "../support/overview";
 import { holdNextRequest } from "../support/requests";
 import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
+import { toast, toasts } from "../support/toasts";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -81,7 +82,7 @@ async function writeCard(page: Page, title: string) {
   await page.getByLabel("Description").fill("Typed before the login.");
 }
 
-test("a save answered 401 after another tab's login leaves every tab logged in, and the form keeps what was typed", async ({
+test("a save answered 401 after another tab's login leaves every tab logged in, and the form keeps what was typed and says to try again", async ({
   page,
   context,
   playwright,
@@ -98,6 +99,12 @@ test("a save answered 401 after another tab's login leaves every tab logged in, 
   const other = await renewElsewhere(context, freshAccount, [page]);
   expect(await save.deliver()).toBe(401);
 
+  await expect(
+    toast(
+      page,
+      "Couldn't create the card, because you logged in again at the same time. Try again.",
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Create card" })).toBeEnabled();
   await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
   await expect(page.getByLabel("Description")).toHaveValue("Typed before the login.");
@@ -106,6 +113,7 @@ test("a save answered 401 after another tab's login leaves every tab logged in, 
   // card, they would have heard of a session's end.
   await page.getByRole("button", { name: "Create card" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
+  await expect(toasts(page)).toHaveCount(0);
   for (const tab of [other, third]) {
     await expect(cardItem(tab, "Krebs cycle")).toBeVisible();
     await expectLibrary(tab);
@@ -163,11 +171,13 @@ test("a 401 for a request sent after another tab's login ends the session in eve
   expect(logout.status()).toBe(204);
   await page.getByRole("button", { name: "Create card" }).click();
 
+  // Nothing more than the login page's notice says so.
   for (const tab of [page, other, third]) {
     await expect(tab).toHaveURL(
       (url) =>
         url.pathname === "/account/login" && url.searchParams.get("reason") === "session-ended",
     );
     await expect(tab.getByRole("alert").filter({ hasText: "Your session ended" })).toBeVisible();
+    await expect(toasts(tab)).toHaveCount(0);
   }
 });

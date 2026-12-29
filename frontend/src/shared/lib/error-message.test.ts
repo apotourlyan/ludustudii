@@ -12,6 +12,7 @@ const httpError = (
   status: number,
   code?: Extract<ApiFailure, { kind: "http" }>["code"],
   retryAfterSeconds?: number,
+  loginsWhenSent = 0,
 ) =>
   new ApiError({
     kind: "http",
@@ -20,7 +21,7 @@ const httpError = (
     fieldErrors: [],
     requestId: "req-1",
     retryAfterSeconds,
-    loginsWhenSent: 0,
+    loginsWhenSent,
   });
 
 describe("a network failure", () => {
@@ -72,6 +73,32 @@ describe("a session that ended", () => {
     expect(
       errorMessage(httpError(401, "invalid_credentials"), ACTION, () => "Wrong email or password."),
     ).toBe("Wrong email or password.");
+  });
+});
+
+// A 401 for a request sent before a login, which the listener ignores (ADR
+// 0073). No login is heard of in this file, so the count is 0, and a
+// request from before a login has one below it.
+describe("a session that a login has replaced", () => {
+  const BEFORE_THE_LOGIN = -1;
+
+  test("401 unauthenticated says that the login came in between, whatever the module's wording", () => {
+    const wording = vi.fn<FailureWording>(() => "The module's 401.");
+    const error = httpError(401, "unauthenticated", undefined, BEFORE_THE_LOGIN);
+
+    expect(errorMessage(error, ACTION, wording)).toBe(
+      "Couldn't save your edits, because you logged in again at the same time. Try again.",
+    );
+    expect(errorMessage(error, "delete the card")).toBe(
+      "Couldn't delete the card, because you logged in again at the same time. Try again.",
+    );
+    expect(wording).not.toHaveBeenCalled();
+  });
+
+  test("another failure keeps its wording", () => {
+    const error = httpError(500, "unexpected_error", undefined, BEFORE_THE_LOGIN);
+
+    expect(errorMessage(error, ACTION)).toBe(GENERIC);
   });
 });
 
