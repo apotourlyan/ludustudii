@@ -232,7 +232,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | built services |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | built services, a request's time limit |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -306,7 +306,9 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   - `HandleBackgroundFunc` runs `Route` and `Protected`, skipping
     `Active`: the route requires a session but doesn't extend it. Use it
     for requests the app makes on its own, such as the event stream, so an
-    open tab doesn't keep an idle session alive.
+    open tab doesn't keep an idle session alive. It's also the only one
+    without the API's time limit (see
+    [Time limits on the database](#time-limits-on-the-database)).
   - `HandlePublicFunc` runs only `Route`: the route is open to anonymous
     requests and resolves a session without extending it. Use it for
     registration, login, logout and client error reports.
@@ -346,13 +348,14 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   the request log reads. `Protected` runs only on routes registered with
   `HandleFunc` or `HandleBackgroundFunc`, and `Active` only on those
   registered with `HandleFunc`. Unmatched requests (404 and 405) run none
-  of them. `NewAPI` panics without `OnError` or with an empty `Protected`
-  or `Active`, so an API can't leave every route open, or extend no
-  session, by accident: a route that forgets `HandlePublicFunc` fails
-  closed, with a 401. In `api.New`, `Route` holds the identity service's
-  authentication (`Service.Authenticate`), `Protected` holds
-  `httpkit.Before(authn.Require)`, and `Active` holds the step that
-  extends the session (`Service.ExtendSession`) (see Accounts).
+  of them. `NewAPI` panics without `OnError` or a positive `Timeout`, or
+  with an empty `Protected` or `Active`, so an API can't leave requests
+  without a limit or every route open, or extend no session, by accident:
+  a route that forgets `HandlePublicFunc` fails closed, with a 401.
+  In `api.New`, `Route` holds the identity service's authentication
+  (`Service.Authenticate`), `Protected` holds
+  `httpkit.Before(authn.Require)`, and `Active` holds the step that extends
+  the session (`Service.ExtendSession`) (see Accounts).
 - **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
   has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
   `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
@@ -896,7 +899,9 @@ it at the first on-demand job, and the job declarations stay the same.
   every interval on a ticker. Runs never overlap: a run that takes longer
   than the interval delays the next, and the ticks it missed are dropped
   rather than queued. Each run gets the server's context, so shutdown
-  cancels a run in progress.
+  cancels a run in progress, with a limit of `jobs.Config.RunTimeout`
+  (`APP_OPERATION_TIMEOUT`), past which it counts as failed. A job that
+  needs longer works in batches, each with the limit of its own.
 - **Logging:** a failed run is logged at ERROR with the job's name, the
   error and the run's duration, and a panic is recovered and logged at
   ERROR with the job's name, the value and the stack; either way the job
@@ -905,6 +910,31 @@ it at the first on-demand job, and the job declarations stay the same.
 
 Until the queue exists, periodic jobs run on every instance, so a job that
 must run once per schedule waits for it.
+
+### Time limits on the database
+
+Nothing in the server waits on the database forever, not even on one that
+accepts a query and never answers
+([ADR 0076](docs/adr/0076-one-time-limit-for-work-that-uses-the-database.md)).
+`DB_STATEMENT_TIMEOUT` has the database cancel a slow statement, which works
+only while it answers. `APP_OPERATION_TIMEOUT` is the server's own limit, the
+wait for a free connection included, on:
+
+- **a request**, in total, on every API route but the event stream's: the
+  API's `Timeout` ends the request's context, before authentication, and
+  the answer is a 500;
+- **a job's run** (`jobs.Config.RunTimeout`);
+- **identity's session lookups** (`identity.Config.SessionLookupTimeout`),
+  in `authenticate` and `sessionactive`, since the event stream's request
+  has no limit;
+- **opening a connection**, in total (`rdb.Config.ConnectTimeout`): `rdb`
+  wraps pgx's connector, since `database/sql` opens some connections in the
+  background, without a deadline. A shorter `connect_timeout` in
+  `DB_CONNECTION` still applies to each attempt.
+
+Code that waits on the database outside these needs a limit of its own. The
+pings have theirs: 5 seconds at the start, and 1 second for readiness.
+Migrations, which run outside the server, have none.
 
 ### Configuration
 
@@ -924,9 +954,10 @@ the required variables.
 | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool, from 1 to `DB_MAX_OPEN_CONNS`, as the server checks at start; a `DB_MAX_OPEN_CONNS` below `5` needs this one set too |
 | `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime, positive |
 | `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time, positive |
-| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
+| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_OPERATION_TIMEOUT`, as the server checks at start, so the database's own error comes first |
 | `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
 | `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
+| `APP_OPERATION_TIMEOUT` | `6s` | Longest the server waits on the database for a request, a job's run, a session lookup or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
 | `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
 | `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |
@@ -2945,6 +2976,12 @@ creates a template database on `DB_TEST_CONNECTION` and migrates it, then gives
 every test its own `CREATE DATABASE ... TEMPLATE` clone, dropped when the test
 ends. Packages with integration tests opt in by calling `testkit.Run` from
 `TestMain` ([Goroutine leak check](#goroutine-leak-check)).
+
+`testkit.NewProxiedDB` returns such a database behind a `testkit.Proxy`, which
+`Silence` turns into one that accepts a query and never answers, and `Restore`
+back. `pg_sleep` can't stand in for that: its database still answers a
+cancellation. `testkit.ProxyConnectionString` puts the proxy in front of the
+database in `DB_TEST_CONNECTION`, for a test of how connections are opened.
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec can't

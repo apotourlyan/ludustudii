@@ -237,7 +237,9 @@ the reference slice.
      most routes.
    - `api.HandleBackgroundFunc` runs `Route` and `Protected`, not
      `Active`: it requires a session without extending it. Use it for a
-     request the app makes on its own, such as the event stream.
+     request the app makes on its own, such as the event stream. It has no
+     time limit, which the other two do, so whatever it waits on needs a
+     limit of its own (ADR 0076).
    - `api.HandlePublicFunc` runs only `Route`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
@@ -591,6 +593,11 @@ Surfaces and startup).
   (`httpkit.APIConfig`). A parameter or field that holds one is `cfg`. A type
   with a meaning of its own, such as `password.Params` or `ratelimit.Limit`,
   keeps its name.
+- Work that waits on the database has a time limit
+  ([ADR 0076](docs/adr/0076-one-time-limit-for-work-that-uses-the-database.md)):
+  a request and a job's run have theirs already. Work that starts anywhere
+  else sets its own, from `APP_OPERATION_TIMEOUT`. A job that needs longer
+  works in batches.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`
