@@ -1,18 +1,22 @@
 name: Set up the tools
 description: >-
-  Go, Node, the frontend dependencies and, for a job that needs it,
+  Node, the frontend dependencies and, for a job that needs them, Go and
   Playwright's Chromium, in the versions the devcontainer uses (ADR 0028,
   ADR 0034). Run after checkout.
 
 inputs:
+  go:
+    description: Whether to install Go.
+    default: "true"
   browser:
-    description: Whether to install Chromium and its system libraries.
+    description: Whether to install Chromium.
     default: "true"
 
 runs:
   using: composite
   steps:
     - name: Set up Go
+      if: inputs.go == 'true'
       uses: actions/setup-go@v7.0.0
       with:
         go-version-file: backend/go.mod
@@ -50,30 +54,8 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
-    # Installs the browser too, unless the cache restored it.
+    # Installs the browser too, unless the cache restored it. The runner image
+    # has the system libraries Chromium needs, unlike the devcontainer's.
     - name: Install frontend dependencies
       shell: bash
       run: make ${{ inputs.browser == 'true' && 'fe-deps' || 'fe-packages' }}
-
-    # The runner image lacks some of the libraries Chromium needs; they are
-    # system packages, so they aren't cached, and apt fetches them from the
-    # Ubuntu mirrors on every run. apt retries each download, and the step
-    # retries the whole install after a pause, so a mirror that is slow or
-    # down for a moment doesn't fail the job.
-    - name: Install Chromium's system libraries
-      if: inputs.browser == 'true'
-      shell: bash
-      working-directory: frontend
-      run: |
-        echo 'Acquire::Retries "5";' |
-          sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
-        attempts=3
-        for attempt in $(seq "$attempts"); do
-          npx --no-install playwright install-deps chromium && exit 0
-          if [ "$attempt" -lt "$attempts" ]; then
-            echo "::warning::Attempt $attempt of $attempts failed; retrying in 30s"
-            sleep 30
-          fi
-        done
-        echo "::error::Installing Chromium's system libraries failed $attempts times"
-        exit 1

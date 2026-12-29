@@ -29,6 +29,8 @@ jobs:
       - name: Set up the tools
         id: setup
         uses: ./.github/actions/setup
+        with:
+          go: "false"
 
       # The same settings as in ci.yml, which says why.
       - name: make fe-test-integration

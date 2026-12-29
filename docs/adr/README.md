@@ -95,7 +95,7 @@ Records in force. Superseded records are kept as history in
 | [0031](0031-generated-api-types-and-typed-fetch-client.md) | Generated API types and a typed fetch client | Accepted, Amended by [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | front-end, api, tooling |
 | [0032](0032-stateful-fake-backend-with-msw.md) | Stateful fake backend with MSW | Accepted, Amended by [0039](0039-last-write-wins-for-user-edited-resources.md) | front-end, testing, api |
 | [0033](0033-oxlint-and-oxfmt-for-the-client-app.md) | Oxlint and oxfmt for the client app | Accepted, Amended by [0037](0037-client-lint-config-written-in-typescript.md) | front-end, tooling |
-| [0034](0034-browser-tests-with-playwright.md) | Browser tests with Playwright | Accepted, Amended by [0071](0071-only-the-checks-a-change-needs.md) | front-end, testing, tooling |
+| [0034](0034-browser-tests-with-playwright.md) | Browser tests with Playwright | Accepted, Amended by [0071](0071-only-the-checks-a-change-needs.md), [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) | front-end, testing, tooling |
 | [0035](0035-client-app-modules-by-user-activity.md) | Client app modules by user activity | Accepted, Amended by [0036](0036-pages-read-route-data-components-take-props.md), [0042](0042-component-structure-logic-state-and-view.md), [0061](0061-generic-client-code-in-kit-and-layered-imports.md) | front-end, architecture |
 | [0036](0036-pages-read-route-data-components-take-props.md) | Pages read route data, components take props, widgets own theirs | Accepted, Amended by [0042](0042-component-structure-logic-state-and-view.md) | front-end, architecture |
 | [0037](0037-client-lint-config-written-in-typescript.md) | Client lint config written in TypeScript | Accepted | front-end, tooling |
@@ -134,3 +134,4 @@ Records in force. Superseded records are kept as history in
 | [0071](0071-only-the-checks-a-change-needs.md) | Only the checks a change needs | Accepted | back-end, front-end, testing, tooling |
 | [0072](0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md) | Changes are written into the cache, and a fetch under way finishes | Accepted, Amended by [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | front-end, back-end, api, architecture |
 | [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | A 401 ends only the session its request was sent with | Accepted | front-end, architecture, security, ux |
+| [0074](0074-ci-uses-the-runner-images-libraries-for-chromium.md) | CI uses the runner image's libraries for Chromium | Accepted | front-end, testing, tooling |
