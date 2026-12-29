@@ -2,7 +2,9 @@
 // backend, and where each ends: creating and editing on the card's page,
 // deleting on the list. The fake's state lives in the page, so each test
 // moves between pages with the app's links: page.goto would load a fresh
-// fake. Back is the browser's, which keeps the page and its fake.
+// fake. Back is the browser's, which keeps the page and its fake. Each ends
+// with no toast, since the user hasn't left meanwhile (ADR 0076);
+// leaving-during-change.spec.ts has the toasts of those who have.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -19,7 +21,7 @@ import { heldRequests, holdRequests, interceptFetch, releaseRequests } from "../
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardAt, cardItems, expectCardAt } from "../support/overview";
 import { recordApiRequests } from "../support/requests";
-import { toast } from "../support/toasts";
+import { toast, toasts } from "../support/toasts";
 
 // The list's own "Add card" link, not the navigation's.
 async function addCardFromList(page: Page): Promise<void> {
@@ -60,6 +62,7 @@ test("a created card opens on its page, and Back returns to the list", async ({ 
   await expect(page).toHaveURL(/\/library\/cards\/[^/]+$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Krebs cycle");
   await expect(page.getByRole("main").getByRole("strong")).toHaveText("mitochondrial matrix");
+  await expect(toasts(page)).toHaveCount(0);
 
   // The card's page replaced the form in the history.
   await page.goBack();
@@ -80,6 +83,7 @@ test("an edited card shows its changes on its page", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/library/cards/${id}$`));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mitochondrion");
   await expect(page.getByRole("main").getByRole("emphasis")).toHaveText("powerhouse");
+  await expect(toasts(page)).toHaveCount(0);
 
   await page.getByRole("link", { name: "Learning cards", exact: true }).click();
   await expectCardAt(page, 1, "Mitochondrion", 8);
@@ -96,6 +100,7 @@ test("a card deleted on its page leaves the list, and Back doesn't return to it"
   await expect(page).toHaveURL(/\/library\/cards\?view=list$/);
   await expectCardAt(page, 1, "日本語: は vs. が", 7);
   await expect(page.getByText("Mitochondria", { exact: true })).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 
   // The list replaced the card's page in the history, so Back goes to the
   // entry before it: the list the card was opened from.

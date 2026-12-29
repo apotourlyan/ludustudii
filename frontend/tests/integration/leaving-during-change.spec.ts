@@ -1,7 +1,8 @@
 // Going to another page while a card is created, saved or deleted, against
 // the fake backend, with the change's request held meanwhile: once it's
 // answered, the user stays on the page they chose, whether it has loaded or
-// not, and the change is made all the same. fetch-under-way.spec.ts covers
+// not, the change is made all the same, and a toast tells them so (ADR 0076).
+// cards.spec.ts has no toast for those who stay. fetch-under-way.spec.ts covers
 // the other order, a save after a link whose page is still loading, which
 // opens the card's page.
 
@@ -22,6 +23,7 @@ import {
 import { recordHeadings, shownHeadings } from "../support/headings";
 import { cardAt, cardItems, expectCardAt } from "../support/overview";
 import { recordApiRequests } from "../support/requests";
+import { toast } from "../support/toasts";
 
 const LIST_URL = /\/library\/cards\?view=list$/;
 
@@ -81,6 +83,7 @@ test("the list opened while a card is created stays, and shows the card", async 
 
   await answerChange(page, "POST");
 
+  await expect(toast(page, "Card created")).toBeVisible();
   await expectCardAt(page, 1, "Krebs cycle", 9);
   await expect(page).toHaveURL(LIST_URL);
   expect(await shownHeadings(page)).toEqual(["Learning cards"]);
@@ -155,9 +158,11 @@ async function deleteCardHeld(page: Page, id: string): Promise<Locator> {
   return dialog;
 }
 
-// The stream opening again makes the list ask for its cards when it opens,
-// so its page takes as long to load as the test holds the answer.
-test("a page still loading when an edit is saved opens, not the card's page", async ({ page }) => {
+// Presses "Save card" for a new title, "Mitochondrion", holds its request,
+// and chooses the list, which is still loading: the stream opening again
+// makes it ask for its cards when it opens, so it takes as long to load as
+// the test holds the answer.
+async function chooseListDuringEdit(page: Page): Promise<void> {
   await openOverview(page);
   const id = await openNewestCard(page);
   await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
@@ -169,15 +174,39 @@ test("a page still loading when an edit is saved opens, not the card's page", as
   await holdNextAnswer(page, "/api/library/cards");
   await listLink(page).click();
   await expect.poll(() => answerHeld(page)).toBe(true);
+}
+
+test("a page still loading when an edit is saved opens, not the card's page", async ({ page }) => {
+  await chooseListDuringEdit(page);
   await recordHeadings(page);
 
   await answerChange(page, "PUT");
+  await expect(toast(page, "Card updated")).toBeVisible();
   await expect(heading(page)).toHaveText("Edit card");
   await releaseAnswer(page);
 
   await expectCardAt(page, 1, "Mitochondrion", 8);
   await expect(page).toHaveURL(LIST_URL);
   expect(await shownHeadings(page)).toEqual(["Edit card", "Learning cards"]);
+});
+
+// They chose another page, so they aren't taken to the card's page, and only
+// the toast says that the edit was saved.
+test("Back from a page that hadn't opened, while an edit is saved, stays on the form, with the toast", async ({
+  page,
+}) => {
+  await chooseListDuringEdit(page);
+  await page.goBack();
+  await releaseAnswer(page);
+  await expect(page).toHaveURL(/\/library\/cards\/[^/]+\/edit$/);
+  await recordHeadings(page);
+
+  await answerChange(page, "PUT");
+
+  await expect(toast(page, "Card updated")).toBeVisible();
+  await expect(page).toHaveURL(/\/library\/cards\/[^/]+\/edit$/);
+  await expect(page.getByLabel("Title")).toHaveValue("Mitochondrion");
+  expect(await shownHeadings(page)).toEqual(["Edit card"]);
 });
 
 // The history holds the new card's form, the list, then the card's page.
@@ -196,6 +225,7 @@ test("Back past the list while a card is deleted stays there", async ({ page }) 
 
   await answerChange(page, "DELETE");
 
+  await expect(toast(page, "Card deleted")).toBeVisible();
   await expect(page).toHaveURL(/\/library\/cards\/new$/);
   expect(await shownHeadings(page)).toEqual(["Add card"]);
   // Forward still leads to the list, without the card.
