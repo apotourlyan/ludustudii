@@ -7,8 +7,10 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { http, HttpResponse, type JsonBodyType } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 
-import { logInSampleUser } from "@/api/identity/fake/factories";
+import { logInSampleUser, sampleUser } from "@/api/identity/fake/factories";
+import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
+import { createTestQueryClient } from "@/test/render";
 
 import { applyEvent } from "../events";
 import { invalidateKey } from "../invalidate";
@@ -139,4 +141,18 @@ test("a 401 during a card's deletion stays an error", async () => {
   });
 
   expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
+});
+
+// The query client asks again for a query refused this way (ADR 0073), and
+// the query then finds the mark.
+test("a card deleted during a request answered with 401, which a login came during too, is marked deleted", async () => {
+  queryClient = createTestQueryClient();
+  const requests = answerAfterDeletion(() => {
+    sessionClient.loggedIn(sampleUser().id);
+    return HttpResponse.json({ code: "unauthenticated" }, { status: 401 });
+  });
+
+  await expect(queryClient.query(lcardQueries.detail(card.id))).resolves.toBe(DELETED_CARD);
+
+  expect(requests()).toBe(1);
 });
