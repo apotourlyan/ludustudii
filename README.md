@@ -829,8 +829,9 @@ so a change made in one tab or device shows in the others.
 
 `internal/infra/health` owns the probes surface (`health.Probes`) and the
 shared `health.State`. The composition root mounts the probes and passes the
-same state's `MarkStopping` to `server.Run` as its `OnDrain` hook, which runs
-when shutdown begins.
+same state's `MarkStopping` to `server.Run` as `server.Config.OnDrain`, which
+runs when the first SIGINT or SIGTERM arrives, before the drain delay, while the
+server still serves.
 
 `GET /livez` (and HEAD) returns 200 whenever the process can answer HTTP. It
 checks no dependencies, including the database. Use it for liveness checks.
