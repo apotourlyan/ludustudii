@@ -2,9 +2,11 @@
 // whatever learns something about the session reports to by name, and
 // which decides alone what follows. It stores nothing of the user, who is
 // server state in the current user query (ADR 0054), and only passes on
-// the ID a login says (ADR 0070). It knows nothing of React, TanStack Query
-// or the router: the identity mutations change the cache for what this tab
-// did, and one listener in src/app/session/ acts on what the tab is told.
+// the ID a login says (ADR 0070). Of the logins it keeps their number, which
+// tells a request sent before the last one (ADR 0073). It knows nothing of
+// React, TanStack Query or the router: the identity mutations change the
+// cache for what this tab did, and one listener in src/app/session/ acts on
+// what the tab is told.
 //
 // Reports are in the past tense, for what happened (authenticated,
 // loggedIn, ended), and functions that act are named for what they do
@@ -60,9 +62,11 @@ export type SessionChange =
 // report of the same end harmless: it finds logged-out. The one exception
 // is an end reported while logging out, which is remembered: the logout's
 // success makes it moot, and its failure leaves with it, rather than show
-// a user whose session is gone. A report that changes the state tells the
-// listeners before it returns, and only then, for what this tab alone
-// knows, the other tabs.
+// a user whose session is gone. In any state, a 401 for a request sent
+// before the last login changes nothing: it's about the session that login
+// replaced (ADR 0073). A report that changes the state tells the listeners
+// before it returns, and only then, for what this tab alone knows, the
+// other tabs.
 export interface SessionClient {
   // The state now: a function of its own, which needs no client to call
   // it, as useSyncExternalStore does.
@@ -75,6 +79,9 @@ export interface SessionClient {
   isLoggedOut(): boolean;
   // Each change, until the returned function is called.
   readonly changes: Subscribable<SessionChange>;
+  // How many logins the tab has heard of, its own and the other tabs'. A
+  // request notes it as it's sent, for the end its 401 may report.
+  loginCount(): number;
 
   // The current user query's answers: a user, or 401 unauthenticated.
   authenticated(): void;
@@ -88,14 +95,19 @@ export interface SessionClient {
   logoutFailed(): void;
   // A request of this tab's, or the event stream, said the session ended.
   // Only another tab's announcement is an end from the other-tab source.
-  // While this tab logs out, the end waits for the logout's answer.
-  ended(source: Exclude<SessionEndSource, "other-tab">): void;
+  // While this tab logs out, the end waits for the logout's answer. A
+  // request's comes with the login count from when it was sent: if the tab
+  // has heard of a login since, the end is the last session's, and changes
+  // nothing.
+  ended(source: "api-request", loginsWhenSent: number): void;
+  ended(source: "event-stream"): void;
 
   // Listens to the other tabs' announcements on the session channel,
   // until the returned function is called: the app does while it runs.
   listenToOtherTabs(): () => void;
-  // Back to unknown, telling no one: for the browser tests' setup, which
-  // shares the one instance between a file's tests (ADR 0043).
+  // Back to unknown, with no login heard of, telling no one: for the
+  // browser tests' setup, which shares the one instance between a file's
+  // tests (ADR 0043).
   reset(): void;
 }
 
@@ -108,6 +120,7 @@ type Current =
 // A session client that announces on, and listens to, `channel`.
 export function createSessionClient(channel: SessionChannel): SessionClient {
   let current: Current = { state: "unknown" };
+  let logins = 0;
   const listeners = createListeners<SessionChange>();
 
   // Moves to `next`, which forgets an end during the logout, and tells the
@@ -161,6 +174,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     state: () => current.state,
     isLoggedOut: () => current.state === "logged-out",
     changes: listeners,
+    loginCount: () => logins,
 
     authenticated() {
       if (current.state === "unknown" || current.state === "logged-out") {
@@ -173,6 +187,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
       }
     },
     loggedIn(userId) {
+      logins += 1;
       transition("logged-in", { kind: "logged-in" });
       channel.announce({ kind: "logged-in", userId });
     },
@@ -195,12 +210,21 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
         leaveSession(current.endSource);
       }
     },
-    ended,
+    // The stream's end comes without a count: the server doesn't say it of a
+    // session that a login replaced (ADR 0065).
+    ended(source: SessionEndSource, loginsWhenSent?: number) {
+      if (loginsWhenSent !== undefined && loginsWhenSent < logins) {
+        // The 401 is about a session that a login has replaced.
+        return;
+      }
+      ended(source);
+    },
 
     listenToOtherTabs() {
       return channel.listen((announcement) => {
         switch (announcement.kind) {
           case "logged-in":
+            logins += 1;
             transition("logged-in", { kind: "other-tab-logged-in", userId: announcement.userId });
             return;
           case "logged-out":
@@ -214,6 +238,7 @@ export function createSessionClient(channel: SessionChannel): SessionClient {
     },
     reset() {
       current = { state: "unknown" };
+      logins = 0;
     },
   };
 }

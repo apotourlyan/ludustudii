@@ -1,15 +1,19 @@
 // What unwrap reads from an HTTP error response's headers: Retry-After as
 // a whole number of seconds, and nothing it can't read that way; that a
-// body lost on the way is a network failure; and which failures mean
-// nobody is logged in.
+// body lost on the way is a network failure; that an HTTP failure carries
+// the login count from when its request was sent (ADR 0073); and which
+// failures mean nobody is logged in.
 
 import { afterEach, expect, test, vi } from "vitest";
+
+import { sessionClient } from "@/session";
 
 import { ApiError, createApiClient, isUnauthenticated, unwrap, type ApiErrorCode } from "./http";
 import type { paths } from "./schema.gen";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 // The failure unwrap throws for a 429 with these headers.
@@ -101,6 +105,23 @@ test("a body that arrives whole is read", async () => {
   expect(await requestAnswered(response)).toEqual({ id: "1" });
 });
 
+test("an HTTP failure carries the login count from when its request was sent", async () => {
+  const loginCount = vi.spyOn(sessionClient, "loginCount").mockReturnValue(1);
+  const answer = Promise.withResolvers<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => answer.promise),
+  );
+  const client = createApiClient<paths>("http://localhost");
+  const failed = unwrap(client.GET("/api/users/current")).catch((thrown: unknown) => thrown);
+
+  // The tab hears of a login while the request is under way.
+  loginCount.mockReturnValue(2);
+  answer.resolve(Response.json({ code: "unauthenticated" }, { status: 401 }));
+
+  expect(await failed).toMatchObject({ failure: { status: 401, loginsWhenSent: 1 } });
+});
+
 // An HTTP failure with this status and code.
 const httpError = (status: number, code: ApiErrorCode | undefined) =>
   new ApiError({
@@ -110,6 +131,7 @@ const httpError = (status: number, code: ApiErrorCode | undefined) =>
     fieldErrors: [],
     requestId: undefined,
     retryAfterSeconds: undefined,
+    loginsWhenSent: 0,
   });
 
 test("a 401 unauthenticated means nobody is logged in", () => {

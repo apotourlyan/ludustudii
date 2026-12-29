@@ -19,6 +19,7 @@ const validationError = (fieldErrors: ApiFieldError[]) =>
     fieldErrors,
     requestId: "req-1",
     retryAfterSeconds: undefined,
+    loginsWhenSent: 0,
   });
 
 const place = (error: unknown, apiNames?: Record<string, Field>) =>
@@ -36,6 +37,7 @@ const httpError = (status: number, code: ApiErrorCode | undefined) =>
     fieldErrors: [],
     requestId: "req-1",
     retryAfterSeconds: undefined,
+    loginsWhenSent: 0,
   });
 
 describe("failureCode", () => {
@@ -148,6 +150,7 @@ describe("a failure that isn't a validation error", () => {
         fieldErrors: [],
         requestId: "req-1",
         retryAfterSeconds: undefined,
+        loginsWhenSent: 0,
       }),
     },
     {
@@ -159,6 +162,7 @@ describe("a failure that isn't a validation error", () => {
         fieldErrors: [{ field: "title", code: "required" }],
         requestId: "req-1",
         retryAfterSeconds: undefined,
+        loginsWhenSent: 0,
       }),
     },
     {
@@ -170,6 +174,7 @@ describe("a failure that isn't a validation error", () => {
         fieldErrors: [],
         requestId: undefined,
         retryAfterSeconds: undefined,
+        loginsWhenSent: 0,
       }),
     },
   ])("($why) is all left over, without a mismatch", ({ error }) => {

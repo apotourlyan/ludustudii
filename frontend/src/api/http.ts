@@ -1,6 +1,7 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
 import { createListeners, type Subscribable } from "@/kit/listeners";
+import { sessionClient } from "@/session";
 
 import type { components } from "./schema.gen";
 
@@ -24,7 +25,14 @@ export type ApiFailure =
       // carries (ADR 0048); undefined without the header, or when it isn't a
       // whole number of seconds. The API never sends the HTTP-date form.
       readonly retryAfterSeconds: number | undefined;
+      // How many logins the tab had heard of when it sent the request, which
+      // tells whether a 401 is about the session the tab has now (ADR 0073).
+      // The one field the response doesn't say.
+      readonly loginsWhenSent: number;
     };
+
+// An HTTP error response, among the failures.
+type HttpFailure = Extract<ApiFailure, { kind: "http" }>;
 
 // A failed request. Readers check `failure.kind` to reach the HTTP fields.
 // The message is for developers only; user-facing wording is chosen by the
@@ -42,7 +50,9 @@ export class ApiError extends Error {
 // Whether the error is the 401 unauthenticated any service answers for a
 // request without a valid session: nobody is logged in (ADR 0054).
 // Login's invalid_credentials is a 401 too, but not this one.
-export function isUnauthenticated(error: unknown): boolean {
+export function isUnauthenticated(
+  error: unknown,
+): error is ApiError & { readonly failure: HttpFailure } {
   return (
     error instanceof ApiError &&
     error.failure.kind === "http" &&
@@ -179,7 +189,12 @@ interface FetchResult<T> {
 // Waits for a request made with a client from createApiClient and returns its
 // data, or throws an ApiError for an HTTP error response. Network failures
 // already reject with an ApiError (see networkFailures).
+//
+// It's called with the request it waits for, in the step that sends it, so
+// the login count it notes first is the request's own: no login can be heard
+// of in between.
 export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
+  const loginsWhenSent = sessionClient.loginCount();
   const { data, error, response } = await request;
   if (!response.ok) {
     const body = isErrorResponse(error) ? error : undefined;
@@ -190,6 +205,7 @@ export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
       fieldErrors: body?.errors ?? [],
       requestId: response.headers.get("X-Request-Id") ?? undefined,
       retryAfterSeconds: parseRetryAfter(response.headers.get("Retry-After")),
+      loginsWhenSent,
     });
   }
   // A response without a body, such as a 204, has no data.

@@ -12,7 +12,15 @@ const httpError = (
     retryAfterSeconds,
   }: { fieldErrors?: ApiFieldError[]; retryAfterSeconds?: number } = {},
 ) =>
-  new ApiError({ kind: "http", status, code, fieldErrors, requestId: "req-1", retryAfterSeconds });
+  new ApiError({
+    kind: "http",
+    status,
+    code,
+    fieldErrors,
+    requestId: "req-1",
+    retryAfterSeconds,
+    loginsWhenSent: 0,
+  });
 
 // A submit runs both the change and the submit check, so a code can be
 // listed once per validator; FieldError shows each message once.

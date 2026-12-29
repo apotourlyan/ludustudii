@@ -20,6 +20,7 @@ const httpError = (
     fieldErrors: [],
     requestId: "req-1",
     retryAfterSeconds,
+    loginsWhenSent: 0,
   });
 
 describe("a network failure", () => {

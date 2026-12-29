@@ -19,6 +19,7 @@ const http = (status: number, code: ApiErrorCode | undefined): ApiFailure => ({
   fieldErrors: [],
   requestId: "REQ",
   retryAfterSeconds: undefined,
+  loginsWhenSent: 0,
 });
 
 test.each([

@@ -7,7 +7,9 @@
 //   redirect. A 401 tells the app's other tabs once; session.ended, which
 //   every tab hears, tells none. Anything else does nothing. While the tab
 //   logs out, either waits for the logout's answer: its success makes the
-//   end moot, and its failure leaves the session as on any end.
+//   end moot, and its failure leaves the session as on any end. A 401 for
+//   a request sent before a login the tab has heard of since, its own or
+//   another tab's, ends nothing (ADR 0073).
 // - another tab's logout leads a logged-in tab to the login page. Another
 //   tab's login keeps everything when the tab's own user renewed the
 //   session, and asks only for the new session; for anyone else, or when
@@ -25,7 +27,7 @@ import { type AnyRouter, redirect } from "@tanstack/react-router";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { currentUserOrNone, identityQueries, useLogOut } from "@/api/identity";
+import { currentUserOrNone, identityQueries, useLogIn, useLogOut } from "@/api/identity";
 import { logInSampleUser, sampleUser, secondUser } from "@/api/identity/fake/factories";
 import { identityStore } from "@/api/identity/fake/store";
 import { lcardKeys, lcardQueries, useDeleteLearningCard } from "@/api/lcards";
@@ -57,14 +59,14 @@ const START = "/library/cards?view=grid";
 // Runs the listener in a router at `url`, after the route check, if any,
 // and counts the router's navigations and the tab's announcements from
 // then on. Its result is a card's delete mutation, for a test of a
-// mutation's 401, and the logout mutation, for a test of a logout under
-// way.
+// mutation's 401, and the login and logout mutations, for a test of this
+// tab's own.
 async function renderWatching(url = START, beforeLoad?: RouteCheck) {
   return countingChanges(
     await renderHookWithProviders(
       () => {
         useApplySessionChanges();
-        return { deletion: useDeleteLearningCard(), logOut: useLogOut() };
+        return { deletion: useDeleteLearningCard(), logIn: useLogIn(), logOut: useLogOut() };
       },
       { url, beforeLoad },
     ),
@@ -271,6 +273,78 @@ test("after the listener stops, a 401 does nothing", async () => {
   expectStayed(watching);
   expect(queryClient.getQueryData(currentUserKey)).toBeDefined();
 });
+
+// A 401 for a request sent before a login (ADR 0073).
+
+// Holds the fake's answer to the next request to delete a card, a 401 as
+// the server gives for the session that a login has replaced, until
+// answer() is called. sent() says whether the request has gone out.
+function holdRefusedDelete() {
+  const held = Promise.withResolvers<void>();
+  let sent = false;
+  fakeBackend.use(
+    http.delete(
+      "/api/library/cards/:id",
+      async () => {
+        sent = true;
+        await held.promise;
+        return HttpResponse.json({ code: "unauthenticated" }, { status: 401 });
+      },
+      { once: true },
+    ),
+  );
+  return { answer: () => held.resolve(), sent: () => sent };
+}
+
+test.each([
+  {
+    whose: "another tab's login",
+    logIn: async () => {
+      logInSampleUser();
+      const done = received();
+      anotherTab().post({ kind: "logged-in", userId: sampleUser().id });
+      await done;
+    },
+    announcements: [],
+  },
+  {
+    whose: "this tab's login",
+    logIn: ({ result }: Awaited<ReturnType<typeof renderWatching>>) =>
+      result.current.logIn.mutateAsync({
+        email: sampleUser().email,
+        password: sampleUser().password,
+      }),
+    announcements: [{ kind: "logged-in", userId: sampleUser().id }],
+  },
+])(
+  "a mutation's 401 for a request sent before $whose ends nothing, and one sent after it ends the session",
+  async ({ logIn, announcements }) => {
+    const watching = await renderWatching();
+    const { act, queryClient, result, navigations, router, announced } = watching;
+    const card = await loggedIn(queryClient);
+    const refused = holdRefusedDelete();
+    const deleting = result.current.deletion.mutateAsync({ id: card.id });
+    const failed = expect(deleting).rejects.toMatchObject({ failure: { status: 401 } });
+    await expect.poll(refused.sent).toBe(true);
+
+    await act(async () => {
+      await logIn(watching);
+    });
+    refused.answer();
+    await act(() => failed);
+
+    expect(sessionClient.state()).toBe("logged-in");
+    expect(navigations()).toBe(0);
+    expect(router.state.location.href).toBe(START);
+    expect(queryClient.getQueryData(currentUserKey)?.id).toBe(sampleUser().id);
+    expect(announced()).toEqual(announcements);
+
+    identityStore.logOut();
+    await act(() => result.current.deletion.mutateAsync({ id: card.id }).catch(() => {}));
+
+    await expectSentToLogIn(watching, [...announcements, { kind: "logged-out" }]);
+  },
+);
 
 // The event stream's session.ended, which the stream reports to the
 // session client. Every tab hears it, so none tells the others.
