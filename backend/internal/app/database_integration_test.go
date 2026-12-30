@@ -180,7 +180,7 @@ func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	db, proxy := testkit.NewProxiedDB(t)
 	dispatcher := dispatch.New(discardLogger())
 	cfg := identitytest.Config()
-	cfg.SessionLookupTimeout = testLimit
+	cfg.OperationTimeout = testLimit
 	s := apitest.Build(t, db, apitest.Services{
 		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
 	})

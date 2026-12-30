@@ -37,24 +37,25 @@ type Config struct {
 	HashConcurrency        int
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
-	// SessionLookupTimeout is how long the service may look up a session,
-	// to authenticate a request or to answer whether it's active (ADR 0077).
-	SessionLookupTimeout time.Duration
-	LoginIPLimit         ratelimit.Limit
-	LoginAccountLimit    ratelimit.Limit
-	RegisterIPLimit      ratelimit.Limit
+	// OperationTimeout is how long answering a question, or authenticating a
+	// request, may take (ADR 0077). The service's other work gets its limit
+	// from what runs it.
+	OperationTimeout  time.Duration
+	LoginIPLimit      ratelimit.Limit
+	LoginAccountLimit ratelimit.Limit
+	RegisterIPLimit   ratelimit.Limit
 }
 
 // Service holds the dependencies the identity endpoints share.
 type Service struct {
-	db                   *sql.DB
-	hasher               *password.Hasher
-	policy               domain.SessionPolicy
-	sessionLookupTimeout time.Duration
-	loginIPLimit         *ratelimit.Keyed
-	loginAccountLimit    *ratelimit.Keyed
-	registerIPLimit      *ratelimit.Keyed
-	events               dispatch.Publisher
+	db                *sql.DB
+	hasher            *password.Hasher
+	policy            domain.SessionPolicy
+	operationTimeout  time.Duration
+	loginIPLimit      *ratelimit.Keyed
+	loginAccountLimit *ratelimit.Keyed
+	registerIPLimit   *ratelimit.Keyed
+	events            dispatch.Publisher
 }
 
 // New builds the service on db from cfg: the password hasher, which hashes
@@ -62,12 +63,12 @@ type Service struct {
 // policy, and the limiters (ADR 0048): of login attempts per client IP,
 // which applies cfg.LoginIPLimit, of failed logins per account, which
 // applies cfg.LoginAccountLimit, and of registrations per client IP, which
-// applies cfg.RegisterIPLimit. Each lookup of a session may take
-// cfg.SessionLookupTimeout, which must be positive. The endpoints and the
-// cleanup job publish each session they delete to events, as a
-// contract.SessionDeleted. It reports each part that can't be built, joined
-// when several fail. It panics when events is nil: that's a wiring error,
-// not configuration.
+// applies cfg.RegisterIPLimit. Answering a question, or authenticating a
+// request, may take cfg.OperationTimeout, which must be positive. The
+// endpoints and the cleanup job publish each session they delete to events,
+// as a contract.SessionDeleted. It reports each part that can't be built,
+// joined when several fail. It panics when events is nil: that's a wiring
+// error, not configuration.
 func New(db *sql.DB, events dispatch.Publisher, cfg Config) (*Service, error) {
 	if events == nil {
 		panic("identity.New: events is nil")
@@ -81,7 +82,7 @@ func New(db *sql.DB, events dispatch.Publisher, cfg Config) (*Service, error) {
 	if err != nil {
 		errs = append(errs, fmt.Errorf("create session policy: %w", err))
 	}
-	if err := check.Value("session lookup timeout", cfg.SessionLookupTimeout, check.Positive); err != nil {
+	if err := check.Value("operation timeout", cfg.OperationTimeout, check.Positive); err != nil {
 		errs = append(errs, err)
 	}
 	loginIPLimit, err := ratelimit.NewKeyed(cfg.LoginIPLimit)
@@ -100,13 +101,13 @@ func New(db *sql.DB, events dispatch.Publisher, cfg Config) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		db:                   db,
-		hasher:               hasher,
-		policy:               policy,
-		sessionLookupTimeout: cfg.SessionLookupTimeout,
-		loginIPLimit:         loginIPLimit,
-		loginAccountLimit:    loginAccountLimit,
-		registerIPLimit:      registerIPLimit,
-		events:               events,
+		db:                db,
+		hasher:            hasher,
+		policy:            policy,
+		operationTimeout:  cfg.OperationTimeout,
+		loginIPLimit:      loginIPLimit,
+		loginAccountLimit: loginAccountLimit,
+		registerIPLimit:   registerIPLimit,
+		events:            events,
 	}, nil
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // Questions of two types, and find's answer.
@@ -16,6 +18,9 @@ type (
 	other      struct{}
 	findAnswer struct{ Found string }
 )
+
+// answerLimit is long enough that no answer reaches it.
+const answerLimit = time.Hour
 
 func (find) DispatchKey() string  { return "test.find" }
 func (other) DispatchKey() string { return "test.other" }
@@ -28,7 +33,7 @@ func answering(found string, err error) Answer {
 			return findAnswer{}, err
 		}
 		return findAnswer{Found: found + " " + q.ID}, nil
-	})
+	}, answerLimit)
 }
 
 // answered returns a dispatcher on which a answers find, which is asked,
@@ -82,7 +87,7 @@ func TestAsk_Error(t *testing.T) {
 // returned to the asker as an error.
 func TestAsk_Panic(t *testing.T) {
 	t.Parallel()
-	d, logs := answered(t, Answering(func(context.Context, find) (findAnswer, error) { panic("boom") }))
+	d, logs := answered(t, Answering(func(context.Context, find) (findAnswer, error) { panic("boom") }, answerLimit))
 
 	_, err := d.Asker().Ask[find, findAnswer](t.Context(), find{})
 	if err == nil || err.Error() != "dispatch: answerer dispatch of test.find panicked: boom" {
@@ -123,14 +128,14 @@ func TestAsk_Pointer(t *testing.T) {
 	}
 }
 
-// An answerer gets the asker's context as it is: its values, and its end.
+// An answerer's context keeps the asker's values, and its end.
 func TestAsk_KeepsCancellation(t *testing.T) {
 	t.Parallel()
 	var got context.Context
 	d, _ := answered(t, Answering(func(ctx context.Context, _ find) (findAnswer, error) {
 		got = ctx
 		return findAnswer{}, ctx.Err()
-	}))
+	}, answerLimit))
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "value"))
 	cancel()
 
@@ -146,6 +151,37 @@ func TestAsk_KeepsCancellation(t *testing.T) {
 	}
 }
 
+// An answerer's context ends after the answer's limit, although the asker's
+// has no end, and the asker gets the answerer's error.
+func TestAsk_Limit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		d, _ := answered(t, Answering(func(ctx context.Context, _ find) (findAnswer, error) {
+			<-ctx.Done()
+			return findAnswer{}, ctx.Err()
+		}, time.Minute))
+
+		start := time.Now()
+		_, err := d.Asker().Ask[find, findAnswer](t.Context(), find{})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error: got %v, want %v", err, context.DeadlineExceeded)
+		}
+		if elapsed := time.Since(start); elapsed != time.Minute {
+			t.Errorf("took %v, want %v", elapsed, time.Minute)
+		}
+	})
+}
+
+// An answer's limit that isn't positive is a wiring mistake, and panics.
+func TestAnswering_Panics(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []time.Duration{0, -1} {
+		assertPanics(t, "dispatch: Answering with a limit that isn't positive", func() {
+			Answering(func(context.Context, find) (findAnswer, error) { return findAnswer{}, nil }, limit)
+		})
+	}
+}
+
 // Asking before Check, or a question no service declared it asks, or with
 // another answer than declared, is a wiring mistake, and panics.
 func TestAsk_Panics(t *testing.T) {
@@ -153,7 +189,7 @@ func TestAsk_Panics(t *testing.T) {
 	d, _ := newDispatcher()
 	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (findAnswer, error) {
 		return findAnswer{}, nil
-	})})
+	}, answerLimit)})
 	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
 	assertPanics(t, "dispatch: Ask before Check", func() { _, _ = d.Asker().Ask[find, findAnswer](t.Context(), find{}) })
 

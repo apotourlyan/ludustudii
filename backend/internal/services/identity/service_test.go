@@ -32,7 +32,7 @@ func validConfig() Config {
 		HashConcurrency:        1,
 		SessionIdleTimeout:     time.Hour,
 		SessionAbsoluteTimeout: 2 * time.Hour,
-		SessionLookupTimeout:   time.Minute,
+		OperationTimeout:       time.Minute,
 		LoginIPLimit:           ratelimit.Limit{Count: 10, Per: time.Minute},
 		LoginAccountLimit:      ratelimit.Limit{Count: 5, Per: 15 * time.Minute},
 		RegisterIPLimit:        ratelimit.Limit{Count: 5, Per: time.Hour},
@@ -84,9 +84,9 @@ func TestNew_Errors(t *testing.T) {
 			absent: []string{"create password hasher"},
 		},
 		{
-			name:   "zero session lookup timeout",
-			modify: func(cfg *Config) { cfg.SessionLookupTimeout = 0 },
-			want:   []string{"session lookup timeout: must be positive, got 0s"},
+			name:   "zero operation timeout",
+			modify: func(cfg *Config) { cfg.OperationTimeout = 0 },
+			want:   []string{"operation timeout: must be positive, got 0s"},
 			absent: []string{"create password hasher", "create session policy", "create login IP limiter"},
 		},
 		{
@@ -132,7 +132,7 @@ func TestNew_Errors(t *testing.T) {
 			modify: func(cfg *Config) {
 				cfg.Argon2.Iterations = 0
 				cfg.SessionIdleTimeout = 0
-				cfg.SessionLookupTimeout = -time.Second
+				cfg.OperationTimeout = -time.Second
 				cfg.LoginIPLimit.Per = 0
 				cfg.LoginAccountLimit.Count = 0
 				cfg.RegisterIPLimit.Per = -time.Hour
@@ -140,7 +140,7 @@ func TestNew_Errors(t *testing.T) {
 			want: []string{
 				"create password hasher: validate argon2id params:",
 				"create session policy: idle timeout:",
-				"session lookup timeout: must be positive, got -1s",
+				"operation timeout: must be positive, got -1s",
 				"create login IP limiter: period: must be positive, got 0s",
 				"create login account limiter: count: must be at least 1, got 0",
 				"create register IP limiter: period: must be positive, got -1h0m0s",

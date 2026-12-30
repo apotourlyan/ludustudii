@@ -14,9 +14,6 @@ import (
 const (
 	userID    = "019a0000-0000-7000-8000-000000000001"
 	sessionID = "019a0000-0000-7000-8000-000000000002"
-
-	// lookupTimeout is long enough that no lookup reaches it.
-	lookupTimeout = time.Hour
 )
 
 type storeFunc func(ctx context.Context, p expiresAtParams) (time.Time, error)
@@ -48,8 +45,7 @@ func TestHandler_Handle(t *testing.T) {
 				got = p
 				return tt.expiresAt, nil
 			}),
-			lookupTimeout: lookupTimeout,
-			now:           func() time.Time { return now },
+			now: func() time.Time { return now },
 		}
 
 		answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
@@ -65,25 +61,22 @@ func TestHandler_Handle(t *testing.T) {
 	}
 }
 
-// The lookup gets the asker's context with a limit.
-func TestHandler_Handle_LookupTimeout(t *testing.T) {
+// The lookup gets the context Handle is called with, so it ends with it.
+func TestHandler_Handle_Context(t *testing.T) {
 	t.Parallel()
-	type key struct{}
 	var lookup context.Context
 	h := NewHandler(storeFunc(func(ctx context.Context, _ expiresAtParams) (time.Time, error) {
 		lookup = ctx
 		return time.Time{}, nil
-	}), lookupTimeout)
+	}))
 
-	before := time.Now()
-	if _, err := h.Handle(context.WithValue(t.Context(), key{}, "asker"), contract.IsSessionActive{}); err != nil {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := h.Handle(ctx, contract.IsSessionActive{}); err != nil {
 		t.Fatal(err)
 	}
-	if lookup.Value(key{}) != "asker" {
-		t.Error("the lookup's context isn't derived from the asker's")
-	}
-	if d, ok := lookup.Deadline(); !ok || d.Before(before.Add(lookupTimeout)) || d.After(time.Now().Add(lookupTimeout)) {
-		t.Errorf("lookup deadline: got %v (%t), want %v from its start", d, ok, lookupTimeout)
+	if lookup != ctx {
+		t.Error("the lookup got another context than Handle's")
 	}
 }
 
@@ -94,7 +87,7 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	storeErr := errors.New("connection refused")
 	h := NewHandler(storeFunc(func(context.Context, expiresAtParams) (time.Time, error) {
 		return time.Now().Add(time.Hour), storeErr
-	}), lookupTimeout)
+	}))
 
 	answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
 	if !errors.Is(err, storeErr) {
@@ -110,7 +103,7 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 func TestNewHandler_SystemClock(t *testing.T) {
 	t.Parallel()
 	expiresAt := time.Now().Add(time.Hour)
-	h := NewHandler(storeFunc(func(context.Context, expiresAtParams) (time.Time, error) { return expiresAt, nil }), lookupTimeout)
+	h := NewHandler(storeFunc(func(context.Context, expiresAtParams) (time.Time, error) { return expiresAt, nil }))
 
 	answer, err := h.Handle(t.Context(), contract.IsSessionActive{UserID: userID, SessionID: sessionID})
 	if err != nil {

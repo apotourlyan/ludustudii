@@ -81,13 +81,13 @@ func TestCheck_KeyClaimedTwice(t *testing.T) {
 			d.RegisterEvents(publishes{EventOf[created]()})
 			d.RegisterAnswers(answers{Answering(func(context.Context, created) (findAnswer, error) {
 				return findAnswer{}, nil
-			})})
+			}, answerLimit)})
 		}, "dispatch: key test.created is published by dispatch as an event, and answered by dispatch as a question"},
 		{"an event and a question of another type", func(d *Dispatcher) {
 			d.RegisterEvents(publishes{EventOf[created]()})
 			d.RegisterAnswers(answers{Answering(func(context.Context, createdAgain) (findAnswer, error) {
 				return findAnswer{}, nil
-			})})
+			}, answerLimit)})
 		}, "dispatch: key test.created is published by dispatch as an event, and answered by dispatch as a question"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestCheck_Owners(t *testing.T) {
 		{"a subscription to a question", func(d *Dispatcher) {
 			d.RegisterAnswers(answers{Answering(func(context.Context, createdAgain) (findAnswer, error) {
 				return findAnswer{}, nil
-			})})
+			}, answerLimit)})
 			d.RegisterSubscriptions(subscribes{On(func(context.Context, created) error { return nil })})
 		}, "dispatch: event test.created is subscribed to by dispatch, and no service publishes it"},
 		{"a subscription of another type", func(d *Dispatcher) {
@@ -187,7 +187,7 @@ func TestCheck_LogsGraph(t *testing.T) {
 	})
 	d.RegisterAnswers(answers{answering("found", nil), Answering(func(context.Context, other) (findAnswer, error) {
 		return findAnswer{}, nil
-	})})
+	}, answerLimit)})
 	d.RegisterQuestions(asks{QuestionOf[find, findAnswer]()})
 	if err := d.Check(); err != nil {
 		t.Fatal(err)
