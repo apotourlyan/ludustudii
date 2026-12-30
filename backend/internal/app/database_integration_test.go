@@ -207,11 +207,17 @@ func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	}
 }
 
-// An event stream stays open past the limit of a request: it still carries a
-// change made after it.
+// An event stream stays open past the limit of a request, and of
+// authenticating its own: it still carries a change made after them.
 func TestEventStream_OutlivesRequestLimit(t *testing.T) {
 	t.Parallel()
-	working, limited := newLimitedServers(t, apitest.Build(t, testkit.NewDB(t), apitest.Services{}))
+	db := testkit.NewDB(t)
+	dispatcher := dispatch.New(discardLogger())
+	cfg := identitytest.Config()
+	cfg.OperationTimeout = testLimit
+	working, limited := newLimitedServers(t, apitest.Build(t, db, apitest.Services{
+		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
+	}))
 	u := apitest.NewUser(t, working)
 	stream := testkit.OpenStream(t, limited, testkit.DoOpts{
 		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},

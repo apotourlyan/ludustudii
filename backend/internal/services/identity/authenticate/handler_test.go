@@ -21,9 +21,6 @@ const (
 	userID    = "019a0000-0000-7000-8000-000000000001"
 	sessionID = "019a0000-0000-7000-8000-000000000002"
 	day       = 24 * time.Hour
-
-	// lookupTimeout is the test Handler's, which no lookup reaches.
-	lookupTimeout = time.Hour
 )
 
 // The fixed clock of the test Handler.
@@ -62,10 +59,9 @@ func testHandler(t *testing.T, setup func(*mockStore)) *Handler {
 		setup(s)
 	}
 	return &Handler{
-		store:         s,
-		lookupTimeout: lookupTimeout,
-		policy:        testPolicy(t),
-		now:           func() time.Time { return now },
+		store:  s,
+		policy: testPolicy(t),
+		now:    func() time.Time { return now },
 	}
 }
 
@@ -233,12 +229,10 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	assertNoUse(t, got)
 }
 
-// The lookup gets the request's context with a limit, which the request
-// Handle returns doesn't carry: it lives on after the lookup.
-func TestHandler_LookupTimeout(t *testing.T) {
+// The lookup gets the request's context, so it ends with it.
+func TestHandler_Context(t *testing.T) {
 	t.Parallel()
 
-	type key struct{}
 	var lookup context.Context
 	h := testHandler(t, func(s *mockStore) {
 		s.findFn = func(ctx context.Context, _ findSessionParams) (findSessionResult, error) {
@@ -248,22 +242,10 @@ func TestHandler_LookupTimeout(t *testing.T) {
 	})
 	cookie, _ := sessionCookie()
 	r := newRequest(t, cookie)
-	r = r.WithContext(context.WithValue(r.Context(), key{}, "request"))
-	before := time.Now()
 	got, err := h.Handle(r)
 	assertSession(t, got, err, sessionID, userID)
-
-	if lookup.Value(key{}) != "request" {
-		t.Error("the lookup's context isn't derived from the request's")
-	}
-	if d, ok := lookup.Deadline(); !ok || d.Before(before.Add(lookupTimeout)) || d.After(time.Now().Add(lookupTimeout)) {
-		t.Errorf("lookup deadline: got %v (%t), want %v from its start", d, ok, lookupTimeout)
-	}
-	if d, ok := got.Context().Deadline(); ok {
-		t.Errorf("returned request: got deadline %v, want none", d)
-	}
-	if err := got.Context().Err(); err != nil {
-		t.Errorf("returned request: context ended with %v", err)
+	if lookup != r.Context() {
+		t.Error("the lookup got another context than the request's")
 	}
 }
 
