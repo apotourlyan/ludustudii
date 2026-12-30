@@ -79,15 +79,7 @@ func Run() (err error) {
 		}
 	}
 
-	db, err := rdb.Connect(rdb.Config{
-		ConnectionString: ev.DBConnectionString,
-		MaxOpenConns:     ev.DBMaxOpenConns,
-		MaxIdleConns:     ev.DBMaxIdleConns,
-		ConnMaxLifetime:  ev.DBConnMaxLifetime,
-		ConnMaxIdleTime:  ev.DBConnMaxIdleTime,
-		StatementTimeout: ev.DBStatementTimeout,
-		ConnectTimeout:   ev.AppOperationTimeout,
-	})
+	db, err := rdb.Connect(dbConfig(&ev.DBVars, ev.AppOperationTimeout))
 	if err != nil {
 		return fmt.Errorf("connect database: %w", err)
 	}
@@ -168,6 +160,20 @@ func serverConfig(
 		OnShutdown:      []func(){streams.Close},
 		ShutdownTimeout: vars.AppShutdownTimeout,
 		Tasks:           []func(context.Context){runner.Run},
+	}
+}
+
+// dbConfig returns the database's configuration from the DB_ variables in
+// vars, with operationTimeout as its ConnectTimeout (ADR 0077).
+func dbConfig(vars *env.DBVars, operationTimeout time.Duration) rdb.Config {
+	return rdb.Config{
+		ConnectionString: vars.DBConnectionString,
+		MaxOpenConns:     vars.DBMaxOpenConns,
+		MaxIdleConns:     vars.DBMaxIdleConns,
+		ConnMaxLifetime:  vars.DBConnMaxLifetime,
+		ConnMaxIdleTime:  vars.DBConnMaxIdleTime,
+		StatementTimeout: vars.DBStatementTimeout,
+		ConnectTimeout:   operationTimeout,
 	}
 }
 

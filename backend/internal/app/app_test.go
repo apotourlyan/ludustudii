@@ -13,6 +13,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
+	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	kitjobs "github.com/apotourlyan/ludustudii/internal/kit/jobs"
@@ -201,6 +202,33 @@ func TestServerConfig(t *testing.T) {
 	}
 	cancel()
 	tasks.Wait()
+}
+
+// Each DB_ variable reaches its own setting of the database, and the operation
+// timeout limits opening a connection: rdb takes a ConnectTimeout of 0 for no
+// limit, so nothing else would notice it missing (ADR 0077).
+func TestDBConfig(t *testing.T) {
+	t.Parallel()
+	got := dbConfig(&env.DBVars{
+		DBConnectionString: "postgres://localhost:5432/db",
+		DBMaxOpenConns:     2,
+		DBMaxIdleConns:     1,
+		DBConnMaxLifetime:  3 * time.Second,
+		DBConnMaxIdleTime:  4 * time.Second,
+		DBStatementTimeout: 5 * time.Second,
+	}, 6*time.Second)
+	want := rdb.Config{
+		ConnectionString: "postgres://localhost:5432/db",
+		MaxOpenConns:     2,
+		MaxIdleConns:     1,
+		ConnMaxLifetime:  3 * time.Second,
+		ConnMaxIdleTime:  4 * time.Second,
+		StatementTimeout: 5 * time.Second,
+		ConnectTimeout:   6 * time.Second,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
 }
 
 // setEnv sets each environment variable in vars for the test.
