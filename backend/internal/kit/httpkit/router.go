@@ -44,7 +44,7 @@ type RouterConfig struct {
 //
 // NewRouter panics when cfg.OnError is nil, or cfg.Routes or
 // cfg.BackgroundRoutes is empty: all are wiring errors. It can't tell whether
-// a list that isn't empty requires a session (ADR 0078).
+// a list that isn't empty requires a session (ADR 0079).
 func NewRouter(cfg RouterConfig) *Router {
 	if cfg.OnError == nil {
 		panic("httpkit.NewRouter: RouterConfig.OnError is nil")

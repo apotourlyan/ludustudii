@@ -1,8 +1,6 @@
 # 0057. Client app error reports
 
 - Status: Accepted, Amended by
-  [0060](0060-middleware-before-routing-and-per-route.md) (reports don't
-  extend the session),
   [0062](0062-errors-the-client-app-throws-carry-no-user-input.md) (an
   error's message and stack are sent as thrown),
   [0063](0063-error-reports-wait-out-a-rate-limit.md) (a send refused with
@@ -13,7 +11,9 @@
   reported, as `query` or `mutation`),
   [0075](0075-one-client-owns-the-tabs-session.md) (the reporter starts
   over after the same user's login in another tab too, though the cache
-  stays)
+  stays),
+  [0079](0079-api-middleware-time-limit-and-session-use.md) (reports don't
+  extend the session)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)
@@ -187,7 +187,7 @@ flood them.
   their values are configuration, tuned with real traffic.
 - Reports carry the session cookie, which names their user and session in
   the log, but they don't extend an idle session: only routes that require
-  a session do ([0060](0060-middleware-before-routing-and-per-route.md)).
+  a session do ([0079](0079-api-middleware-time-limit-and-session-use.md)).
 - The client's `src/api/` and `src/shared/` gain small listener hooks, so
   the app shell can observe them without lower layers knowing about it.
 - Failures in the reporter itself are invisible by design.

@@ -2,7 +2,7 @@
 // Every API route runs the handler's Handle before its own handler (see
 // Service.Authenticate), which puts the session and its user where
 // authn.CurrentSession and authn.UserID read them, and the use that is due
-// to be recorded where the extendsession handler reads it (ADR 0060).
+// to be recorded where the extendsession handler reads it (ADR 0079).
 package authenticate
 
 import (

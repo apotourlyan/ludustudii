@@ -245,7 +245,7 @@ the reference slice.
 
    Each is a complete list in `api.New`, in order, and the route's own
    middleware follows it
-   ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)). A
+   ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)). A
    step every kind runs goes in all three.
 
    A background route's spec operation still marks `sessionCookie`, like any
@@ -255,7 +255,7 @@ the reference slice.
    server-wide one, goes after the handler
    (`router.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in the
    handler. Middleware that can fail is `httpkit.RouteMiddleware` and returns
-   its error; it never takes the error handler (ADR 0060). A new endpoint
+   its error; it never takes the error handler (ADR 0079). A new endpoint
    dependency goes in the service's `Service` and `New` (see "Service
    structure"), not in `RegisterRoutes`' signature.
 6. Test each layer using the existing patterns:

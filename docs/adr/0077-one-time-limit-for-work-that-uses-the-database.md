@@ -1,6 +1,10 @@
 # 0077. One time limit for work that uses the database
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0079](0079-api-middleware-time-limit-and-session-use.md) (the event stream's
+  request has the limit until the stream starts, in place of a limit on its
+  login check and a write deadline of its own; a request's limit is a timer,
+  not a context deadline)
 - Date: 2026-12-29
 - Tags: back-end, database, configuration, operations
 - Amends: [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) (an

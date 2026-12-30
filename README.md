@@ -323,7 +323,7 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   such as `/api/library/cards/due` can sit next to
   `/api/library/cards/{id}`.
 - **Middleware comes in two kinds**, split where the router matches a route
-  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
   `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
   routing, so it reaches every request, matched or not: the request
   pipeline's chain around the root mux (`NoSniff`, recovery, request IDs, the
@@ -346,7 +346,7 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   `httpkit.RouterConfig` that `httpkit.NewRouter` takes, then the route's own
   middleware, then the handler. Each list is complete, and `api.New` holds
   all three
-  ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)):
 
   | List | Registered with | Steps |
   | --- | --- | --- |
@@ -663,7 +663,7 @@ Routing). The public routes are `POST /api/users` (register),
   refuses to run with one, login replaces it, logout deletes it, and client
   error reports only name who sent them, so a tab that reports failures on
   its own doesn't keep an idle session alive
-  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
   The event stream requires a session without extending it: it's a
   background route (`HandleBackgroundFunc`), whose list doesn't extend the
   session, so an open tab doesn't keep an idle session alive

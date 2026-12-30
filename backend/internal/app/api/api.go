@@ -40,7 +40,7 @@ type Surface struct {
 // user's activity. A background route (HandleBackgroundFunc), which the app
 // requests on its own, such as the event stream, requires a session without
 // extending it (ADR 0065), and a public route resolves the session without
-// extending it (ADR 0060). A request may take operationTimeout in total, its
+// extending it (ADR 0079). A request may take operationTimeout in total, its
 // authentication included, on every route but the event stream's (ADR
 // 0077): past it, whatever waits on its context fails, and the answer is a
 // 500. New panics when operationTimeout isn't positive.
