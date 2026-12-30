@@ -652,7 +652,7 @@ Routing). The public routes are `POST /api/users` (register),
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
 - **Only the user's activity extends a session**: `Service.ExtendSession`,
-  `extendsession.Handler`'s `Handle`, runs last in the API's `Routes`,
+  `extendsession.Handler`'s `Handle`, runs last in the router's `Routes`,
   after `authn.Require`, and records the use `authenticate.Handler` left in the
   request's context (`domain.WithSessionUse`). A session's use is recorded
   at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
@@ -679,7 +679,7 @@ Routing). The public routes are `POST /api/users` (register),
   session twice. The interval is the constant
   `domain.SessionCleanupInterval`, not configuration.
 - **A route that requires a session rejects a request without one**: the
-  API's `Routes` and `BackgroundRoutes` run `authn.Require` through
+  router's `Routes` and `BackgroundRoutes` run `authn.Require` through
   `httpkit.Before`, which fails with `401 unauthenticated`, without
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
