@@ -12,10 +12,11 @@
 
 The API has three kinds of route, by how a service registers them:
 `HandleFunc`, `HandleBackgroundFunc` and `HandlePublicFunc`. What each kind
-runs had to be put together from four fields of `httpkit.APIConfig`:
-`Timeout`, `Route`, `Protected` and `Active`. The order of the steps wasn't
-visible where the API is built, and the limit was a setting whose routes only
-a comment named.
+runs had to be put together from three fields of `httpkit.APIConfig`:
+`Route`, `Protected` and `Active`. The order of the steps wasn't visible where
+the API is built. The request's limit
+([0077](0077-one-time-limit-for-work-that-uses-the-database.md)) would have
+added a fourth field, whose routes only a comment would name.
 
 ## Decision
 
