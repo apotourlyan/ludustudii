@@ -23,9 +23,9 @@ func (f storeFunc) ExpiresAt(ctx context.Context, p expiresAtParams) (time.Time,
 }
 
 // The handler asks the store for the question's session of its user, and
-// answers its expiry, active when it's after now:
-// one expiring at now has expired, and a session the store doesn't find,
-// at the zero time, isn't active.
+// answers its expiry, active when it's after now: one expiring at now has
+// expired, and a session the store doesn't find, at the zero time, isn't
+// active.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
