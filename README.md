@@ -907,8 +907,9 @@ it at the first on-demand job, and the job declarations stay the same.
   than the interval delays the next, and the ticks it missed are dropped
   rather than queued. Each run gets the server's context, so shutdown
   cancels a run in progress, with a limit of `jobs.Config.RunTimeout`
-  (`APP_OPERATION_TIMEOUT`), past which it counts as failed. A job that
-  needs longer works in batches, each with the limit of its own.
+  (`APP_OPERATION_TIMEOUT`), past which it counts as failed. The limit is
+  on the whole run, so a job that needs longer does one batch per run, and
+  leaves the rest to its next runs.
 - **Logging:** a failed run is logged at ERROR with the job's name, the
   error and the run's duration, and a panic is recovered and logged at
   ERROR with the job's name, the value and the stack; either way the job

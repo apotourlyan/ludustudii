@@ -18,6 +18,7 @@ type Periodic struct {
 	// Interval is the time between the starts of two runs.
 	Interval time.Duration
 	// Handle runs the job once. Its context is cancelled when the server
-	// shuts down. It must be idempotent.
+	// shuts down, and ends after the limit on one run, past which the run
+	// counts as failed (ADR 0077). It must be idempotent.
 	Handle func(ctx context.Context) error
 }

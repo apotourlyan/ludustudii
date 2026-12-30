@@ -603,7 +603,8 @@ Surfaces and startup).
   a request, a job's run and an answer to a question have theirs already.
   What starts or registers any other work sets its limit, from
   `APP_OPERATION_TIMEOUT`, rather than the handler, as `Service.Authenticate`
-  does with `httpkit.BeforeWithin`. A job that needs longer works in batches.
+  does with `httpkit.BeforeWithin`. A job that needs longer does one batch
+  per run.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`
