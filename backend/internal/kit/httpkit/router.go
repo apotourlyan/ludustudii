@@ -78,8 +78,7 @@ func (a *API) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) 
 // HandleBackgroundFunc registers h like HandleFunc, behind the API's
 // BackgroundRoutes middleware instead. It's for requests the app makes on its
 // own, which need a session but aren't the user's activity, such as the event
-// stream. They have no time limit, so what such a route waits on needs one of
-// its own.
+// stream.
 func (a *API) HandleBackgroundFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
 	a.handle(pattern, h, slices.Concat(a.background, own))
 }

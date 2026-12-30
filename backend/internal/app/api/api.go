@@ -54,8 +54,10 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, ev
 	requireSession := httpkit.Before(authn.Require)
 	extendSession := id.ExtendSession()
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:          onError,
-		Routes:           []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession, extendSession},
+		OnError: onError,
+		Routes:  []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession, extendSession},
+		// No timeout, which would end the event stream: whatever a background
+		// route waits on needs a limit of its own (ADR 0077).
 		BackgroundRoutes: []httpkit.RouteMiddleware{authenticate, logSession, requireSession},
 		PublicRoutes:     []httpkit.RouteMiddleware{timeout, authenticate, logSession},
 	})
