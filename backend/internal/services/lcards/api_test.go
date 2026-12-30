@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/google/uuid"
@@ -26,8 +26,8 @@ func newServer(t *testing.T) (*httptest.Server, *sql.DB, apitest.User) {
 	t.Helper()
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv, db, apitest.NewUser(t, srv)
 }
@@ -594,7 +594,7 @@ func TestCreate(t *testing.T) {
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
-			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
+			Body:        strings.Repeat("a", pipeline.MaxBodyBytes+1),
 		})
 		testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
 		testkit.AssertJSON(t, resp.Body, `{"code":"payload_too_large"}`)
@@ -610,7 +610,7 @@ func TestCreate(t *testing.T) {
 			Method:      http.MethodPost,
 			Path:        "/api/library/cards",
 			ContentType: "application/json",
-			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
+			Body:        strings.Repeat("a", pipeline.MaxBodyBytes+1),
 			Chunked:     true,
 		})
 		testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
@@ -745,7 +745,7 @@ func TestUpdate(t *testing.T) {
 			Method:      http.MethodPut,
 			Path:        "/api/library/cards/" + id,
 			ContentType: "application/json",
-			Body:        strings.Repeat("a", router.MaxBodyBytes+1),
+			Body:        strings.Repeat("a", pipeline.MaxBodyBytes+1),
 			Chunked:     true,
 		})
 		testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)

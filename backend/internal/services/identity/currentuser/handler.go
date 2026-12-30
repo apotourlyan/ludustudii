@@ -37,7 +37,7 @@ func NewHandler(s store) *Handler {
 // store with an empty ID, and returns 401 unauthenticated without one. A
 // user deleted after the session was resolved also gets 401
 // unauthenticated, as if the session were gone.
-// Store errors are returned for the router's error handler to report.
+// Store errors are returned for the pipeline's error handler to report.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 

@@ -264,9 +264,9 @@ the reference slice.
    - `store_integration_test.go` (`//go:build integration`): real SQL against a
      `testkit` database. No store mocks or store unit tests.
    - `api_test.go` in the service package (`//go:build integration`): mount the
-     API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`)
-     and drive it through `testkit.Do`, which validates every response against
-     the spec.
+     API surface alone
+     (`pipeline.New(log, onError, apitest.New(t, db, onError))`) and drive it
+     through `testkit.Do`, which validates every response against the spec.
    - Every test package, a new slice's included, needs a `main_test.go`
      with its `TestMain`: `os.Exit(testkit.Run(m))` when it has
      integration tests, `os.Exit(leakcheck.Run(m))` otherwise. Its tests
@@ -527,12 +527,12 @@ Where a service's code goes:
 ## Composing the server
 
 `internal/app` is the composition root. HTTP surfaces (probes, API, API
-reference, client app) are built independently and mounted on the shared
-router in `internal/app/handler.go`. Keep each surface free of the others'
+reference, client app) are built independently and mounted on the request
+pipeline in `internal/app/handler.go`. Keep each surface free of the others'
 dependencies. A surface takes its own parts and the error handler, never the
 whole configuration. Process lifecycle changes (signals, draining, shutdown)
 go in `internal/app/server`, and shared middleware goes in
-`internal/app/router`. Neither may know a surface. See README.md (Backend →
+`internal/app/pipeline`. Neither may know a surface. See README.md (Backend →
 Surfaces and startup).
 
 ## Adding a setting

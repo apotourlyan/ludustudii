@@ -1378,8 +1378,9 @@ export interface components {
          */
         CacheControlNoStore: "no-store";
         /**
-         * @description Cache-Control no-store when the API sends the response. The router may send
-         *     a 413 for an oversized body without it; a 413 isn't cacheable by default.
+         * @description Cache-Control no-store when the API sends the response. The request
+         *     pipeline may send a 413 for an oversized body without it; a 413 isn't
+         *     cacheable by default.
          */
         CacheControlNoStoreOptional: "no-store";
         /**

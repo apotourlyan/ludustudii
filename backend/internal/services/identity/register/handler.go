@@ -77,7 +77,7 @@ func NewHandler(s creator, h hasher, ipLimit limiter) *Handler {
 // with its password hash, and responds 201 with the user in the body. It
 // sends no Location, since the user has no URL of its own, and sets no
 // cookie. An oversized body (413) or an unsupported Content-Type (415) is
-// returned for the router's error handler to report, as are hashing and
+// returned for the pipeline's error handler to report, as are hashing and
 // store errors, such as the request ending while it waits for a hashing
 // slot.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {

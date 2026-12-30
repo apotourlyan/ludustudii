@@ -68,7 +68,7 @@ func NewHandler(s updater, p publisher) *Handler {
 // an ID the user that authn.UserID reports has no card with gets 404. Someone
 // else's card is not found, exactly like one that doesn't exist (ADR 0055). An
 // oversized body (413) or an unsupported Content-Type (415) is returned for
-// the router's error handler to report. The API rejects anonymous requests
+// the pipeline's error handler to report. The API rejects anonymous requests
 // before Handle runs; the handler still checks UserID's ok as a safeguard, so
 // the store never runs without an owner, and returns 401 unauthenticated
 // without one.

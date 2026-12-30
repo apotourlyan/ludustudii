@@ -1,6 +1,6 @@
 //go:build unit
 
-package router
+package pipeline
 
 import (
 	"bytes"
@@ -67,7 +67,7 @@ func TestNew_MountsSurfaces(t *testing.T) {
 		{"/a", "INFO", "GET /a", http.StatusOK},
 		{"/b", "INFO", "GET /b", http.StatusOK},
 		{"/quiet", "DEBUG", "GET /quiet", http.StatusOK},
-		// No surface claims the path, so the router reports not_found.
+		// No surface claims the path, so the pipeline reports not_found.
 		{"/none", "WARN", "", http.StatusNotFound},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

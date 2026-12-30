@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
@@ -46,8 +46,8 @@ func newServerWith(t *testing.T, cfg identity.Config) (*httptest.Server, *sql.DB
 	if err != nil {
 		t.Fatal(err)
 	}
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
 		Dispatcher: d, Identity: id,
 	})))
 	t.Cleanup(srv.Close)

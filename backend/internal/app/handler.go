@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/spa"
@@ -30,8 +30,8 @@ type parts struct {
 	operationTimeout time.Duration
 }
 
-// newHandler builds each surface and mounts it on the shared router. Each
-// surface owns its patterns and depends only on its own parts:
+// newHandler builds each surface and mounts it on the request pipeline.
+// Each surface owns its patterns and depends only on its own parts:
 //
 //	/livez, /readyz   probes (health), readiness state only
 //	/api, /api/...    JSON API (api), built services only
@@ -40,8 +40,8 @@ type parts struct {
 //
 // Middleware errors use the JSON error shape on every surface.
 func newHandler(log *slog.Logger, p parts) http.Handler {
-	onError := router.ErrorHandler(log)
-	surfaces := []router.Surface{
+	onError := pipeline.ErrorHandler(log)
+	surfaces := []pipeline.Surface{
 		health.NewProbes(p.readiness, onError),
 		api.New(p.identity, p.lcards, p.telemetry, p.events, p.operationTimeout, onError),
 	}
@@ -49,5 +49,5 @@ func newHandler(log *slog.Logger, p parts) http.Handler {
 		surfaces = append(surfaces, apidocs.NewHandler(p.docs))
 	}
 	surfaces = append(surfaces, spa.NewHandler(p.clientApp, onError))
-	return router.New(log, onError, surfaces...)
+	return pipeline.New(log, onError, surfaces...)
 }

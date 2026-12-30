@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/app/server"
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
@@ -33,7 +33,7 @@ func TestServerConfig_ShutdownEndsEventStreams(t *testing.T) {
 	t.Parallel()
 	const timeout = 10 * time.Second
 	log := discardLogger()
-	onError := router.ErrorHandler(log)
+	onError := pipeline.ErrorHandler(log)
 	db := testkit.NewDB(t)
 	s := apitest.Build(t, db, apitest.Services{})
 	surface := api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, env.DefaultAppOperationTimeout, onError)
@@ -51,7 +51,7 @@ func TestServerConfig_ShutdownEndsEventStreams(t *testing.T) {
 	}, health.NewState(log, db), s.Events, runner)
 
 	addr := net.JoinHostPort("127.0.0.1", port)
-	stop := runServer(t, router.New(log, onError, surface), cfg, addr)
+	stop := runServer(t, pipeline.New(log, onError, surface), cfg, addr)
 
 	// The test helpers send requests to an httptest.Server's URL, through its
 	// client: this one stands for the server that server.Run built.

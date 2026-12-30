@@ -63,7 +63,7 @@ func NewHandler(s creator, p publisher) *Handler {
 // is published once the store has returned, so only a stored card is; a
 // subscriber can't fail the request (ADR 0066).
 // Invalid input gets 400. An oversized body (413) or an unsupported
-// Content-Type (415) is returned for the router's error handler to report.
+// Content-Type (415) is returned for the pipeline's error handler to report.
 // The API rejects anonymous requests before Handle runs; the handler still
 // checks UserID's ok as a safeguard, so the store never runs without an
 // owner, and returns 401 unauthenticated without one.

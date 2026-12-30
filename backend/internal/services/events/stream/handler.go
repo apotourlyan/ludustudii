@@ -65,7 +65,7 @@ func NewHandler(
 // heartbeat, then the end. An EventSource gives up for good on any status
 // but 200, so an error would leave the client without a stream, while an
 // ended one reconnects, to the next instance. Any other failure to subscribe is
-// returned for the router's error handler to report: 503 server_busy when
+// returned for the pipeline's error handler to report: 503 server_busy when
 // the server already has as many streams open as its limit allows, checked
 // first, then 429 too_many_streams when the user has as many as theirs
 // allows (a HEAD holds a place while it runs), and the error otherwise.

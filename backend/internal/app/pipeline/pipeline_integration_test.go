@@ -1,6 +1,6 @@
 //go:build integration
 
-package router
+package pipeline
 
 import (
 	"log/slog"

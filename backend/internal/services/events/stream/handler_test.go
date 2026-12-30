@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
@@ -361,7 +361,7 @@ func TestHandler_Handle_AskOutlastsWriteTimeout(t *testing.T) {
 				time.Sleep(5 * writeTimeout)
 				return contract.IsSessionActiveAnswer{IsActive: false}, tt.err
 			})
-			handler := httpkit.AsHandler(h.Handle, router.ErrorHandler(slog.New(slog.DiscardHandler)))
+			handler := httpkit.AsHandler(h.Handle, pipeline.ErrorHandler(slog.New(slog.DiscardHandler)))
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				handler.ServeHTTP(w, r.WithContext(
 					authn.WithSession(r.Context(), authn.Session{ID: sessionID, UserID: userID})))

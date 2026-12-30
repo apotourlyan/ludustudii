@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -43,8 +43,8 @@ func newServerWith(t *testing.T, s apitest.Services) (*httptest.Server, *sql.DB)
 	t.Helper()
 	db := testkit.NewDB(t)
 	log := slog.New(slog.DiscardHandler)
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, s)))
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.NewWith(t, db, onError, s)))
 	t.Cleanup(srv.Close)
 	return srv, db
 }
@@ -447,8 +447,8 @@ func TestStream_EndsWhenItsSessionExpires(t *testing.T) {
 	cfg := identitytest.Config()
 	cfg.SessionIdleTimeout = idle
 	log := slog.New(slog.DiscardHandler)
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{
 		Dispatcher: d, Identity: identitytest.NewWith(t, db, d, cfg),
 	})))
 	t.Cleanup(srv.Close)
@@ -515,7 +515,7 @@ func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
 	// in the request's context instead of Authenticate.
 	pass := func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:          router.ErrorHandler(slog.New(slog.DiscardHandler)),
+		OnError:          pipeline.ErrorHandler(slog.New(slog.DiscardHandler)),
 		Routes:           []httpkit.RouteMiddleware{pass},
 		BackgroundRoutes: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 	})
