@@ -193,14 +193,14 @@ func TestBeforeWithin_Error(t *testing.T) {
 
 func TestBeforeWithin_Panics(t *testing.T) {
 	t.Parallel()
-	for _, limit := range []time.Duration{0, -1} {
+	for _, requestTimeout := range []time.Duration{0, -1} {
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("BeforeWithin(%v) didn't panic", limit)
+					t.Errorf("BeforeWithin(%v) didn't panic", requestTimeout)
 				}
 			}()
-			BeforeWithin(limit, func(r *http.Request) (*http.Request, error) { return r, nil })
+			BeforeWithin(requestTimeout, func(r *http.Request) (*http.Request, error) { return r, nil })
 		}()
 	}
 }

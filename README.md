@@ -333,8 +333,8 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   any step goes to the API's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
-  the request to serve or an error, `httpkit.BeforeWithin(limit, f)` does the
-  same with a time limit on the function alone, and
+  the request to serve or an error, `httpkit.BeforeWithin(requestTimeout, f)`
+  does the same with a time limit on the function alone, and
   `httpkit.BodyLimit(limit)` and `httpkit.CrossOriginProtection()` are route
   middleware too.
   `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
