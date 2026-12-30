@@ -961,7 +961,7 @@ the required variables.
 | `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_OPERATION_TIMEOUT`, as the server checks at start, so the database's own error comes first |
 | `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
 | `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
-| `APP_OPERATION_TIMEOUT` | `6s` | Longest the server waits on the database for a request, a job's run, a session lookup or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
+| `APP_OPERATION_TIMEOUT` | `8s` | Longest the server waits on the database for a request, a job's run, a session lookup or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
 | `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
 | `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |

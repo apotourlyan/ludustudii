@@ -27,7 +27,7 @@ const (
 	DefaultAppWriteTimeout = 10 * time.Second
 	// DefaultAppOperationTimeout is above DefaultDBStatementTimeout and below
 	// DefaultAppWriteTimeout, as checkAcross requires.
-	DefaultAppOperationTimeout   = 6 * time.Second
+	DefaultAppOperationTimeout   = 8 * time.Second
 	DefaultAppIdleTimeout        = 90 * time.Second
 	DefaultAppShutdownTimeout    = 15 * time.Second
 	DefaultAppShutdownDrainDelay = 0 * time.Second
