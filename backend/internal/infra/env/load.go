@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/password"
 )
@@ -65,23 +66,23 @@ func failedVars(errs []error) map[string]bool {
 	return failed
 }
 
-// rule is a rule across two variables.
+// rule is a rule across variables.
 type rule struct {
-	names   [2]string // The variables' names.
-	holds   bool      // Whether their values keep the rule.
-	message string    // What to report when they don't.
+	names   []string // The variables' names.
+	holds   bool     // Whether their values keep the rule.
+	message string   // What to report when they don't.
 }
 
 // checkAcross returns an error for each rule across variables that v breaks.
 // A rule is checked only when each of its variables passed on its own, that
-// is, when failed names neither of them, so a variable's own problem isn't
+// is, when failed names none of them, so a variable's own problem isn't
 // also reported as a broken rule.
 func checkAcross(v *Vars, failed map[string]bool) []error {
 	rules := []rule{
 		{
 			// database/sql would silently lower the idle connections to the
 			// open ones.
-			names: [2]string{EnvDBMaxIdleConns, EnvDBMaxOpenConns},
+			names: []string{EnvDBMaxIdleConns, EnvDBMaxOpenConns},
 			holds: v.DBMaxIdleConns <= v.DBMaxOpenConns,
 			message: fmt.Sprintf("%s must be at most %s, got %d and %d",
 				EnvDBMaxIdleConns, EnvDBMaxOpenConns, v.DBMaxIdleConns, v.DBMaxOpenConns),
@@ -90,7 +91,7 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 			// A database that still answers cancels a statement, and says so,
 			// before the server stops waiting for it (ADR 0077). A statement
 			// timeout of 0, which sets none, always keeps the rule.
-			names: [2]string{EnvDBStatementTimeout, EnvAppOperationTimeout},
+			names: []string{EnvDBStatementTimeout, EnvAppOperationTimeout},
 			holds: v.DBStatementTimeout < v.AppOperationTimeout,
 			message: fmt.Sprintf("%s must be below %s, got %s and %s",
 				EnvDBStatementTimeout, EnvAppOperationTimeout, v.DBStatementTimeout, v.AppOperationTimeout),
@@ -98,14 +99,14 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 		{
 			// A request that ran out of time can still write its 500 before
 			// the write deadline (ADR 0077).
-			names: [2]string{EnvAppOperationTimeout, EnvAppWriteTimeout},
+			names: []string{EnvAppOperationTimeout, EnvAppWriteTimeout},
 			holds: v.AppOperationTimeout < v.AppWriteTimeout,
 			message: fmt.Sprintf("%s must be below %s, got %s and %s",
 				EnvAppOperationTimeout, EnvAppWriteTimeout, v.AppOperationTimeout, v.AppWriteTimeout),
 		},
 		{
 			// Argon2 needs password.MinMemory KiB for each of its lanes.
-			names: [2]string{EnvAuthArgon2Memory, EnvAuthArgon2Parallelism},
+			names: []string{EnvAuthArgon2Memory, EnvAuthArgon2Parallelism},
 			holds: v.AuthArgon2Memory >= password.MinMemory*uint32(v.AuthArgon2Parallelism),
 			message: fmt.Sprintf("%s must be at least %d for each of %s, got %d and %d",
 				EnvAuthArgon2Memory, password.MinMemory, EnvAuthArgon2Parallelism,
@@ -114,10 +115,11 @@ func checkAcross(v *Vars, failed map[string]bool) []error {
 	}
 	var errs []error
 	for _, r := range rules {
-		if failed[r.names[0]] || failed[r.names[1]] || r.holds {
+		skip := slices.ContainsFunc(r.names, func(name string) bool { return failed[name] })
+		if skip || r.holds {
 			continue
 		}
-		errs = append(errs, fmt.Errorf("check env %s and %s: %s", r.names[0], r.names[1], r.message))
+		errs = append(errs, fmt.Errorf("check env %s: %s", strings.Join(r.names, " and "), r.message))
 	}
 	return errs
 }
