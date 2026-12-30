@@ -45,7 +45,11 @@ still answers.
   the handlers. `dispatch.Answering` takes the limit of each answer, and
   `httpkit.BeforeWithin` limits authentication alone: the request it passes on
   doesn't carry the limit, so it never reaches the context the stream runs
-  on.
+  on. The two limits together can outlast `APP_WRITE_TIMEOUT`, which counts
+  from the start of the request. So once the question returns, and before any
+  answer, the stream's handler gives the response the stream's own write
+  timeout from then. Without it, a failed question's 500 or an inactive
+  session's 401 could be lost.
 - **Opening a connection has the limit in total.** `rdb.Config` gets a
   connect timeout, which `app.Run` sets to `APP_OPERATION_TIMEOUT`. Zero sets
   none.
