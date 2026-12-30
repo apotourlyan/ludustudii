@@ -236,9 +236,7 @@ the reference slice.
      request that's the user's activity, which is most routes.
    - `router.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
      session without extending it. Use it for a request the app makes on
-     its own, such as the event stream. It has no time limit, which the
-     other two do, so whatever it waits on needs a limit of its own (ADR
-     0077).
+     its own, such as the event stream.
    - `router.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
@@ -246,7 +244,11 @@ the reference slice.
    Each is a complete list in `api.New`, in order, and the route's own
    middleware follows it
    ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)). A
-   step every kind runs goes in all three.
+   step every kind runs goes in all three. All three start with the request's
+   time limit. A handler that has to outlive it, as the event stream's does,
+   calls `httpkit.ClearTimeout(ctx)` once the work the limit is for is done,
+   and returns its error; whatever it waits on after that needs a limit of its
+   own.
 
    A background route's spec operation still marks `sessionCookie`, like any
    route that requires a session. Always include the method; GET also serves
@@ -602,9 +604,8 @@ Surfaces and startup).
   ([ADR 0077](docs/adr/0077-one-time-limit-for-work-that-uses-the-database.md)):
   a request, a job's run and an answer to a question have theirs already.
   What starts or registers any other work sets its limit, from
-  `APP_OPERATION_TIMEOUT`, rather than the handler, as `Service.Authenticate`
-  does with `httpkit.BeforeWithin`. A job that needs longer does one batch
-  per run.
+  `APP_OPERATION_TIMEOUT`, rather than the handler. A job that needs longer
+  does one batch per run.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`

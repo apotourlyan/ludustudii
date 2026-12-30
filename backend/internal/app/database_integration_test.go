@@ -170,12 +170,12 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 	}
 }
 
-// The event stream's request has no limit, but both of identity's lookups of
-// its session have one of their own: on a database that never answers, the
-// login check before the stream answers a 500, and the question whether the
-// session is active fails, each once it runs out of time, and neither leaves
-// a connection in use (ADR 0077).
-func TestDatabaseSilent_SessionLookups(t *testing.T) {
+// On a database that never answers, opening the event stream gets a 500 once
+// the request runs out of time, as on any other route (ADR 0079), and
+// identity's answer whether a session is active, which an open stream asks
+// for after its request's limit is cleared, fails at a limit of its own (ADR
+// 0077). Neither leaves a connection in use.
+func TestDatabaseSilent_EventStream(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)
 	dispatcher := dispatch.New(discardLogger())
@@ -184,13 +184,13 @@ func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	s := apitest.Build(t, db, apitest.Services{
 		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
 	})
-	srv, _ := newLimitedServers(t, s)
-	u := apitest.NewUser(t, srv)
+	working, limited := newLimitedServers(t, s)
+	u := apitest.NewUser(t, working)
 
 	proxy.Silence()
-	assertTimesOut(t, srv, u, http.MethodGet, "/api/events")
+	assertTimesOut(t, limited, u, http.MethodGet, "/api/events")
 	if n := db.Stats().InUse; n != 0 {
-		t.Errorf("connections in use after the login check: %d, want 0", n)
+		t.Errorf("connections in use after opening the stream: %d, want 0", n)
 	}
 
 	start := time.Now()
@@ -207,17 +207,12 @@ func TestDatabaseSilent_SessionLookups(t *testing.T) {
 	}
 }
 
-// An event stream stays open past the limit of a request, and of
-// authenticating its own: it still carries a change made after them.
+// An event stream stays open past the limit of its request: it still
+// carries a change made after it.
 func TestEventStream_OutlivesRequestLimit(t *testing.T) {
 	t.Parallel()
 	db := testkit.NewDB(t)
-	dispatcher := dispatch.New(discardLogger())
-	cfg := identitytest.Config()
-	cfg.OperationTimeout = testLimit
-	working, limited := newLimitedServers(t, apitest.Build(t, db, apitest.Services{
-		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
-	}))
+	working, limited := newLimitedServers(t, apitest.Build(t, db, apitest.Services{}))
 	u := apitest.NewUser(t, working)
 	stream := testkit.OpenStream(t, limited, testkit.DoOpts{
 		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},

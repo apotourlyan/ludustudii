@@ -41,9 +41,10 @@ type Surface struct {
 // requests on its own, such as the event stream, requires a session without
 // extending it (ADR 0065), and a public route resolves the session without
 // extending it (ADR 0079). A request may take operationTimeout in total, its
-// authentication included, on every route but the event stream's (ADR
-// 0077): past it, whatever waits on its context fails, and the answer is a
-// 500. New panics when operationTimeout isn't positive.
+// authentication included, on every route (ADR 0077): past it, whatever
+// waits on its context fails, and the answer is a 500. The event stream's
+// handler clears the limit once the stream is about to start. New panics
+// when operationTimeout isn't positive.
 func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, operationTimeout time.Duration, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
 	// route, after the router's mux has set the route's pattern for the request
@@ -54,11 +55,9 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, ev
 	requireSession := httpkit.Before(authn.Require)
 	extendSession := id.ExtendSession()
 	router := httpkit.NewRouter(httpkit.RouterConfig{
-		OnError: onError,
-		Routes:  []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession, extendSession},
-		// No timeout, which would end the event stream: whatever a background
-		// route waits on needs a limit of its own (ADR 0077).
-		BackgroundRoutes: []httpkit.RouteMiddleware{authenticate, logSession, requireSession},
+		OnError:          onError,
+		Routes:           []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession, extendSession},
+		BackgroundRoutes: []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession},
 		PublicRoutes:     []httpkit.RouteMiddleware{timeout, authenticate, logSession},
 	})
 	id.RegisterRoutes(router)

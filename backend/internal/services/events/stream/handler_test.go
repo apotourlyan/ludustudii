@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
@@ -337,80 +336,6 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 		t.Fatalf("got %v, want errBroken", err)
 	}
 	assertClosed(t, b)
-}
-
-// The answer to a stream that can't open reaches its client even when the
-// question whether its session is active outlasts the server's write timeout,
-// which counts from the start of the request (ADR 0077): 500 when asking
-// fails, and 401 when the session isn't active.
-func TestHandler_Handle_AskOutlastsWriteTimeout(t *testing.T) {
-	t.Parallel()
-	const writeTimeout = 20 * time.Millisecond
-
-	for _, tt := range []struct {
-		name string
-		err  error
-		want int
-	}{
-		{"asking fails", errBroken, http.StatusInternalServerError},
-		{"inactive session", nil, http.StatusUnauthorized},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := newHandler(newBroker(t, 4, 4), func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-				time.Sleep(5 * writeTimeout)
-				return contract.IsSessionActiveAnswer{IsActive: false}, tt.err
-			})
-			handler := httpkit.AsHandler(h.Handle, pipeline.ErrorHandler(slog.New(slog.DiscardHandler)))
-			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				handler.ServeHTTP(w, r.WithContext(
-					authn.WithSession(r.Context(), authn.Session{ID: sessionID, UserID: userID})))
-			}))
-			srv.Config.WriteTimeout = writeTimeout
-			srv.Start()
-			t.Cleanup(srv.Close)
-
-			res, _ := get(t, srv)
-			defer func() { _ = res.Body.Close() }()
-			if res.StatusCode != tt.want {
-				t.Errorf("status: got %d, want %d", res.StatusCode, tt.want)
-			}
-		})
-	}
-}
-
-// When the response's write deadline can't be set, as on a recorder, Handle
-// returns the error, with the question's when asking failed too, and closes
-// the subscription.
-func TestHandler_Handle_WriteDeadlineFails(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name   string
-		askErr error
-	}{
-		{"answered", nil},
-		{"asking fails", errBroken},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			b := newBroker(t, 4, 1)
-			h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-				return contract.IsSessionActiveAnswer{IsActive: false}, tt.askErr
-			})
-			r := httptest.NewRequestWithContext(
-				authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: userID}),
-				http.MethodGet, "/", nil)
-
-			err := h.Handle(httptest.NewRecorder(), r)
-			if !errors.Is(err, http.ErrNotSupported) {
-				t.Errorf("got %v, want http.ErrNotSupported", err)
-			}
-			if tt.askErr != nil && !errors.Is(err, tt.askErr) {
-				t.Errorf("got %v, want the question's error in it", err)
-			}
-			assertClosed(t, b)
-		})
-	}
 }
 
 // A stream whose client leaves while it asks whether its session is

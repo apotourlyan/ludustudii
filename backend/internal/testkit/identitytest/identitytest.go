@@ -22,10 +22,10 @@ var Argon2 = password.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLeng
 
 // Config returns the configuration of the service New builds: the Argon2
 // parameters, a hashing slot per CPU so a test never waits for one, the
-// default session timeouts, a minute to answer a question or authenticate a
-// request, and login and registration limits so generous that no test reaches
-// them, since every test registers and logs in from the same address. Tests of
-// a limit set a low one on the returned value.
+// default session timeouts, a minute to answer a question, and login and
+// registration limits so generous that no test reaches them, since every test
+// registers and logs in from the same address. Tests of a limit set a low one
+// on the returned value.
 func Config() identity.Config {
 	generous := ratelimit.Limit{Count: 1_000_000, Per: time.Second}
 	return identity.Config{

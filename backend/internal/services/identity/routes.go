@@ -43,13 +43,11 @@ func (s *Service) RegisterRoutes(router *httpkit.Router) {
 // request's session cookie into the user for authn.UserID, without
 // recording its use: ExtendSession does, on the routes that require a
 // session (ADR 0079). It is authenticate.Handler's Handle adapted with
-// httpkit.BeforeWithin, so a store error is returned and the route doesn't
-// run. It has the service's operation timeout for itself, which ends with
-// it: an event stream's request has no limit of its own, and must not get
-// this one (ADR 0077).
+// httpkit.Before, so a store error is returned and the route doesn't run.
+// It has no time limit of its own: the request's covers it.
 func (s *Service) Authenticate() httpkit.RouteMiddleware {
 	h := authenticate.NewHandler(authenticate.NewStore(s.db), s.policy)
-	return httpkit.BeforeWithin(s.operationTimeout, h.Handle)
+	return httpkit.Before(h.Handle)
 }
 
 // ExtendSession returns the route middleware that records the use of the

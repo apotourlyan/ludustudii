@@ -482,12 +482,6 @@ func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 	open(t, srv, u).AssertEnds(t)
 }
 
-// deadlineRecorder is a ResponseRecorder that takes a write deadline, as a
-// connection does, and ignores it.
-type deadlineRecorder struct{ *httptest.ResponseRecorder }
-
-func (deadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
-
 // A stream subscribes, then asks identity whether its session is active,
 // and ends with 401 when it isn't (ADR 0065). The request reaches the
 // stream's handler carrying a deleted session, as Authenticate set it
@@ -523,7 +517,7 @@ func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
 	r := httptest.NewRequestWithContext(
 		authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: u.ID}),
 		http.MethodGet, path, nil)
-	w := deadlineRecorder{httptest.NewRecorder()}
+	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, r)
 
