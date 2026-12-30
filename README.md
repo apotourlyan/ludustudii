@@ -308,8 +308,7 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   - `HandleBackgroundFunc` runs `BackgroundRoutes`: the route requires a
     session but doesn't extend it. Use it for requests the app makes on its
     own, such as the event stream, so an open tab doesn't keep an idle
-    session alive. It's also the only one without a time limit (see
-    [Time limits on the database](#time-limits-on-the-database)).
+    session alive.
   - `HandlePublicFunc` runs `PublicRoutes`: the route is open to anonymous
     requests and resolves a session without extending it. Use it for
     registration, login, logout and client error reports.
@@ -323,7 +322,7 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   such as `/api/library/cards/due` can sit next to
   `/api/library/cards/{id}`.
 - **Middleware comes in two kinds**, split where the router matches a route
-  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
   `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
   routing, so it reaches every request, matched or not: the request
   pipeline's chain around the root mux (`NoSniff`, recovery, request IDs, the
@@ -334,8 +333,7 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   any step goes to the router's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
-  the request to serve or an error, `httpkit.BeforeWithin(requestTimeout, f)`
-  does the same with a time limit on the function alone, and
+  the request to serve or an error, and `httpkit.Timeout(limit)`,
   `httpkit.BodyLimit(limit)` and `httpkit.CrossOriginProtection()` are route
   middleware too.
   `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
@@ -346,12 +344,12 @@ own mux for the API routes. Both muxes serve requests themselves, so they set
   `httpkit.RouterConfig` that `httpkit.NewRouter` takes, then the route's own
   middleware, then the handler. Each list is complete, and `api.New` holds
   all three
-  ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)):
 
   | List | Registered with | Steps |
   | --- | --- | --- |
   | `Routes` | `HandleFunc` | `timeout`, `authenticate`, `logSession`, `requireSession`, `extendSession` |
-  | `BackgroundRoutes` | `HandleBackgroundFunc` | `authenticate`, `logSession`, `requireSession` |
+  | `BackgroundRoutes` | `HandleBackgroundFunc` | `timeout`, `authenticate`, `logSession`, `requireSession` |
   | `PublicRoutes` | `HandlePublicFunc` | `timeout`, `authenticate`, `logSession` |
 
   `timeout` is `httpkit.Timeout`, `authenticate` and `extendSession` are the
@@ -641,7 +639,7 @@ Routing). The public routes are `POST /api/users` (register),
   ([ADR 0054](docs/adr/0054-client-app-authentication.md)).
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
-  with `httpkit.BeforeWithin` from `authenticate.Handler`'s `Handle`. It looks
+  with `httpkit.Before` from `authenticate.Handler`'s `Handle`. It looks
   up the unexpired session whose token the cookie carries and returns the
   request with the session and its user (`authn.WithSession`, which sets
   both together); it never writes a response, and records nothing. A store
@@ -663,7 +661,7 @@ Routing). The public routes are `POST /api/users` (register),
   refuses to run with one, login replaces it, logout deletes it, and client
   error reports only name who sent them, so a tab that reports failures on
   its own doesn't keep an idle session alive
-  ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
   The event stream requires a session without extending it: it's a
   background route (`HandleBackgroundFunc`), whose list doesn't extend the
   session, so an open tab doesn't keep an idle session alive
@@ -766,7 +764,8 @@ so a change made in one tab or device shows in the others.
   (`IsSessionActive`, whose answer also carries the session's
   `ExpiresAt`): when it isn't, it answers `401 unauthenticated`, and when
   asking fails, the error, closing its subscription either way.
-  Otherwise it clears the server's write deadline, which would end it, and
+  Otherwise it clears the request's time limit (`httpkit.ClearTimeout`) and
+  the server's write deadline, either of which would end it, and
   answers `200` as `text/event-stream` with
   `X-Accel-Buffering: no`. It starts with `retry: 3000` and the
   heartbeat, the first message of every stream, before any event, the one
@@ -929,15 +928,20 @@ accepts a query and never answers
 only while it answers. `APP_OPERATION_TIMEOUT` is the server's own limit, the
 wait for a free connection included, on:
 
-- **a request**, in total, on every API route but the event stream's: the
-  first step, `httpkit.Timeout`, ends the request's context, and the answer
-  is a 500;
+- **a request**, in total, on every API route: the first step,
+  `httpkit.Timeout`, cancels the request's context, and the answer is a 500.
+  A handler that has to outlive the limit clears it with
+  `httpkit.ClearTimeout`, once the work the limit is for is done, as the
+  event stream's does right before it starts the stream
+  ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
+  `Timeout` tells the limit apart from a client that left: only the limit
+  is logged as an error;
 - **a job's run** (`jobs.Config.RunTimeout`);
-- **identity's session lookups** (`identity.Config.OperationTimeout`), in
-  `authenticate` and `sessionactive`, since the event stream's request has no
-  limit. The service sets both where it registers them:
-  `httpkit.BeforeWithin` limits authentication alone, so the stream runs on
-  after it, and `dispatch.Answering` limits each answer;
+- **identity's answer whether a session is active**
+  (`identity.Config.OperationTimeout`), in `sessionactive`, since an open
+  event stream asks again when its session expires, after its request's
+  limit is cleared. The service sets it where it registers the answer, with
+  `dispatch.Answering`;
 - **opening a connection**, in total (`rdb.Config.ConnectTimeout`): `rdb`
   wraps pgx's connector, since `database/sql` opens some connections in the
   background, without a deadline. A shorter `connect_timeout` in
@@ -968,7 +972,7 @@ the required variables.
 | `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_OPERATION_TIMEOUT`, as the server checks at start, so the database's own error comes first |
 | `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
 | `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
-| `APP_OPERATION_TIMEOUT` | `8s` | Longest the server waits on the database for a request, a job's run, a session lookup or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
+| `APP_OPERATION_TIMEOUT` | `8s` | Longest the server waits on the database for a request, a job's run, an answer to another service's question or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
 | `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
 | `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |

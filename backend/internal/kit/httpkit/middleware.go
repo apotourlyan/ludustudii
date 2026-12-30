@@ -8,7 +8,7 @@ import (
 // Middleware wraps a handler with request or response behavior. It runs
 // before routing, around a mux, so it reaches every request, matched or
 // not, and has no error to return: one that can fail is a RouteMiddleware
-// run through AsMiddleware (ADR 0060).
+// run through AsMiddleware (ADR 0079).
 type Middleware func(http.Handler) http.Handler
 
 // Chain combines middleware in request order: the first runs outermost.
@@ -21,7 +21,7 @@ func Chain(middlewares ...Middleware) Middleware {
 
 // RouteMiddleware wraps a route's handler after the Router's mux has matched
 // the route, and returns its errors as the handler does, for the Router's
-// ErrorHandler (ADR 0060).
+// ErrorHandler (ADR 0079).
 type RouteMiddleware func(HandlerFunc) HandlerFunc
 
 // AsMiddleware returns m as Middleware, to run before routing: next runs

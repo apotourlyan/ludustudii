@@ -17,7 +17,7 @@ type sessionUseKey struct{}
 
 // WithSessionUse returns a copy of ctx that carries u. The authenticate
 // handler sets it when a request's session is due to have its use
-// recorded, and the extendsession handler records it (ADR 0060).
+// recorded, and the extendsession handler records it (ADR 0079).
 func WithSessionUse(ctx context.Context, u SessionUse) context.Context {
 	return context.WithValue(ctx, sessionUseKey{}, u)
 }

@@ -8,7 +8,7 @@
   wins, a deletion marks the card's detail deleted instead of invalidating
   it, an event never makes an invalidated query fresh, and an event or an
   invalidation lets a fetch under way finish),
-  [0078](0078-one-middleware-list-per-kind-of-route.md) (a background route
+  [0079](0079-api-middleware-time-limit-and-session-use.md) (a background route
   runs a complete middleware list of its own)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
@@ -17,7 +17,7 @@
   and the refetch on focus of the queries it keeps current),
   [0054](0054-client-app-authentication.md) (a tab learns that its session
   ended from the stream too, not only from a request's 401) and
-  [0060](0060-middleware-before-routing-and-per-route.md) (background
+  [0060](archive/0060-middleware-before-routing-and-per-route.md) (background
   routes, which require a session without extending it)
 - Work: #173, #187, #192, #202
 
@@ -43,7 +43,7 @@ Today's server doesn't suit a response that stays open:
 - `http.Server.Shutdown` waits for every connection to go idle, which an
   open stream never does;
 - a request to a route that requires a session extends it
-  ([0060](0060-middleware-before-routing-and-per-route.md)), so a stream
+  ([0060](archive/0060-middleware-before-routing-and-per-route.md)), so a stream
   that reconnects would keep an untouched session alive;
 - a stream outlives the session it was opened with: after a logout, and a
   login as someone else in the same browser, it would still carry the first

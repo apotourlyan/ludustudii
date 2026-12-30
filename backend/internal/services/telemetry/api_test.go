@@ -217,7 +217,7 @@ func TestClientErrors_WithASession(t *testing.T) {
 
 // A report resolves its session without recording its use, so a tab
 // reporting failures on its own doesn't keep an idle session alive (ADR
-// 0060). A route that requires the session records it, which shows the use
+// 0079). A route that requires the session records it, which shows the use
 // was due.
 func TestClientErrors_KeepsSessionIdle(t *testing.T) {
 	t.Parallel()

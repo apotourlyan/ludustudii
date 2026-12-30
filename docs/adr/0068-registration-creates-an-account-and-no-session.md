@@ -2,7 +2,9 @@
 
 - Status: Accepted, Amended by
   [0075](0075-one-client-owns-the-tabs-session.md) (what this record
-  changed in 0067, now archived, is stated there)
+  changed in 0067, now archived, is stated there),
+  [0079](0079-api-middleware-time-limit-and-session-use.md) (what this record
+  changed in 0060, now archived, is stated there)
 - Date: 2026-12-23
 - Tags: back-end, front-end, security, api
 - Amends: [0046](0046-accounts-and-passwords.md) (registering doesn't log
@@ -12,7 +14,7 @@
   [0054](0054-client-app-authentication.md) (the client app registers, then
   logs in, and the login page has a reason for a login that failed in
   between),
-  [0060](0060-middleware-before-routing-and-per-route.md) and
+  [0060](archive/0060-middleware-before-routing-and-per-route.md) and
   [0065](0065-card-changes-pushed-over-server-sent-events.md) (a
   registration replaces no session) and
   [0067](archive/0067-the-tabs-session-owned-by-a-client-outside-react.md) (a

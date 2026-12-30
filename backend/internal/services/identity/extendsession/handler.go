@@ -2,7 +2,7 @@
 // extends its idle expiry. Routes that require a session run the handler's
 // Handle after the authenticate handler's (see Service.ExtendSession),
 // which leaves the use that is due to be recorded in the request's context
-// (domain.WithSessionUse); public routes never run it (ADR 0060).
+// (domain.WithSessionUse); public routes never run it (ADR 0079).
 package extendsession
 
 import (

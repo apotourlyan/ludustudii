@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
@@ -71,23 +70,23 @@ func NewHandler(
 // allows (a HEAD holds a place while it runs), and the error otherwise.
 //
 // Once it has subscribed, it asks identity whether the session is active
-// (contract.IsSessionActive, ADR 0065), and then gives the response
-// cfg.WriteTimeout from now, whatever the answer, so that a slow one can
-// still be reported (ADR 0077). It returns the error when it can't, joined
-// with the question's. When the session isn't active, it returns 401
+// (contract.IsSessionActive, ADR 0065). When it isn't, it returns 401
 // unauthenticated, and when asking fails, the error: wrapping
 // context.Canceled when the client leaves while it asks, which the error
-// handler takes for the client leaving (ADR 0050). Otherwise it returns
-// what sse.Serve returns: the error when it can't clear the server's write
-// deadline, before anything is written, and nil once the response is
-// committed, however the stream ends (ADR 0050). While it streams, it
-// watches the session's expiry, from the answer (watchExpiry, in
-// expiry.go), which ends the stream only by closing subscriptions, so the
-// stream writes what its subscription holds first. It always stops
-// watching, and then closes its subscription, before it returns, so nothing
-// outlives the request. The API rejects anonymous requests before Handle
-// runs; the handler still checks CurrentSession's ok as a safeguard, and
-// returns 401 unauthenticated without one.
+// handler takes for the client leaving (ADR 0050). Then it clears the
+// request's time limit (httpkit.ClearTimeout, ADR 0079), which covers
+// opening the stream, login check included, and which the stream has to
+// outlive. It returns the error when time has already run out. Otherwise it
+// returns what sse.Serve returns: the error when it can't clear the server's
+// write deadline, before anything is written, and nil once the response is
+// committed, however the stream ends (ADR 0050). While it streams, it watches
+// the session's expiry, from the answer (watchExpiry, in expiry.go), which
+// ends the stream only by closing subscriptions, so the stream writes what
+// its subscription holds first. It always stops watching, and then closes its
+// subscription, before it returns, so nothing outlives the request. The API
+// rejects anonymous requests before Handle runs; the handler still checks
+// CurrentSession's ok as a safeguard, and returns 401 unauthenticated without
+// one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	session, ok := authn.CurrentSession(r.Context())
 	if !ok {
@@ -110,20 +109,16 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer sub.Close()
 
-	answer, askErr := h.isSessionActive(r.Context(),
+	answer, err := h.isSessionActive(r.Context(),
 		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
-	// The server's write deadline counts from the start of the request, and
-	// may have passed during the two session lookups, the login check and
-	// this one, which would lose the answer.
-	err = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(h.cfg.WriteTimeout))
 	if err != nil {
-		return fmt.Errorf("set write deadline: %w", errors.Join(err, askErr))
-	}
-	if askErr != nil {
-		return fmt.Errorf("ask whether the session is active: %w", askErr)
+		return fmt.Errorf("ask whether the session is active: %w", err)
 	}
 	if !answer.IsActive {
 		return httpkit.ErrUnauthenticated
+	}
+	if err := httpkit.ClearTimeout(r.Context()); err != nil {
+		return fmt.Errorf("open the stream: %w", err)
 	}
 
 	stopWatching := h.watchExpiry(r.Context(), sub, session, answer.ExpiresAt)

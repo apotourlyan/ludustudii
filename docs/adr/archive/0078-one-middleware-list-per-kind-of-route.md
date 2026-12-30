@@ -1,10 +1,11 @@
 # 0078. One middleware list per kind of route
 
-- Status: Accepted
+- Status: Superseded by
+  [0079](../0079-api-middleware-time-limit-and-session-use.md)
 - Date: 2026-12-29
 - Tags: back-end, architecture, api
 - Amends: [0060](0060-middleware-before-routing-and-per-route.md) and
-  [0065](0065-card-changes-pushed-over-server-sent-events.md) (the API takes
+  [0065](../0065-card-changes-pushed-over-server-sent-events.md) (the API takes
   one complete list of route middleware per kind of route, instead of
   `Route`, `Protected` and `Active`)
 
@@ -15,7 +16,7 @@ The API has three kinds of route, by how a service registers them:
 runs had to be put together from three fields of `httpkit.APIConfig`:
 `Route`, `Protected` and `Active`. The order of the steps wasn't visible where
 the API is built. The request's limit
-([0077](0077-one-time-limit-for-work-that-uses-the-database.md)) would have
+([0077](../0077-one-time-limit-for-work-that-uses-the-database.md)) would have
 added a fourth field, whose routes only a comment would name.
 
 ## Decision
@@ -37,7 +38,7 @@ and the route's own middleware follows it:
   their routes would be open. `PublicRoutes` may be empty.
 
 What each kind of route does stays as 0060, 0065 and
-[0077](0077-one-time-limit-for-work-that-uses-the-database.md) decided.
+[0077](../0077-one-time-limit-for-work-that-uses-the-database.md) decided.
 
 ## Alternatives considered
 

@@ -37,9 +37,8 @@ type Config struct {
 	HashConcurrency        int
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
-	// OperationTimeout is how long answering a question, or authenticating a
-	// request, may take (ADR 0077). The service's other work gets its limit
-	// from what runs it.
+	// OperationTimeout is how long answering a question may take (ADR 0077).
+	// The service's other work gets its limit from what runs it.
 	OperationTimeout  time.Duration
 	LoginIPLimit      ratelimit.Limit
 	LoginAccountLimit ratelimit.Limit
@@ -63,12 +62,12 @@ type Service struct {
 // policy, and the limiters (ADR 0048): of login attempts per client IP,
 // which applies cfg.LoginIPLimit, of failed logins per account, which
 // applies cfg.LoginAccountLimit, and of registrations per client IP, which
-// applies cfg.RegisterIPLimit. Answering a question, or authenticating a
-// request, may take cfg.OperationTimeout, which must be positive. The
-// endpoints and the cleanup job publish each session they delete to events,
-// as a contract.SessionDeleted. It reports each part that can't be built,
-// joined when several fail. It panics when events is nil: that's a wiring
-// error, not configuration.
+// applies cfg.RegisterIPLimit. Answering a question may take
+// cfg.OperationTimeout, which must be positive. The endpoints and the
+// cleanup job publish each session they delete to events, as a
+// contract.SessionDeleted. It reports each part that can't be built, joined
+// when several fail. It panics when events is nil: that's a wiring error,
+// not configuration.
 func New(db *sql.DB, events dispatch.Publisher, cfg Config) (*Service, error) {
 	if events == nil {
 		panic("identity.New: events is nil")

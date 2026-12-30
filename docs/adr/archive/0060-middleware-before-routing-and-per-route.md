@@ -1,18 +1,13 @@
 # 0060. Middleware before routing and per route
 
-- Status: Accepted, Amended by
-  [0065](0065-card-changes-pushed-over-server-sent-events.md) (background
-  routes, which require a session without extending it),
-  [0068](0068-registration-creates-an-account-and-no-session.md) (a
-  registration replaces no session: it's refused when it carries one),
-  [0078](0078-one-middleware-list-per-kind-of-route.md) (the API takes one
-  complete list of route middleware per kind of route)
+- Status: Superseded by
+  [0079](../0079-api-middleware-time-limit-and-session-use.md)
 - Date: 2026-12-12
 - Tags: back-end, architecture, api
-- Amends: [0029](0029-http-surfaces-composed-in-one-place.md) (the shared
+- Amends: [0029](../0029-http-surfaces-composed-in-one-place.md) (the shared
   front's middleware chain),
-  [0047](0047-cookie-sessions-and-cross-site-request-protection.md) (which
-  uses extend a session) and [0057](0057-client-app-error-reports.md)
+  [0047](../0047-cookie-sessions-and-cross-site-request-protection.md) (which
+  uses extend a session) and [0057](../0057-client-app-error-reports.md)
   (reports don't extend one)
 
 ## Context
@@ -22,18 +17,18 @@ which can't return an error. Every middleware that can fail therefore takes
 the central error handler as an argument (`BodyLimit(limit, onError)`,
 `Before(f, onError)`, `CrossOriginProtection(onError)`, identity's
 `Authenticate(onError)`), and whoever applies it must have one. The router
-and the API surface do ([0029](0029-http-surfaces-composed-in-one-place.md)),
+and the API surface do ([0029](../0029-http-surfaces-composed-in-one-place.md)),
 services don't.
 
 A route can't be given middleware of its own either: `HandleFunc` and
 `HandlePublicFunc` take only a handler. So the client error endpoint
 applies its 64 KiB body limit by hand inside its handler, repeating
 `BodyLimit`, because its service never gets the error handler that
-`BodyLimit` needs ([0057](0057-client-app-error-reports.md)).
+`BodyLimit` needs ([0057](../0057-client-app-error-reports.md)).
 
 Authentication runs on every API route and records the session's use,
 which extends its idle expiry
-([0047](0047-cookie-sessions-and-cross-site-request-protection.md)). A
+([0047](../0047-cookie-sessions-and-cross-site-request-protection.md)). A
 client error report carries the session cookie, so a tab that reports
 failures on its own keeps an idle session alive, which 0057 accepted until
 routes could choose.

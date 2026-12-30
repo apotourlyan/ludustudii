@@ -16,3 +16,5 @@ Numbers are never reused.
 | [0067](0067-the-tabs-session-owned-by-a-client-outside-react.md) | The tab's session owned by a client outside React | [0075](../0075-one-client-owns-the-tabs-session.md) |
 | [0070](0070-another-tabs-login-says-who-logged-in.md) | Another tab's login says who logged in | [0075](../0075-one-client-owns-the-tabs-session.md) |
 | [0073](0073-a-401-ends-only-the-session-its-request-was-sent-with.md) | A 401 ends only the session its request was sent with | [0075](../0075-one-client-owns-the-tabs-session.md) |
+| [0060](0060-middleware-before-routing-and-per-route.md) | Middleware before routing and per route | [0079](../0079-api-middleware-time-limit-and-session-use.md) |
+| [0078](0078-one-middleware-list-per-kind-of-route.md) | One middleware list per kind of route | [0079](../0079-api-middleware-time-limit-and-session-use.md) |
