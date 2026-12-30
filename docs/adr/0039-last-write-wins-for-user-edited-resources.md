@@ -1,6 +1,9 @@
 # 0039. Last write wins for user-edited resources
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0080](0080-card-changes-are-numbered-per-owner.md) (a delete marks the
+  row, which a job removes later; a card carries the number of its last change,
+  though no request depends on it)
 - Date: 2026-11-18
 - Tags: back-end, front-end, api, database
 - Supersedes:
