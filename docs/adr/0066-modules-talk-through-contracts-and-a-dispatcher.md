@@ -1,6 +1,8 @@
 # 0066. Modules talk through contracts and a dispatcher
 
-- Status: Accepted
+- Status: Accepted, Amended by
+  [0077](0077-one-time-limit-for-work-that-uses-the-database.md) (an
+  answerer's context is the asker's with a limit)
 - Date: 2026-12-17
 - Tags: back-end, architecture
 - Amends: [0001](0001-single-binary-services-as-packages.md) (services

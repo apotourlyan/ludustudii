@@ -454,7 +454,8 @@ and hold no reference to each other:
   - `subscribes.go`: `Subscribes() []dispatch.Subscription`, each event it
     subscribes to bound to a handler (`dispatch.On(h.Handle)`);
   - `answers.go`: `Answers() []dispatch.Answer`, each question it answers
-    bound to a handler (`dispatch.Answering(h.Handle)`);
+    bound to a handler, with the limit of each answer
+    (`dispatch.Answering(h.Handle, s.operationTimeout)`);
   - `asks.go`: `Asks() []dispatch.Question`, the questions it asks
     (`dispatch.QuestionOf[Q, A]()`).
 
@@ -477,9 +478,9 @@ and hold no reference to each other:
   subscriber in the publisher's goroutine, and logs a subscriber's error or
   panic, so a subscriber can't fail the request. A subscriber returns its
   error rather than logging it, and is idempotent (say why in its doc
-  comment). A question is asked with the asker's context as it is, so an
-  answerer stops when its asker has gone, and the asker handles its
-  error.
+  comment). An answerer gets the asker's context with the answer's limit, so
+  it stops when its asker has gone or its time runs out, and the asker
+  handles its error.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 the dispatcher (`dispatch.New(log)`) before the services that take a role
@@ -599,9 +600,10 @@ Surfaces and startup).
   keeps its name.
 - Work that waits on the database has a time limit
   ([ADR 0077](docs/adr/0077-one-time-limit-for-work-that-uses-the-database.md)):
-  a request and a job's run have theirs already. Work that starts anywhere
-  else sets its own, from `APP_OPERATION_TIMEOUT`. A job that needs longer
-  works in batches.
+  a request, a job's run and an answer to a question have theirs already.
+  What starts or registers any other work sets its limit, from
+  `APP_OPERATION_TIMEOUT`, rather than the handler, as `Service.Authenticate`
+  does with `httpkit.BeforeWithin`. A job that needs longer works in batches.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`

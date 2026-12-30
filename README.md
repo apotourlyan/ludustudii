@@ -177,7 +177,8 @@ and hold no reference to each other.
   handle. An answerer's panic is logged and returned as an error.
 - A subscriber gets the publisher's context without its cancellation: the
   event's change is already committed, so its subscribers finish even when
-  the client has left. An answerer gets the asker's context as it is: the
+  the client has left. An answerer gets the asker's context with the limit
+  the answer was registered with (`dispatch.Answering(h.Handle, limit)`): the
   asker waits for the answer, so once it has gone, the work behind the
   answer stops too.
 - **Each service declares its roles**, a file each: `publishes.go`,
@@ -332,8 +333,10 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   any step goes to the API's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
-  the request to serve or an error, and `httpkit.BodyLimit(limit)` and
-  `httpkit.CrossOriginProtection()` are route middleware too.
+  the request to serve or an error, `httpkit.BeforeWithin(limit, f)` does the
+  same with a time limit on the function alone, and
+  `httpkit.BodyLimit(limit)` and `httpkit.CrossOriginProtection()` are route
+  middleware too.
   `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
   router does with the server-wide body limit and the API surface with
   cross-origin protection; only they hold the error handler.
@@ -637,8 +640,8 @@ Routing). The public routes are `POST /api/users` (register),
   ([ADR 0054](docs/adr/0054-client-app-authentication.md)).
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
-  with `httpkit.Before` from `authenticate.Handler`'s `Handle`. It looks up
-  the unexpired session whose token the cookie carries and returns the
+  with `httpkit.BeforeWithin` from `authenticate.Handler`'s `Handle`. It looks
+  up the unexpired session whose token the cookie carries and returns the
   request with the session and its user (`authn.WithSession`, which sets
   both together); it never writes a response, and records nothing. A store
   error goes to the shared error handler, and the route doesn't run. A
@@ -928,9 +931,11 @@ wait for a free connection included, on:
   first step, `httpkit.Timeout`, ends the request's context, and the answer
   is a 500;
 - **a job's run** (`jobs.Config.RunTimeout`);
-- **identity's session lookups** (`identity.Config.SessionLookupTimeout`),
-  in `authenticate` and `sessionactive`, since the event stream's request
-  has no limit;
+- **identity's session lookups** (`identity.Config.OperationTimeout`), in
+  `authenticate` and `sessionactive`, since the event stream's request has no
+  limit. The service sets both where it registers them:
+  `httpkit.BeforeWithin` limits authentication alone, so the stream runs on
+  after it, and `dispatch.Answering` limits each answer;
 - **opening a connection**, in total (`rdb.Config.ConnectTimeout`): `rdb`
   wraps pgx's connector, since `database/sql` opens some connections in the
   background, without a deadline. A shorter `connect_timeout` in

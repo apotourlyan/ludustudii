@@ -3,6 +3,9 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Tags: back-end, database, configuration, operations
+- Amends: [0066](0066-modules-talk-through-contracts-and-a-dispatcher.md) (an
+  answerer's context is the asker's with a limit, no longer the asker's as it
+  is)
 
 ## Context
 
@@ -36,10 +39,13 @@ still answers.
   timeout.
 - **A job's run has the limit.** The jobs runner gets it in its
   configuration.
-- **The event stream has no deadline, but its session lookups do.**
-  Identity limits both itself: the login check before the stream's handler,
-  and the question whether the session is still active. The limit ends with
-  the lookup and never reaches the context the stream runs on.
+- **The event stream has no deadline, but its session lookups do:** the login
+  check before the stream's handler, and the question whether the session is
+  still active. Identity sets both limits where it registers the work, not in
+  the handlers. `dispatch.Answering` takes the limit of each answer, and
+  `httpkit.BeforeWithin` limits authentication alone: the request it passes on
+  doesn't carry the limit, so it never reaches the context the stream runs
+  on.
 - **Opening a connection has the limit in total.** `rdb.Config` gets a
   connect timeout, which `app.Run` sets to `APP_OPERATION_TIMEOUT`. Zero sets
   none.
@@ -94,6 +100,9 @@ goroutine leak check.
   database already cancels after 5 seconds, so a longer run would gain
   nothing. A job that outgrows the limit works in batches, each with the
   limit of its own.
+- **Each handler limits its own lookup.** A handler that forgets would wait
+  forever, and nothing would show it. `dispatch.Answering` can't be called
+  without a limit.
 - **pgx's own connect timeout** for new connections. It counts per address,
   not in total, and leaves out the name's lookup.
 
