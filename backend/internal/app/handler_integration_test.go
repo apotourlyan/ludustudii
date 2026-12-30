@@ -37,6 +37,7 @@ func newIntegrationHandler(t *testing.T, log *slog.Logger, p parts) http.Handler
 	t.Helper()
 	s := apitest.Build(t, nil, apitest.Services{Telemetry: apitest.Telemetry(t, log)})
 	p.identity, p.lcards, p.telemetry, p.events = s.Identity, s.Lcards, s.Telemetry, s.Events
+	p.operationTimeout = apitest.RequestTimeout
 	return newHandler(log, p)
 }
 
@@ -590,10 +591,10 @@ func TestHandler_APIIgnoresInvalidSessionCookie(t *testing.T) {
 }
 
 // Every record of an API request that carries a session names the session
-// and its user, by their IDs alone: the summary, the record of a handler's
-// error, a refused registration's among them, and the logout's. A request
-// without one, such as a visitor's login or registration, names neither (ADR
-// 0056).
+// and its user, by their IDs alone, on every kind of route: the summary, the
+// record of a handler's error, a refused registration's among them, and the
+// logout's. A request without one, such as a visitor's login or registration,
+// names neither (ADR 0056).
 func TestHandler_APILogsTheSession(t *testing.T) {
 	t.Parallel()
 	var logs syncBuffer
@@ -644,6 +645,8 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 	do("missing-card", testkit.DoOpts{
 		Method: http.MethodGet, Path: "/api/library/cards/019a0000-0000-7000-8000-000000000001", Cookies: withSession,
 	}, http.StatusNotFound)
+	// HEAD answers at once, and runs what a background route does.
+	do("stream", testkit.DoOpts{Method: http.MethodHead, Path: "/api/events", Cookies: withSession}, http.StatusOK)
 	do("refused-register", testkit.DoOpts{
 		Method: http.MethodPost, Path: "/api/users", ContentType: "application/json", Body: creds, Cookies: withSession,
 	}, http.StatusForbidden)
@@ -662,6 +665,7 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 		"login":            {false, []string{"request"}},
 		"current":          {true, []string{"request"}},
 		"missing-card":     {true, []string{"Request failed", "request"}},
+		"stream":           {true, []string{"request"}},
 		"anonymous":        {false, []string{"Request failed", "request"}},
 		"logout":           {true, []string{"request"}},
 	}

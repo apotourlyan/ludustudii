@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/server"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
@@ -78,14 +79,7 @@ func Run() (err error) {
 		}
 	}
 
-	db, err := rdb.Connect(rdb.Config{
-		ConnectionString: ev.DBConnectionString,
-		MaxOpenConns:     ev.DBMaxOpenConns,
-		MaxIdleConns:     ev.DBMaxIdleConns,
-		ConnMaxLifetime:  ev.DBConnMaxLifetime,
-		ConnMaxIdleTime:  ev.DBConnMaxIdleTime,
-		StatementTimeout: ev.DBStatementTimeout,
-	})
+	db, err := rdb.Connect(dbConfig(&ev.DBVars, ev.AppOperationTimeout))
 	if err != nil {
 		return fmt.Errorf("connect database: %w", err)
 	}
@@ -99,7 +93,7 @@ func Run() (err error) {
 	// package holds: each takes the role it sends with.
 	dispatcher := dispatch.New(log)
 
-	identity, err := identity.New(db, dispatcher, identityConfig(&ev.AuthVars))
+	identity, err := identity.New(db, dispatcher, identityConfig(&ev.AuthVars, ev.AppOperationTimeout))
 	if err != nil {
 		return fmt.Errorf("create identity service: %w", err)
 	}
@@ -124,20 +118,21 @@ func Run() (err error) {
 		return fmt.Errorf("create telemetry service: %w", err)
 	}
 
-	runner, err := jobs.NewRunner(log, identity.PeriodicJobs())
+	runner, err := jobs.NewRunner(log, identity.PeriodicJobs(), jobs.Config{RunTimeout: ev.AppOperationTimeout})
 	if err != nil {
 		return fmt.Errorf("create jobs runner: %w", err)
 	}
 
 	readiness := health.NewState(log, db)
 	handler := newHandler(log, parts{
-		identity:  identity,
-		lcards:    cards,
-		telemetry: telemetry,
-		events:    events,
-		readiness: readiness,
-		clientApp: clientApp,
-		docs:      docs,
+		identity:         identity,
+		lcards:           cards,
+		telemetry:        telemetry,
+		events:           events,
+		readiness:        readiness,
+		clientApp:        clientApp,
+		docs:             docs,
+		operationTimeout: ev.AppOperationTimeout,
 	})
 
 	slog.Info("Starting HTTP server", "port", ev.AppPort)
@@ -168,9 +163,23 @@ func serverConfig(
 	}
 }
 
+// dbConfig returns the database's configuration from the DB_ variables in
+// vars, with operationTimeout as its ConnectTimeout (ADR 0077).
+func dbConfig(vars *env.DBVars, operationTimeout time.Duration) rdb.Config {
+	return rdb.Config{
+		ConnectionString: vars.DBConnectionString,
+		MaxOpenConns:     vars.DBMaxOpenConns,
+		MaxIdleConns:     vars.DBMaxIdleConns,
+		ConnMaxLifetime:  vars.DBConnMaxLifetime,
+		ConnMaxIdleTime:  vars.DBConnMaxIdleTime,
+		StatementTimeout: vars.DBStatementTimeout,
+		ConnectTimeout:   operationTimeout,
+	}
+}
+
 // identityConfig returns the identity service's configuration from the AUTH_
-// variables in vars.
-func identityConfig(vars *env.AuthVars) identity.Config {
+// variables in vars, with operationTimeout as its OperationTimeout (ADR 0077).
+func identityConfig(vars *env.AuthVars, operationTimeout time.Duration) identity.Config {
 	return identity.Config{
 		Argon2: password.Params{
 			Memory:      vars.AuthArgon2Memory,
@@ -182,6 +191,7 @@ func identityConfig(vars *env.AuthVars) identity.Config {
 		HashConcurrency:        vars.AuthHashConcurrency,
 		SessionIdleTimeout:     vars.AuthSessionIdleTimeout,
 		SessionAbsoluteTimeout: vars.AuthSessionAbsoluteTimeout,
+		OperationTimeout:       operationTimeout,
 		LoginIPLimit: ratelimit.Limit{
 			Count: vars.AuthLoginIPLimitCount,
 			Per:   vars.AuthLoginIPLimitPeriod,

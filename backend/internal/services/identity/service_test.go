@@ -32,6 +32,7 @@ func validConfig() Config {
 		HashConcurrency:        1,
 		SessionIdleTimeout:     time.Hour,
 		SessionAbsoluteTimeout: 2 * time.Hour,
+		OperationTimeout:       time.Minute,
 		LoginIPLimit:           ratelimit.Limit{Count: 10, Per: time.Minute},
 		LoginAccountLimit:      ratelimit.Limit{Count: 5, Per: 15 * time.Minute},
 		RegisterIPLimit:        ratelimit.Limit{Count: 5, Per: time.Hour},
@@ -83,6 +84,12 @@ func TestNew_Errors(t *testing.T) {
 			absent: []string{"create password hasher"},
 		},
 		{
+			name:   "zero operation timeout",
+			modify: func(cfg *Config) { cfg.OperationTimeout = 0 },
+			want:   []string{"operation timeout: must be positive, got 0s"},
+			absent: []string{"create password hasher", "create session policy", "create login IP limiter"},
+		},
+		{
 			name:   "invalid login IP limit",
 			modify: func(cfg *Config) { cfg.LoginIPLimit.Count = 0 },
 			want:   []string{"create login IP limiter: count: must be at least 1, got 0"},
@@ -125,6 +132,7 @@ func TestNew_Errors(t *testing.T) {
 			modify: func(cfg *Config) {
 				cfg.Argon2.Iterations = 0
 				cfg.SessionIdleTimeout = 0
+				cfg.OperationTimeout = -time.Second
 				cfg.LoginIPLimit.Per = 0
 				cfg.LoginAccountLimit.Count = 0
 				cfg.RegisterIPLimit.Per = -time.Hour
@@ -132,6 +140,7 @@ func TestNew_Errors(t *testing.T) {
 			want: []string{
 				"create password hasher: validate argon2id params:",
 				"create session policy: idle timeout:",
+				"operation timeout: must be positive, got -1s",
 				"create login IP limiter: period: must be positive, got 0s",
 				"create login account limiter: count: must be at least 1, got 0",
 				"create register IP limiter: period: must be positive, got -1h0m0s",
@@ -174,9 +183,9 @@ func TestNew_RegistersRoutes(t *testing.T) {
 	}
 	var got error
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:   func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
-		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
-		Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		OnError:          func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
+		Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
 	s.RegisterRoutes(api)
 
@@ -216,7 +225,7 @@ func TestService_PeriodicJobs(t *testing.T) {
 	if p.Handle == nil {
 		t.Error("handle: got nil")
 	}
-	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic); err != nil {
+	if _, err := jobs.NewRunner(slog.New(slog.DiscardHandler), periodic, jobs.Config{RunTimeout: time.Minute}); err != nil {
 		t.Errorf("new runner: %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/infra/env"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
+	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	kitjobs "github.com/apotourlyan/ludustudii/internal/kit/jobs"
@@ -35,7 +36,9 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 
 		{name: env.EnvAppPort, below: "0", lowest: "1", highest: "65535", above: "65536"},
 		{name: env.EnvAppReadTimeout, below: "0", lowest: "1ns"},
-		{name: env.EnvAppWriteTimeout, below: "0", lowest: "1ns"},
+		// The lowest that is above the lowest APP_OPERATION_TIMEOUT.
+		{name: env.EnvAppWriteTimeout, below: "0", lowest: "2ns"},
+		{name: env.EnvAppOperationTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppIdleTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppShutdownTimeout, below: "0", lowest: "1ns"},
 		{name: env.EnvAppShutdownDrainDelay, below: "-1ns", lowest: "0"},
@@ -95,8 +98,11 @@ func TestServicesBuildFromBoundsOfSettings(t *testing.T) {
 
 			log := slog.New(slog.DiscardHandler)
 			dispatcher := dispatch.New(log)
-			if _, err := identity.New(nil, dispatcher, identityConfig(&ev.AuthVars)); err != nil {
+			if _, err := identity.New(nil, dispatcher, identityConfig(&ev.AuthVars, ev.AppOperationTimeout)); err != nil {
 				t.Errorf("create identity service: %v", err)
+			}
+			if _, err := jobs.NewRunner(log, nil, jobs.Config{RunTimeout: ev.AppOperationTimeout}); err != nil {
+				t.Errorf("create jobs runner: %v", err)
 			}
 			if _, err := telemetry.New(log, telemetryConfig(&ev.TelemetryVars)); err != nil {
 				t.Errorf("create telemetry service: %v", err)
@@ -141,7 +147,7 @@ func TestServerConfig(t *testing.T) {
 			ran <- struct{}{}
 			return nil
 		},
-	}})
+	}}, jobs.Config{RunTimeout: env.DefaultAppOperationTimeout})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +202,33 @@ func TestServerConfig(t *testing.T) {
 	}
 	cancel()
 	tasks.Wait()
+}
+
+// Each DB_ variable reaches its own setting of the database, and the operation
+// timeout limits opening a connection: rdb takes a ConnectTimeout of 0 for no
+// limit, so nothing else would notice it missing (ADR 0077).
+func TestDBConfig(t *testing.T) {
+	t.Parallel()
+	got := dbConfig(&env.DBVars{
+		DBConnectionString: "postgres://localhost:5432/db",
+		DBMaxOpenConns:     2,
+		DBMaxIdleConns:     1,
+		DBConnMaxLifetime:  3 * time.Second,
+		DBConnMaxIdleTime:  4 * time.Second,
+		DBStatementTimeout: 5 * time.Second,
+	}, 6*time.Second)
+	want := rdb.Config{
+		ConnectionString: "postgres://localhost:5432/db",
+		MaxOpenConns:     2,
+		MaxIdleConns:     1,
+		ConnMaxLifetime:  3 * time.Second,
+		ConnMaxIdleTime:  4 * time.Second,
+		StatementTimeout: 5 * time.Second,
+		ConnectTimeout:   6 * time.Second,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
 }
 
 // setEnv sets each environment variable in vars for the test.

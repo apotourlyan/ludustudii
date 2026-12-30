@@ -13,6 +13,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/testkit/leakcheck"
 	"github.com/apotourlyan/ludustudii/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -57,6 +58,25 @@ func Run(m *testing.M) int {
 // and DB_TEST_CONNECTION must be set (see NewTemplate).
 func NewDB(t *testing.T) *sql.DB {
 	t.Helper()
+	return newDB(t, func(*pgx.ConnConfig) {})
+}
+
+// NewProxiedDB is NewDB with every connection made through a Proxy, which it
+// returns too, for a test of a database that stops answering.
+func NewProxiedDB(t *testing.T) (*sql.DB, *Proxy) {
+	t.Helper()
+	var p *Proxy
+	db := newDB(t, func(config *pgx.ConnConfig) {
+		p = newProxy(t, config)
+		// Whatever address pgx dials, to connect or to cancel a statement.
+		config.DialFunc = p.dial
+	})
+	return db, p
+}
+
+// newDB is NewDB, with the connection's configuration changed by configure.
+func newDB(t *testing.T, configure func(*pgx.ConnConfig)) *sql.DB {
+	t.Helper()
 	if getTemplate == nil {
 		t.Fatal("testkit: NewDB called without testkit.Run in TestMain")
 	}
@@ -64,7 +84,7 @@ func NewDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, cleanup, err := tmpl.Clone(t.Context())
+	db, cleanup, err := tmpl.clone(t.Context(), configure)
 	if err != nil {
 		t.Fatal(err)
 	}

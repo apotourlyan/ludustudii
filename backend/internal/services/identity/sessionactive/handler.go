@@ -20,8 +20,7 @@ type Handler struct {
 	now   func() time.Time
 }
 
-// NewHandler returns a Handler that finds sessions in s, on the system
-// clock.
+// NewHandler returns a Handler that finds sessions in s, on the system clock.
 func NewHandler(s store) *Handler {
 	return &Handler{store: s, now: time.Now}
 }

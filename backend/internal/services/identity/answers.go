@@ -13,6 +13,6 @@ func (s *Service) Answers() []dispatch.Answer {
 	sa := sessionactive.NewHandler(sessionactive.NewStore(s.db))
 
 	return []dispatch.Answer{
-		dispatch.Answering(sa.Handle),
+		dispatch.Answering(sa.Handle, s.operationTimeout),
 	}
 }

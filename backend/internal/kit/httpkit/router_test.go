@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// passThrough stands in for Protected and Active where a test doesn't care
-// about them.
+// passThrough stands in for the API's middleware where a test doesn't care
+// about it.
 func passThrough(next HandlerFunc) HandlerFunc { return next }
 
 func TestAPI(t *testing.T) {
@@ -24,8 +24,8 @@ func TestAPI(t *testing.T) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
 		},
-		Protected: []RouteMiddleware{passThrough},
-		Active:    []RouteMiddleware{passThrough},
+		Routes:           []RouteMiddleware{passThrough},
+		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /items", ok)
 	api.HandleFunc("POST /items", ok)
@@ -121,9 +121,9 @@ func TestAPI_PathValues(t *testing.T) {
 	t.Parallel()
 	var deckID, cardID string
 	api := NewAPI(APIConfig{
-		OnError:   func(http.ResponseWriter, *http.Request, error) { t.Error("unexpected handler error") },
-		Protected: []RouteMiddleware{passThrough},
-		Active:    []RouteMiddleware{passThrough},
+		OnError:          func(http.ResponseWriter, *http.Request, error) { t.Error("unexpected handler error") },
+		Routes:           []RouteMiddleware{passThrough},
+		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /decks/{deckId}/cards/{cardId}", func(w http.ResponseWriter, r *http.Request) error {
 		deckID, cardID = r.PathValue("deckId"), r.PathValue("cardId")
@@ -157,9 +157,8 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.WriteHeader(StatusCode(err))
 		},
-		Route:     []RouteMiddleware{mark("outer"), mark("inner")},
-		Protected: []RouteMiddleware{passThrough},
-		Active:    []RouteMiddleware{passThrough},
+		Routes:           []RouteMiddleware{mark("outer"), mark("inner")},
+		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
 	api.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		seen = r.Context().Value(key{})
@@ -190,13 +189,10 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 	}
 }
 
-// HandleFunc runs Route, then Protected, then Active, then the route's own
-// middleware, in order, before the handler. HandleBackgroundFunc runs
-// Route, Protected and the route's own, skipping Active, and
-// HandlePublicFunc runs Route and the route's own. Protected sees the
-// context Route set, and a step's error stops the steps after it
-// ("handler" is missing from the order) and goes to OnError, which answers
-// it.
+// Each registration runs its own list of the API's middleware, and nothing of
+// the others', then the route's own, in order, before the handler. A step sees
+// the context the step before it set, and its error stops the steps after it
+// ("handler" is missing from the order) and goes to OnError, which answers it.
 func TestAPI_RegistrationMiddleware(t *testing.T) {
 	t.Parallel()
 
@@ -206,18 +202,12 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 		return func(next HandlerFunc) HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) error {
 				order = append(order, name)
-				return next(w, r)
+				return next(w, r.WithContext(context.WithValue(r.Context(), key{}, name)))
 			}
 		}
 	}
-	route := func(next HandlerFunc) HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) error {
-			order = append(order, "route")
-			return next(w, r.WithContext(context.WithValue(r.Context(), key{}, "route")))
-		}
-	}
 	// reject fails with 401 unless the request asks to be let through, and
-	// records the context it saw to show that Protected runs inside Route.
+	// records the context it saw.
 	errRejected := &StatusError{Code: http.StatusUnauthorized}
 	var rejectSaw any
 	reject := Before(func(r *http.Request) (*http.Request, error) {
@@ -235,19 +225,20 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
 		},
-		Route:     []RouteMiddleware{route},
-		Protected: []RouteMiddleware{mark("first"), mark("second"), reject},
-		Active:    []RouteMiddleware{mark("active"), mark("active 2")},
+		Routes:           []RouteMiddleware{mark("routes"), reject, mark("routes 2")},
+		BackgroundRoutes: []RouteMiddleware{mark("background"), reject, mark("background 2")},
+		PublicRoutes:     []RouteMiddleware{mark("public"), mark("public 2")},
 	})
 	h := func(w http.ResponseWriter, _ *http.Request) error {
 		order = append(order, "handler")
 		return NoContent(w, http.StatusNoContent)
 	}
 	api.HandleFunc("GET /private", h, mark("own"), mark("own 2"))
+	api.HandleFunc("GET /private-bare", h)
 	api.HandleBackgroundFunc("GET /background", h, mark("own"))
 	api.HandleBackgroundFunc("GET /background-bare", h)
 	api.HandlePublicFunc("GET /public", h, mark("own"))
-	api.HandlePublicFunc("GET /bare", h)
+	api.HandlePublicFunc("GET /public-bare", h)
 
 	for _, tc := range []struct {
 		name, path string
@@ -257,13 +248,14 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 		order      []string
 		rejectSaw  any
 	}{
-		{"protected, rejected", "/private", false, http.StatusUnauthorized, errRejected, []string{"route", "first", "second", "reject"}, "route"},
-		{"protected, allowed", "/private", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "active", "active 2", "own", "own 2", "handler"}, "route"},
-		{"background, rejected", "/background", false, http.StatusUnauthorized, errRejected, []string{"route", "first", "second", "reject"}, "route"},
-		{"background, allowed", "/background", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "own", "handler"}, "route"},
-		{"background, none of its own", "/background-bare", true, http.StatusNoContent, nil, []string{"route", "first", "second", "reject", "handler"}, "route"},
-		{"public", "/public", false, http.StatusNoContent, nil, []string{"route", "own", "handler"}, nil},
-		{"public, none of its own", "/bare", false, http.StatusNoContent, nil, []string{"route", "handler"}, nil},
+		{"private, rejected", "/private", false, http.StatusUnauthorized, errRejected, []string{"routes", "reject"}, "routes"},
+		{"private, allowed", "/private", true, http.StatusNoContent, nil, []string{"routes", "reject", "routes 2", "own", "own 2", "handler"}, "routes"},
+		{"private, none of its own", "/private-bare", true, http.StatusNoContent, nil, []string{"routes", "reject", "routes 2", "handler"}, "routes"},
+		{"background, rejected", "/background", false, http.StatusUnauthorized, errRejected, []string{"background", "reject"}, "background"},
+		{"background, allowed", "/background", true, http.StatusNoContent, nil, []string{"background", "reject", "background 2", "own", "handler"}, "background"},
+		{"background, none of its own", "/background-bare", true, http.StatusNoContent, nil, []string{"background", "reject", "background 2", "handler"}, "background"},
+		{"public", "/public", false, http.StatusNoContent, nil, []string{"public", "public 2", "own", "handler"}, nil},
+		{"public, none of its own", "/public-bare", false, http.StatusNoContent, nil, []string{"public", "public 2", "handler"}, nil},
 	} {
 		order, rejectSaw, gotErr = nil, nil, nil
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
@@ -282,7 +274,7 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 			t.Errorf("%s: order %v, want %v", tc.name, order, tc.order)
 		}
 		if rejectSaw != tc.rejectSaw {
-			t.Errorf("%s: Protected saw context %v, want %v", tc.name, rejectSaw, tc.rejectSaw)
+			t.Errorf("%s: reject saw context %v, want %v", tc.name, rejectSaw, tc.rejectSaw)
 		}
 	}
 }
@@ -290,15 +282,16 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 func TestNewAPI_Panics(t *testing.T) {
 	t.Parallel()
 	onError := func(http.ResponseWriter, *http.Request, error) {}
+	some, empty := []RouteMiddleware{passThrough}, []RouteMiddleware{}
 	for _, tc := range []struct {
 		name string
 		cfg  APIConfig
 	}{
-		{"no OnError", APIConfig{Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{passThrough}}},
-		{"nil Protected", APIConfig{OnError: onError, Active: []RouteMiddleware{passThrough}}},
-		{"empty Protected", APIConfig{OnError: onError, Protected: []RouteMiddleware{}, Active: []RouteMiddleware{passThrough}}},
-		{"nil Active", APIConfig{OnError: onError, Protected: []RouteMiddleware{passThrough}}},
-		{"empty Active", APIConfig{OnError: onError, Protected: []RouteMiddleware{passThrough}, Active: []RouteMiddleware{}}},
+		{"no OnError", APIConfig{Routes: some, BackgroundRoutes: some}},
+		{"nil Routes", APIConfig{OnError: onError, BackgroundRoutes: some}},
+		{"empty Routes", APIConfig{OnError: onError, Routes: empty, BackgroundRoutes: some}},
+		{"nil BackgroundRoutes", APIConfig{OnError: onError, Routes: some}},
+		{"empty BackgroundRoutes", APIConfig{OnError: onError, Routes: some, BackgroundRoutes: empty}},
 	} {
 		func() {
 			defer func() {

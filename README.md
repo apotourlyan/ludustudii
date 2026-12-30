@@ -177,7 +177,8 @@ and hold no reference to each other.
   handle. An answerer's panic is logged and returned as an error.
 - A subscriber gets the publisher's context without its cancellation: the
   event's change is already committed, so its subscribers finish even when
-  the client has left. An answerer gets the asker's context as it is: the
+  the client has left. An answerer gets the asker's context with the limit
+  the answer was registered with (`dispatch.Answering(h.Handle, limit)`): the
   asker waits for the answer, so once it has gone, the work behind the
   answer stops too.
 - **Each service declares its roles**, a file each: `publishes.go`,
@@ -232,7 +233,7 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | Surface | Patterns | Built by | Needs |
 | --- | --- | --- | --- |
 | Probes | `/livez`, `/readyz` | `health.NewProbes` | readiness state |
-| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | built services |
+| API | `/api`, `/api/` | `api.New` (`internal/app/api`) | built services, a request's time limit |
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
@@ -299,15 +300,16 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   The three registrations differ in what a route runs, so the decision
   sits next to the route:
 
-  - `HandleFunc` runs `Route`, `Protected` and `Active`: the route requires
-    a session, and its requests are the user's activity, which extends the
+  - `HandleFunc` runs the API's `Routes` list: the route requires a
+    session, and its requests are the user's activity, which extends the
     session. Use it for every route the user's actions call, which is most
     of them.
-  - `HandleBackgroundFunc` runs `Route` and `Protected`, skipping
-    `Active`: the route requires a session but doesn't extend it. Use it
-    for requests the app makes on its own, such as the event stream, so an
-    open tab doesn't keep an idle session alive.
-  - `HandlePublicFunc` runs only `Route`: the route is open to anonymous
+  - `HandleBackgroundFunc` runs `BackgroundRoutes`: the route requires a
+    session but doesn't extend it. Use it for requests the app makes on its
+    own, such as the event stream, so an open tab doesn't keep an idle
+    session alive. It's also the only one without a time limit (see
+    [Time limits on the database](#time-limits-on-the-database)).
+  - `HandlePublicFunc` runs `PublicRoutes`: the route is open to anonymous
     requests and resolves a session without extending it. Use it for
     registration, login, logout and client error reports.
 
@@ -331,28 +333,36 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   any step goes to the API's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
-  the request to serve or an error, and `httpkit.BodyLimit(limit)` and
-  `httpkit.CrossOriginProtection()` are route middleware too.
+  the request to serve or an error, `httpkit.BeforeWithin(requestTimeout, f)`
+  does the same with a time limit on the function alone, and
+  `httpkit.BodyLimit(limit)` and `httpkit.CrossOriginProtection()` are route
+  middleware too.
   `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
   router does with the server-wide body limit and the API surface with
   cross-origin protection; only they hold the error handler.
   `Recover(onError)` is the one middleware that takes it itself.
-- **A route's steps run in order**: the `Route` middleware of the
-  `httpkit.APIConfig` that `httpkit.NewAPI` takes, its `Protected`
-  middleware, its `Active` middleware, then the route's own, then the
-  handler. `Route` wraps every
-  route after the API mux has matched it, so a middleware that passes on a
-  new request (`r.WithContext`) leaves the matched pattern on the request
-  the request log reads. `Protected` runs only on routes registered with
-  `HandleFunc` or `HandleBackgroundFunc`, and `Active` only on those
-  registered with `HandleFunc`. Unmatched requests (404 and 405) run none
-  of them. `NewAPI` panics without `OnError` or with an empty `Protected`
-  or `Active`, so an API can't leave every route open, or extend no
-  session, by accident: a route that forgets `HandlePublicFunc` fails
-  closed, with a 401. In `api.New`, `Route` holds the identity service's
-  authentication (`Service.Authenticate`), `Protected` holds
-  `httpkit.Before(authn.Require)`, and `Active` holds the step that
-  extends the session (`Service.ExtendSession`) (see Accounts).
+- **A route's steps run in order**: the list of its kind in the
+  `httpkit.APIConfig` that `httpkit.NewAPI` takes, then the route's own
+  middleware, then the handler. Each list is complete, and `api.New` holds
+  all three
+  ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
+
+  | List | Registered with | Steps |
+  | --- | --- | --- |
+  | `Routes` | `HandleFunc` | `timeout`, `authenticate`, `logSession`, `requireSession`, `extendSession` |
+  | `BackgroundRoutes` | `HandleBackgroundFunc` | `authenticate`, `logSession`, `requireSession` |
+  | `PublicRoutes` | `HandlePublicFunc` | `timeout`, `authenticate`, `logSession` |
+
+  `timeout` is `httpkit.Timeout`, `authenticate` and `extendSession` are the
+  identity service's (`Service.Authenticate`, `Service.ExtendSession`), and
+  `requireSession` is `httpkit.Before(authn.Require)` (see Accounts). They
+  run after the API mux has matched the route, so a middleware that passes
+  on a new request (`r.WithContext`) leaves the matched pattern on the
+  request the request log reads. Unmatched requests (404 and 405) run none
+  of them. `NewAPI` panics without `OnError`, or with an empty `Routes` or
+  `BackgroundRoutes`, whose routes would be open, and `Timeout` panics when
+  its limit isn't positive. A route that forgets `HandlePublicFunc` fails
+  closed, with a 401.
 - **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
   has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
   `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
@@ -630,8 +640,8 @@ Routing). The public routes are `POST /api/users` (register),
   ([ADR 0054](docs/adr/0054-client-app-authentication.md)).
 - **Every API route resolves the session cookie**: the identity service's
   authentication (`Service.Authenticate`) runs as route middleware, built
-  with `httpkit.Before` from `authenticate.Handler`'s `Handle`. It looks up
-  the unexpired session whose token the cookie carries and returns the
+  with `httpkit.BeforeWithin` from `authenticate.Handler`'s `Handle`. It looks
+  up the unexpired session whose token the cookie carries and returns the
   request with the session and its user (`authn.WithSession`, which sets
   both together); it never writes a response, and records nothing. A store
   error goes to the shared error handler, and the route doesn't run. A
@@ -641,8 +651,8 @@ Routing). The public routes are `POST /api/users` (register),
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
 - **Only the user's activity extends a session**: `Service.ExtendSession`,
-  `extendsession.Handler`'s `Handle`, runs in `Active`, after `Protected`'s
-  `authn.Require`, and records the use `authenticate.Handler` left in the
+  `extendsession.Handler`'s `Handle`, runs last in the API's `Routes`,
+  after `authn.Require`, and records the use `authenticate.Handler` left in the
   request's context (`domain.WithSessionUse`). A session's use is recorded
   at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
   minute: a request whose session was last recorded that long ago or more
@@ -654,8 +664,8 @@ Routing). The public routes are `POST /api/users` (register),
   its own doesn't keep an idle session alive
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   The event stream requires a session without extending it: it's a
-  background route (`HandleBackgroundFunc`), so it runs `Protected` and
-  skips `Active`, and an open tab doesn't keep an idle session alive
+  background route (`HandleBackgroundFunc`), whose list doesn't extend the
+  session, so an open tab doesn't keep an idle session alive
   ([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
@@ -668,7 +678,7 @@ Routing). The public routes are `POST /api/users` (register),
   session twice. The interval is the constant
   `domain.SessionCleanupInterval`, not configuration.
 - **A route that requires a session rejects a request without one**: the
-  API's `Protected` middleware runs `authn.Require` through
+  API's `Routes` and `BackgroundRoutes` run `authn.Require` through
   `httpkit.Before`, which fails with `401 unauthenticated`, without
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
@@ -896,7 +906,10 @@ it at the first on-demand job, and the job declarations stay the same.
   every interval on a ticker. Runs never overlap: a run that takes longer
   than the interval delays the next, and the ticks it missed are dropped
   rather than queued. Each run gets the server's context, so shutdown
-  cancels a run in progress.
+  cancels a run in progress, with a limit of `jobs.Config.RunTimeout`
+  (`APP_OPERATION_TIMEOUT`), past which it counts as failed. The limit is
+  on the whole run, so a job that needs longer does one batch per run, and
+  leaves the rest to its next runs.
 - **Logging:** a failed run is logged at ERROR with the job's name, the
   error and the run's duration, and a panic is recovered and logged at
   ERROR with the job's name, the value and the stack; either way the job
@@ -905,6 +918,33 @@ it at the first on-demand job, and the job declarations stay the same.
 
 Until the queue exists, periodic jobs run on every instance, so a job that
 must run once per schedule waits for it.
+
+### Time limits on the database
+
+Nothing in the server waits on the database forever, not even on one that
+accepts a query and never answers
+([ADR 0077](docs/adr/0077-one-time-limit-for-work-that-uses-the-database.md)).
+`DB_STATEMENT_TIMEOUT` has the database cancel a slow statement, which works
+only while it answers. `APP_OPERATION_TIMEOUT` is the server's own limit, the
+wait for a free connection included, on:
+
+- **a request**, in total, on every API route but the event stream's: the
+  first step, `httpkit.Timeout`, ends the request's context, and the answer
+  is a 500;
+- **a job's run** (`jobs.Config.RunTimeout`);
+- **identity's session lookups** (`identity.Config.OperationTimeout`), in
+  `authenticate` and `sessionactive`, since the event stream's request has no
+  limit. The service sets both where it registers them:
+  `httpkit.BeforeWithin` limits authentication alone, so the stream runs on
+  after it, and `dispatch.Answering` limits each answer;
+- **opening a connection**, in total (`rdb.Config.ConnectTimeout`): `rdb`
+  wraps pgx's connector, since `database/sql` opens some connections in the
+  background, without a deadline. A shorter `connect_timeout` in
+  `DB_CONNECTION` still applies to each attempt.
+
+Code that waits on the database outside these needs a limit of its own. The
+pings have theirs: 5 seconds at the start, and 1 second for readiness.
+Migrations, which run outside the server, have none.
 
 ### Configuration
 
@@ -924,9 +964,10 @@ the required variables.
 | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept in the pool, from 1 to `DB_MAX_OPEN_CONNS`, as the server checks at start; a `DB_MAX_OPEN_CONNS` below `5` needs this one set too |
 | `DB_CONN_MAX_LIFETIME` | `30m` | Maximum connection lifetime, positive |
 | `DB_CONN_MAX_IDLE_TIME` | `10m` | Maximum connection idle time, positive |
-| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request whose statement is cancelled can still write its 500 |
+| `DB_STATEMENT_TIMEOUT` | `5s` | Longest a statement runs, its lock waits included, before the server cancels it: `0`, which leaves the server's setting, or at least `1ms`, in whole milliseconds. Unless `0`, it must be below `APP_OPERATION_TIMEOUT`, as the server checks at start, so the database's own error comes first |
 | `APP_READ_TIMEOUT` | `5s` | HTTP read timeout, positive |
 | `APP_WRITE_TIMEOUT` | `10s` | HTTP write timeout, positive |
+| `APP_OPERATION_TIMEOUT` | `8s` | Longest the server waits on the database for a request, a job's run, a session lookup or a new connection (see [Time limits on the database](#time-limits-on-the-database)), positive. It must be below `APP_WRITE_TIMEOUT`, as the server checks at start, so a request that runs out of time can still write its 500 |
 | `APP_IDLE_TIMEOUT` | `90s` | HTTP keep-alive idle timeout, positive |
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests after draining on SIGINT/SIGTERM, positive |
 | `APP_SHUTDOWN_DRAIN_DELAY` | `0s` | Wait after marking the instance unready, before graceful shutdown, `0` or more |
@@ -2956,6 +2997,12 @@ creates a template database on `DB_TEST_CONNECTION` and migrates it, then gives
 every test its own `CREATE DATABASE ... TEMPLATE` clone, dropped when the test
 ends. Packages with integration tests opt in by calling `testkit.Run` from
 `TestMain` ([Goroutine leak check](#goroutine-leak-check)).
+
+`testkit.NewProxiedDB` returns such a database behind a `testkit.Proxy`, which
+`Silence` turns into one that accepts a query and never answers, and `Restore`
+back. `pg_sleep` can't stand in for that: its database still answers a
+cancellation. `testkit.ProxyConnectionString` puts the proxy in front of the
+database in `DB_TEST_CONNECTION`, for a test of how connections are opened.
 
 Every response received through `testkit.Do` is validated against the OpenAPI
 spec (status, headers and body schema), so the implementation and the spec can't

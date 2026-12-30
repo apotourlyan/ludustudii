@@ -22,10 +22,10 @@ func (f storeFunc) ExpiresAt(ctx context.Context, p expiresAtParams) (time.Time,
 	return f(ctx, p)
 }
 
-// The handler asks the store for the question's session of its user, with
-// the asker's context, and answers its expiry, active when it's after now:
-// one expiring at now has expired, and a session the store doesn't find,
-// at the zero time, isn't active.
+// The handler asks the store for the question's session of its user, and
+// answers its expiry, active when it's after now: one expiring at now has
+// expired, and a session the store doesn't find, at the zero time, isn't
+// active.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
@@ -41,10 +41,7 @@ func TestHandler_Handle(t *testing.T) {
 	} {
 		var got expiresAtParams
 		h := &Handler{
-			store: storeFunc(func(ctx context.Context, p expiresAtParams) (time.Time, error) {
-				if ctx != t.Context() {
-					t.Errorf("%s: store: got another context than the asker's", tt.name)
-				}
+			store: storeFunc(func(_ context.Context, p expiresAtParams) (time.Time, error) {
 				got = p
 				return tt.expiresAt, nil
 			}),
@@ -61,6 +58,25 @@ func TestHandler_Handle(t *testing.T) {
 		if want := (expiresAtParams{UserID: userID, ID: sessionID}); got != want {
 			t.Errorf("%s: store params: got %+v, want %+v", tt.name, got, want)
 		}
+	}
+}
+
+// The lookup gets the context Handle is called with, so it ends with it.
+func TestHandler_Handle_Context(t *testing.T) {
+	t.Parallel()
+	var lookup context.Context
+	h := NewHandler(storeFunc(func(ctx context.Context, _ expiresAtParams) (time.Time, error) {
+		lookup = ctx
+		return time.Time{}, nil
+	}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := h.Handle(ctx, contract.IsSessionActive{}); err != nil {
+		t.Fatal(err)
+	}
+	if lookup != ctx {
+		t.Error("the lookup got another context than Handle's")
 	}
 }
 

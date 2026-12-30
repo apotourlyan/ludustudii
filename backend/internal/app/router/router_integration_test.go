@@ -21,9 +21,9 @@ func TestMiddleware_PanicResponse(t *testing.T) {
 	log := discardLogger()
 	onError := ErrorHandler(log)
 	api := httpkit.NewAPI(httpkit.APIConfig{
-		OnError:   onError,
-		Protected: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
-		Active:    []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		OnError:          onError,
+		Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
+		BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
 	api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 	// Like the API surface, the stand-in sets Cache-Control before its

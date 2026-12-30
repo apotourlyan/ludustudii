@@ -28,6 +28,7 @@ func newTestHandler(t *testing.T, log *slog.Logger, p parts) http.Handler {
 	t.Helper()
 	s := apitest.Build(t, nil, apitest.Services{Telemetry: apitest.Telemetry(t, log)})
 	p.identity, p.lcards, p.telemetry, p.events = s.Identity, s.Lcards, s.Telemetry, s.Events
+	p.operationTimeout = apitest.RequestTimeout
 	return newHandler(log, p)
 }
 

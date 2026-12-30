@@ -158,17 +158,14 @@ func TestHandler_NotFound(t *testing.T) {
 
 // A session used within the touch interval carries itself and its user,
 // and no use to record. The store gets the hash of the cookie's
-// token, the clock's time and the request's context.
+// token and the clock's time.
 func TestHandler_Recent(t *testing.T) {
 	t.Parallel()
 
 	cookie, tok := sessionCookie()
 	r := newRequest(t, cookie)
 	h := testHandler(t, func(s *mockStore) {
-		s.findFn = func(ctx context.Context, p findSessionParams) (findSessionResult, error) {
-			if ctx != r.Context() {
-				t.Error("find: got a context other than the request's")
-			}
+		s.findFn = func(_ context.Context, p findSessionParams) (findSessionResult, error) {
 			if !bytes.Equal(p.TokenHash, tok.Hash) {
 				t.Errorf("find: got hash %x, want the cookie token's %x", p.TokenHash, tok.Hash)
 			}
@@ -230,6 +227,26 @@ func TestHandler_AbsoluteLimit(t *testing.T) {
 	got, err := h.Handle(r)
 	assertAnonymous(t, r, got, err)
 	assertNoUse(t, got)
+}
+
+// The lookup gets the request's context, so it ends with it.
+func TestHandler_Context(t *testing.T) {
+	t.Parallel()
+
+	var lookup context.Context
+	h := testHandler(t, func(s *mockStore) {
+		s.findFn = func(ctx context.Context, _ findSessionParams) (findSessionResult, error) {
+			lookup = ctx
+			return findSessionResult{ID: sessionID, UserID: userID, LastSeenAt: now, CreatedAt: now}, nil
+		}
+	})
+	cookie, _ := sessionCookie()
+	r := newRequest(t, cookie)
+	got, err := h.Handle(r)
+	assertSession(t, got, err, sessionID, userID)
+	if lookup != r.Context() {
+		t.Error("the lookup got another context than the request's")
+	}
 }
 
 // A store error is returned as is, along with a nil request.

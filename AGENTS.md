@@ -231,16 +231,22 @@ the reference slice.
    `<svc>/routes.go`: build the handler from the service's dependencies and
    call one of three registrations on the `*httpkit.API` it receives, one
    call per method and path:
-   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Route`,
-     `Protected` and `Active` middleware: it requires a session and
-     extends it. Use it for a request that's the user's activity, which is
-     most routes.
-   - `api.HandleBackgroundFunc` runs `Route` and `Protected`, not
-     `Active`: it requires a session without extending it. Use it for a
-     request the app makes on its own, such as the event stream.
-   - `api.HandlePublicFunc` runs only `Route`: it's open to anonymous
+   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Routes`
+     middleware: it requires a session and extends it. Use it for a
+     request that's the user's activity, which is most routes.
+   - `api.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
+     session without extending it. Use it for a request the app makes on
+     its own, such as the event stream. It has no time limit, which the
+     other two do, so whatever it waits on needs a limit of its own (ADR
+     0077).
+   - `api.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
+
+   Each is a complete list in `api.New`, in order, and the route's own
+   middleware follows it
+   ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)). A
+   step every kind runs goes in all three.
 
    A background route's spec operation still marks `sessionCookie`, like any
    route that requires a session. Always include the method; GET also serves
@@ -448,7 +454,8 @@ and hold no reference to each other:
   - `subscribes.go`: `Subscribes() []dispatch.Subscription`, each event it
     subscribes to bound to a handler (`dispatch.On(h.Handle)`);
   - `answers.go`: `Answers() []dispatch.Answer`, each question it answers
-    bound to a handler (`dispatch.Answering(h.Handle)`);
+    bound to a handler, with the limit of each answer
+    (`dispatch.Answering(h.Handle, s.operationTimeout)`);
   - `asks.go`: `Asks() []dispatch.Question`, the questions it asks
     (`dispatch.QuestionOf[Q, A]()`).
 
@@ -471,9 +478,9 @@ and hold no reference to each other:
   subscriber in the publisher's goroutine, and logs a subscriber's error or
   panic, so a subscriber can't fail the request. A subscriber returns its
   error rather than logging it, and is idempotent (say why in its doc
-  comment). A question is asked with the asker's context as it is, so an
-  answerer stops when its asker has gone, and the asker handles its
-  error.
+  comment). An answerer gets the asker's context with the answer's limit, so
+  it stops when its asker has gone or its time runs out, and the asker
+  handles its error.
 
 `app.Run` builds each service, mapping env values into its `Config`, and
 the dispatcher (`dispatch.New(log)`) before the services that take a role
@@ -591,6 +598,13 @@ Surfaces and startup).
   (`httpkit.APIConfig`). A parameter or field that holds one is `cfg`. A type
   with a meaning of its own, such as `password.Params` or `ratelimit.Limit`,
   keeps its name.
+- Work that waits on the database has a time limit
+  ([ADR 0077](docs/adr/0077-one-time-limit-for-work-that-uses-the-database.md)):
+  a request, a job's run and an answer to a question have theirs already.
+  What starts or registers any other work sets its limit, from
+  `APP_OPERATION_TIMEOUT`, rather than the handler, as `Service.Authenticate`
+  does with `httpkit.BeforeWithin`. A job that needs longer does one batch
+  per run.
 - Prefer the standard library. Ask before adding a Go dependency.
 - Write SQL by hand, without an ORM or query builder.
 - Errors reach clients only through the shared error shape in `README.md`

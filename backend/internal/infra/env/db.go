@@ -27,9 +27,8 @@ const (
 	DefaultDBMaxIdleConns    = 5
 	DefaultDBConnMaxLifetime = 30 * time.Minute
 	DefaultDBConnMaxIdleTime = 10 * time.Minute
-	// DefaultDBStatementTimeout stays below DefaultAppWriteTimeout: a request
-	// whose statement is cancelled must still be able to write its 500
-	// before the write deadline, or its client gets a dropped connection.
+	// DefaultDBStatementTimeout is below DefaultAppOperationTimeout, as
+	// checkAcross requires.
 	DefaultDBStatementTimeout = 5 * time.Second
 )
 

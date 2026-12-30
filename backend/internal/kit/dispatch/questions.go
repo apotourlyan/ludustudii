@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"time"
 )
 
 // questionType is a type of question as a declaration names it: its key,
@@ -88,28 +89,36 @@ type Answer struct {
 }
 
 // Answering binds h to the questions of type Q, answered with A, which
-// are inferred from h. A question of Q's key that isn't a Q, such as a
-// pointer to one, fails h's type assertion: Ask recovers the panic and
-// returns it as an error.
-func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error)) Answer {
+// are inferred from h. h may take limit for each answer: its context is the
+// asker's, and also ends after limit, since an asker's may have no end of its
+// own (ADR 0077). A question of Q's key that isn't a Q, such as a pointer to
+// one, fails h's type assertion: Ask recovers the panic and returns it as an
+// error. Answering panics when limit isn't positive, which is a wiring
+// mistake: every answer would fail at once.
+func Answering[Q Keyed, A any](h func(ctx context.Context, q Q) (A, error), limit time.Duration) Answer {
+	if limit <= 0 {
+		panic("dispatch: Answering with a limit that isn't positive")
+	}
 	return Answer{
 		typ: questionOf[Q, A](),
 		handle: func(ctx context.Context, q Keyed) (any, error) {
+			ctx, cancel := context.WithTimeout(ctx, limit)
+			defer cancel()
 			return h(ctx, q.(Q))
 		},
 	}
 }
 
 // Ask asks q of the one answerer of its key and returns the answerer's
-// answer or its error, which the asker handles. The answerer gets ctx as
-// it is, cancellation included: the asker waits for the answer, so once it
-// has gone, the work behind the answer stops too. A panicking answerer is
-// logged at error with its stack, and its panic returned as an error, as
-// is a q of the key that isn't of the answerer's type, such as a pointer
-// to one. Ask panics
-// before the dispatcher is checked, for a question no service declared it
-// asks with an answer of type A, and on an Asker that Dispatcher.Asker
-// didn't hand out, which has no dispatcher: each is a wiring mistake.
+// answer or its error, which the asker handles. The answerer gets ctx,
+// cancellation included, with the limit Answering gave the answer: the asker
+// waits for the answer, so once it has gone, the work behind the answer
+// stops too. A panicking answerer is logged at error with its stack, and its
+// panic returned as an error, as is a q of the key that isn't of the
+// answerer's type, such as a pointer to one. Ask panics before the
+// dispatcher is checked, for a question no service declared it asks with an
+// answer of type A, and on an Asker that Dispatcher.Asker didn't hand out,
+// which has no dispatcher: each is a wiring mistake.
 func (a *Asker) Ask[Q Keyed, A any](ctx context.Context, q Q) (A, error) {
 	if a == nil || a.d == nil {
 		panic("dispatch: Ask on an Asker not made by Dispatcher.Asker")

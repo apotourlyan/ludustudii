@@ -7,7 +7,9 @@
   (a create and an update answer with the card, the later version of a card
   wins, a deletion marks the card's detail deleted instead of invalidating
   it, an event never makes an invalidated query fresh, and an event or an
-  invalidation lets a fetch under way finish)
+  invalidation lets a fetch under way finish),
+  [0078](0078-one-middleware-list-per-kind-of-route.md) (a background route
+  runs a complete middleware list of its own)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the

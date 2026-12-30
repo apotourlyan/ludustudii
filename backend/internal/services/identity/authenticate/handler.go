@@ -30,11 +30,7 @@ type Handler struct {
 // NewHandler returns a Handler that finds sessions in s, and expires them by
 // p on the system clock.
 func NewHandler(s store, p domain.SessionPolicy) *Handler {
-	return &Handler{
-		store:  s,
-		policy: p,
-		now:    time.Now,
-	}
+	return &Handler{store: s, policy: p, now: time.Now}
 }
 
 // Handle returns the request the route should run with. For a request whose

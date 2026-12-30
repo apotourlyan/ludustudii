@@ -100,15 +100,20 @@ func TestLoad_APIDocsError(t *testing.T) {
 
 func TestLoad_AppRanges(t *testing.T) {
 	setRequired(t)
-	// APP_WRITE_TIMEOUT must be above any other DB_STATEMENT_TIMEOUT.
+	// The lowest APP_WRITE_TIMEOUT is above the lowest APP_OPERATION_TIMEOUT,
+	// which is above any other DB_STATEMENT_TIMEOUT.
 	t.Setenv(EnvDBStatementTimeout, "0")
+	t.Setenv(EnvAppOperationTimeout, "1ns")
 	testRanges(t, []rangeCase{
 		{EnvAppReadTimeout, "1ns", ""},
 		{EnvAppReadTimeout, "0", "must be positive, got 0s"},
 		{EnvAppReadTimeout, "-1ns", "must be positive, got -1ns"},
-		{EnvAppWriteTimeout, "1ns", ""},
+		{EnvAppWriteTimeout, "2ns", ""},
 		{EnvAppWriteTimeout, "0", "must be positive, got 0s"},
 		{EnvAppWriteTimeout, "-1ns", "must be positive, got -1ns"},
+		{EnvAppOperationTimeout, "1ns", ""},
+		{EnvAppOperationTimeout, "0", "must be positive, got 0s"},
+		{EnvAppOperationTimeout, "-1ns", "must be positive, got -1ns"},
 		{EnvAppIdleTimeout, "1ns", ""},
 		{EnvAppIdleTimeout, "0", "must be positive, got 0s"},
 		{EnvAppIdleTimeout, "-1ns", "must be positive, got -1ns"},
