@@ -20,15 +20,15 @@ func TestMiddleware_PanicResponse(t *testing.T) {
 	t.Parallel()
 	log := discardLogger()
 	onError := ErrorHandler(log)
-	api := httpkit.NewAPI(httpkit.APIConfig{
+	router := httpkit.NewRouter(httpkit.RouterConfig{
 		OnError:          onError,
 		Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 		BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
-	api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
+	router.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 	// Like the API surface, the stand-in sets Cache-Control before its
 	// handlers run; the recovered 500 keeps it.
-	srv := httptest.NewServer(withMiddleware(log, onError, nil, httpkit.NoStore()(api)))
+	srv := httptest.NewServer(withMiddleware(log, onError, nil, httpkit.NoStore()(router)))
 	t.Cleanup(srv.Close)
 	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: "/api/panic"})
 	testkit.AssertStatus(t, resp, http.StatusInternalServerError)

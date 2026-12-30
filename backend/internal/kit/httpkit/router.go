@@ -5,24 +5,24 @@ import (
 	"slices"
 )
 
-// API serves the API routes from its own http.ServeMux and reports errors,
+// Router serves its routes from its own http.ServeMux and reports errors,
 // its routes' and its own, through a shared ErrorHandler. The mux still
 // decides 404 and 405, so method patterns like "GET /items/due" and
 // "GET /items/{id}" coexist and the Allow header lists the methods the mux
-// knows for the path; API only replaces the mux's plain-text bodies with
+// knows for the path; Router only replaces the mux's plain-text bodies with
 // ErrNotFound and ErrMethodNotAllowed.
-type API struct {
+type Router struct {
 	mux     *http.ServeMux
 	onError ErrorHandler
-	// routes, background and public are APIConfig's Routes, BackgroundRoutes
+	// routes, background and public are RouterConfig's Routes, BackgroundRoutes
 	// and PublicRoutes.
 	routes, background, public []RouteMiddleware
 }
 
-// APIConfig configures an API.
-type APIConfig struct {
+// RouterConfig configures a Router.
+type RouterConfig struct {
 	// OnError reports the errors of every route, its middleware's included,
-	// and the API's own 404 and 405.
+	// and the Router's own 404 and 405.
 	OnError ErrorHandler
 	// Routes is what a route registered with HandleFunc runs, complete and in
 	// order, before the route's own middleware. It must not be empty: its
@@ -35,27 +35,27 @@ type APIConfig struct {
 	PublicRoutes []RouteMiddleware
 }
 
-// NewAPI returns an API with an empty mux, configured by cfg. Route
+// NewRouter returns a Router with an empty mux, configured by cfg. Route
 // middleware runs after the mux has matched the route. A middleware that
 // passes on a new request, such as one with a richer context
 // (r.WithContext), would otherwise hide the route's pattern, which the mux
 // sets on the request, from request logging, which reads it from the
 // request it passed in. Unmatched requests (404 and 405) run none of it.
 //
-// NewAPI panics when cfg.OnError is nil, or cfg.Routes or
+// NewRouter panics when cfg.OnError is nil, or cfg.Routes or
 // cfg.BackgroundRoutes is empty: all are wiring errors. It can't tell whether
 // a list that isn't empty requires a session (ADR 0078).
-func NewAPI(cfg APIConfig) *API {
+func NewRouter(cfg RouterConfig) *Router {
 	if cfg.OnError == nil {
-		panic("httpkit.NewAPI: APIConfig.OnError is nil")
+		panic("httpkit.NewRouter: RouterConfig.OnError is nil")
 	}
 	if len(cfg.Routes) == 0 {
-		panic("httpkit.NewAPI: APIConfig.Routes is empty, which would leave its routes open")
+		panic("httpkit.NewRouter: RouterConfig.Routes is empty, which would leave its routes open")
 	}
 	if len(cfg.BackgroundRoutes) == 0 {
-		panic("httpkit.NewAPI: APIConfig.BackgroundRoutes is empty, which would leave its routes open")
+		panic("httpkit.NewRouter: RouterConfig.BackgroundRoutes is empty, which would leave its routes open")
 	}
-	return &API{
+	return &Router{
 		mux:        http.NewServeMux(),
 		onError:    cfg.OnError,
 		routes:     slices.Clone(cfg.Routes),
@@ -64,40 +64,40 @@ func NewAPI(cfg APIConfig) *API {
 	}
 }
 
-// HandleFunc registers h for an http.ServeMux pattern, behind the API's
+// HandleFunc registers h for an http.ServeMux pattern, behind the Router's
 // Routes middleware and then the route's own, in order, and adapts them
-// together, so an error from any of them goes to the API's ErrorHandler. A
+// together, so an error from any of them goes to the Router's ErrorHandler. A
 // GET pattern also serves HEAD. It's for requests that are the user's
 // activity, which is most routes. Use HandleBackgroundFunc for a route that
 // needs a session but isn't the user's activity, and HandlePublicFunc for one
 // that's open to anonymous requests.
-func (a *API) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.routes, own))
+func (rt *Router) HandleFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
+	rt.handle(pattern, h, slices.Concat(rt.routes, own))
 }
 
-// HandleBackgroundFunc registers h like HandleFunc, behind the API's
+// HandleBackgroundFunc registers h like HandleFunc, behind the Router's
 // BackgroundRoutes middleware instead. It's for requests the app makes on its
 // own, which need a session but aren't the user's activity, such as the event
 // stream.
-func (a *API) HandleBackgroundFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.background, own))
+func (rt *Router) HandleBackgroundFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
+	rt.handle(pattern, h, slices.Concat(rt.background, own))
 }
 
-// HandlePublicFunc registers h like HandleFunc, behind the API's PublicRoutes
-// middleware instead. It's for routes open to anonymous requests.
-func (a *API) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
-	a.handle(pattern, h, slices.Concat(a.public, own))
+// HandlePublicFunc registers h like HandleFunc, behind the Router's
+// PublicRoutes middleware instead. It's for routes open to anonymous requests.
+func (rt *Router) HandlePublicFunc(pattern string, h HandlerFunc, own ...RouteMiddleware) {
+	rt.handle(pattern, h, slices.Concat(rt.public, own))
 }
 
 // handle registers h for pattern behind middlewares, adapted once.
-func (a *API) handle(pattern string, h HandlerFunc, middlewares []RouteMiddleware) {
-	a.mux.Handle(pattern, AsHandler(wrap(h, middlewares...), a.onError))
+func (rt *Router) handle(pattern string, h HandlerFunc, middlewares []RouteMiddleware) {
+	rt.mux.Handle(pattern, AsHandler(wrap(h, middlewares...), rt.onError))
 }
 
-// ServeHTTP serves the request through the API's mux with ServeMux, so the
-// mux's 404 and 405 go to the API's ErrorHandler.
-func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ServeMux(a.mux, a.onError).ServeHTTP(w, r)
+// ServeHTTP serves the request through the Router's mux with ServeMux, so
+// the mux's 404 and 405 go to the Router's ErrorHandler.
+func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ServeMux(rt.mux, rt.onError).ServeHTTP(w, r)
 }
 
 // ServeMux returns a handler that serves requests through mux, like mux itself,

@@ -6,7 +6,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry/domain"
 )
 
-// RegisterRoutes registers the telemetry endpoints on api:
+// RegisterRoutes registers the telemetry endpoints on router:
 //
 //	POST /api/client-errors  report client app errors (clienterrors), public
 //
@@ -14,8 +14,8 @@ import (
 // when the request has one. Its body is limited to domain.MaxBodyBytes,
 // below the server-wide limit: past it the route answers 413
 // payload_too_large, before the handler runs for a declared length.
-func (s *Service) RegisterRoutes(api *httpkit.API) {
+func (s *Service) RegisterRoutes(router *httpkit.Router) {
 	ce := clienterrors.NewHandler(s.log, s.clientErrorsClient, s.clientErrorsServer)
 
-	api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle, httpkit.BodyLimit(domain.MaxBodyBytes))
+	router.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle, httpkit.BodyLimit(domain.MaxBodyBytes))
 }

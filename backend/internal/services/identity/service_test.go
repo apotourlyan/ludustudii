@@ -182,17 +182,17 @@ func TestNew_RegistersRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got error
-	api := httpkit.NewAPI(httpkit.APIConfig{
+	router := httpkit.NewRouter(httpkit.RouterConfig{
 		OnError:          func(_ http.ResponseWriter, _ *http.Request, err error) { got = err },
 		Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 		BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 	})
-	s.RegisterRoutes(api)
+	s.RegisterRoutes(router)
 
 	for _, path := range []string{"/api/users", "/api/sessions"} {
 		got = nil
 		rec := httptest.NewRecorder()
-		api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 		if !errors.Is(got, httpkit.ErrMethodNotAllowed) {
 			t.Errorf("GET %s: error %v, want %v", path, got, httpkit.ErrMethodNotAllowed)
 		}

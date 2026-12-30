@@ -280,28 +280,28 @@ subset of the surfaces needs a new composition root, not changes to the surfaces
 
 #### Routing
 
-The root mux sends `/api` and `/api/` to an `httpkit.API`, which has its own
-mux for the API routes. Both muxes serve requests themselves, so they set
+The root mux sends `/api` and `/api/` to an `httpkit.Router`, which has its
+own mux for the API routes. Both muxes serve requests themselves, so they set
 `Request.Pattern` and wildcard path values (`r.PathValue("id")`).
 
-- **API endpoints** register with `api.HandleFunc`,
-  `api.HandleBackgroundFunc` or `api.HandlePublicFunc`, one call per method
-  and path, in each service's `routes.go`. Each service's `RegisterRoutes`
-  method builds the handlers from the service's dependencies and is called
-  from `api.New`:
+- **API endpoints** register with `router.HandleFunc`,
+  `router.HandleBackgroundFunc` or `router.HandlePublicFunc`, one call per
+  method and path, in each service's `routes.go`. Each service's
+  `RegisterRoutes` method builds the handlers from the service's dependencies
+  and is called from `api.New`:
 
   ```go
-  api.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
-  api.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
-  api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
-  api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
+  router.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
+  router.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
+  router.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
+  router.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
       httpkit.BodyLimit(domain.MaxBodyBytes))
   ```
 
   The three registrations differ in what a route runs, so the decision
   sits next to the route:
 
-  - `HandleFunc` runs the API's `Routes` list: the route requires a
+  - `HandleFunc` runs the router's `Routes` list: the route requires a
     session, and its requests are the user's activity, which extends the
     session. Use it for every route the user's actions call, which is most
     of them.
@@ -322,16 +322,16 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   always include the method, and GET also serves HEAD. Literal segments
   such as `/api/library/cards/due` can sit next to
   `/api/library/cards/{id}`.
-- **Middleware comes in two kinds**, split where the API's mux routes
+- **Middleware comes in two kinds**, split where the router matches a route
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
   routing, so it reaches every request, matched or not: the request
   pipeline's chain around the root mux (`NoSniff`, recovery, request IDs, the
   request logger and the server-wide body limit), and `NoStore` and cross-origin
-  protection around the API's mux. `httpkit.RouteMiddleware`
+  protection around the API's router. `httpkit.RouteMiddleware`
   (`func(HandlerFunc) HandlerFunc`) runs on a matched route and returns its
-  errors like a handler: the API adapts each route once, so an error from
-  any step goes to the API's `OnError`, and no route middleware takes the
+  errors like a handler: the router adapts each route once, so an error from
+  any step goes to the router's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
   the request to serve or an error, `httpkit.BeforeWithin(requestTimeout, f)`
@@ -343,7 +343,7 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   cross-origin protection; only they hold the error handler.
   `Recover(onError)` is the one middleware that takes it itself.
 - **A route's steps run in order**: the list of its kind in the
-  `httpkit.APIConfig` that `httpkit.NewAPI` takes, then the route's own
+  `httpkit.RouterConfig` that `httpkit.NewRouter` takes, then the route's own
   middleware, then the handler. Each list is complete, and `api.New` holds
   all three
   ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
@@ -357,19 +357,19 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `timeout` is `httpkit.Timeout`, `authenticate` and `extendSession` are the
   identity service's (`Service.Authenticate`, `Service.ExtendSession`), and
   `requireSession` is `httpkit.Before(authn.Require)` (see Accounts). They
-  run after the API mux has matched the route, so a middleware that passes
+  run after the router's mux has matched the route, so a middleware that passes
   on a new request (`r.WithContext`) leaves the matched pattern on the
   request the request log reads. Unmatched requests (404 and 405) run none
-  of them. `NewAPI` panics without `OnError`, or with an empty `Routes` or
+  of them. `NewRouter` panics without `OnError`, or with an empty `Routes` or
   `BackgroundRoutes`, whose routes would be open, and `Timeout` panics when
   its limit isn't positive. A route that forgets `HandlePublicFunc` fails
   closed, with a 401.
-- **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
-  has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
-  `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
-  and reports `not_found`, or `method_not_allowed` with the mux's `Allow`
-  header (methods sorted alphabetically, across every pattern that matches the
-  path). An `/api` path never reaches the SPA.
+- **Unknown API paths and methods** are decided by the router's mux.
+  `http.ServeMux` has no hook for its own 404 and 405, so `httpkit.Router`
+  serves its mux with `httpkit.ServeMux`, which runs the mux's 404 or 405
+  handler against a probe and reports `not_found`, or `method_not_allowed` with
+  the mux's `Allow` header (methods sorted alphabetically, across every pattern
+  that matches the path). An `/api` path never reaches the SPA.
 - **Requests no surface claims** are reported the same way by the request
   pipeline, which serves the root mux with `httpkit.ServeMux`, so a composition
   without the SPA, such as the API alone in the service API tests, still

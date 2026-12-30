@@ -514,18 +514,18 @@ func TestStream_ChecksItsSessionOnceSubscribed(t *testing.T) {
 	// The stream's routes alone, behind authn.Require, with the session
 	// in the request's context instead of Authenticate.
 	pass := func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }
-	api := httpkit.NewAPI(httpkit.APIConfig{
+	router := httpkit.NewRouter(httpkit.RouterConfig{
 		OnError:          pipeline.ErrorHandler(slog.New(slog.DiscardHandler)),
 		Routes:           []httpkit.RouteMiddleware{pass},
 		BackgroundRoutes: []httpkit.RouteMiddleware{httpkit.Before(authn.Require)},
 	})
-	ev.RegisterRoutes(api)
+	ev.RegisterRoutes(router)
 	r := httptest.NewRequestWithContext(
 		authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: u.ID}),
 		http.MethodGet, path, nil)
 	w := deadlineRecorder{httptest.NewRecorder()}
 
-	api.ServeHTTP(w, r)
+	router.ServeHTTP(w, r)
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status: got %d, want 401\n%s", w.Code, w.Body)
