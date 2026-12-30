@@ -19,8 +19,13 @@ still answers.
 ## Decision
 
 - **One limit covers all work that uses the database**, the wait for a free
-  connection included: `APP_OPERATION_TIMEOUT`, 6 seconds by default, set as
+  connection included: `APP_OPERATION_TIMEOUT`, 8 seconds by default, set as
   a context deadline where the work starts.
+- **The default is 8 seconds because the limit is a total.** One statement can
+  take 5 seconds, its own limit by default, and the work may also wait for a
+  connection, run other statements and hash a password. With less room for
+  those, the server would often give up first and lose the database's own
+  error. Of `APP_WRITE_TIMEOUT`'s 10 seconds, 2 are left to write the 500.
 - **The server refuses to start** unless `DB_STATEMENT_TIMEOUT` <
   `APP_OPERATION_TIMEOUT` < `APP_WRITE_TIMEOUT`. A statement timeout of 0 is
   left out of the comparison. The order lets a database that still answers
@@ -94,7 +99,7 @@ goroutine leak check.
 
 ## Consequences
 
-- A hung database costs a request about 6 seconds and a 500, instead of a
+- A hung database costs a request about 8 seconds and a 500, instead of a
   wait without end.
 - A change can be stored although its request got a 500, when only the answer
   was lost. Its event isn't published then.
