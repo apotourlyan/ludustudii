@@ -229,17 +229,17 @@ the reference slice.
    opens a stream (`testkit.OpenStream`).
 5. Register each route in the service's `RegisterRoutes` method in
    `<svc>/routes.go`: build the handler from the service's dependencies and
-   call one of three registrations on the `*httpkit.API` it receives, one
+   call one of three registrations on the `*httpkit.Router` it receives, one
    call per method and path:
-   - `api.HandleFunc("METHOD path", h.Handle)` runs the API's `Routes`
+   - `router.HandleFunc("METHOD path", h.Handle)` runs the router's `Routes`
      middleware: it requires a session and extends it. Use it for a
      request that's the user's activity, which is most routes.
-   - `api.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
+   - `router.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
      session without extending it. Use it for a request the app makes on
      its own, such as the event stream. It has no time limit, which the
      other two do, so whatever it waits on needs a limit of its own (ADR
      0077).
-   - `api.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
+   - `router.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
 
@@ -250,10 +250,10 @@ the reference slice.
 
    A background route's spec operation still marks `sessionCookie`, like any
    route that requires a session. Always include the method; GET also serves
-   HEAD. The API turns the mux's 404 and 405 (with its `Allow`) into the JSON
+   HEAD. The router turns its mux's 404 and 405 (with its `Allow`) into the JSON
    error shape. Middleware of the route's own, such as a body limit below the
    server-wide one, goes after the handler
-   (`api.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in the
+   (`router.HandlePublicFunc(path, h.Handle, httpkit.BodyLimit(n))`), not in the
    handler. Middleware that can fail is `httpkit.RouteMiddleware` and returns
    its error; it never takes the error handler (ADR 0060). A new endpoint
    dependency goes in the service's `Service` and `New` (see "Service
@@ -264,9 +264,9 @@ the reference slice.
    - `store_integration_test.go` (`//go:build integration`): real SQL against a
      `testkit` database. No store mocks or store unit tests.
    - `api_test.go` in the service package (`//go:build integration`): mount the
-     API surface alone (`router.New(log, onError, apitest.New(t, db, onError))`)
-     and drive it through `testkit.Do`, which validates every response against
-     the spec.
+     API surface alone
+     (`pipeline.New(log, onError, apitest.New(t, db, onError))`) and drive it
+     through `testkit.Do`, which validates every response against the spec.
    - Every test package, a new slice's included, needs a `main_test.go`
      with its `TestMain`: `os.Exit(testkit.Run(m))` when it has
      integration tests, `os.Exit(leakcheck.Run(m))` otherwise. Its tests
@@ -417,7 +417,7 @@ each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
   and panics, even in a `New` that returns an error; a `Config` value that
   can't be used is reported as an error. That is the guard: `env` checks
   each value first, when it loads it (see "Adding a setting").
-- `routes.go`: only `func (s *Service) RegisterRoutes(api *httpkit.API)`,
+- `routes.go`: only `func (s *Service) RegisterRoutes(router *httpkit.Router)`,
   with the endpoint list in its doc comment.
 
 A service that has jobs declares them in a third file, `jobs.go`, next to
@@ -527,12 +527,12 @@ Where a service's code goes:
 ## Composing the server
 
 `internal/app` is the composition root. HTTP surfaces (probes, API, API
-reference, client app) are built independently and mounted on the shared
-router in `internal/app/handler.go`. Keep each surface free of the others'
+reference, client app) are built independently and mounted on the request
+pipeline in `internal/app/handler.go`. Keep each surface free of the others'
 dependencies. A surface takes its own parts and the error handler, never the
 whole configuration. Process lifecycle changes (signals, draining, shutdown)
 go in `internal/app/server`, and shared middleware goes in
-`internal/app/router`. Neither may know a surface. See README.md (Backend →
+`internal/app/pipeline`. Neither may know a surface. See README.md (Backend →
 Surfaces and startup).
 
 ## Adding a setting
@@ -595,7 +595,7 @@ Surfaces and startup).
 - In the backend, what a constructor, or a function like it such as
   `rdb.Connect`, is configured with is a `Config`, never an `Options`, with a
   prefix where the package's name doesn't say whose it is
-  (`httpkit.APIConfig`). A parameter or field that holds one is `cfg`. A type
+  (`httpkit.RouterConfig`). A parameter or field that holds one is `cfg`. A type
   with a meaning of its own, such as `password.Params` or `ratelimit.Limit`,
   keeps its name.
 - Work that waits on the database has a time limit

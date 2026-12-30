@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
 	"github.com/apotourlyan/ludustudii/internal/kit/ratelimit"
 	"github.com/apotourlyan/ludustudii/internal/services/telemetry"
@@ -66,9 +66,10 @@ func (b *syncBuffer) clientErrors(t *testing.T) []map[string]any {
 }
 
 // newServer serves the API surface alone on a new database, through the
-// router, with the telemetry service built from apitest.TelemetryConfig,
-// changed by modify unless it's nil, and every record, reports and request
-// summaries alike, written as JSON to the returned buffer.
+// request pipeline, with the telemetry service built from
+// apitest.TelemetryConfig, changed by modify unless it's nil, and every
+// record, reports and request summaries alike, written as JSON to the
+// returned buffer.
 func newServer(t *testing.T, modify func(*telemetry.Config)) (*httptest.Server, *syncBuffer) {
 	t.Helper()
 	return newServerOn(t, testkit.NewDB(t), modify)
@@ -90,8 +91,8 @@ func newServerOn(t *testing.T, db *sql.DB, modify func(*telemetry.Config)) (*htt
 	if err != nil {
 		t.Fatal(err)
 	}
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{Telemetry: tel})))
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.NewWith(t, db, onError, apitest.Services{Telemetry: tel})))
 	t.Cleanup(srv.Close)
 	return srv, logs
 }

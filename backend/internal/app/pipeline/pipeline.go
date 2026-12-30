@@ -1,9 +1,9 @@
-// Package router is the shared HTTP front of a server binary: one root mux,
+// Package pipeline is the request pipeline of a server binary: one root mux,
 // the middleware chain every request passes through and the central error
 // handler. It knows no surface. A composition root builds the surfaces it
-// serves and mounts them with New, so the same front works for any subset of
-// them.
-package router
+// serves and mounts them with New, so the same pipeline works for any subset
+// of them.
+package pipeline
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 )
 
-// MaxBodyBytes is the largest request body the router accepts; larger bodies
+// MaxBodyBytes is the largest request body the pipeline accepts; larger bodies
 // are rejected with 413 Payload Too Large on every surface.
 const MaxBodyBytes = 1 << 20
 

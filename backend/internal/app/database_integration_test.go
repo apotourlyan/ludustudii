@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/api"
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
@@ -37,8 +37,8 @@ func newLimitedServers(t *testing.T, s apitest.Services) (working, limited *http
 	t.Helper()
 	serve := func(timeout time.Duration) *httptest.Server {
 		log := discardLogger()
-		onError := router.ErrorHandler(log)
-		srv := httptest.NewServer(router.New(log, onError,
+		onError := pipeline.ErrorHandler(log)
+		srv := httptest.NewServer(pipeline.New(log, onError,
 			api.New(s.Identity, s.Lcards, s.Telemetry, s.Events, timeout, onError)))
 		t.Cleanup(srv.Close)
 		return srv

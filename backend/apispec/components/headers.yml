@@ -40,8 +40,9 @@ ExpireSessionCookie:
     example: __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax
 CacheControlNoStoreOptional:
   description: |
-    Cache-Control no-store when the API sends the response. The router may send
-    a 413 for an oversized body without it; a 413 isn't cacheable by default.
+    Cache-Control no-store when the API sends the response. The request
+    pipeline may send a 413 for an oversized body without it; a 413 isn't
+    cacheable by default.
   schema:
     type: string
     enum: [no-store]

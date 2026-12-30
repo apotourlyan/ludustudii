@@ -10,7 +10,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/update"
 )
 
-// RegisterRoutes registers the learning card endpoints on api, under
+// RegisterRoutes registers the learning card endpoints on router, under
 // domain.CardsPath:
 //
 //	GET    /api/library/cards       list cards, newest first (list)
@@ -25,16 +25,16 @@ import (
 // session, and a card belongs to the user who created it (ADR 0055). Each
 // card's creation, update and deletion is published as an event (publishes.go),
 // which the event stream carries to the card's owner (ADR 0065).
-func (s *Service) RegisterRoutes(api *httpkit.API) {
+func (s *Service) RegisterRoutes(router *httpkit.Router) {
 	l := list.NewHandler(list.NewStore(s.db))
 	g := get.NewHandler(get.NewStore(s.db))
 	c := create.NewHandler(create.NewStore(s.db), s.events)
 	u := update.NewHandler(update.NewStore(s.db), s.events)
 	d := remove.NewHandler(remove.NewStore(s.db), s.events)
 
-	api.HandleFunc("GET "+domain.CardsPath, l.Handle)
-	api.HandleFunc("POST "+domain.CardsPath, c.Handle)
-	api.HandleFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
-	api.HandleFunc("PUT "+domain.CardsPath+"/{id}", u.Handle)
-	api.HandleFunc("DELETE "+domain.CardsPath+"/{id}", d.Handle)
+	router.HandleFunc("GET "+domain.CardsPath, l.Handle)
+	router.HandleFunc("POST "+domain.CardsPath, c.Handle)
+	router.HandleFunc("GET "+domain.CardsPath+"/{id}", g.Handle)
+	router.HandleFunc("PUT "+domain.CardsPath+"/{id}", u.Handle)
+	router.HandleFunc("DELETE "+domain.CardsPath+"/{id}", d.Handle)
 }

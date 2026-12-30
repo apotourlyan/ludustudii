@@ -1,9 +1,9 @@
 // Package app is the composition root of the server binary. It loads the
 // configuration, builds each part the binary serves and runs them as one
 // process. It is the only package that knows every part. Each surface is
-// built on its own and mounted on the shared router, and the process lifecycle
-// lives in package server, so a part can move to its own binary with a new
-// composition root rather than a rewrite.
+// built on its own and mounted on the request pipeline, and the process
+// lifecycle lives in package server, so a part can move to its own binary with
+// a new composition root rather than a rewrite.
 package app
 
 import (

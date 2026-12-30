@@ -1,6 +1,6 @@
 //go:build unit
 
-package router
+package pipeline
 
 import (
 	"bytes"
@@ -67,7 +67,7 @@ func TestNew_MountsSurfaces(t *testing.T) {
 		{"/a", "INFO", "GET /a", http.StatusOK},
 		{"/b", "INFO", "GET /b", http.StatusOK},
 		{"/quiet", "DEBUG", "GET /quiet", http.StatusOK},
-		// No surface claims the path, so the router reports not_found.
+		// No surface claims the path, so the pipeline reports not_found.
 		{"/none", "WARN", "", http.StatusNotFound},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -205,17 +205,17 @@ func TestMiddleware_FinalResponseLogging(t *testing.T) {
 				t.Fatal(err)
 			}
 			onError := ErrorHandler(log)
-			api := httpkit.NewAPI(httpkit.APIConfig{
+			router := httpkit.NewRouter(httpkit.RouterConfig{
 				OnError:          onError,
 				Routes:           []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
-			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
-			api.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
+			router.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
+			router.HandleFunc("GET /api/committed", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusAccepted)
 				return errors.New("after commit")
 			})
-			handler := withMiddleware(log, onError, nil, api)
+			handler := withMiddleware(log, onError, nil, router)
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
 			if tc.name == "body limit" {
 				r.Method = http.MethodPost
@@ -271,7 +271,7 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			onError := ErrorHandler(log)
-			api := httpkit.NewAPI(httpkit.APIConfig{
+			router := httpkit.NewRouter(httpkit.RouterConfig{
 				OnError: onError,
 				Routes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc {
 					return func(w http.ResponseWriter, r *http.Request) error {
@@ -282,14 +282,14 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 				}},
 				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
-			api.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
+			router.HandleFunc("GET /api/ok", func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusOK)
 				return nil
 			})
-			api.HandleFunc("GET /api/error", func(http.ResponseWriter, *http.Request) error { return errors.New("boom") })
-			api.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
+			router.HandleFunc("GET /api/error", func(http.ResponseWriter, *http.Request) error { return errors.New("boom") })
+			router.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) error { panic("boom") })
 			rec := httptest.NewRecorder()
-			withMiddleware(log, onError, nil, api).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+			withMiddleware(log, onError, nil, router).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
 			if rec.Code != tc.status {
 				t.Fatalf("status: %d, want %d", rec.Code, tc.status)
 			}
@@ -314,8 +314,8 @@ func TestMiddleware_RouteAttrsOnEveryRecord(t *testing.T) {
 }
 
 // Before routing, the chain runs recovery, request IDs, the request logger
-// and the server-wide body limit; after the API's mux, a route runs the
-// API's middleware for its kind, then its own, then the handler. A route's
+// and the server-wide body limit; after the router's mux, a route runs the
+// router's middleware for its kind, then its own, then the handler. A route's
 // steps see the request ID, and the logger records the response that any of
 // them ends the request with, a panic's too. A body declared over the
 // server-wide limit stops before routing.
@@ -363,12 +363,12 @@ func TestMiddleware_Order(t *testing.T) {
 				}
 			}
 			onError := ErrorHandler(log)
-			api := httpkit.NewAPI(httpkit.APIConfig{
+			router := httpkit.NewRouter(httpkit.RouterConfig{
 				OnError:          onError,
 				Routes:           []httpkit.RouteMiddleware{step("first"), step("second")},
 				BackgroundRoutes: []httpkit.RouteMiddleware{func(next httpkit.HandlerFunc) httpkit.HandlerFunc { return next }},
 			})
-			api.HandleFunc("GET /api/x", func(w http.ResponseWriter, _ *http.Request) error {
+			router.HandleFunc("GET /api/x", func(w http.ResponseWriter, _ *http.Request) error {
 				steps = append(steps, "handler")
 				return httpkit.NoContent(w, http.StatusNoContent)
 			}, step("own"))
@@ -376,7 +376,7 @@ func TestMiddleware_Order(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/x", nil)
 			r.ContentLength = tc.length
 			rec := httptest.NewRecorder()
-			withMiddleware(log, onError, nil, api).ServeHTTP(rec, r)
+			withMiddleware(log, onError, nil, router).ServeHTTP(rec, r)
 
 			if rec.Code != tc.status {
 				t.Errorf("status: got %d, want %d", rec.Code, tc.status)

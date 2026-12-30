@@ -42,7 +42,7 @@ backend/
 └── internal/
     ├── app/               # composition root: config, logger, DB; composes the surfaces (handler.go)
     │   ├── api/           # API surface: every service under /api
-    │   ├── router/        # shared HTTP front: root mux, middleware chain, central error handler
+    │   ├── pipeline/      # request pipeline: root mux, middleware chain, central error handler
     │   └── server/        # process lifecycle: serve, drain, graceful shutdown, background tasks
     ├── infra/             # env, health (probes), logging, rdb (Postgres), spa (client app), apidocs
     ├── kit/               # helpers independent of app and infra: erresp, validator, sanitizer, staticfile,
@@ -136,7 +136,7 @@ Package boundaries are enforced by `depguard`:
   denied service, the shorter match.
 - Only `kit/password` imports `golang.org/x/crypto`, and only `kit/ratelimit`
   imports `golang.org/x/time`.
-- `app/router` and `app/server` must not import the rest of `app`, `services`,
+- `app/pipeline` and `app/server` must not import the rest of `app`, `services`,
   any surface (`health`, `spa`, `apidocs`) or `rdb`, including from their tests.
 - The surfaces (`app/api`, `health`, `spa`, `apidocs`) must not import the rest
   of `app`, each other, `env` or `rdb`, including from their tests.
@@ -237,11 +237,12 @@ patterns on one root `http.ServeMux` and needs only its own dependencies:
 | API reference | `GET /docs`, `GET /docs/{$}`, `GET /docs/openapi.json`, `GET /docs/scalar.js` | `apidocs.NewHandler`, only when enabled | embedded files |
 | Client app | `/` (catch-all) | `spa.NewHandler` | embedded files |
 
-A surface implements `router.Surface` (`Mount(*http.ServeMux)`). `router.New`
-mounts the surfaces it is given and wraps the root mux once with the
-middleware chain; it knows no surface. Surfaces that platforms poll also
-implement `router.QuietSurface`, so their request summaries log at debug.
-Every surface reports errors to the same `router.ErrorHandler`.
+The request pipeline, `internal/app/pipeline`, serves them. A surface
+implements `pipeline.Surface` (`Mount(*http.ServeMux)`). `pipeline.New` mounts
+the surfaces it is given and wraps the root mux once with the middleware
+chain; it knows no surface. Surfaces that platforms poll also implement
+`pipeline.QuietSurface`, so their request summaries log at debug. Every
+surface reports errors to the same `pipeline.ErrorHandler`.
 
 `internal/app` is the composition root and the only package that knows every
 surface. `app.Run` loads the configuration, the client app, the optional
@@ -279,28 +280,28 @@ subset of the surfaces needs a new composition root, not changes to the surfaces
 
 #### Routing
 
-The root mux sends `/api` and `/api/` to an `httpkit.API`, which has its own
-mux for the API routes. Both muxes serve requests themselves, so they set
+The root mux sends `/api` and `/api/` to an `httpkit.Router`, which has its
+own mux for the API routes. Both muxes serve requests themselves, so they set
 `Request.Pattern` and wildcard path values (`r.PathValue("id")`).
 
-- **API endpoints** register with `api.HandleFunc`,
-  `api.HandleBackgroundFunc` or `api.HandlePublicFunc`, one call per method
-  and path, in each service's `routes.go`. Each service's `RegisterRoutes`
-  method builds the handlers from the service's dependencies and is called
-  from `api.New`:
+- **API endpoints** register with `router.HandleFunc`,
+  `router.HandleBackgroundFunc` or `router.HandlePublicFunc`, one call per
+  method and path, in each service's `routes.go`. Each service's
+  `RegisterRoutes` method builds the handlers from the service's dependencies
+  and is called from `api.New`:
 
   ```go
-  api.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
-  api.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
-  api.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
-  api.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
+  router.HandleFunc("GET "+domain.CurrentUserPath, cu.Handle)
+  router.HandleBackgroundFunc("GET "+domain.EventsPath, h.Handle)
+  router.HandlePublicFunc("POST "+domain.SessionsPath, l.Handle)
+  router.HandlePublicFunc("POST "+domain.ClientErrorsPath, ce.Handle,
       httpkit.BodyLimit(domain.MaxBodyBytes))
   ```
 
   The three registrations differ in what a route runs, so the decision
   sits next to the route:
 
-  - `HandleFunc` runs the API's `Routes` list: the route requires a
+  - `HandleFunc` runs the router's `Routes` list: the route requires a
     session, and its requests are the user's activity, which extends the
     session. Use it for every route the user's actions call, which is most
     of them.
@@ -321,16 +322,16 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   always include the method, and GET also serves HEAD. Literal segments
   such as `/api/library/cards/due` can sit next to
   `/api/library/cards/{id}`.
-- **Middleware comes in two kinds**, split where the API's mux routes
+- **Middleware comes in two kinds**, split where the router matches a route
   ([ADR 0060](docs/adr/0060-middleware-before-routing-and-per-route.md)).
   `httpkit.Middleware` (`func(http.Handler) http.Handler`) runs before
-  routing, so it reaches every request, matched or not: the router's chain
-  around the root mux (`NoSniff`, recovery, request IDs, the request
-  logger and the server-wide body limit), and `NoStore` and cross-origin
-  protection around the API's mux. `httpkit.RouteMiddleware`
+  routing, so it reaches every request, matched or not: the request
+  pipeline's chain around the root mux (`NoSniff`, recovery, request IDs, the
+  request logger and the server-wide body limit), and `NoStore` and cross-origin
+  protection around the API's router. `httpkit.RouteMiddleware`
   (`func(HandlerFunc) HandlerFunc`) runs on a matched route and returns its
-  errors like a handler: the API adapts each route once, so an error from
-  any step goes to the API's `OnError`, and no route middleware takes the
+  errors like a handler: the router adapts each route once, so an error from
+  any step goes to the router's `OnError`, and no route middleware takes the
   error handler.
   `httpkit.Before(f)` builds route middleware from a function that returns
   the request to serve or an error, `httpkit.BeforeWithin(requestTimeout, f)`
@@ -338,11 +339,11 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `httpkit.BodyLimit(limit)` and `httpkit.CrossOriginProtection()` are route
   middleware too.
   `httpkit.AsMiddleware(m, onError)` runs one before routing, as the
-  router does with the server-wide body limit and the API surface with
+  pipeline does with the server-wide body limit and the API surface with
   cross-origin protection; only they hold the error handler.
   `Recover(onError)` is the one middleware that takes it itself.
 - **A route's steps run in order**: the list of its kind in the
-  `httpkit.APIConfig` that `httpkit.NewAPI` takes, then the route's own
+  `httpkit.RouterConfig` that `httpkit.NewRouter` takes, then the route's own
   middleware, then the handler. Each list is complete, and `api.New` holds
   all three
   ([ADR 0078](docs/adr/0078-one-middleware-list-per-kind-of-route.md)):
@@ -356,21 +357,21 @@ mux for the API routes. Both muxes serve requests themselves, so they set
   `timeout` is `httpkit.Timeout`, `authenticate` and `extendSession` are the
   identity service's (`Service.Authenticate`, `Service.ExtendSession`), and
   `requireSession` is `httpkit.Before(authn.Require)` (see Accounts). They
-  run after the API mux has matched the route, so a middleware that passes
+  run after the router's mux has matched the route, so a middleware that passes
   on a new request (`r.WithContext`) leaves the matched pattern on the
   request the request log reads. Unmatched requests (404 and 405) run none
-  of them. `NewAPI` panics without `OnError`, or with an empty `Routes` or
+  of them. `NewRouter` panics without `OnError`, or with an empty `Routes` or
   `BackgroundRoutes`, whose routes would be open, and `Timeout` panics when
   its limit isn't positive. A route that forgets `HandlePublicFunc` fails
   closed, with a 401.
-- **Unknown API paths and methods** are decided by the API mux. `http.ServeMux`
-  has no hook for its own 404 and 405, so `httpkit.API` serves its mux with
-  `httpkit.ServeMux`, which runs the mux's 404 or 405 handler against a probe
-  and reports `not_found`, or `method_not_allowed` with the mux's `Allow`
-  header (methods sorted alphabetically, across every pattern that matches the
-  path). An `/api` path never reaches the SPA.
-- **Requests no surface claims** are reported the same way by the shared
-  router, which serves the root mux with `httpkit.ServeMux`, so a composition
+- **Unknown API paths and methods** are decided by the router's mux.
+  `http.ServeMux` has no hook for its own 404 and 405, so `httpkit.Router`
+  serves its mux with `httpkit.ServeMux`, which runs the mux's 404 or 405
+  handler against a probe and reports `not_found`, or `method_not_allowed` with
+  the mux's `Allow` header (methods sorted alphabetically, across every pattern
+  that matches the path). An `/api` path never reaches the SPA.
+- **Requests no surface claims** are reported the same way by the request
+  pipeline, which serves the root mux with `httpkit.ServeMux`, so a composition
   without the SPA, such as the API alone in the service API tests, still
   answers them with `not_found` or `method_not_allowed`. With the SPA mounted,
   its catch-all claims them first.
@@ -483,7 +484,7 @@ and registration, which refuses one), and counts as open.
   to every log record for that request.
 - **Content sniffing**: every response, on every surface, carries
   `X-Content-Type-Options: nosniff`, so browsers use its declared
-  `Content-Type` rather than guess one. The router's chain sets it
+  `Content-Type` rather than guess one. The pipeline's chain sets it
   outermost, so error responses, recovered panics' included, carry it too.
 - **Errors** share one JSON shape. Errors from shared middleware, such as
   oversized bodies and recovered panics, use it on every path, client-app
@@ -529,8 +530,8 @@ and registration, which refuses one), and counts as open.
   0047](docs/adr/0047-cookie-sessions-and-cross-site-request-protection.md)).
 - **Caching**: every `/api` response is `Cache-Control: no-store`, since it
   depends on who asks. The API surface sets it in one place; a `413` that
-  the shared front sends for a declared oversized body, before the API sees
-  the request, is the exception.
+  the request pipeline sends for a declared oversized body, before the API
+  sees the request, is the exception.
 
 #### Accounts
 
@@ -651,7 +652,7 @@ Routing). The public routes are `POST /api/users` (register),
   (`authn.UserID`), never through identity, and authorization stays in
   each service.
 - **Only the user's activity extends a session**: `Service.ExtendSession`,
-  `extendsession.Handler`'s `Handle`, runs last in the API's `Routes`,
+  `extendsession.Handler`'s `Handle`, runs last in the router's `Routes`,
   after `authn.Require`, and records the use `authenticate.Handler` left in the
   request's context (`domain.WithSessionUse`). A session's use is recorded
   at most once per `domain.SessionTouchInterval`, which ADR 0047 sets to a
@@ -678,7 +679,7 @@ Routing). The public routes are `POST /api/users` (register),
   session twice. The interval is the constant
   `domain.SessionCleanupInterval`, not configuration.
 - **A route that requires a session rejects a request without one**: the
-  API's `Routes` and `BackgroundRoutes` run `authn.Require` through
+  router's `Routes` and `BackgroundRoutes` run `authn.Require` through
   `httpkit.Before`, which fails with `401 unauthenticated`, without
   `WWW-Authenticate`, when `authn.UserID` reports no user. Authentication
   and rejection are separate steps: the first resolves the cookie on every
@@ -2986,9 +2987,9 @@ The testing strategy is deliberate:
   tested in isolation.
 - **Store tests** (`store_integration_test.go`, integration) run real SQL
   against a real database; stores have no unit tests or mocks.
-- **API tests** (`api_test.go`, integration) drive the full router over HTTP
-  with a real client and database, covering routing, middleware and error
-  handling.
+- **API tests** (`api_test.go`, integration) drive the full request pipeline
+  over HTTP with a real client and database, covering routing, middleware and
+  error handling.
 - **Contract tests** fuzz the sanitizer against the validators, so sanitized
   input always passes the format checks.
 

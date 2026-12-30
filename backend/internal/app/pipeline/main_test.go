@@ -1,6 +1,6 @@
 //go:build unit || integration
 
-package router
+package pipeline
 
 import (
 	"os"

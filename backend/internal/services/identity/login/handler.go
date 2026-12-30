@@ -108,8 +108,8 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, events publ
 //
 // It canonicalizes the JSON email and password and checks only that both
 // are present and not too long (400). An oversized body (413) or an
-// unsupported Content-Type (415) is returned for the router's error handler
-// to report.
+// unsupported Content-Type (415) is returned for the pipeline's error
+// handler to report.
 //
 // An unknown email and a wrong password both return 401
 // invalid_credentials, and take as long: for an unknown email, the hasher
@@ -132,9 +132,10 @@ func NewHandler(s store, h hasher, p domain.SessionPolicy, l Limits, events publ
 // carrying the token, and responds 201 with the session in the body and the
 // current session's URL in the Location header. Store, verification,
 // rehashing and session errors, such as the request ending while it waits
-// for a hashing slot, are returned for the router's error handler to report.
-// A failed rehash or deletion is returned like any other error, so no
-// session is created, and when storing the session fails, it sets no cookie.
+// for a hashing slot, are returned for the pipeline's error handler to
+// report. A failed rehash or deletion is returned like any other error, so
+// no session is created, and when storing the session fails, it sets no
+// cookie.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	now := h.now()

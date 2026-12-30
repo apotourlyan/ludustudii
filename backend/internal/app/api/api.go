@@ -1,5 +1,5 @@
 // Package api is the JSON API surface: every service's routes under Prefix,
-// served by one httpkit.API that answers unknown paths and methods with the
+// served by one httpkit.Router that answers unknown paths and methods with the
 // shared error shape. It needs only the built services, each of which
 // registers its own routes. It serves no probes and no client app, so it can
 // be mounted alone. A new service registers in New.
@@ -27,7 +27,7 @@ type Surface struct {
 	handler http.Handler
 }
 
-// New has each built service register its routes on one API, reporting
+// New has each built service register its routes on one router, reporting
 // handler errors to onError. Every response is Cache-Control: no-store,
 // unsafe requests from other origins get 403 cross_origin_request, and each
 // route runs behind the identity service's authentication, so a handler
@@ -46,14 +46,14 @@ type Surface struct {
 // 500. New panics when operationTimeout isn't positive.
 func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, evs *events.Service, operationTimeout time.Duration, onError httpkit.ErrorHandler) *Surface {
 	// Authentication passes on a request with a new context, so it runs per
-	// route, after the API's mux has set the route's pattern for the request
-	// log (see httpkit.NewAPI). It resolves the session and never rejects;
+	// route, after the router's mux has set the route's pattern for the request
+	// log (see httpkit.NewRouter). It resolves the session and never rejects;
 	// requireSession does.
 	timeout := httpkit.Timeout(operationTimeout)
 	authenticate := id.Authenticate()
 	requireSession := httpkit.Before(authn.Require)
 	extendSession := id.ExtendSession()
-	api := httpkit.NewAPI(httpkit.APIConfig{
+	router := httpkit.NewRouter(httpkit.RouterConfig{
 		OnError: onError,
 		Routes:  []httpkit.RouteMiddleware{timeout, authenticate, logSession, requireSession, extendSession},
 		// No timeout, which would end the event stream: whatever a background
@@ -61,16 +61,16 @@ func New(id *identity.Service, cards *lcards.Service, tel *telemetry.Service, ev
 		BackgroundRoutes: []httpkit.RouteMiddleware{authenticate, logSession, requireSession},
 		PublicRoutes:     []httpkit.RouteMiddleware{timeout, authenticate, logSession},
 	})
-	id.RegisterRoutes(api)
-	cards.RegisterRoutes(api)
-	tel.RegisterRoutes(api)
-	evs.RegisterRoutes(api)
+	id.RegisterRoutes(router)
+	cards.RegisterRoutes(router)
+	tel.RegisterRoutes(router)
+	evs.RegisterRoutes(router)
 	return &Surface{
-		// Both run before the API's mux, so its 404 and 405 get them too.
+		// Both run before the router's mux, so its 404 and 405 get them too.
 		handler: httpkit.Chain(
 			httpkit.NoStore(),
 			httpkit.AsMiddleware(httpkit.CrossOriginProtection(), onError),
-		)(api),
+		)(router),
 	}
 }
 

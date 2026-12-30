@@ -54,7 +54,7 @@ func NewHandler(s store, p domain.SessionPolicy) *Handler {
 // Handle runs; the handler still returns 401 unauthenticated without a token
 // in the cookie, or for a session the store doesn't find, such as one
 // deleted or expired since the authenticate handler ran, as if the session
-// were gone. Store errors are returned for the router's error handler to
+// were gone. Store errors are returned for the pipeline's error handler to
 // report.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	tok, ok := domain.SessionToken(r)

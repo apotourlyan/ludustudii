@@ -42,7 +42,7 @@ func NewHandler(s store, events publisher) *Handler {
 // session cookie and responds 204, with or without a session.
 //
 // The deletion comes first: a store error is returned as is, for the
-// router's error handler to report, before any header is set. A failed
+// pipeline's error handler to report, before any header is set. A failed
 // logout thus leaves the cookie alone, and the client keeps the token to
 // retry with. Expiring the cookie first would leave a session the client
 // can no longer end, though it stays valid on the server, which defeats

@@ -234,7 +234,7 @@ func TestHandler_Handle(t *testing.T) {
 }
 
 // Bind errors that carry a 413 or 415 status are returned unwritten so the
-// router's error handler reports them, like all other request failures.
+// pipeline's error handler reports them, like all other request failures.
 func TestHandler_HandleBindStatusError(t *testing.T) {
 	t.Parallel()
 

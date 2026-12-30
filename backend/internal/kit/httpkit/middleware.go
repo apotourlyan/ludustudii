@@ -19,8 +19,8 @@ func Chain(middlewares ...Middleware) Middleware {
 	}
 }
 
-// RouteMiddleware wraps a route's handler after the API's mux has matched
-// the route, and returns its errors as the handler does, for the API's
+// RouteMiddleware wraps a route's handler after the Router's mux has matched
+// the route, and returns its errors as the handler does, for the Router's
 // ErrorHandler (ADR 0060).
 type RouteMiddleware func(HandlerFunc) HandlerFunc
 

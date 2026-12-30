@@ -115,7 +115,7 @@ func NewHandler(log *slog.Logger, client clientLimit, server serverLimit) *Handl
 // names; absent optional fields are left out. The record is written with
 // the request's context, so it carries the request's ID and, when it has a
 // session, its user_id and session_id (ADR 0056); a report never names a
-// user. It answers 202 without a body. Errors are returned for the router's
+// user. It answers 202 without a body. Errors are returned for the pipeline's
 // error handler to report.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	now := h.now()

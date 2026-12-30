@@ -11,15 +11,15 @@ import (
 	"testing"
 )
 
-// passThrough stands in for the API's middleware where a test doesn't care
+// passThrough stands in for a router's middleware where a test doesn't care
 // about it.
 func passThrough(next HandlerFunc) HandlerFunc { return next }
 
-func TestAPI(t *testing.T) {
+func TestRouter(t *testing.T) {
 	t.Parallel()
 	ok := func(w http.ResponseWriter, _ *http.Request) error { return NoContent(w, http.StatusOK) }
 	var gotErr error
-	api := NewAPI(APIConfig{
+	router := NewRouter(RouterConfig{
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
@@ -27,14 +27,14 @@ func TestAPI(t *testing.T) {
 		Routes:           []RouteMiddleware{passThrough},
 		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
-	api.HandleFunc("GET /items", ok)
-	api.HandleFunc("POST /items", ok)
-	api.HandleFunc("GET /items/due", ok)
-	api.HandleFunc("GET /items/{id}", ok)
-	api.HandleFunc("PUT /items/{id}", ok)
-	api.HandleFunc("DELETE /items/{id}", ok)
-	api.HandleFunc("POST /jobs", ok)
-	api.HandleFunc("PATCH /jobs", ok)
+	router.HandleFunc("GET /items", ok)
+	router.HandleFunc("POST /items", ok)
+	router.HandleFunc("GET /items/due", ok)
+	router.HandleFunc("GET /items/{id}", ok)
+	router.HandleFunc("PUT /items/{id}", ok)
+	router.HandleFunc("DELETE /items/{id}", ok)
+	router.HandleFunc("POST /jobs", ok)
+	router.HandleFunc("PATCH /jobs", ok)
 
 	for _, tc := range []struct {
 		method, path string
@@ -60,7 +60,7 @@ func TestAPI(t *testing.T) {
 		gotErr = nil
 		rec := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
-		api.ServeHTTP(rec, r)
+		router.ServeHTTP(rec, r)
 		if rec.Code != tc.status || r.Pattern != tc.pattern {
 			t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.path, rec.Code, r.Pattern, tc.status, tc.pattern)
 		}
@@ -117,20 +117,20 @@ func TestServeMux(t *testing.T) {
 	}
 }
 
-func TestAPI_PathValues(t *testing.T) {
+func TestRouter_PathValues(t *testing.T) {
 	t.Parallel()
 	var deckID, cardID string
-	api := NewAPI(APIConfig{
+	router := NewRouter(RouterConfig{
 		OnError:          func(http.ResponseWriter, *http.Request, error) { t.Error("unexpected handler error") },
 		Routes:           []RouteMiddleware{passThrough},
 		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
-	api.HandleFunc("GET /decks/{deckId}/cards/{cardId}", func(w http.ResponseWriter, r *http.Request) error {
+	router.HandleFunc("GET /decks/{deckId}/cards/{cardId}", func(w http.ResponseWriter, r *http.Request) error {
 		deckID, cardID = r.PathValue("deckId"), r.PathValue("cardId")
 		return NoContent(w, http.StatusNoContent)
 	})
 	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/decks/d%2F1/cards/c2", nil))
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/decks/d%2F1/cards/c2", nil))
 	if rec.Code != http.StatusNoContent || deckID != "d/1" || cardID != "c2" {
 		t.Fatalf("got %d deckId=%q cardId=%q, want 204 deckId=%q cardId=%q", rec.Code, deckID, cardID, "d/1", "c2")
 	}
@@ -139,7 +139,7 @@ func TestAPI_PathValues(t *testing.T) {
 // Route middleware runs in order after the mux has matched, so a middleware
 // that passes on a new request leaves the pattern on the request the caller
 // passed in, and unmatched requests skip it.
-func TestAPI_RouteMiddleware(t *testing.T) {
+func TestRouter_RouteMiddleware(t *testing.T) {
 	t.Parallel()
 
 	type key struct{}
@@ -153,21 +153,21 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 		}
 	}
 	var seen any
-	api := NewAPI(APIConfig{
+	router := NewRouter(RouterConfig{
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.WriteHeader(StatusCode(err))
 		},
 		Routes:           []RouteMiddleware{mark("outer"), mark("inner")},
 		BackgroundRoutes: []RouteMiddleware{passThrough},
 	})
-	api.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) error {
+	router.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		seen = r.Context().Value(key{})
 		return NoContent(w, http.StatusNoContent)
 	})
 
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/1", nil)
-	api.ServeHTTP(rec, r)
+	router.ServeHTTP(rec, r)
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("status: got %d, want %d", rec.Code, http.StatusNoContent)
 	}
@@ -183,17 +183,18 @@ func TestAPI_RouteMiddleware(t *testing.T) {
 
 	order = nil
 	rec = httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nope", nil))
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nope", nil))
 	if rec.Code != http.StatusNotFound || len(order) != 0 {
 		t.Errorf("unmatched request: status %d, middleware %v", rec.Code, order)
 	}
 }
 
-// Each registration runs its own list of the API's middleware, and nothing of
-// the others', then the route's own, in order, before the handler. A step sees
-// the context the step before it set, and its error stops the steps after it
-// ("handler" is missing from the order) and goes to OnError, which answers it.
-func TestAPI_RegistrationMiddleware(t *testing.T) {
+// Each registration runs its own list of the router's middleware, and nothing
+// of the others', then the route's own, in order, before the handler. A step
+// sees the context the step before it set, and its error stops the steps after
+// it ("handler" is missing from the order) and goes to OnError, which answers
+// it.
+func TestRouter_RegistrationMiddleware(t *testing.T) {
 	t.Parallel()
 
 	type key struct{}
@@ -220,7 +221,7 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 	})
 
 	var gotErr error
-	api := NewAPI(APIConfig{
+	router := NewRouter(RouterConfig{
 		OnError: func(w http.ResponseWriter, _ *http.Request, err error) {
 			gotErr = err
 			w.WriteHeader(StatusCode(err))
@@ -233,12 +234,12 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 		order = append(order, "handler")
 		return NoContent(w, http.StatusNoContent)
 	}
-	api.HandleFunc("GET /private", h, mark("own"), mark("own 2"))
-	api.HandleFunc("GET /private-bare", h)
-	api.HandleBackgroundFunc("GET /background", h, mark("own"))
-	api.HandleBackgroundFunc("GET /background-bare", h)
-	api.HandlePublicFunc("GET /public", h, mark("own"))
-	api.HandlePublicFunc("GET /public-bare", h)
+	router.HandleFunc("GET /private", h, mark("own"), mark("own 2"))
+	router.HandleFunc("GET /private-bare", h)
+	router.HandleBackgroundFunc("GET /background", h, mark("own"))
+	router.HandleBackgroundFunc("GET /background-bare", h)
+	router.HandlePublicFunc("GET /public", h, mark("own"))
+	router.HandlePublicFunc("GET /public-bare", h)
 
 	for _, tc := range []struct {
 		name, path string
@@ -263,7 +264,7 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 			r.Header.Set("X-Allow", "1")
 		}
 		rec := httptest.NewRecorder()
-		api.ServeHTTP(rec, r)
+		router.ServeHTTP(rec, r)
 		if rec.Code != tc.status {
 			t.Errorf("%s: status %d, want %d", tc.name, rec.Code, tc.status)
 		}
@@ -279,27 +280,27 @@ func TestAPI_RegistrationMiddleware(t *testing.T) {
 	}
 }
 
-func TestNewAPI_Panics(t *testing.T) {
+func TestNewRouter_Panics(t *testing.T) {
 	t.Parallel()
 	onError := func(http.ResponseWriter, *http.Request, error) {}
 	some, empty := []RouteMiddleware{passThrough}, []RouteMiddleware{}
 	for _, tc := range []struct {
 		name string
-		cfg  APIConfig
+		cfg  RouterConfig
 	}{
-		{"no OnError", APIConfig{Routes: some, BackgroundRoutes: some}},
-		{"nil Routes", APIConfig{OnError: onError, BackgroundRoutes: some}},
-		{"empty Routes", APIConfig{OnError: onError, Routes: empty, BackgroundRoutes: some}},
-		{"nil BackgroundRoutes", APIConfig{OnError: onError, Routes: some}},
-		{"empty BackgroundRoutes", APIConfig{OnError: onError, Routes: some, BackgroundRoutes: empty}},
+		{"no OnError", RouterConfig{Routes: some, BackgroundRoutes: some}},
+		{"nil Routes", RouterConfig{OnError: onError, BackgroundRoutes: some}},
+		{"empty Routes", RouterConfig{OnError: onError, Routes: empty, BackgroundRoutes: some}},
+		{"nil BackgroundRoutes", RouterConfig{OnError: onError, Routes: some}},
+		{"empty BackgroundRoutes", RouterConfig{OnError: onError, Routes: some, BackgroundRoutes: empty}},
 	} {
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("%s: NewAPI didn't panic", tc.name)
+					t.Errorf("%s: NewRouter didn't panic", tc.name)
 				}
 			}()
-			NewAPI(tc.cfg)
+			NewRouter(tc.cfg)
 		}()
 	}
 }

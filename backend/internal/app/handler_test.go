@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
@@ -80,15 +80,15 @@ func TestHandler_MethodNotAllowed(t *testing.T) {
 	})
 }
 
-// Without the client app's catch-all, the router reports the requests no
+// Without the client app's catch-all, the pipeline reports the requests no
 // surface claims in the shared error shape.
 func TestHandler_UnmatchedWithoutClientApp(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	onError := router.ErrorHandler(log)
+	onError := pipeline.ErrorHandler(log)
 	docs := &apidocs.Docs{Page: staticfile.File{ContentType: "text/html", Bytes: []byte("reference")}}
-	apiOnly := router.New(log, onError, apitest.New(t, nil, onError))
-	docsOnly := router.New(log, onError, apidocs.NewHandler(docs))
+	apiOnly := pipeline.New(log, onError, apitest.New(t, nil, onError))
+	docsOnly := pipeline.New(log, onError, apidocs.NewHandler(docs))
 	for _, tc := range []struct {
 		name         string
 		handler      http.Handler
@@ -233,7 +233,7 @@ func TestHandler_HealthEndpointsReserveRootPaths(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodOptions} {
 			t.Run(method+" "+path, func(t *testing.T) {
 				t.Parallel()
-				for _, size := range []int64{0, router.MaxBodyBytes + 1} {
+				for _, size := range []int64{0, pipeline.MaxBodyBytes + 1} {
 					rec := httptest.NewRecorder()
 					req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
 					req.ContentLength = size
@@ -244,7 +244,7 @@ func TestHandler_HealthEndpointsReserveRootPaths(t *testing.T) {
 					} else if method != http.MethodGet {
 						wantStatus, wantBody, wantAllow = http.StatusMethodNotAllowed, "{\"code\":\"method_not_allowed\"}\n", "GET, HEAD"
 					}
-					if size > router.MaxBodyBytes {
+					if size > pipeline.MaxBodyBytes {
 						wantStatus, wantBody, wantAllow, wantCache = http.StatusRequestEntityTooLarge, "{\"code\":\"payload_too_large\"}\n", "", ""
 						if method == http.MethodHead {
 							wantBody = ""

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/internal/app/router"
+	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/infra/apidocs"
 	"github.com/apotourlyan/ludustudii/internal/infra/health"
 	"github.com/apotourlyan/ludustudii/internal/infra/logging"
@@ -209,7 +209,7 @@ func TestHandler_SPABodyLimit(t *testing.T) {
 			resp := testkit.Do(t, srv, testkit.DoOpts{
 				Method: tc.method,
 				Path:   tc.path,
-				Body:   strings.Repeat("a", router.MaxBodyBytes+1),
+				Body:   strings.Repeat("a", pipeline.MaxBodyBytes+1),
 			})
 			testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
 			if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
@@ -230,7 +230,7 @@ func TestHandler_HealthBodyLimit(t *testing.T) {
 				resp := testkit.Do(t, srv, testkit.DoOpts{
 					Method: method,
 					Path:   path,
-					Body:   strings.Repeat("a", router.MaxBodyBytes+1),
+					Body:   strings.Repeat("a", pipeline.MaxBodyBytes+1),
 				})
 				testkit.AssertStatus(t, resp, http.StatusRequestEntityTooLarge)
 				if method == http.MethodHead {
@@ -448,9 +448,9 @@ func TestHandler_RequestLogging(t *testing.T) {
 func newAPIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := discardLogger()
-	onError := router.ErrorHandler(log)
+	onError := pipeline.ErrorHandler(log)
 	db := testkit.NewDB(t)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, db, onError)))
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.New(t, db, onError)))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -604,8 +604,8 @@ func TestHandler_APILogsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	onError := router.ErrorHandler(log)
-	srv := httptest.NewServer(router.New(log, onError, apitest.New(t, testkit.NewDB(t), onError)))
+	onError := pipeline.ErrorHandler(log)
+	srv := httptest.NewServer(pipeline.New(log, onError, apitest.New(t, testkit.NewDB(t), onError)))
 	t.Cleanup(srv.Close)
 
 	const (
