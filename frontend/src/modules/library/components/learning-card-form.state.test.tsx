@@ -228,23 +228,30 @@ describe("the submit button", () => {
   test.each([
     { mode: "create", card: undefined, label: "Create card", saving: "Creating…" },
     { mode: "edit", card: makeCard(), label: "Save card", saving: "Saving…" },
-  ])("in $mode mode reads $label, and $saving while saving", async ({ card, label, saving }) => {
+  ])("in $mode mode reads $label, and $saving until onSaved settles", async (row) => {
+    const { card, label, saving } = row;
     if (card) {
       cardStore.seed(owner, [card]);
     }
     const release = holdSaves();
+    const page = Promise.withResolvers<void>();
     const form = await renderForm({ card });
+    form.onSaved.mockReturnValue(page.promise);
     await fill(form, "A title", "A description");
     expect(form.result.current).toMatchObject({ submitLabel: label, submitDisabled: false });
+    const busy = { submitLabel: saving, submitDisabled: true };
 
     const submitted = form.act(() => form.result.current.form.handleSubmit());
 
+    await expect.poll(() => form.result.current).toMatchObject(busy);
+    release();
+    await expect.poll(() => form.onSaved.mock.calls.length).toBe(1);
+    expect(form.result.current).toMatchObject(busy);
+    page.resolve();
+    await submitted;
     await expect
       .poll(() => form.result.current)
-      .toMatchObject({ submitLabel: saving, submitDisabled: true });
-    release();
-    await submitted;
-    expect(form.result.current).toMatchObject({ submitLabel: label, submitDisabled: false });
+      .toMatchObject({ submitLabel: label, submitDisabled: false });
   });
 
   test("stays enabled while a field is invalid", async () => {

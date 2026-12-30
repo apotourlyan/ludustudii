@@ -260,7 +260,7 @@ export class ErrorReporter {
     // object, only a generic message, and ResizeObserver's has none
     // either. The filename, the script that raised the error, is empty
     // when the browser doesn't say.
-    const uncaught = (event: Event) => {
+    const handleError = (event: Event) => {
       const error = "error" in event ? event.error : undefined;
       const filename =
         "filename" in event && typeof event.filename === "string" && event.filename !== ""
@@ -268,21 +268,21 @@ export class ErrorReporter {
           : undefined;
       this.reportUncaughtError(error ?? ("message" in event ? event.message : undefined), filename);
     };
-    const rejection = (event: Event) => {
+    const handleUnhandledRejection = (event: Event) => {
       this.reportUnhandledRejection("reason" in event ? event.reason : undefined);
     };
-    const visibility = () => {
+    const handleVisibilityChange = () => {
       if (target.document.visibilityState === "hidden") {
         this.flush();
       }
     };
-    target.addEventListener("error", uncaught);
-    target.addEventListener("unhandledrejection", rejection);
-    target.document.addEventListener("visibilitychange", visibility);
+    target.addEventListener("error", handleError);
+    target.addEventListener("unhandledrejection", handleUnhandledRejection);
+    target.document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      target.removeEventListener("error", uncaught);
-      target.removeEventListener("unhandledrejection", rejection);
-      target.document.removeEventListener("visibilitychange", visibility);
+      target.removeEventListener("error", handleError);
+      target.removeEventListener("unhandledrejection", handleUnhandledRejection);
+      target.document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }
 

@@ -9,7 +9,7 @@ import { notifyError } from "@/shared/lib/notify";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
-import { useLoginForm } from "./login-form.state";
+import { useLoginForm, type LoginFormProps } from "./login-form.state";
 
 // Toasts aren't the network: the test checks what the form reports.
 vi.mock("@/shared/lib/notify", () => ({ notifyError: vi.fn(() => () => {}) }));
@@ -31,7 +31,7 @@ afterEach(() => {
 // The hook with its fields mounted as the view mounts them, with their
 // validators, so the form validates and holds field errors as in the app.
 async function renderForm() {
-  const onLoggedIn = vi.fn<() => void>();
+  const onLoggedIn = vi.fn<LoginFormProps["onLoggedIn"]>();
   const rendered = await renderHookWithProviders(() => {
     const state = useLoginForm({ onLoggedIn });
     useField({ form: state.form, name: "email", validators: state.email.validators });
@@ -205,18 +205,22 @@ function holdLogins() {
   return release;
 }
 
-test("the button reads Logging in… and is disabled while logging in", async () => {
+test("the button reads Logging in… and is disabled until the page's callback settles", async () => {
   const release = holdLogins();
+  const page = Promise.withResolvers<void>();
   const form = await renderForm();
+  form.onLoggedIn.mockReturnValue(page.promise);
   await fill(form, SAMPLE_EMAIL, SAMPLE_PASSWORD);
   expect(form.result.current).toMatchObject({ submitLabel: "Log in", submitDisabled: false });
+  const loggingIn = { submitLabel: "Logging in…", submitDisabled: true };
 
   const submitted = form.act(() => form.result.current.form.handleSubmit());
 
-  await expect
-    .poll(() => form.result.current)
-    .toMatchObject({ submitLabel: "Logging in…", submitDisabled: true });
+  await expect.poll(() => form.result.current).toMatchObject(loggingIn);
   release();
+  await expect.poll(() => form.onLoggedIn.mock.calls.length).toBe(1);
+  expect(form.result.current).toMatchObject(loggingIn);
+  page.resolve();
   await submitted;
-  expect(form.onLoggedIn).toHaveBeenCalledOnce();
+  await expect.poll(() => form.result.current.submitDisabled).toBe(false);
 });

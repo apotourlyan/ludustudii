@@ -47,8 +47,6 @@ export type SavedLearningCard = Pick<LearningCard, "id" | "title" | "description
 // one it was given.
 interface LearningCardSaveTarget {
   mode: LearningCardFormMode;
-  // The save's request is in flight.
-  saving: boolean;
   // Sends the canonicalized fields and resolves to the saved card's ID.
   save: (input: Omit<SavedLearningCard, "id">) => Promise<string>;
 }
@@ -121,7 +119,6 @@ export function useLearningCardForm({
   const target: LearningCardSaveTarget = card
     ? {
         mode: "edit",
-        saving: updateLearningCard.isPending,
         save: async (input) => {
           await updateLearningCard.mutateAsync({ id: card.id, ...input });
           return card.id;
@@ -129,7 +126,6 @@ export function useLearningCardForm({
       }
     : {
         mode: "create",
-        saving: createLearningCard.isPending,
         save: async (input) => (await createLearningCard.mutateAsync(input)).id,
       };
   const text = LEARNING_CARD_FORM_TEXT[target.mode];
@@ -180,8 +176,9 @@ export function useLearningCardForm({
     void form.handleSubmit();
   }
 
-  // Saving: the form is submitting, or its request is in flight.
-  const saving = useSelector(form.store, (state) => state.isSubmitting) || target.saving;
+  // Saving, to the user, is all of it: the form is submitting from the
+  // request until the page's callback settles.
+  const saving = useSelector(form.store, (state) => state.isSubmitting);
   const title = useFieldProps(form, "title", focus);
   const description = useFieldProps(form, "description", focus);
 
