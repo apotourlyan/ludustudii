@@ -65,48 +65,72 @@ func failedVars(errs []error) map[string]bool {
 	return failed
 }
 
+// variable is an environment variable's name and the value loaded for it.
+type variable struct {
+	name string
+	val  any
+}
+
+// rule is a rule across two variables.
+type rule struct {
+	holds  bool // Whether the values keep the rule.
+	first  variable
+	must   string // What first must be to second, such as "must be below".
+	second variable
+}
+
+// err returns the error that reports r as broken.
+func (r rule) err() error {
+	return fmt.Errorf("check env %s and %s: %s %s %s, got %v and %v",
+		r.first.name, r.second.name, r.first.name, r.must, r.second.name,
+		r.first.val, r.second.val)
+}
+
 // checkAcross returns an error for each rule across variables that v breaks.
 // A rule is checked only when each of its variables passed on its own, that
-// is, when failed names none of them, so a variable's own problem isn't also
-// reported as a broken rule.
-//
-// DB_MAX_IDLE_CONNS must be at most DB_MAX_OPEN_CONNS: database/sql would
-// silently lower it to that.
-//
-// DB_STATEMENT_TIMEOUT, when not 0, must be below APP_OPERATION_TIMEOUT, so
-// that a database that still answers cancels a statement, and says so,
-// before the server stops waiting for it. APP_OPERATION_TIMEOUT must be below
-// APP_WRITE_TIMEOUT, so that a request that ran out of time can still write
-// its 500 before the write deadline (ADR 0077).
-//
-// AUTH_ARGON2_MEMORY must be at least password.MinMemory KiB for each of the
-// AUTH_ARGON2_PARALLELISM lanes.
+// is, when failed names neither of them, so a variable's own problem isn't
+// also reported as a broken rule.
 func checkAcross(v *Vars, failed map[string]bool) []error {
+	rules := []rule{
+		{
+			// database/sql would silently lower the idle connections to the
+			// open ones.
+			holds:  v.DBMaxIdleConns <= v.DBMaxOpenConns,
+			first:  variable{EnvDBMaxIdleConns, v.DBMaxIdleConns},
+			must:   "must be at most",
+			second: variable{EnvDBMaxOpenConns, v.DBMaxOpenConns},
+		},
+		{
+			// A database that still answers cancels a statement, and says so,
+			// before the server stops waiting for it (ADR 0077). A statement
+			// timeout of 0, which sets none, always keeps the rule.
+			holds:  v.DBStatementTimeout < v.AppOperationTimeout,
+			first:  variable{EnvDBStatementTimeout, v.DBStatementTimeout},
+			must:   "must be below",
+			second: variable{EnvAppOperationTimeout, v.AppOperationTimeout},
+		},
+		{
+			// A request that ran out of time can still write its 500 before
+			// the write deadline (ADR 0077).
+			holds:  v.AppOperationTimeout < v.AppWriteTimeout,
+			first:  variable{EnvAppOperationTimeout, v.AppOperationTimeout},
+			must:   "must be below",
+			second: variable{EnvAppWriteTimeout, v.AppWriteTimeout},
+		},
+		{
+			// Argon2 needs password.MinMemory KiB for each of its lanes.
+			holds:  v.AuthArgon2Memory >= password.MinMemory*uint32(v.AuthArgon2Parallelism),
+			first:  variable{EnvAuthArgon2Memory, v.AuthArgon2Memory},
+			must:   fmt.Sprintf("must be at least %d for each of", password.MinMemory),
+			second: variable{EnvAuthArgon2Parallelism, v.AuthArgon2Parallelism},
+		},
+	}
 	var errs []error
-	if !failed[EnvDBMaxIdleConns] && !failed[EnvDBMaxOpenConns] &&
-		v.DBMaxIdleConns > v.DBMaxOpenConns {
-		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be at most %s, got %d and %d",
-			EnvDBMaxIdleConns, EnvDBMaxOpenConns, EnvDBMaxIdleConns, EnvDBMaxOpenConns,
-			v.DBMaxIdleConns, v.DBMaxOpenConns))
-	}
-	if !failed[EnvDBStatementTimeout] && !failed[EnvAppOperationTimeout] &&
-		v.DBStatementTimeout > 0 && v.DBStatementTimeout >= v.AppOperationTimeout {
-		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
-			EnvDBStatementTimeout, EnvAppOperationTimeout, EnvDBStatementTimeout, EnvAppOperationTimeout,
-			v.DBStatementTimeout, v.AppOperationTimeout))
-	}
-	if !failed[EnvAppOperationTimeout] && !failed[EnvAppWriteTimeout] &&
-		v.AppOperationTimeout >= v.AppWriteTimeout {
-		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be below %s, got %s and %s",
-			EnvAppOperationTimeout, EnvAppWriteTimeout, EnvAppOperationTimeout, EnvAppWriteTimeout,
-			v.AppOperationTimeout, v.AppWriteTimeout))
-	}
-	if !failed[EnvAuthArgon2Memory] && !failed[EnvAuthArgon2Parallelism] &&
-		v.AuthArgon2Memory < password.MinMemory*uint32(v.AuthArgon2Parallelism) {
-		errs = append(errs, fmt.Errorf("check env %s and %s: %s must be at least %d for each of %s, got %d and %d",
-			EnvAuthArgon2Memory, EnvAuthArgon2Parallelism, EnvAuthArgon2Memory,
-			password.MinMemory, EnvAuthArgon2Parallelism,
-			v.AuthArgon2Memory, v.AuthArgon2Parallelism))
+	for _, r := range rules {
+		if failed[r.first.name] || failed[r.second.name] || r.holds {
+			continue
+		}
+		errs = append(errs, r.err())
 	}
 	return errs
 }
