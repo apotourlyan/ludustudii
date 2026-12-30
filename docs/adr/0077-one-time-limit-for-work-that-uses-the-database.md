@@ -98,8 +98,8 @@ goroutine leak check.
 
 - **A longer limit for jobs.** The only job is one statement, which the
   database already cancels after 5 seconds, so a longer run would gain
-  nothing. A job that outgrows the limit works in batches, each with the
-  limit of its own.
+  nothing. A job that outgrows the limit does one batch per run, and leaves
+  the rest to its next runs.
 - **Each handler limits its own lookup.** A handler that forgets would wait
   forever, and nothing would show it. `dispatch.Answering` can't be called
   without a limit.
