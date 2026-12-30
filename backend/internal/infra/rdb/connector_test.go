@@ -26,17 +26,17 @@ func (hangingConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	return nil, ctx.Err()
 }
 
-// Opening a connection ends after the limit, or with the caller's context
-// when that ends first. With a limit of 0, it has only the caller's.
-func TestLimitConnector(t *testing.T) {
+// Opening a connection ends after the timeout, or with the caller's context
+// when that ends first. With a timeout of 0, it has only the caller's.
+func TestWithTimeout(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name                string
-		limit, caller, want time.Duration
+		name                  string
+		timeout, caller, want time.Duration
 	}{
-		{name: "limit first", limit: time.Second, caller: time.Minute, want: time.Second},
-		{name: "caller first", limit: time.Minute, caller: time.Second, want: time.Second},
-		{name: "no limit", limit: 0, caller: time.Hour, want: time.Hour},
+		{name: "timeout first", timeout: time.Second, caller: time.Minute, want: time.Second},
+		{name: "caller first", timeout: time.Minute, caller: time.Second, want: time.Second},
+		{name: "no timeout", timeout: 0, caller: time.Hour, want: time.Hour},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -44,7 +44,7 @@ func TestLimitConnector(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), tt.caller)
 				defer cancel()
 				start := time.Now()
-				_, err := limitConnector(hangingConnector{}, tt.limit).Connect(ctx)
+				_, err := withTimeout(hangingConnector{}, tt.timeout).Connect(ctx)
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Errorf("error: got %v, want %v", err, context.DeadlineExceeded)
 				}
@@ -56,15 +56,15 @@ func TestLimitConnector(t *testing.T) {
 	}
 }
 
-// database/sql closes a connector that has a Close, which limitedConnector
+// database/sql closes a connector that has a Close, which timeoutConnector
 // would hide. pgx's has none; if a later version does, this fails.
-func TestLimitedConnector_HidesNoClose(t *testing.T) {
+func TestTimeoutConnector_HidesNoClose(t *testing.T) {
 	t.Parallel()
 	config, err := pgx.ParseConfig("postgres://localhost:5432/db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := stdlib.GetConnector(*config).(io.Closer); ok {
-		t.Error("pgx's connector has a Close, which limitedConnector must pass on")
+		t.Error("pgx's connector has a Close, which timeoutConnector must pass on")
 	}
 }

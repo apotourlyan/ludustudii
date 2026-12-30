@@ -79,7 +79,7 @@ func Connect(cfg Config) (*sql.DB, error) {
 		connConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(ms, 10)
 	}
 
-	db := sql.OpenDB(limitConnector(stdlib.GetConnector(*connConfig), cfg.ConnectTimeout))
+	db := sql.OpenDB(withTimeout(stdlib.GetConnector(*connConfig), cfg.ConnectTimeout))
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)
 	db.SetConnMaxLifetime(cfg.ConnMaxLifetime)
