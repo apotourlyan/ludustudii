@@ -35,6 +35,13 @@ func limited(h *Handler, loginCheck time.Duration) httpkit.HandlerFunc {
 	})
 }
 
+// deadlineRecorder is a ResponseRecorder that takes a write deadline, as a
+// connection does, and ignores it. Without it, a stream that opens by mistake
+// would fail to clear the deadline, with a 500 that passes for the limit's.
+type deadlineRecorder struct{ *httptest.ResponseRecorder }
+
+func (deadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
+
 // Opening a stream has one limit in total, the login check and the question
 // together: neither reaches it alone, and the client gets a 500 once it has
 // passed. That holds too for a question that answers all the same, too late.
@@ -66,7 +73,7 @@ func TestHandler_Handle_SlowOpening(t *testing.T) {
 				b := newBroker(t, 4, 1)
 				h := httpkit.AsHandler(limited(newHandler(b, tt.ask), step),
 					pipeline.ErrorHandler(slog.New(slog.DiscardHandler)))
-				rec := httptest.NewRecorder()
+				rec := deadlineRecorder{httptest.NewRecorder()}
 				start := time.Now()
 
 				h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
