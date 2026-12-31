@@ -5,35 +5,43 @@
 -- changes commit in the order of their numbers. updated_at isn't checked
 -- against created_at: a write that started before the one that made the row
 -- can update it after.
+--
+-- last_removed is the highest number of the owner's deleted cards that are
+-- removed for good, or 0. A client that knows no later change can't be told
+-- what it missed, and reloads instead.
 CREATE TABLE learning_card_counters (
-    owner_id    UUID PRIMARY KEY,
-    last_change BIGINT NOT NULL CHECK (last_change > 0),
-    created_at  timestamptz NOT NULL,
-    updated_at  timestamptz NOT NULL
+    owner_id     UUID PRIMARY KEY,
+    last_change  BIGINT NOT NULL CHECK (last_change > 0),
+    created_at   timestamptz NOT NULL,
+    updated_at   timestamptz NOT NULL,
+    last_removed BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT learning_card_counters_last_removed_check
+        CHECK (last_removed BETWEEN 0 AND last_change)
 );
 
--- The number of the card's last change. The cards there are get theirs in
--- the order they were created. Numbering them changes nothing a user sees, so
--- it leaves updated_at as it was.
-ALTER TABLE learning_cards ADD COLUMN change_number BIGINT CHECK (change_number > 0);
-UPDATE learning_cards SET change_number = numbered.number
-FROM (
-    SELECT id, row_number() OVER (PARTITION BY owner_id ORDER BY id) AS number
-    FROM learning_cards
-) AS numbered
-WHERE learning_cards.id = numbered.id;
-ALTER TABLE learning_cards ALTER COLUMN change_number SET NOT NULL;
-
-INSERT INTO learning_card_counters (owner_id, last_change, created_at, updated_at)
-SELECT owner_id, max(change_number), now(), now()
-FROM learning_cards
-GROUP BY owner_id;
-
--- No two changes of an owner share a number. Its index serves the owner's
--- changes after a number, in order.
+-- change_number is the number of the card's last change. It has no default, so
+-- this fails on a database that has cards, which has to be recreated.
+--
+-- deleted_at is when the card was deleted, or NULL. A deleted card stays for a
+-- while with the number of its deletion, so a client can hear of it. Every
+-- query on cards leaves it out, except those that are about deleted cards.
+--
+-- No two changes of an owner share a number. The constraint's index serves the
+-- owner's changes after a number, in order.
 ALTER TABLE learning_cards
+    ADD COLUMN change_number BIGINT NOT NULL CHECK (change_number > 0),
+    ADD COLUMN deleted_at timestamptz,
     ADD CONSTRAINT learning_cards_owner_id_change_number_key UNIQUE (owner_id, change_number);
 
+-- Serves the job that removes the cards deleted long ago.
+CREATE INDEX learning_cards_deleted_at_idx ON learning_cards (deleted_at)
+    WHERE deleted_at IS NOT NULL;
+
 -- +goose Down
-ALTER TABLE learning_cards DROP COLUMN IF EXISTS change_number;
-DROP TABLE IF EXISTS learning_card_counters;
+-- Without deleted_at, the deleted cards that are still there show again.
+DROP INDEX learning_cards_deleted_at_idx;
+ALTER TABLE learning_cards
+    DROP CONSTRAINT learning_cards_owner_id_change_number_key,
+    DROP COLUMN deleted_at,
+    DROP COLUMN change_number;
+DROP TABLE learning_card_counters;
