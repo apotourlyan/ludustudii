@@ -30,7 +30,7 @@ const states = createListeners<StreamState>();
 
 // Each state of the stream this tab holds, as it gets there; nothing in a tab
 // that doesn't hold it. Until the stream opens, reconnecting and refused are
-// told once each, however many attempts fail.
+// emitted once each, however many attempts fail.
 export const streamStates: Subscribable<StreamState> = states;
 
 // The event stream's connection, for the tab that holds it (lead.ts), open
@@ -70,8 +70,8 @@ export const streamStates: Subscribable<StreamState> = states;
 export function connect(handlers: ConnectionHandlers): () => void {
   const backoff = createBackoff();
   let connected = false;
-  // The failures told to streamStates since the stream last opened.
-  const failuresTold = new Set<StreamState>();
+  // The failures streamStates has emitted since the stream last opened.
+  const failuresEmitted = new Set<StreamState>();
   // When the page was hidden, while it is.
   let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
   const watchdog = createWatchdog(reopenStream);
@@ -86,11 +86,11 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
   }
 
-  // Tells a failed attempt to streamStates, unless it has told one like it
+  // Emits a failed attempt on streamStates, unless it has emitted one like it
   // since the stream last opened.
-  function tellFailure(state: "reconnecting" | "refused"): void {
-    if (!failuresTold.has(state)) {
-      failuresTold.add(state);
+  function emitFailure(state: "reconnecting" | "refused"): void {
+    if (!failuresEmitted.has(state)) {
+      failuresEmitted.add(state);
       states.emit(state);
     }
   }
@@ -102,7 +102,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
       opened: () => {
         backoff.reset();
         connected = true;
-        failuresTold.clear();
+        failuresEmitted.clear();
         states.emit("opened");
         handlers.connected();
       },
@@ -115,11 +115,11 @@ export function connect(handlers: ConnectionHandlers): () => void {
       // starts with starts the watchdog again.
       failed: () => {
         watchdog.stop();
-        tellFailure("reconnecting");
+        emitFailure("reconnecting");
         disconnect();
       },
       refused: () => {
-        tellFailure("refused");
+        emitFailure("refused");
         disconnect();
         closeStream();
         backoff.after(() => {
