@@ -258,8 +258,8 @@ func TestMigrations_LearningCardTimestamps(t *testing.T) {
 	const owner = "019a0000-0000-7000-8000-000000000001"
 	var createdAt, updatedAt time.Time
 	if err := db.QueryRowContext(ctx, `
-		INSERT INTO learning_cards (owner_id, title, description, created_at, updated_at)
-		VALUES ($1, 'Title', 'Description', now(), now())
+		INSERT INTO learning_cards (owner_id, title, description, change_number, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', 1, now(), now())
 		RETURNING created_at, updated_at`, owner,
 	).Scan(&createdAt, &updatedAt); err != nil {
 		t.Fatalf("insert with timestamps: %v", err)
@@ -271,16 +271,16 @@ func TestMigrations_LearningCardTimestamps(t *testing.T) {
 
 	// Omitting either column must fail: each is NOT NULL without a default.
 	for _, query := range []string{
-		`INSERT INTO learning_cards (owner_id, title, description) VALUES ($1, 'Title', 'Description')`,
-		`INSERT INTO learning_cards (owner_id, title, description, created_at) VALUES ($1, 'Title', 'Description', now())`,
-		`INSERT INTO learning_cards (owner_id, title, description, updated_at) VALUES ($1, 'Title', 'Description', now())`,
+		`INSERT INTO learning_cards (owner_id, title, description, change_number) VALUES ($1, 'Title', 'Description', 2)`,
+		`INSERT INTO learning_cards (owner_id, title, description, change_number, created_at) VALUES ($1, 'Title', 'Description', 2, now())`,
+		`INSERT INTO learning_cards (owner_id, title, description, change_number, updated_at) VALUES ($1, 'Title', 'Description', 2, now())`,
 	} {
 		_, err := db.ExecContext(ctx, query, owner)
 		testkit.AssertPgCode(t, err, "23502") // not_null_violation
 	}
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO learning_cards (owner_id, title, description, created_at, updated_at)
-		VALUES ($1, 'Title', 'Description', now(), now() - interval '1 second')`, owner)
+		INSERT INTO learning_cards (owner_id, title, description, change_number, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', 2, now(), now() - interval '1 second')`, owner)
 	testkit.AssertPgConstraint(t, err, "learning_cards_timestamps_check")
 }
 
@@ -292,7 +292,79 @@ func TestMigrations_LearningCardOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO learning_cards (title, description, created_at, updated_at)
-		VALUES ('Title', 'Description', now(), now())`)
+		INSERT INTO learning_cards (title, description, change_number, created_at, updated_at)
+		VALUES ('Title', 'Description', 1, now(), now())`)
 	testkit.AssertPgCode(t, err, "23502") // not_null_violation
+}
+
+// Every card has the number of its last change, which no other card of its
+// owner has (ADR 0080).
+func TestMigrations_LearningCardChangeNumber(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const (
+		owner = "019a0000-0000-7000-8000-000000000001"
+		other = "019a0000-0000-7000-8000-000000000002"
+	)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO learning_cards (owner_id, title, description, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', now(), now())`, owner)
+	testkit.AssertPgCode(t, err, "23502") // not_null_violation
+
+	insert := `
+		INSERT INTO learning_cards (owner_id, title, description, change_number, created_at, updated_at)
+		VALUES ($1, 'Title', 'Description', $2, now(), now())`
+	for _, o := range []string{owner, other} {
+		if _, err := db.ExecContext(ctx, insert, o, 1); err != nil {
+			t.Fatalf("insert %s's first card: %v", o, err)
+		}
+	}
+	_, err = db.ExecContext(ctx, insert, owner, 1)
+	testkit.AssertPgCode(t, err, testkit.PgCodeUniqueViolation)
+	_, err = db.ExecContext(ctx, insert, owner, 0)
+	testkit.AssertPgConstraint(t, err, "learning_cards_change_number_check")
+}
+
+// The cards there were before changes had numbers get theirs per owner, in
+// the order they were created, keep their updated_at, and leave each owner's
+// counter at its last number.
+func TestMigrations_NumbersExistingLearningCards(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatalf("new provider: %v", err)
+	}
+	const addsOwner = 20261206133131 // The migration before the numbers.
+	if _, err := p.DownTo(ctx, addsOwner); err != nil {
+		t.Fatalf("down to %d: %v", addsOwner, err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES
+			('019a0000-0000-7000-8000-0000000000a3', '019a0000-0000-7000-8000-000000000001', 'A2', 'D', '2026-11-18Z', '2026-11-19Z'),
+			('019a0000-0000-7000-8000-0000000000a2', '019a0000-0000-7000-8000-000000000002', 'B1', 'D', '2026-11-18Z', '2026-11-19Z'),
+			('019a0000-0000-7000-8000-0000000000a1', '019a0000-0000-7000-8000-000000000001', 'A1', 'D', '2026-11-18Z', '2026-11-19Z')`,
+	); err != nil {
+		t.Fatalf("insert cards: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+
+	got := queryOutput(t, db, "numbers", `
+		SELECT title || ' ' || change_number || ' ' || (updated_at = '2026-11-19Z') FROM learning_cards ORDER BY title`)
+	if want := []string{"A1 1 true", "A2 2 true", "B1 1 true"}; !slices.Equal(got, want) {
+		t.Errorf("cards: got %q, want %q", got, want)
+	}
+	got = queryOutput(t, db, "counters", `
+		SELECT right(owner_id::text, 1) || ' ' || last_change FROM learning_card_counters ORDER BY owner_id`)
+	if want := []string{"1 2", "2 1"}; !slices.Equal(got, want) {
+		t.Errorf("counters: got %q, want %q", got, want)
+	}
 }
