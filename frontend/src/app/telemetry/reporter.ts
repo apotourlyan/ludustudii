@@ -6,7 +6,7 @@ import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 import { BATCH_DELAY_MS, ReportQueue } from "./model/batch";
 import { errorFields, failureKind, isAppFailure } from "./model/failure";
 import { fitReport } from "./model/fit";
-import { navigationParams, withEntry } from "./model/trail";
+import { navigationParams, type SessionEntry, withEntry } from "./model/trail";
 
 // What a reporter needs from its surroundings, injected so tests drive
 // them.
@@ -20,6 +20,8 @@ export interface ErrorReporterOptions {
   appVersion: string;
   // The route pattern the app is on or going to, if the router has one.
   currentRoute: () => string | undefined;
+  // Whether the event stream is connected now, as this tab knows it.
+  isStreamConnected: () => boolean;
   now?: () => Date;
   setTimer?: (callback: () => void, ms: number) => Timer;
   clearTimer?: (timer: Timer) => void;
@@ -91,11 +93,14 @@ function retryAfterSeconds(error: unknown): number | undefined {
 // other failed send is dropped. Neither is reported, and none of its entry
 // points throws.
 //
-// Each report carries the trail of what happened before it in this app
+// Each report says whether the event stream was connected when the failure
+// was recorded, as this tab knew it, whichever tab holds the stream (ADR
+// 0082). It also carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
-// notifications, and the session ending or changing. A new user starts
-// over (startOver), so one user's trail never shows in another's report,
-// and nothing queued before the change is sent after it.
+// notifications, the changes of the tab's session, and what happens to the
+// event stream in the tab that holds it. A new user starts over (startOver),
+// so one user's trail never shows in another's report, and nothing queued
+// before the change is sent after it.
 //
 // The app makes one, at startup (start.ts); its tests make their own.
 export class ErrorReporter {
@@ -219,10 +224,17 @@ export class ErrorReporter {
     });
   }
 
-  // Records the session ending, or another one starting.
-  recordSession(change: NonNullable<ClientTrailEntry["change"]>): void {
+  // Records a change of the tab's session, and who said so when it ended.
+  recordSession(entry: SessionEntry): void {
     swallowErrors(() => {
-      this.#record({ kind: "session", change });
+      this.#record({ kind: "session", ...entry });
+    });
+  }
+
+  // Records what happened to the event stream, in the tab that holds it.
+  recordStream(state: NonNullable<ClientTrailEntry["stream_state"]>): void {
+    swallowErrors(() => {
+      this.#record({ kind: "stream", stream_state: state });
     });
   }
 
@@ -292,13 +304,14 @@ export class ErrorReporter {
   #queueReport(
     failure: Pick<ClientErrorReport, "kind" | "message" | "stack" | "failed_request">,
   ): void {
-    const { appLoadId, appVersion, currentRoute } = this.#options;
+    const { appLoadId, appVersion, currentRoute, isStreamConnected } = this.#options;
     const route = currentRoute();
     this.#queue.add(
       fitReport({
         ...failure,
         occurred_at: this.#now().toISOString(),
         route,
+        stream_connected: isStreamConnected(),
         app_load_id: appLoadId,
         app_version: appVersion,
         count: 1,

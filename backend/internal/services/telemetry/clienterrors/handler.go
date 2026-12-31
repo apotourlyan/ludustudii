@@ -15,16 +15,19 @@ type request struct {
 }
 
 type report struct {
-	Kind          string         `json:"kind"`
-	Message       string         `json:"message"`
-	Stack         string         `json:"stack"`
-	OccurredAt    time.Time      `json:"occurred_at"`
-	Route         string         `json:"route"`
-	AppLoadID     string         `json:"app_load_id"`
-	AppVersion    string         `json:"app_version"`
-	Count         int            `json:"count"`
-	FailedRequest *failedRequest `json:"failed_request"`
-	Trail         []trailEntry   `json:"trail"`
+	Kind       string    `json:"kind"`
+	Message    string    `json:"message"`
+	Stack      string    `json:"stack"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Route      string    `json:"route"`
+	// StreamConnected is a pointer so an absent one, from a client that
+	// doesn't send it, isn't taken for a stream that wasn't connected.
+	StreamConnected *bool          `json:"stream_connected"`
+	AppLoadID       string         `json:"app_load_id"`
+	AppVersion      string         `json:"app_version"`
+	Count           int            `json:"count"`
+	FailedRequest   *failedRequest `json:"failed_request"`
+	Trail           []trailEntry   `json:"trail"`
 }
 
 type failedRequest struct {
@@ -45,9 +48,12 @@ type trailEntry struct {
 	Status    *int   `json:"status"`
 	RequestID string `json:"request_id"`
 	Message   string `json:"message"`
-	// Change is a pointer so an empty change, which isn't one of the
-	// changes, isn't taken for an absent one.
-	Change *string `json:"change"`
+	// SessionChange, SessionEndSource and StreamState are pointers so an
+	// empty one, which isn't one of their values, isn't taken for an absent
+	// one.
+	SessionChange    *string `json:"session_change"`
+	SessionEndSource *string `json:"session_end_source"`
+	StreamState      *string `json:"stream_state"`
 }
 
 // clientLimit limits each client's requests, such as the Pick of ByClient.

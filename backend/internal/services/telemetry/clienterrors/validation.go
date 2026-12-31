@@ -19,7 +19,8 @@ func validate(req request) error {
 
 // validateReport returns the rule for the report named field: its own
 // fields in their order, then its failed request, when it has one, and its
-// trail, each entry checked by validateTrailEntry.
+// trail, each entry checked by validateTrailEntry. stream_connected has no
+// rule: either value is valid, and so is its absence.
 func validateReport(field string, rep report) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
@@ -50,8 +51,8 @@ func validateFailedRequest(field string, fr failedRequest) validator.Rule {
 // validateTrailEntry returns the rule for the trail entry named field: its
 // fields in their order, params among them, each key checked with
 // domain.ValidateParamKey and each value with domain.ValidateParamValue.
-// status, request_id and change are optional and checked only when
-// present.
+// status, request_id, session_change, session_end_source and stream_state
+// are optional and checked only when present.
 func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(
@@ -65,6 +66,8 @@ func validateTrailEntry(field string, entry trailEntry) validator.Rule {
 		validator.Field(f("status"), entry.Status, validator.OrNil(domain.ValidateStatus)),
 		validator.Field(f("request_id"), entry.RequestID, validator.OrEmpty(domain.ValidateRequestID)),
 		validator.Field(f("message"), entry.Message, domain.ValidateNotice),
-		validator.Field(f("change"), entry.Change, validator.OrNil(domain.ValidateSessionChange)),
+		validator.Field(f("session_change"), entry.SessionChange, validator.OrNil(domain.ValidateSessionChange)),
+		validator.Field(f("session_end_source"), entry.SessionEndSource, validator.OrNil(domain.ValidateSessionEndSource)),
+		validator.Field(f("stream_state"), entry.StreamState, validator.OrNil(domain.ValidateStreamState)),
 	)
 }

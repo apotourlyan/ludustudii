@@ -12,7 +12,9 @@
   runs a complete middleware list of its own),
   [0080](0080-card-changes-are-numbered-per-owner.md) (events carry their
   change's number; an opening stream sends the owner's latest number; what a
-  client missed is asked for, not replayed from `Last-Event-ID`)
+  client missed is asked for, not replayed from `Last-Event-ID`),
+  [0082](0082-the-error-trail-records-the-event-stream-and-each-session-change.md)
+  (the error reporter also reads whether the stream is connected)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the

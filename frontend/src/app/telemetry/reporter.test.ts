@@ -68,6 +68,7 @@ function makeReporter(options: Partial<ErrorReporterOptions> = {}) {
     appLoadId: SAMPLE_APP_LOAD_ID,
     appVersion: "abc1234",
     currentRoute: () => "/library/cards",
+    isStreamConnected: () => true,
     ...options,
   });
   return { reporter, ...sent };
@@ -76,7 +77,7 @@ function makeReporter(options: Partial<ErrorReporterOptions> = {}) {
 // Lets the reporter's promises settle, without moving the clock.
 const settled = () => vi.advanceTimersByTimeAsync(0);
 
-test("a report carries the error, the time, the route and the app load", async () => {
+test("a report carries the error, the time, the route, the stream's status and the app load", async () => {
   const { reporter, batches } = makeReporter();
   const error = new Error("x is undefined");
 
@@ -91,6 +92,7 @@ test("a report carries the error, the time, the route and the app load", async (
         stack: error.stack,
         occurred_at: NOW.toISOString(),
         route: "/library/cards",
+        stream_connected: true,
         app_load_id: SAMPLE_APP_LOAD_ID,
         app_version: "abc1234",
         count: 1,
@@ -107,6 +109,22 @@ test("before the router has a route, a report has none", async () => {
 
   expect(batches[0]?.[0]?.route).toBeUndefined();
   expect(batches[0]?.[0]).toMatchObject({ kind: "rejection", message: "no route yet" });
+});
+
+test("a report says whether the stream was connected at its failure, not when it's sent", async () => {
+  let connected = true;
+  const { reporter, batches } = makeReporter({ isStreamConnected: () => connected });
+
+  reporter.reportUncaughtError(new Error("while connected"));
+  connected = false;
+  reporter.reportUncaughtError(new Error("while disconnected"));
+  connected = true;
+  await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
+
+  expect(batches[0]).toMatchObject([
+    { message: "while connected", stream_connected: true },
+    { message: "while disconnected", stream_connected: false },
+  ]);
 });
 
 test("a report is fitted to the spec's limits", async () => {
@@ -348,6 +366,7 @@ test("a server error is reported with its failed request", async () => {
       stack: error.stack,
       occurred_at: NOW.toISOString(),
       route: "/library/cards",
+      stream_connected: true,
       app_load_id: SAMPLE_APP_LOAD_ID,
       app_version: "abc1234",
       count: 1,
@@ -407,6 +426,7 @@ test.each(["query", "mutation"] as const)(
         stack: error.stack,
         occurred_at: NOW.toISOString(),
         route: "/library/cards",
+        stream_connected: true,
         app_load_id: SAMPLE_APP_LOAD_ID,
         app_version: "abc1234",
         count: 1,
@@ -482,7 +502,8 @@ test("a report carries the trail of what happened before it, oldest first", asyn
     requestId: undefined,
   });
   reporter.recordNotification("Something went wrong while trying to delete the card.");
-  reporter.recordSession("ended");
+  reporter.recordSession({ session_change: "ended", session_end_source: "api_request" });
+  reporter.recordStream("opened");
   reporter.reportUncaughtError(new Error("x"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
@@ -508,7 +529,8 @@ test("a report carries the trail of what happened before it, oldest first", asyn
       kind: "notification",
       message: "Something went wrong while trying to delete the card.",
     },
-    { at: later, kind: "session", change: "ended" },
+    { at: later, kind: "session", session_change: "ended", session_end_source: "api_request" },
+    { at: later, kind: "stream", stream_state: "opened" },
   ]);
 });
 

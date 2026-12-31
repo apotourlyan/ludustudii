@@ -28,3 +28,10 @@ export async function awaitReports(page: Page, count: number): Promise<ClientErr
   });
   return receivedReports(page);
 }
+
+// Raises an uncaught error in the page, which the app reports, with the
+// trail of what happened before it. reportError raises it at once: an error
+// thrown from a timer of the clock a test installs never reaches the window.
+export async function raiseUncaughtError(page: Page): Promise<void> {
+  await page.evaluate(() => reportError(new Error("Uncaught error of a test")));
+}

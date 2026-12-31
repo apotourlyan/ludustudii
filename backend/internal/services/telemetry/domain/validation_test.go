@@ -97,6 +97,16 @@ func TestValidateSessionChange(t *testing.T) {
 	checkRule(t, ValidateSessionChange, oneOfCases(SessionChanges))
 }
 
+func TestValidateSessionEndSource(t *testing.T) {
+	t.Parallel()
+	checkRule(t, ValidateSessionEndSource, oneOfCases(SessionEndSources))
+}
+
+func TestValidateStreamState(t *testing.T) {
+	t.Parallel()
+	checkRule(t, ValidateStreamState, oneOfCases(StreamStates))
+}
+
 func TestValidateMaxLengths(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

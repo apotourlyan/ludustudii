@@ -55,6 +55,12 @@ ClientErrorReport:
         The route pattern the failure occurred on. Absent before the router
         has a match.
       example: /library/cards/$id
+    stream_connected:
+      type: boolean
+      description: |
+        Whether the event stream was connected when the failure occurred, as
+        the tab knew it, whichever tab holds the stream. Absent from a tab
+        still running a version that didn't send it.
     app_load_id:
       type: string
       format: uuid
@@ -105,8 +111,10 @@ ClientTrailEntry:
   description: |
     One thing that happened before a failure: a navigation (route and
     params), an API response (method, path, status and request_id), a
-    notification shown (message) or the session ending or changing
-    (change). Every field but at and kind is optional, whatever the kind.
+    notification shown (message), a change of the app's session
+    (session_change, and session_end_source when it ended) or what happened
+    to the event stream (stream_state). Every field but at and kind is
+    optional, whatever the kind.
   required: [at, kind]
   properties:
     at:
@@ -116,7 +124,7 @@ ClientTrailEntry:
       example: '2026-12-09T09:29:58.004Z'
     kind:
       type: string
-      enum: [navigation, response, notification, session]
+      enum: [navigation, response, notification, session, stream]
     route:
       type: string
       maxLength: 200
@@ -158,9 +166,32 @@ ClientTrailEntry:
       maxLength: 300
       description: The notification shown.
       example: Couldn't save the card.
-    change:
+    session_change:
       type: string
-      enum: [ended, changed]
+      description: |
+        What changed the session: this tab's login or logout, its end, or
+        another tab's login, as the same user or as another.
+      enum:
+        - logged_in
+        - logged_out
+        - ended
+        - other_tab_renewed
+        - other_tab_changed_user
+    session_end_source:
+      type: string
+      description: |
+        Who said the session ended: a request's 401, the event stream or
+        another tab.
+      enum: [api_request, event_stream, other_tab]
+    stream_state:
+      type: string
+      description: |
+        What happened to the event stream, in the tab that holds it: it
+        opened, its connection failed and the browser is trying again, the
+        server refused it, or the app took it for dead and is opening
+        another. A failure or a refusal is recorded once until the stream
+        opens.
+      enum: [opened, reconnecting, refused, reopened]
 ClientRequestId:
   type: string
   description: |

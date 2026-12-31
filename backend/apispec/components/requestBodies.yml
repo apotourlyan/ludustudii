@@ -60,6 +60,7 @@ ClientErrorReports:
             message: Request failed with status 500
             occurred_at: '2026-12-09T09:30:00.123Z'
             route: /library/cards/$id
+            stream_connected: true
             app_load_id: 3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f
             app_version: 1.0.0
             count: 1

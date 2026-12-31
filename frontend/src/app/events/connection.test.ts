@@ -6,7 +6,9 @@
 // opened again: one the watchdog finds silent (watchdog.ts, whose timing
 // its own tests cover: here, each trigger's wiring), and one open when the
 // browser went online or the page was hidden longer than the interval. A
-// stream whose session ended is closed, and none opens again. A
+// stream whose session ended is closed, and none opens again. What happens
+// to the stream is also told to streamStates, a failure once until the
+// stream opens, whether or not it ever has. A
 // fake EventSource, which the test opens, fails and sends heartbeats and
 // events through, stands in for the browser's, event targets for the
 // window and the document, and Vitest's fake timers for the clock.
@@ -14,7 +16,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { streamEventNames } from "./bindings";
-import { connect, type ConnectionHandlers } from "./connection";
+import { connect, type ConnectionHandlers, streamStates, type StreamState } from "./connection";
 
 // An EventSource the test drives: it opens, and fails as the browser's
 // does, either reconnecting on its own or giving up for good.
@@ -85,6 +87,9 @@ class FakeDocument extends EventTarget {
 // Every EventSource made, in order.
 let sources: FakeEventSource[];
 let page: { window: EventTarget; document: FakeDocument };
+// Every state streamStates told, in order.
+let states: StreamState[];
+let stopRecordingStates: () => void;
 
 beforeEach(() => {
   sources = [];
@@ -93,9 +98,12 @@ beforeEach(() => {
   vi.stubGlobal("window", page.window);
   vi.stubGlobal("document", page.document);
   vi.useFakeTimers();
+  states = [];
+  stopRecordingStates = streamStates.on((state) => states.push(state));
 });
 
 afterEach(() => {
+  stopRecordingStates();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -385,4 +393,87 @@ test("closing the connection stops the watchdog", () => {
   vi.advanceTimersByTime(3_600_000);
 
   expect(sources).toHaveLength(1);
+});
+
+test("a connection that fails is told as reconnecting once after each opening", () => {
+  const close = connect(recordingHandlers());
+
+  latest().open();
+  latest().fail();
+  latest().fail();
+  latest().fail();
+  latest().open();
+  latest().fail();
+
+  expect(states).toEqual(["opened", "reconnecting", "opened", "reconnecting"]);
+  close();
+});
+
+test("a first attempt that fails is told as reconnecting, once", () => {
+  const close = connect(recordingHandlers());
+
+  latest().fail();
+  latest().fail();
+
+  expect(states).toEqual(["reconnecting"]);
+  close();
+});
+
+test("a stream refused after each backoff is told as refused once, until it opens", () => {
+  const close = connect(recordingHandlers());
+
+  latest().fail({ refused: true });
+  vi.advanceTimersByTime(30_000);
+  latest().fail({ refused: true });
+  vi.advanceTimersByTime(60_000);
+  expect(sources).toHaveLength(3);
+  expect(states).toEqual(["refused"]);
+  latest().open();
+  latest().fail({ refused: true });
+
+  expect(states).toEqual(["refused", "opened", "refused"]);
+  close();
+});
+
+test("a stream that fails, is refused and fails again tells each failure once", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+
+  latest().fail();
+  latest().fail({ refused: true });
+  vi.advanceTimersByTime(30_000);
+  latest().fail();
+  latest().fail({ refused: true });
+
+  expect(states).toEqual(["opened", "reconnecting", "refused"]);
+  close();
+});
+
+test.each([
+  ["the watchdog finds silent", () => vi.advanceTimersByTime(50_000)],
+  ["is open as the browser goes online", goOnline],
+  ["is open as a page hidden for long shows", () => hideFor(25_001)],
+])("a stream that %s is told as reopened, then opened", (_name, reopen) => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  reopen();
+  expect(states).toEqual(["opened", "reopened"]);
+  latest().open();
+
+  expect(states).toEqual(["opened", "reopened", "opened"]);
+  close();
+});
+
+test("a stream whose session ended, or that the tab closes, tells no state", () => {
+  const closeEnded = connect(recordingHandlers());
+  latest().open();
+  latest().endSession();
+  closeEnded();
+  const close = connect(recordingHandlers());
+  latest().open();
+  close();
+
+  expect(states).toEqual(["opened", "opened"]);
 });

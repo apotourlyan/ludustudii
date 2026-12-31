@@ -16,14 +16,15 @@ import (
 // entry, fullEntry.
 func fullReport() report {
 	return report{
-		Kind:       "server",
-		Message:    "Request failed with status 500",
-		Stack:      "Error: Request failed\n    at load (app.js:1:2)",
-		OccurredAt: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC),
-		Route:      "/library/cards/$id",
-		AppLoadID:  "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
-		AppVersion: "1.0.0",
-		Count:      2,
+		Kind:            "server",
+		Message:         "Request failed with status 500",
+		Stack:           "Error: Request failed\n    at load (app.js:1:2)",
+		OccurredAt:      time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC),
+		Route:           "/library/cards/$id",
+		StreamConnected: new(true),
+		AppLoadID:       "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+		AppVersion:      "1.0.0",
+		Count:           2,
 		FailedRequest: &failedRequest{
 			Status:    500,
 			Code:      "unexpected_error",
@@ -36,16 +37,18 @@ func fullReport() report {
 // fullEntry returns a trail entry with every field, each valid.
 func fullEntry() trailEntry {
 	return trailEntry{
-		At:        time.Date(2026, 12, 9, 9, 29, 58, 0, time.UTC),
-		Kind:      "response",
-		Route:     "/library/cards/$id",
-		Params:    map[string]string{"id": "019a0000-0000-7000-8000-000000000001"},
-		Method:    "GET",
-		Path:      "/api/library/cards/{id}",
-		Status:    new(500),
-		RequestID: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
-		Message:   "Couldn't load the card.",
-		Change:    new("ended"),
+		At:               time.Date(2026, 12, 9, 9, 29, 58, 0, time.UTC),
+		Kind:             "response",
+		Route:            "/library/cards/$id",
+		Params:           map[string]string{"id": "019a0000-0000-7000-8000-000000000001"},
+		Method:           "GET",
+		Path:             "/api/library/cards/{id}",
+		Status:           new(500),
+		RequestID:        "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+		Message:          "Couldn't load the card.",
+		SessionChange:    new("ended"),
+		SessionEndSource: new("event_stream"),
+		StreamState:      new("opened"),
 	}
 }
 
@@ -163,12 +166,15 @@ func TestValidate_InvalidValues(t *testing.T) {
 		{"trail status", onEntry(func(e *trailEntry) { e.Status = new(600) }), entryField + "status", validator.CodeOutOfRange},
 		{"trail request_id", onEntry(func(e *trailEntry) { e.RequestID = "a b" }), entryField + "request_id", validator.CodeInvalidFormat},
 		{"trail message", onEntry(func(e *trailEntry) { e.Message = over(domain.NoticeMaxLength) }), entryField + "message", validator.CodeMaxLength},
-		{"trail change", onEntry(func(e *trailEntry) { e.Change = new("renewed") }), entryField + "change", validator.CodeInvalidFormat},
+		{"trail session_change", onEntry(func(e *trailEntry) { e.SessionChange = new("renewed") }), entryField + "session_change", validator.CodeInvalidFormat},
+		{"trail session_end_source", onEntry(func(e *trailEntry) { e.SessionEndSource = new("timeout") }), entryField + "session_end_source", validator.CodeInvalidFormat},
+		{"trail stream_state", onEntry(func(e *trailEntry) { e.StreamState = new("closed") }), entryField + "stream_state", validator.CodeInvalidFormat},
 	})
 }
 
 // An optional field passes when absent and is checked when present, an
-// empty change included: it isn't one of the changes.
+// empty session change, end source or stream state included: it isn't one of
+// their values.
 func TestValidate_OptionalFields(t *testing.T) {
 	t.Parallel()
 	runValidateCases(t, []validateCase{
@@ -182,9 +188,15 @@ func TestValidate_OptionalFields(t *testing.T) {
 		{"trail status zero", onEntry(func(e *trailEntry) { e.Status = new(0) }), entryField + "status", validator.CodeOutOfRange},
 		{"trail request_id absent", onEntry(func(e *trailEntry) { e.RequestID = "" }), "", ""},
 		{"trail request_id invalid", onEntry(func(e *trailEntry) { e.RequestID = "a/b" }), entryField + "request_id", validator.CodeInvalidFormat},
-		{"trail change absent", onEntry(func(e *trailEntry) { e.Change = nil }), "", ""},
-		{"trail change empty", onEntry(func(e *trailEntry) { e.Change = new("") }), entryField + "change", validator.CodeInvalidFormat},
-		{"trail change invalid", onEntry(func(e *trailEntry) { e.Change = new("renewed") }), entryField + "change", validator.CodeInvalidFormat},
+		{"trail session_change absent", onEntry(func(e *trailEntry) { e.SessionChange = nil }), "", ""},
+		{"trail session_change empty", onEntry(func(e *trailEntry) { e.SessionChange = new("") }), entryField + "session_change", validator.CodeInvalidFormat},
+		{"trail session_change invalid", onEntry(func(e *trailEntry) { e.SessionChange = new("renewed") }), entryField + "session_change", validator.CodeInvalidFormat},
+		{"trail session_end_source absent", onEntry(func(e *trailEntry) { e.SessionEndSource = nil }), "", ""},
+		{"trail session_end_source empty", onEntry(func(e *trailEntry) { e.SessionEndSource = new("") }), entryField + "session_end_source", validator.CodeInvalidFormat},
+		{"trail session_end_source invalid", onEntry(func(e *trailEntry) { e.SessionEndSource = new("timeout") }), entryField + "session_end_source", validator.CodeInvalidFormat},
+		{"trail stream_state absent", onEntry(func(e *trailEntry) { e.StreamState = nil }), "", ""},
+		{"trail stream_state empty", onEntry(func(e *trailEntry) { e.StreamState = new("") }), entryField + "stream_state", validator.CodeInvalidFormat},
+		{"trail stream_state invalid", onEntry(func(e *trailEntry) { e.StreamState = new("closed") }), entryField + "stream_state", validator.CodeInvalidFormat},
 	})
 }
 

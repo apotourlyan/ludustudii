@@ -76,14 +76,15 @@ func newRequest(t *testing.T, body []byte) *http.Request {
 // validReport returns a report with every field, within its limits.
 func validReport() map[string]any {
 	return map[string]any{
-		"kind":        "server",
-		"message":     "Request failed with status 500",
-		"stack":       "Error: Request failed\n    at load (app.js:1:2)",
-		"occurred_at": "2026-12-09T09:30:00.123Z",
-		"route":       "/library/cards/$id",
-		"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
-		"app_version": "1.0.0",
-		"count":       2,
+		"kind":             "server",
+		"message":          "Request failed with status 500",
+		"stack":            "Error: Request failed\n    at load (app.js:1:2)",
+		"occurred_at":      "2026-12-09T09:30:00.123Z",
+		"route":            "/library/cards/$id",
+		"stream_connected": true,
+		"app_load_id":      "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+		"app_version":      "1.0.0",
+		"count":            2,
 		"failed_request": map[string]any{
 			"status":     500,
 			"code":       "unexpected_error",
@@ -97,16 +98,18 @@ func validReport() map[string]any {
 // whatever its kind: the fields are limited, not tied to a kind.
 func validEntry() map[string]any {
 	return map[string]any{
-		"at":         "2026-12-09T09:29:58.004Z",
-		"kind":       "response",
-		"route":      "/library/cards/$id",
-		"params":     map[string]any{"id": "019a0000-0000-7000-8000-000000000001"},
-		"method":     "GET",
-		"path":       "/api/library/cards/{id}",
-		"status":     500,
-		"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
-		"message":    "Couldn't load the card.",
-		"change":     "ended",
+		"at":                 "2026-12-09T09:29:58.004Z",
+		"kind":               "response",
+		"route":              "/library/cards/$id",
+		"params":             map[string]any{"id": "019a0000-0000-7000-8000-000000000001"},
+		"method":             "GET",
+		"path":               "/api/library/cards/{id}",
+		"status":             500,
+		"request_id":         "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+		"message":            "Couldn't load the card.",
+		"session_change":     "ended",
+		"session_end_source": "event_stream",
+		"stream_state":       "opened",
 	}
 }
 
@@ -193,6 +196,7 @@ func TestHandler_LogsEachReport(t *testing.T) {
 		"stack": "Error: Request failed\n    at load (app.js:1:2)",
 		"occurred_at": "2026-12-09T09:30:00.123Z",
 		"route": "/library/cards/$id",
+		"stream_connected": true,
 		"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
 		"app_version": "1.0.0",
 		"count": 2,
@@ -211,7 +215,9 @@ func TestHandler_LogsEachReport(t *testing.T) {
 			"status": 500,
 			"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 			"message": "Couldn't load the card.",
-			"change": "ended"
+			"session_change": "ended",
+			"session_end_source": "event_stream",
+			"stream_state": "opened"
 		}]
 	}`)
 	assertJSONEqual(t, recs[1]["client"], `{
@@ -269,6 +275,27 @@ func TestHandler_LogsOnlyTheReportFieldsGiven(t *testing.T) {
 	}
 }
 
+// A stream that wasn't connected is logged as such, not left out as if the
+// report didn't say.
+func TestHandler_LogsAStreamNotConnected(t *testing.T) {
+	t.Parallel()
+	h, logs := testHandler(allowing())
+	r := minimalReport()
+	r["stream_connected"] = false
+
+	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	recs := records(t, logs)
+	if len(recs) != 1 {
+		t.Fatalf("records: got %d, want 1", len(recs))
+	}
+	client, _ := recs[0]["client"].(map[string]any)
+	if got := client["stream_connected"]; got != false {
+		t.Errorf("stream_connected: got %v, want false", got)
+	}
+}
+
 // A trail entry logs only the fields it has, whatever its kind.
 func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	t.Parallel()
@@ -276,7 +303,8 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	r := minimalReport()
 	r["trail"] = []any{
 		map[string]any{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "changed"},
+		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "session_change": "logged_in"},
+		map[string]any{"at": "2026-12-09T09:29:02Z", "kind": "stream", "stream_state": "refused"},
 	}
 
 	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
@@ -289,7 +317,8 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	client, _ := recs[0]["client"].(map[string]any)
 	assertJSONEqual(t, client["trail"], `[
 		{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "changed"}
+		{"at": "2026-12-09T09:29:01Z", "kind": "session", "session_change": "logged_in"},
+		{"at": "2026-12-09T09:29:02Z", "kind": "stream", "stream_state": "refused"}
 	]`)
 }
 
@@ -450,6 +479,9 @@ func TestHandler_BindErrors(t *testing.T) {
 			r["occurred_at"] = "09/12/2026"
 			return batch(t, r)
 		}},
+		{"stream_connected not a boolean", func() []byte {
+			return batch(t, withField(minimalReport(), "stream_connected"))
+		}},
 		{"param not a string", func() []byte {
 			r := minimalReport()
 			e := validEntry()
@@ -521,12 +553,13 @@ func setEntry(key string, val any) func(map[string]any) {
 	return func(r map[string]any) { r["trail"].([]any)[0].(map[string]any)[key] = val }
 }
 
-// A report without stack, failed_request and trail status binds, the
-// absent fields as the zero value or nil, and is accepted.
+// A report without stack, stream_connected, failed_request and trail status
+// binds, the absent fields as the zero value or nil, and is accepted.
 func TestHandler_AcceptsAbsentOptionalFields(t *testing.T) {
 	t.Parallel()
 	r := validReport()
 	delete(r, "stack")
+	delete(r, "stream_connected")
 	delete(r, "failed_request")
 	delete(r["trail"].([]any)[0].(map[string]any), "status")
 	assertFieldResult(t, batch(t, r), "", "")
@@ -541,7 +574,8 @@ func TestHandler_ValidationError(t *testing.T) {
 	assertFieldResult(t, batch(t, r), "reports[0].count", validator.CodeOutOfRange)
 }
 
-// Every kind of report, trail entry and session change is accepted.
+// Every kind of report and trail entry, session change, session end source
+// and stream state is accepted.
 func TestHandler_EnumValues(t *testing.T) {
 	t.Parallel()
 	for _, kind := range domain.ReportKinds {
@@ -556,7 +590,17 @@ func TestHandler_EnumValues(t *testing.T) {
 	}
 	for _, change := range domain.SessionChanges {
 		r := validReport()
-		setEntry("change", change)(r)
+		setEntry("session_change", change)(r)
+		assertFieldResult(t, batch(t, r), "", "")
+	}
+	for _, source := range domain.SessionEndSources {
+		r := validReport()
+		setEntry("session_end_source", source)(r)
+		assertFieldResult(t, batch(t, r), "", "")
+	}
+	for _, state := range domain.StreamStates {
+		r := validReport()
+		setEntry("stream_state", state)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 }
