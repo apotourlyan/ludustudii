@@ -368,3 +368,33 @@ func TestMigrations_NumbersExistingLearningCards(t *testing.T) {
 		t.Errorf("counters: got %q, want %q", got, want)
 	}
 }
+
+// Taking the migration that marks deleted cards back removes them, so none
+// comes back, and keeps the others.
+func TestMigrations_DownRemovesDeletedLearningCards(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO learning_cards (owner_id, title, description, change_number, created_at, updated_at, deleted_at) VALUES
+			('019a0000-0000-7000-8000-000000000001', 'Kept', 'D', 1, now(), now(), NULL),
+			('019a0000-0000-7000-8000-000000000001', 'Deleted', 'D', 2, now(), now(), now())`,
+	); err != nil {
+		t.Fatalf("insert cards: %v", err)
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatalf("new provider: %v", err)
+	}
+	const numbersChanges = 20261231075112 // The migration before the mark.
+	if _, err := p.DownTo(ctx, numbersChanges); err != nil {
+		t.Fatalf("down to %d: %v", numbersChanges, err)
+	}
+
+	got := queryOutput(t, db, "cards", `SELECT title FROM learning_cards`)
+	if want := []string{"Kept"}; !slices.Equal(got, want) {
+		t.Errorf("cards: got %q, want %q", got, want)
+	}
+}
