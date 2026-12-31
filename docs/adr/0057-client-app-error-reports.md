@@ -16,7 +16,8 @@
   extend the session),
   [0082](0082-the-error-trail-records-the-event-stream-and-each-session-change.md)
   (the trail also carries what happens to the event stream, and names each
-  change of session that empties it)
+  change of session that empties it; a report says whether the stream was
+  connected)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)

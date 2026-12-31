@@ -9,7 +9,9 @@
   it, an event never makes an invalidated query fresh, and an event or an
   invalidation lets a fetch under way finish),
   [0079](0079-api-middleware-time-limit-and-session-use.md) (a background route
-  runs a complete middleware list of its own)
+  runs a complete middleware list of its own),
+  [0082](0082-the-error-trail-records-the-event-stream-and-each-session-change.md)
+  (the error reporter also reads whether the stream is connected)
 - Date: 2026-12-15
 - Tags: back-end, front-end, api, architecture
 - Amends: [0030](0030-server-state-owned-by-tanstack-query.md) (the
