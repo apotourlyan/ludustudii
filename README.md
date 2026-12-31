@@ -1693,9 +1693,10 @@ reload.
   `backoff.ts` says how long to wait, `watchdog.ts` watches the stream for
   silence, `follow.ts` is what every tab does with each message,
   dispatching each event to the binding of its name, and `status.ts` holds
-  whether the tab is connected, which nothing outside the process reads but
-  the query defaults it gives `src/app/query-client.ts` for each binding's
-  key.
+  whether the tab is connected, which only two readers outside the process
+  have: the query defaults it gives `src/app/query-client.ts` for each
+  binding's key, and the error reporter, whose reports say it (see [Error
+  reports](#error-reports)).
 - **The tabs share one stream**: every tab with a user logged in asks for
   the `ludustudii:events` lock, and only its holder opens the stream, so a
   browser holds one, well within the server's limit per user. The holder
@@ -1912,6 +1913,15 @@ The server's side is [Client error reports](#client-error-reports).
   Not reported: network failures, a 401, and the failures the app expects
   and shows, such as `validation_error`, `not_found` or
   `too_many_requests`.
+- **Whether the event stream was connected** when the failure was recorded,
+  as the tab knew it: `stream_connected`. `startErrorReporter` hands the
+  reporter `isStreamConnected` (`src/app/events/status.ts`), as it does the
+  current route. Every tab knows it, whichever holds the stream, and it
+  doesn't depend on the trail's `stream` entries, which a renewal and later
+  entries drop ([ADR
+  0082](docs/adr/0082-the-error-trail-records-the-event-stream-and-each-session-change.md)).
+  The server logs a report without it too, which a tab still running an
+  older version sends.
 - **The trail**: each report carries the last 30 things that happened
   before it in the app load, oldest first. The lower layers offer
   listeners and never import the reporter: `apiResponses`
