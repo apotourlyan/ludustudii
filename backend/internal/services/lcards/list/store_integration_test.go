@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 )
 
 // owner and other are the two users whose cards the tests keep apart.
@@ -19,15 +20,16 @@ const (
 	other = "019a0000-0000-7000-8000-000000000002"
 )
 
-// insertCard inserts card as it is, timestamps included, owned by ownerID.
+// insertCard inserts card as it is, timestamps included, owned by ownerID,
+// whose next change it is: a card's ChangeNumber says which.
 func insertCard(t *testing.T, db *sql.DB, ownerID string, card listCard) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		card.ID, ownerID, card.Title, card.Description, card.CreatedAt, card.UpdatedAt,
-	)
-	if err != nil {
-		t.Fatalf("insert card: %v", err)
+	number := lcardstest.InsertCard(t, db, lcardstest.Card{
+		ID: card.ID, OwnerID: ownerID, Title: card.Title, Description: card.Description,
+		CreatedAt: card.CreatedAt, UpdatedAt: card.UpdatedAt,
+	})
+	if number != card.ChangeNumber {
+		t.Fatalf("inserted card %s: got change number %d, want %d", card.ID, number, card.ChangeNumber)
 	}
 }
 
@@ -37,11 +39,12 @@ func at(hour, minute int) time.Time {
 }
 
 // The cards' timestamps all differ, so a row that gets another card's or
-// swaps its own fails the comparison.
+// swaps its own fails the comparison. Their change numbers are the order
+// seedABC inserts them in.
 var (
-	cardA = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066a", Title: "Title A", Description: "Description A", CreatedAt: at(9, 0), UpdatedAt: at(9, 30)}
-	cardB = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066b", Title: "Title B", Description: "Description B", CreatedAt: at(10, 0), UpdatedAt: at(10, 45)}
-	cardC = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title C", Description: "Description C", CreatedAt: at(11, 0), UpdatedAt: at(11, 0)}
+	cardA = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066a", Title: "Title A", Description: "Description A", CreatedAt: at(9, 0), UpdatedAt: at(9, 30), ChangeNumber: 2}
+	cardB = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066b", Title: "Title B", Description: "Description B", CreatedAt: at(10, 0), UpdatedAt: at(10, 45), ChangeNumber: 1}
+	cardC = listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066c", Title: "Title C", Description: "Description C", CreatedAt: at(11, 0), UpdatedAt: at(11, 0), ChangeNumber: 3}
 )
 
 // seedABC inserts owner's cards out of order to verify ORDER BY id DESC.
@@ -174,8 +177,8 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 	seedABC(t, db)
-	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Newer", Description: "Newer", CreatedAt: at(12, 0), UpdatedAt: at(12, 0)})
-	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f840669", Title: "Older", Description: "Older", CreatedAt: at(8, 0), UpdatedAt: at(8, 0)})
+	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", Title: "Newer", Description: "Newer", CreatedAt: at(12, 0), UpdatedAt: at(12, 0), ChangeNumber: 1})
+	insertCard(t, db, other, listCard{ID: "01a1730e-199d-7f9f-b59d-3bcd6f840669", Title: "Older", Description: "Older", CreatedAt: at(8, 0), UpdatedAt: at(8, 0), ChangeNumber: 2})
 
 	first, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 2})
 	if err != nil {

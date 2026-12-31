@@ -210,7 +210,8 @@ func TestStream_CardCreated(t *testing.T) {
 }
 
 // An update reaches its owner's streams with the card as the update left
-// it, and a deletion with the card's ID; neither reaches another user's.
+// it, and a deletion with the card's ID and its own number, the owner's third
+// change; neither reaches another user's.
 func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -226,7 +227,7 @@ func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusNoContent {
 		t.Fatalf("delete: got %d, want 204", got)
 	}
-	assertEvent(t, s.Next(t), "card.deleted", []byte(`{"id":"`+id+`"}`))
+	assertEvent(t, s.Next(t), "card.deleted", []byte(`{"id":"`+id+`","change_number":3}`))
 
 	// Had either reached the other user's stream, it would come first.
 	otherID := createCard(t, srv, other, "Other's")

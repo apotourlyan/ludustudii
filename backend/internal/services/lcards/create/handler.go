@@ -21,11 +21,12 @@ type request struct {
 }
 
 type response struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ChangeNumber int64     `json:"change_number"`
 }
 
 type creator interface {
@@ -125,21 +126,23 @@ func toParams(req request, ownerID string) createParams {
 // RFC 3339.
 func toResp(data createResult) response {
 	return response{
-		ID:          data.ID,
-		Title:       data.Title,
-		Description: data.Description,
-		CreatedAt:   data.CreatedAt.UTC(),
-		UpdatedAt:   data.UpdatedAt.UTC(),
+		ID:           data.ID,
+		Title:        data.Title,
+		Description:  data.Description,
+		CreatedAt:    data.CreatedAt.UTC(),
+		UpdatedAt:    data.UpdatedAt.UTC(),
+		ChangeNumber: data.ChangeNumber,
 	}
 }
 
 func toEvent(data createResult, ownerID string) contract.CardCreated {
 	return contract.CardCreated{
-		ID:          data.ID,
-		OwnerID:     ownerID,
-		Title:       data.Title,
-		Description: data.Description,
-		CreatedAt:   data.CreatedAt,
-		UpdatedAt:   data.UpdatedAt,
+		ID:           data.ID,
+		OwnerID:      ownerID,
+		Title:        data.Title,
+		Description:  data.Description,
+		CreatedAt:    data.CreatedAt,
+		UpdatedAt:    data.UpdatedAt,
+		ChangeNumber: data.ChangeNumber,
 	}
 }

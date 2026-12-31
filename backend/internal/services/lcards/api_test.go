@@ -17,6 +17,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 	"github.com/google/uuid"
 )
 
@@ -44,25 +45,23 @@ type cardRow struct {
 	Description string
 }
 
-// The timestamps insertCard gives every card, written with an offset.
+// The timestamps insertCard gives every card, in another zone than UTC.
 // Responses give the same instants in UTC, as RFC 3339:
 // "2026-11-18T09:15:30.123456Z" and "2026-11-18T09:20:00Z". They differ, so
 // a response that swaps them fails.
-const (
-	seededCreatedAt = "2026-11-18T10:15:30.123456+01:00"
-	seededUpdatedAt = "2026-11-18T10:20:00+01:00"
+var (
+	seededCreatedAt = time.Date(2026, 11, 18, 10, 15, 30, 123456000, time.FixedZone("UTC+1", 60*60))
+	seededUpdatedAt = time.Date(2026, 11, 18, 10, 20, 0, 0, time.FixedZone("UTC+1", 60*60))
 )
 
-// insertCard inserts a card owned by the user whose ID is ownerID.
+// insertCard inserts a card owned by the user whose ID is ownerID, as the
+// owner's next change.
 func insertCard(t *testing.T, db *sql.DB, ownerID, id, title, description string) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		id, ownerID, title, description, seededCreatedAt, seededUpdatedAt,
-	)
-	if err != nil {
-		t.Fatalf("insert card: %v", err)
-	}
+	lcardstest.InsertCard(t, db, lcardstest.Card{
+		ID: id, OwnerID: ownerID, Title: title, Description: description,
+		CreatedAt: seededCreatedAt, UpdatedAt: seededUpdatedAt,
+	})
 }
 
 func getCard(t *testing.T, db *sql.DB, id string) cardRow {
@@ -203,8 +202,8 @@ func TestList(t *testing.T) {
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
 			"items": [
-				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Newer Title","description":"Newer Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"},
-				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Older Title","description":"Older Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}
+				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Newer Title","description":"Newer Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":2},
+				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Older Title","description":"Older Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}
 			],
 			"next_cursor": null
 		}`)
@@ -224,11 +223,11 @@ func TestList(t *testing.T) {
 		insertCard(t, db, u.ID, idC, "Title C", "Description C")
 
 		wantPages := []string{
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title C","description":"Description C","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title C","description":"Description C","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":3}],
 				"next_cursor":"01a1730e-199d-7f9f-b59d-3bcd6f84066c"}`,
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Title B","description":"Description B","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Title B","description":"Description B","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":2}],
 				"next_cursor":"01a1730e-199d-7f9f-b59d-3bcd6f84066b"}`,
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 				"next_cursor":null}`,
 		}
 
@@ -280,7 +279,7 @@ func TestList(t *testing.T) {
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
-			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 			"next_cursor": null
 		}`)
 	})
@@ -400,7 +399,8 @@ func TestGet(t *testing.T) {
 			"title": "Title",
 			"description": "Description",
 			"created_at": "2026-11-18T09:15:30.123456Z",
-			"updated_at": "2026-11-18T09:20:00Z"
+			"updated_at": "2026-11-18T09:20:00Z",
+			"change_number": 1
 		}`)
 	})
 
@@ -424,7 +424,8 @@ func TestGet(t *testing.T) {
 			"title": "Title",
 			"description": "Description",
 			"created_at": "2026-11-18T09:15:30.123456Z",
-			"updated_at": "2026-11-18T09:20:00Z"
+			"updated_at": "2026-11-18T09:20:00Z",
+			"change_number": 1
 		}`)
 	})
 
@@ -996,7 +997,7 @@ func TestOwnership(t *testing.T) {
 		resp := do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
-			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Other's Title","description":"Other's Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Other's Title","description":"Other's Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 			"next_cursor": null
 		}`)
 

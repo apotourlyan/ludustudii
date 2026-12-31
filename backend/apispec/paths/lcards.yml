@@ -32,6 +32,7 @@ get:
                 description: A specification for describing HTTP APIs.
                 created_at: '2026-11-18T09:30:00.123456Z'
                 updated_at: '2026-11-18T09:42:10.654321Z'
+                change_number: 42
             next_cursor: null
     '400':
       $ref: '../components/responses/errors.yml#/InvalidQuery'

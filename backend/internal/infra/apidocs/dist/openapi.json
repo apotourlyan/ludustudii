@@ -833,14 +833,18 @@
       },
       "CardDeletedEvent": {
         "additionalProperties": false,
-        "description": "The data of a card.deleted event: the ID of the card that was deleted.\n",
+        "description": "The data of a card.deleted event: the ID of the card that was deleted, and\nthe number of its deletion.\n",
         "properties": {
+          "change_number": {
+            "$ref": "#/components/schemas/ChangeNumber"
+          },
           "id": {
             "$ref": "#/components/schemas/CardId"
           }
         },
         "required": [
-          "id"
+          "id",
+          "change_number"
         ],
         "type": "object"
       },
@@ -858,6 +862,13 @@
           }
         ],
         "description": "The data of a card.updated event: the card that was updated, as\nGET /api/library/cards/{id} returns it after the update.\n"
+      },
+      "ChangeNumber": {
+        "description": "The number of a change to the user's cards: on a card, of its last change.\nEach creation, update and deletion of a card takes the user's next number,\nwithout gaps, so of two changes the one with the higher number is the\nlater. A request that changes no card takes none. Request bodies don't\ntake it.\n",
+        "example": 42,
+        "format": "int64",
+        "minimum": 1,
+        "type": "integer"
       },
       "ClientErrorReport": {
         "additionalProperties": false,
@@ -1158,6 +1169,9 @@
       "LearningCard": {
         "additionalProperties": false,
         "properties": {
+          "change_number": {
+            "$ref": "#/components/schemas/ChangeNumber"
+          },
           "created_at": {
             "description": "When the card was created, as an RFC 3339 timestamp in UTC, from the\ndatabase's clock. Read-only: request bodies don't take it.\n",
             "example": "2026-11-18T09:30:00.123456Z",
@@ -1187,7 +1201,8 @@
           "title",
           "description",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "change_number"
         ],
         "type": "object"
       },
@@ -1501,13 +1516,13 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream ends when its session is deleted: by a logout\n(DELETE /api/sessions/current), by a login that replaces it, or by the\nserver's hourly deletion of expired sessions, and when its session expires:\na stream knows its session's expiry from when it opens, and checks the\nsession again then, ending once the session hasn't been used meanwhile. A\nsession that ended with nothing in its place, by a logout or once expired,\nsends session.ended as its streams' last event, and a client then leaves\nthe session; a replaced session's streams end without it, and an\nEventSource reconnects with the new session. The user's other sessions keep\ntheir streams.\n\nThe server may have 2000 streams open at once by default, a capacity\nlimit, checked first: one more answers 503 with code server_busy, until\none of the server's streams ends. A user may have 8 streams open at\nonce by default, across all of their sessions; a browser normally holds\none. One more answers 429 with code too_many_streams, until one of the\nuser's streams ends. Neither sends Retry-After.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), then a heartbeat event, its first message, before any\nother event, on every stream, the one an EventSource opens when it\nreconnects on its own included, and sends the heartbeat again\nafter each 25 seconds without an event, so proxies don't drop it as\nidle, and a client can tell a quiet stream from a dead one. It ends\nwhen the client leaves, when the client falls 64 events behind, when\nits session is deleted, and when the server shuts down; an EventSource\nthen reconnects, unless the client closes it on session.ended. A stream\nopened while the server shuts down answers 200 too, with the\nreconnection delay and the heartbeat, and ends at once: an EventSource\ngives up for good on any other status, and this way reconnects, to\nanother instance.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event. The heartbeat\nalone has no id: line, so the last event ID an EventSource keeps is\nnever a heartbeat's:\n\n- heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in\n  milliseconds): first, before any other event, on every stream, and\n  after each silence of that interval. A client may start watching for\n  silence with a stream's first heartbeat.\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID, once it's deleted.\n- session.ended: SessionEndedEvent, empty: the last event of a stream\n  whose session ended with nothing in its place. A stream that ends\n  for any other reason sends nothing first.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
+        "description": "Streams the changes to the current user's resources as server-sent\nevents (text/event-stream), as they happen, for as long as the\nconnection stays open: changes made from any of the user's sessions,\ntabs or devices, through this server instance. Another user's changes\nare never sent. A change made while no stream was open isn't sent\nlater, and Last-Event-ID is ignored, so a client reloads what it shows\neach time the stream opens.\n\nRequires a session, but doesn't extend it: an open stream isn't use of\nthe app, so a session left idle expires while its stream is open. The\nstream ends when its session is deleted: by a logout\n(DELETE /api/sessions/current), by a login that replaces it, or by the\nserver's hourly deletion of expired sessions, and when its session expires:\na stream knows its session's expiry from when it opens, and checks the\nsession again then, ending once the session hasn't been used meanwhile. A\nsession that ended with nothing in its place, by a logout or once expired,\nsends session.ended as its streams' last event, and a client then leaves\nthe session; a replaced session's streams end without it, and an\nEventSource reconnects with the new session. The user's other sessions keep\ntheir streams.\n\nThe server may have 2000 streams open at once by default, a capacity\nlimit, checked first: one more answers 503 with code server_busy, until\none of the server's streams ends. A user may have 8 streams open at\nonce by default, across all of their sessions; a browser normally holds\none. One more answers 429 with code too_many_streams, until one of the\nuser's streams ends. Neither sends Retry-After.\n\nThe stream starts with the reconnection delay, retry: 3000 (in\nmilliseconds), then a heartbeat event, its first message, before any\nother event, on every stream, the one an EventSource opens when it\nreconnects on its own included, and sends the heartbeat again\nafter each 25 seconds without an event, so proxies don't drop it as\nidle, and a client can tell a quiet stream from a dead one. It ends\nwhen the client leaves, when the client falls 64 events behind, when\nits session is deleted, and when the server shuts down; an EventSource\nthen reconnects, unless the client closes it on session.ended. A stream\nopened while the server shuts down answers 200 too, with the\nreconnection delay and the heartbeat, and ends at once: an EventSource\ngives up for good on any other status, and this way reconnects, to\nanother instance.\n\nEach event has an id: line, an ID that's opaque to the client, an\nevent: line with its name, and one data: line with its data as JSON,\nwhose schema is the component named after the event. The heartbeat\nalone has no id: line, so the last event ID an EventSource keeps is\nnever a heartbeat's:\n\n- heartbeat: HeartbeatEvent, the interval it's sent at, 25000 (in\n  milliseconds): first, before any other event, on every stream, and\n  after each silence of that interval. A client may start watching for\n  silence with a stream's first heartbeat.\n- card.created: CardCreatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's created.\n- card.updated: CardUpdatedEvent, the card as\n  GET /api/library/cards/{id} returns it, once it's updated.\n- card.deleted: CardDeletedEvent, the card's ID and the deletion's\n  number, once it's deleted.\n- session.ended: SessionEndedEvent, empty: the last event of a stream\n  whose session ended with nothing in its place. A stream that ends\n  for any other reason sends nothing first.\n\nA request that changes no card, such as one that answers 404, sends no\nevent.\n",
         "operationId": "streamEvents",
         "responses": {
           "200": {
             "content": {
               "text/event-stream": {
-                "example": "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":25000}\n\nid: 019a0000-0000-7000-8000-0000000000aa\nevent: card.created\ndata: {\"id\":\"019a0000-0000-7000-8000-000000000001\",\"title\":\"OpenAPI\",\"description\":\"Specification.\",\"created_at\":\"2026-11-18T09:30:00.123456Z\",\"updated_at\":\"2026-11-18T09:30:00.123456Z\"}\n\nevent: heartbeat\ndata: {\"interval_ms\":25000}\n",
+                "example": "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":25000}\n\nid: 019a0000-0000-7000-8000-0000000000aa\nevent: card.created\ndata: {\"id\":\"019a0000-0000-7000-8000-000000000001\",\"title\":\"OpenAPI\",\"description\":\"Specification.\",\"created_at\":\"2026-11-18T09:30:00.123456Z\",\"updated_at\":\"2026-11-18T09:30:00.123456Z\",\"change_number\":42}\n\nevent: heartbeat\ndata: {\"interval_ms\":25000}\n",
                 "schema": {
                   "type": "string"
                 }
@@ -1607,6 +1622,7 @@
                 "example": {
                   "items": [
                     {
+                      "change_number": 42,
                       "created_at": "2026-11-18T09:30:00.123456Z",
                       "description": "A specification for describing HTTP APIs.",
                       "id": "019a0000-0000-7000-8000-000000000001",

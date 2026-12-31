@@ -193,18 +193,20 @@ func TestToResp(t *testing.T) {
 	// gives the same instants in UTC.
 	plusOne := time.FixedZone("UTC+1", 60*60)
 	got := toResp(getResult{
-		ID:          id,
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 10, 0, 0, 0, plusOne),
-		UpdatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 0, plusOne),
+		ID:           id,
+		Title:        "Title",
+		Description:  "Description",
+		CreatedAt:    time.Date(2026, 11, 18, 10, 0, 0, 0, plusOne),
+		UpdatedAt:    time.Date(2026, 11, 18, 10, 30, 0, 0, plusOne),
+		ChangeNumber: 7,
 	})
 	want := response{
-		ID:          id,
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC),
-		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		ID:           id,
+		Title:        "Title",
+		Description:  "Description",
+		CreatedAt:    time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC),
+		UpdatedAt:    time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		ChangeNumber: 7,
 	}
 	if got != want {
 		t.Errorf("resp: got %+v, want %+v", got, want)
@@ -215,17 +217,18 @@ func TestToResp_JSON(t *testing.T) {
 	t.Parallel()
 
 	got, err := json.Marshal(toResp(getResult{
-		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 10, 0, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
-		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:        "Title",
+		Description:  "Description",
+		CreatedAt:    time.Date(2026, 11, 18, 10, 0, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		UpdatedAt:    time.Date(2026, 11, 18, 9, 30, 0, 0, time.UTC),
+		ChangeNumber: 7,
 	}))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	want := `{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title","description":"Description",` +
-		`"created_at":"2026-11-18T09:00:00.123456Z","updated_at":"2026-11-18T09:30:00Z"}`
+		`"created_at":"2026-11-18T09:00:00.123456Z","updated_at":"2026-11-18T09:30:00Z","change_number":7}`
 	if string(got) != want {
 		t.Errorf("json:\n got %s\nwant %s", got, want)
 	}

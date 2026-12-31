@@ -19,11 +19,12 @@ type request struct {
 }
 
 type item struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ChangeNumber int64     `json:"change_number"`
 }
 
 type response struct {
@@ -132,10 +133,11 @@ func toResp(data listResult) response {
 // RFC 3339.
 func toItem(data listCard) item {
 	return item{
-		ID:          data.ID,
-		Title:       data.Title,
-		Description: data.Description,
-		CreatedAt:   data.CreatedAt.UTC(),
-		UpdatedAt:   data.UpdatedAt.UTC(),
+		ID:           data.ID,
+		Title:        data.Title,
+		Description:  data.Description,
+		CreatedAt:    data.CreatedAt.UTC(),
+		UpdatedAt:    data.UpdatedAt.UTC(),
+		ChangeNumber: data.ChangeNumber,
 	}
 }

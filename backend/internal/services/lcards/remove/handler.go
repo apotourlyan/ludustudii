@@ -14,7 +14,7 @@ import (
 )
 
 type deleter interface {
-	Delete(ctx context.Context, p deleteParams) error
+	Delete(ctx context.Context, p deleteParams) (int64, error)
 }
 
 type publisher interface {
@@ -61,11 +61,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	if err := h.store.Delete(ctx, deleteParams{ID: id, OwnerID: ownerID}); err != nil {
+	number, err := h.store.Delete(ctx, deleteParams{ID: id, OwnerID: ownerID})
+	if err != nil {
 		return err
 	}
 
-	h.events.Publish(ctx, toEvent(id, ownerID))
+	h.events.Publish(ctx, toEvent(id, ownerID, number))
 
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
@@ -74,6 +75,6 @@ func validateParamID(id string) error {
 	return validator.UUID7("id", id)
 }
 
-func toEvent(id, ownerID string) contract.CardDeleted {
-	return contract.CardDeleted{ID: id, OwnerID: ownerID}
+func toEvent(id, ownerID string, number int64) contract.CardDeleted {
+	return contract.CardDeleted{ID: id, OwnerID: ownerID, ChangeNumber: number}
 }

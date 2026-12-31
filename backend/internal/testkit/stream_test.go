@@ -81,7 +81,7 @@ func TestValidateEvent(t *testing.T) {
 	t.Parallel()
 
 	const card = `{"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Contract test",` +
-		`"created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}`
+		`"created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","change_number":1}`
 	if err := validateEvent(Event{ID: "1", Name: "card.created", Data: []byte(card)}); err != nil {
 		t.Errorf("valid card.created: %v", err)
 	}

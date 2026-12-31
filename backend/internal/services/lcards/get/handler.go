@@ -13,11 +13,12 @@ import (
 )
 
 type response struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ChangeNumber int64     `json:"change_number"`
 }
 
 type getter interface {
@@ -71,10 +72,11 @@ func validateParamID(id string) error {
 // RFC 3339.
 func toResp(data getResult) response {
 	return response{
-		ID:          data.ID,
-		Title:       data.Title,
-		Description: data.Description,
-		CreatedAt:   data.CreatedAt.UTC(),
-		UpdatedAt:   data.UpdatedAt.UTC(),
+		ID:           data.ID,
+		Title:        data.Title,
+		Description:  data.Description,
+		CreatedAt:    data.CreatedAt.UTC(),
+		UpdatedAt:    data.UpdatedAt.UTC(),
+		ChangeNumber: data.ChangeNumber,
 	}
 }

@@ -92,7 +92,10 @@ describe("replace", () => {
 
 describe("remove", () => {
   test("removes the owner's card", () => {
-    expect(store.remove(OWNER, owned[0]!.id)).toEqual({ outcome: "removed" });
+    expect(store.remove(OWNER, owned[0]!.id)).toEqual({
+      outcome: "removed",
+      changeNumber: owned[2]!.change_number + 1,
+    });
     expect(store.get(OWNER, owned[0]!.id)).toBeUndefined();
   });
 
@@ -100,4 +103,18 @@ describe("remove", () => {
     expect(store.remove(OTHER, owned[0]!.id)).toEqual({ outcome: "not_found" });
     expect(store.get(OWNER, owned[0]!.id)).toEqual(owned[0]);
   });
+});
+
+test("each change takes its owner's next number, and one that finds no card takes none", () => {
+  const last = owned[2]!.change_number;
+  const content = { title: "Title", description: "Description." };
+
+  expect(store.create(OWNER, content).change_number).toBe(last + 1);
+  store.replace(OWNER, others[0]!.id, content);
+  store.remove(OWNER, others[0]!.id);
+  store.create(OTHER, content);
+  expect(store.replace(OWNER, owned[0]!.id, content)).toMatchObject({
+    card: { change_number: last + 2 },
+  });
+  expect(store.remove(OWNER, owned[0]!.id)).toMatchObject({ changeNumber: last + 3 });
 });

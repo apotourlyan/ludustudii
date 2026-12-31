@@ -26,10 +26,10 @@ const (
 )
 
 type mockStore struct {
-	deleteFn func(ctx context.Context, p deleteParams) error
+	deleteFn func(ctx context.Context, p deleteParams) (int64, error)
 }
 
-func (m *mockStore) Delete(ctx context.Context, p deleteParams) error {
+func (m *mockStore) Delete(ctx context.Context, p deleteParams) (int64, error) {
 	return m.deleteFn(ctx, p)
 }
 
@@ -72,9 +72,9 @@ func testHandler(t *testing.T, store func(*mockStore), setup func(*Handler)) *Ha
 	t.Helper()
 
 	m := &mockStore{
-		deleteFn: func(ctx context.Context, p deleteParams) error {
+		deleteFn: func(ctx context.Context, p deleteParams) (int64, error) {
 			t.Fatal("unexpected call to deleteFn")
-			return errors.New("")
+			return 0, errors.New("")
 		},
 	}
 	if store != nil {
@@ -116,8 +116,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "not found error",
 			store: func(m *mockStore) {
-				m.deleteFn = func(_ context.Context, _ deleteParams) error {
-					return kit.ErrNotFound
+				m.deleteFn = func(_ context.Context, _ deleteParams) (int64, error) {
+					return 0, kit.ErrNotFound
 				}
 			},
 			wantCode:    http.StatusNotFound,
@@ -126,8 +126,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "delete error",
 			store: func(m *mockStore) {
-				m.deleteFn = func(_ context.Context, _ deleteParams) error {
-					return errors.New("")
+				m.deleteFn = func(_ context.Context, _ deleteParams) (int64, error) {
+					return 0, errors.New("")
 				}
 			},
 			wantCode:    http.StatusInternalServerError,
@@ -136,8 +136,8 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "success",
 			store: func(m *mockStore) {
-				m.deleteFn = func(_ context.Context, _ deleteParams) error {
-					return nil
+				m.deleteFn = func(_ context.Context, _ deleteParams) (int64, error) {
+					return 7, nil
 				}
 			},
 			wantCode: http.StatusNoContent,
@@ -217,9 +217,9 @@ func TestHandler_Wiring(t *testing.T) {
 
 	var gotParams deleteParams
 	m := &mockStore{
-		deleteFn: func(_ context.Context, p deleteParams) error {
+		deleteFn: func(_ context.Context, p deleteParams) (int64, error) {
 			gotParams = p
-			return nil
+			return 7, nil
 		},
 	}
 	h := NewHandler(m, &recordingPublisher{})
@@ -244,33 +244,33 @@ func TestHandler_Wiring(t *testing.T) {
 	}
 }
 
-// A deleted card's ID, as the path gives it in lower case, is published
-// with its owner as a CardDeleted. Nothing is published when the store
-// deleted no card of the owner's, or failed.
+// A deleted card's ID, as the path gives it in lower case, is published with
+// its owner and the deletion's number as a CardDeleted. Nothing is published
+// when the store deleted no card of the owner's, or failed.
 func TestHandler_Handle_Publishes(t *testing.T) {
 	t.Parallel()
 
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
-	storeReturns := func(err error) func(*mockStore) {
+	storeReturns := func(number int64, err error) func(*mockStore) {
 		return func(m *mockStore) {
-			m.deleteFn = func(context.Context, deleteParams) error { return err }
+			m.deleteFn = func(context.Context, deleteParams) (int64, error) { return number, err }
 		}
 	}
 
 	t.Run("deleted", func(t *testing.T) {
 		t.Parallel()
-		h := testHandler(t, storeReturns(nil), nil)
+		h := testHandler(t, storeReturns(7, nil), nil)
 		req, rec := testContext(t, "01A1730E-199D-7F9F-B59D-3BCD6F84066C")
 		if err := h.Handle(rec, req); err != nil {
 			t.Fatal(err)
 		}
-		assertPublished(t, h, req, contract.CardDeleted{ID: id, OwnerID: ownerID})
+		assertPublished(t, h, req, contract.CardDeleted{ID: id, OwnerID: ownerID, ChangeNumber: 7})
 	})
 
 	for name, err := range map[string]error{"not found": kit.ErrNotFound, "store error": errors.New("")} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h := testHandler(t, storeReturns(err), nil)
+			h := testHandler(t, storeReturns(0, err), nil)
 			req, rec := testContext(t, id)
 			if err := h.Handle(rec, req); err == nil {
 				t.Fatal("got no error")

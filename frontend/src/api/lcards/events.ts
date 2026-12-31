@@ -10,11 +10,15 @@ import type { LearningCard, LearningCardPage } from "./requests";
 type Schemas = components["schemas"];
 
 // An event of the event stream about a card (ADR 0065): its name, and its
-// data, whose schema the spec names after it.
+// data, whose schema the spec names after it. A deletion that this client
+// makes from an answer may have no number, since a 404 has none (ADR 0080).
 export type CardEvent =
   | { name: "card.created"; data: Schemas["CardCreatedEvent"] }
   | { name: "card.updated"; data: Schemas["CardUpdatedEvent"] }
-  | { name: "card.deleted"; data: Schemas["CardDeletedEvent"] };
+  | {
+      name: "card.deleted";
+      data: Partial<Schemas["CardDeletedEvent"]> & Pick<Schemas["CardDeletedEvent"], "id">;
+    };
 
 // A card list's cache entry: the pages fetched so far, and the cursor each
 // was fetched after.

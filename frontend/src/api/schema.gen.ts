@@ -127,7 +127,8 @@ export interface paths {
          *       GET /api/library/cards/{id} returns it, once it's created.
          *     - card.updated: CardUpdatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's updated.
-         *     - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+         *     - card.deleted: CardDeletedEvent, the card's ID and the deletion's
+         *       number, once it's deleted.
          *     - session.ended: SessionEndedEvent, empty: the last event of a stream
          *       whose session ended with nothing in its place. A stream that ends
          *       for any other reason sends nothing first.
@@ -462,8 +463,12 @@ export interface components {
          *     GET /api/library/cards/{id} returns it.
          */
         CardCreatedEvent: components["schemas"]["LearningCard"];
-        /** @description The data of a card.deleted event: the ID of the card that was deleted. */
+        /**
+         * @description The data of a card.deleted event: the ID of the card that was deleted, and
+         *     the number of its deletion.
+         */
         CardDeletedEvent: {
+            change_number: components["schemas"]["ChangeNumber"];
             id: components["schemas"]["CardId"];
         };
         /**
@@ -477,6 +482,16 @@ export interface components {
          *     GET /api/library/cards/{id} returns it after the update.
          */
         CardUpdatedEvent: components["schemas"]["LearningCard"];
+        /**
+         * Format: int64
+         * @description The number of a change to the user's cards: on a card, of its last change.
+         *     Each creation, update and deletion of a card takes the user's next number,
+         *     without gaps, so of two changes the one with the higher number is the
+         *     later. A request that changes no card takes none. Request bodies don't
+         *     take it.
+         * @example 42
+         */
+        ChangeNumber: number;
         /**
          * @description One failure in the client app (ADR 0057), with what happened before it.
          *     It never carries what the user entered, the user or the session.
@@ -648,6 +663,7 @@ export interface components {
             interval_ms: number;
         };
         LearningCard: {
+            change_number: components["schemas"]["ChangeNumber"];
             /**
              * Format: date-time
              * @description When the card was created, as an RFC 3339 timestamp in UTC, from the
@@ -1525,7 +1541,7 @@ export interface operations {
                      *
                      *     id: 019a0000-0000-7000-8000-0000000000aa
                      *     event: card.created
-                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
+                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z","change_number":42}
                      *
                      *     event: heartbeat
                      *     data: {"interval_ms":25000}
@@ -1609,6 +1625,7 @@ export interface operations {
                      * @example {
                      *       "items": [
                      *         {
+                     *           "change_number": 42,
                      *           "created_at": "2026-11-18T09:30:00.123456Z",
                      *           "description": "A specification for describing HTTP APIs.",
                      *           "id": "019a0000-0000-7000-8000-000000000001",

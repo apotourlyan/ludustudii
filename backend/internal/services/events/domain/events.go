@@ -17,28 +17,32 @@ const (
 // as GET /api/library/cards/{id} returns it. It matches the spec's
 // CardCreatedEvent schema.
 type CardCreatedEvent struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ChangeNumber int64     `json:"change_number"`
 }
 
 // CardUpdatedEvent is the data of a card.updated event: the card as the
 // update left it, as GET /api/library/cards/{id} returns it. It matches the
 // spec's CardUpdatedEvent schema.
 type CardUpdatedEvent struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ChangeNumber int64     `json:"change_number"`
 }
 
-// CardDeletedEvent is the data of a card.deleted event: the deleted card's
-// ID. It matches the spec's CardDeletedEvent schema.
+// CardDeletedEvent is the data of a card.deleted event: the deleted card's ID
+// and the deletion's number (ADR 0080). It matches the spec's CardDeletedEvent
+// schema.
 type CardDeletedEvent struct {
-	ID string `json:"id"`
+	ID           string `json:"id"`
+	ChangeNumber int64  `json:"change_number"`
 }
 
 // SessionEndedEvent is the data of a session.ended event: none, an empty

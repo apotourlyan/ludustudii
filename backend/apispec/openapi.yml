@@ -147,6 +147,8 @@ components:
       $ref: './components/schemas/probe.yml#/ProbeStatus'
     CardId:
       $ref: './components/schemas/lcard.yml#/CardId'
+    ChangeNumber:
+      $ref: './components/schemas/lcard.yml#/ChangeNumber'
     LearningCardInput:
       $ref: './components/schemas/lcard.yml#/LearningCardInput'
     LearningCard:

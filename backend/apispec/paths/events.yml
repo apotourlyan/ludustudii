@@ -61,7 +61,8 @@ get:
       GET /api/library/cards/{id} returns it, once it's created.
     - card.updated: CardUpdatedEvent, the card as
       GET /api/library/cards/{id} returns it, once it's updated.
-    - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+    - card.deleted: CardDeletedEvent, the card's ID and the deletion's
+      number, once it's deleted.
     - session.ended: SessionEndedEvent, empty: the last event of a stream
       whose session ended with nothing in its place. A stream that ends
       for any other reason sends nothing first.
@@ -99,7 +100,7 @@ get:
 
             id: 019a0000-0000-7000-8000-0000000000aa
             event: card.created
-            data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
+            data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z","change_number":42}
 
             event: heartbeat
             data: {"interval_ms":25000}

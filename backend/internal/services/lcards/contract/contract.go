@@ -15,6 +15,9 @@ type CardCreated struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// ChangeNumber is the change's number, one more than the owner's last
+	// (ADR 0080).
+	ChangeNumber int64
 }
 
 // DispatchKey names it to kit/dispatch.
@@ -29,6 +32,9 @@ type CardUpdated struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// ChangeNumber is the change's number, one more than the owner's last
+	// (ADR 0080).
+	ChangeNumber int64
 }
 
 // DispatchKey names it to kit/dispatch.
@@ -38,6 +44,9 @@ func (CardUpdated) DispatchKey() string { return "lcards.card_updated" }
 type CardDeleted struct {
 	ID      string
 	OwnerID string
+	// ChangeNumber is the deletion's number, one more than the owner's last
+	// change (ADR 0080).
+	ChangeNumber int64
 }
 
 // DispatchKey names it to kit/dispatch.

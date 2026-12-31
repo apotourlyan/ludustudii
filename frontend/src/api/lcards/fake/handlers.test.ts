@@ -125,7 +125,7 @@ test("updating a card answers and publishes card.updated to its owner with the c
   expect(published).toEqual([{ userId: user.id, event: { name: "card.updated", data: body } }]);
 });
 
-test("deleting a card publishes card.deleted to its owner, with its ID", async () => {
+test("deleting a card publishes card.deleted to its owner, with its ID and number", async () => {
   const user = sampleUser();
   identity.seed([user]);
   identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
@@ -135,7 +135,13 @@ test("deleting a card publishes card.deleted to its owner, with its ID", async (
   await send("DELETE", `/api/library/cards/${card.id}`);
 
   expect(published).toEqual([
-    { userId: user.id, event: { name: "card.deleted", data: { id: card.id } } },
+    {
+      userId: user.id,
+      event: {
+        name: "card.deleted",
+        data: { id: card.id, change_number: card.change_number + 1 },
+      },
+    },
   ]);
 });
 

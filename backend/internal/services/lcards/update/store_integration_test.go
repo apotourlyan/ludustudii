@@ -14,6 +14,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 )
 
 // owner and other are the two users whose cards the tests keep apart.
@@ -25,13 +26,7 @@ const (
 // insertCard inserts a card owned by owner.
 func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())`,
-		id, owner, title, description,
-	)
-	if err != nil {
-		t.Fatalf("insert card: %v", err)
-	}
+	lcardstest.InsertCard(t, db, lcardstest.Card{ID: id, OwnerID: owner, Title: title, Description: description})
 }
 
 type cardRow struct {
@@ -160,12 +155,15 @@ func TestStore_Update_NotFound(t *testing.T) {
 }
 
 // TestStore_Update_RejectsNonUUID pins that learning_cards.id is a UUID column
-// rather than TEXT (which would return kit.ErrNotFound instead of 22P02).
+// rather than TEXT (which would return kit.ErrNotFound instead of 22P02). The
+// owner has a card, so the query on the cards runs.
 func TestStore_Update_RejectsNonUUID(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
 	s := NewStore(db)
+
+	insertCard(t, db, "01a1730e-199d-7f9f-b59d-3bcd6f84066c", "Title", "Description")
 
 	_, err := s.Update(t.Context(), updateParams{
 		ID:          "not-a-uuid",
@@ -279,10 +277,11 @@ func TestStore_Update_Timestamps(t *testing.T) {
 	s := NewStore(db)
 	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
 	// Seed an earlier database timestamp so strict advancement needs no sleep.
+	insertCard(t, db, id, "Original", "Original description")
 	if _, err := db.ExecContext(t.Context(), `
-		INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at)
-		VALUES ($1, $2, 'Original', 'Original description', now() - interval '1 second', now() - interval '1 second')`, id, owner); err != nil {
-		t.Fatalf("insert card: %v", err)
+		UPDATE learning_cards
+		SET created_at = now() - interval '1 second', updated_at = now() - interval '1 second'`); err != nil {
+		t.Fatalf("set timestamps: %v", err)
 	}
 	createdBefore, updatedBefore := getTimestamps(t, db, id)
 	p := updateParams{ID: id, OwnerID: owner, Title: "Updated", Description: "Updated description"}
@@ -297,9 +296,10 @@ func TestStore_Update_Timestamps(t *testing.T) {
 	}
 
 	// The card returned is the one stored, which its event carries.
-	want := updateResult{ID: id, Title: p.Title, Description: p.Description, CreatedAt: createdAfter, UpdatedAt: updatedAfter}
+	want := updateResult{ID: id, Title: p.Title, Description: p.Description, CreatedAt: createdAfter, UpdatedAt: updatedAfter, ChangeNumber: 2}
 	if data.ID != want.ID || data.Title != want.Title || data.Description != want.Description ||
-		!data.CreatedAt.Equal(want.CreatedAt) || !data.UpdatedAt.Equal(want.UpdatedAt) {
+		!data.CreatedAt.Equal(want.CreatedAt) || !data.UpdatedAt.Equal(want.UpdatedAt) ||
+		data.ChangeNumber != want.ChangeNumber {
 		t.Errorf("returned card: got %+v, want %+v", data, want)
 	}
 }
@@ -313,4 +313,112 @@ func getTimestamps(t *testing.T, db *sql.DB, id string) (time.Time, time.Time) {
 		t.Fatalf("query timestamps: %v", err)
 	}
 	return createdAt, updatedAt
+}
+
+// Each update takes the owner's next number and stores it on the card, and
+// on no other. One that finds no card, someone else's or none at all, takes
+// none, whether its user has cards or not (ADR 0080).
+func TestStore_Update_ChangeNumber(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const (
+		id      = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		another = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+		others  = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+		missing = "01a1730e-199d-7f9f-b59d-3bcd6f84066d"
+	)
+	insertCard(t, db, id, "Title", "Description")
+	insertCard(t, db, another, "Title", "Description")
+	lcardstest.InsertCard(t, db, lcardstest.Card{ID: others, OwnerID: other, Title: "Title", Description: "Description"})
+
+	for _, want := range []int64{3, 4} {
+		data, err := s.Update(t.Context(), updateParams{ID: id, OwnerID: owner, Title: "New", Description: "New"})
+		if err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if data.ChangeNumber != want {
+			t.Errorf("returned number: got %d, want %d", data.ChangeNumber, want)
+		}
+	}
+
+	for _, p := range []updateParams{
+		{ID: others, OwnerID: owner, Title: "New", Description: "New"},
+		{ID: missing, OwnerID: owner, Title: "New", Description: "New"},
+		{ID: id, OwnerID: "019a0000-0000-7000-8000-000000000003", Title: "New", Description: "New"},
+	} {
+		if _, err := s.Update(t.Context(), p); !errors.Is(err, kit.ErrNotFound) {
+			t.Fatalf("update of %s by %s: got %v, want %v", p.ID, p.OwnerID, err, kit.ErrNotFound)
+		}
+	}
+
+	for cardID, want := range map[string]int64{id: 4, another: 2, others: 1} {
+		var got int64
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT change_number FROM learning_cards WHERE id = $1`, cardID,
+		).Scan(&got); err != nil {
+			t.Fatalf("query change number: %v", err)
+		}
+		if got != want {
+			t.Errorf("card %s: got number %d, want %d", cardID, got, want)
+		}
+	}
+	for ownerID, want := range map[string]int64{owner: 4, other: 1, "019a0000-0000-7000-8000-000000000003": 0} {
+		if got := lcardstest.LastChange(t, db, ownerID); got != want {
+			t.Errorf("last change of %s: got %d, want %d", ownerID, got, want)
+		}
+	}
+}
+
+// A second transaction that holds the owner's counter makes an update wait
+// before it touches the card, so writes that touch the same card can't
+// deadlock, and one that takes a number later commits later (ADR 0080).
+func TestStore_Update_TakesTheNumberFirst(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Title", "Description")
+
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), nextChangeSQL, owner); err != nil {
+		t.Fatalf("take a number: %v", err)
+	}
+
+	type result struct {
+		number int64
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		data, err := s.Update(t.Context(), updateParams{ID: id, OwnerID: owner, Title: "New", Description: "New"})
+		done <- result{data.ChangeNumber, err}
+	}()
+	lcardstest.WaitForBlocked(t, db)
+
+	// Were the card already locked, this would fail at once.
+	if _, err := tx.ExecContext(t.Context(),
+		`SELECT 1 FROM learning_cards WHERE id = $1 FOR UPDATE NOWAIT`, id,
+	); err != nil {
+		t.Errorf("lock the card: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("unexpected error: %v", got.err)
+	}
+	if got.number != 3 {
+		t.Errorf("number: got %d, want 3, after the one that held the counter", got.number)
+	}
 }

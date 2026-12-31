@@ -36,6 +36,8 @@ type listCard struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// ChangeNumber is the number of the card's last change (ADR 0080).
+	ChangeNumber int64
 }
 
 type listResult struct {
@@ -69,7 +71,7 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	var data []listCard
 	for rows.Next() {
 		var card listCard
-		if err := rows.Scan(&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt); err != nil {
+		if err := rows.Scan(&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt, &card.ChangeNumber); err != nil {
 			return listResult{}, fmt.Errorf("scan: %w", err)
 		}
 		data = append(data, card)
