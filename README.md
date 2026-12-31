@@ -1923,8 +1923,8 @@ The server's side is [Client error reports](#client-error-reports).
   The server logs a report without it too, which a tab still running an
   older version sends.
 - **The trail**: each report carries the last 30 things that happened
-  before it in the app load, oldest first. The lower layers offer
-  listeners and never import the reporter: `apiResponses`
+  before it in the app load, oldest first. The code that owns each event
+  offers a listener, and none of it knows the reporter: `apiResponses`
   (`src/api/http.ts`) emits each response's method, path template
   (openapi-fetch's `schemaPath`), status, or none for a network failure,
   and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
