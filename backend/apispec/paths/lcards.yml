@@ -21,6 +21,8 @@ get:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
+        X-Change-Number:
+          $ref: '../components/headers.yml#/ChangeNumber'
       content:
         application/json:
           schema:
@@ -54,7 +56,7 @@ head:
     - $ref: '../components/parameters.yml#/Cursor'
   responses:
     '200':
-      $ref: '../components/responses/head.yml#/HeadSuccess'
+      $ref: '../components/responses/head.yml#/HeadCardsSuccess'
     '400':
       $ref: '../components/responses/head.yml#/HeadInvalidInput'
     '401':

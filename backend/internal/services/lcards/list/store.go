@@ -43,6 +43,9 @@ type listCard struct {
 type listResult struct {
 	Cards      []listCard
 	NextCursor string
+	// LatestChange is the number of the owner's last change, read with the
+	// cards, or 0 when there was none.
+	LatestChange int64
 }
 
 // List returns up to p.Limit of p.OwnerID's cards ordered by descending ID,
@@ -69,12 +72,25 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	defer rows.Close()
 
 	var data []listCard
+	var latest int64
 	for rows.Next() {
-		var card listCard
-		if err := rows.Scan(&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt, &card.ChangeNumber); err != nil {
+		var id, title, description sql.Null[string]
+		var createdAt, updatedAt sql.Null[time.Time]
+		var number sql.Null[int64]
+		if err := rows.Scan(&latest, &id, &title, &description, &createdAt, &updatedAt, &number); err != nil {
 			return listResult{}, fmt.Errorf("scan: %w", err)
 		}
-		data = append(data, card)
+		if !id.Valid {
+			continue
+		}
+		data = append(data, listCard{
+			ID:           id.V,
+			Title:        title.V,
+			Description:  description.V,
+			CreatedAt:    createdAt.V,
+			UpdatedAt:    updatedAt.V,
+			ChangeNumber: number.V,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return listResult{}, fmt.Errorf("iterate: %w", err)
@@ -86,5 +102,5 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 		next = data[len(data)-1].ID
 	}
 
-	return listResult{Cards: data, NextCursor: next}, nil
+	return listResult{Cards: data, NextCursor: next, LatestChange: latest}, nil
 }

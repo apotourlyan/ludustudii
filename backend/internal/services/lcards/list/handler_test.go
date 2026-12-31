@@ -258,7 +258,7 @@ func TestHandler_Wiring(t *testing.T) {
 			m := &mockStore{
 				listFn: func(_ context.Context, p listParams) (listResult, error) {
 					gotParams = p
-					return listResult{}, nil
+					return listResult{LatestChange: 9}, nil
 				},
 			}
 			h := NewHandler(m)
@@ -271,6 +271,9 @@ func TestHandler_Wiring(t *testing.T) {
 			}
 			if gotParams != tt.wantParams {
 				t.Errorf("params: got %+v, want %+v", gotParams, tt.wantParams)
+			}
+			if got := rec.Header().Get("X-Change-Number"); got != "9" {
+				t.Errorf("X-Change-Number: got %q, want %q", got, "9")
 			}
 		})
 	}

@@ -16,6 +16,24 @@ CacheControlNoStore:
   schema:
     type: string
     enum: [no-store]
+ChangeNumber:
+  description: |
+    The number of the last change to the user's cards that the response is
+    current to: it has every change up to that number, and none after it. 0
+    when the user has never had a card.
+  required: true
+  schema:
+    type: integer
+    format: int64
+    minimum: 0
+    example: 42
+DeletionChangeNumber:
+  description: |
+    The number of the deletion, which was the user's last change when it was
+    made.
+  required: true
+  schema:
+    $ref: './schemas/lcard.yml#/ChangeNumber'
 SetSessionCookie:
   description: |
     The new session's cookie: __Host-session=<token>; Path=/; Max-Age=<the

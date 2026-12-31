@@ -127,6 +127,10 @@ components:
       $ref: './components/headers.yml#/CacheControlNoStoreOptional'
     RequestId:
       $ref: './components/headers.yml#/RequestId'
+    ChangeNumber:
+      $ref: './components/headers.yml#/ChangeNumber'
+    DeletionChangeNumber:
+      $ref: './components/headers.yml#/DeletionChangeNumber'
     SetSessionCookie:
       $ref: './components/headers.yml#/SetSessionCookie'
     ExpireSessionCookie:
@@ -238,6 +242,8 @@ components:
       $ref: './components/responses/errors.yml#/UnexpectedError'
     HeadSuccess:
       $ref: './components/responses/head.yml#/HeadSuccess'
+    HeadCardsSuccess:
+      $ref: './components/responses/head.yml#/HeadCardsSuccess'
     HeadInvalidInput:
       $ref: './components/responses/head.yml#/HeadInvalidInput'
     HeadNotFound:

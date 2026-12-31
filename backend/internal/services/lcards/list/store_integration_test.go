@@ -76,8 +76,18 @@ func TestStore_List_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(got.Cards) != 0 || got.NextCursor != "" {
-		t.Errorf("page: got %+v, want empty", got)
+	if !reflect.DeepEqual(got, listResult{}) {
+		t.Errorf("page: got %+v, want empty, at change 0", got)
+	}
+
+	// A page after the last card is empty too, and has the number.
+	seedABC(t, db)
+	got, err = s.List(t.Context(), listParams{OwnerID: owner, Limit: 20, Cursor: cardA.ID})
+	if err != nil {
+		t.Fatalf("after the last card: unexpected error: %v", err)
+	}
+	if want := (listResult{LatestChange: 3}); !reflect.DeepEqual(got, want) {
+		t.Errorf("page after the last card: got %+v, want %+v", got, want)
 	}
 }
 
@@ -93,7 +103,7 @@ func TestStore_List_OrderedByIDDesc(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	want := listResult{Cards: []listCard{cardC, cardB, cardA}}
+	want := listResult{Cards: []listCard{cardC, cardB, cardA}, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -110,7 +120,7 @@ func TestStore_List_Pages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first page: unexpected error: %v", err)
 	}
-	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID}
+	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(first), wantFirst) {
 		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
 	}
@@ -119,7 +129,7 @@ func TestStore_List_Pages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second page: unexpected error: %v", err)
 	}
-	wantSecond := listResult{Cards: []listCard{cardA}}
+	wantSecond := listResult{Cards: []listCard{cardA}, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(second), wantSecond) {
 		t.Errorf("second page: got %+v, want %+v", second, wantSecond)
 	}
@@ -138,7 +148,7 @@ func TestStore_List_ExactlyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := listResult{Cards: []listCard{cardC, cardB, cardA}}
+	want := listResult{Cards: []listCard{cardC, cardB, cardA}, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -161,7 +171,7 @@ func TestStore_List_DeletedCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := listResult{Cards: []listCard{cardA}}
+	want := listResult{Cards: []listCard{cardA}, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(got), want) {
 		t.Errorf("page: got %+v, want %+v", got, want)
 	}
@@ -184,7 +194,7 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first page: unexpected error: %v", err)
 	}
-	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID}
+	wantFirst := listResult{Cards: []listCard{cardC, cardB}, NextCursor: cardB.ID, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(first), wantFirst) {
 		t.Errorf("first page: got %+v, want %+v", first, wantFirst)
 	}
@@ -193,7 +203,7 @@ func TestStore_List_OtherOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second page: unexpected error: %v", err)
 	}
-	wantSecond := listResult{Cards: []listCard{cardA}}
+	wantSecond := listResult{Cards: []listCard{cardA}, LatestChange: 3}
 	if !reflect.DeepEqual(inUTC(second), wantSecond) {
 		t.Errorf("second page: got %+v, want %+v", second, wantSecond)
 	}

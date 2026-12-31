@@ -4,12 +4,14 @@ package get
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
 type response struct {
@@ -36,13 +38,14 @@ func NewHandler(s getter) *Handler {
 	return &Handler{store: s, validateParamID: validateParamID}
 }
 
-// Handle responds 200 with the card whose ID is the {id} path parameter, 400 if
-// the ID is not a UUIDv7 (case-insensitive) and 404 if the user that
-// authn.UserID reports has no card with it. Someone else's card is not found,
-// exactly like one that doesn't exist (ADR 0055). The API rejects anonymous
-// requests before Handle runs; the handler still checks UserID's ok as a
-// safeguard, so the store never runs without an owner, and returns 401
-// unauthenticated without one.
+// Handle responds 200 with the card whose ID is the {id} path parameter, and
+// the number of the user's last change that it's current to in
+// domain.ChangeNumberHeader (ADR 0080), 400 if the ID is not a UUIDv7
+// (case-insensitive) and 404 if the user that authn.UserID reports has no card
+// with it. Someone else's card is not found, exactly like one that doesn't
+// exist (ADR 0055). The API rejects anonymous requests before Handle runs; the
+// handler still checks UserID's ok as a safeguard, so the store never runs
+// without an owner, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -61,6 +64,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
+	w.Header().Set(domain.ChangeNumberHeader, strconv.FormatInt(data.LatestChange, 10))
 	return httpkit.JSON(w, http.StatusOK, toResp(data))
 }
 

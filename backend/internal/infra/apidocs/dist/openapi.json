@@ -20,6 +20,23 @@
           "type": "string"
         }
       },
+      "ChangeNumber": {
+        "description": "The number of the last change to the user's cards that the response is\ncurrent to: it has every change up to that number, and none after it. 0\nwhen the user has never had a card.\n",
+        "required": true,
+        "schema": {
+          "example": 42,
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "DeletionChangeNumber": {
+        "description": "The number of the deletion, which was the user's last change when it was\nmade.\n",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ChangeNumber"
+        }
+      },
       "ExpireSessionCookie": {
         "description": "Expires the session cookie, whether or not the request carried one:\n__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.\n",
         "required": true,
@@ -209,6 +226,20 @@
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "HeadCardsSuccess": {
+        "description": "The corresponding GET of cards succeeded. No response body.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Change-Number": {
+            "$ref": "#/components/headers/ChangeNumber"
           },
           "X-Request-Id": {
             "$ref": "#/components/headers/RequestId"
@@ -1642,6 +1673,9 @@
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
               },
+              "X-Change-Number": {
+                "$ref": "#/components/headers/ChangeNumber"
+              },
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
               }
@@ -1678,7 +1712,7 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/HeadSuccess"
+            "$ref": "#/components/responses/HeadCardsSuccess"
           },
           "400": {
             "$ref": "#/components/responses/HeadInvalidInput"
@@ -1770,6 +1804,9 @@
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
               },
+              "X-Change-Number": {
+                "$ref": "#/components/headers/DeletionChangeNumber"
+              },
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
               }
@@ -1815,6 +1852,9 @@
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
               },
+              "X-Change-Number": {
+                "$ref": "#/components/headers/ChangeNumber"
+              },
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
               }
@@ -1846,7 +1886,7 @@
         "operationId": "headLearningCard",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/HeadSuccess"
+            "$ref": "#/components/responses/HeadCardsSuccess"
           },
           "400": {
             "$ref": "#/components/responses/HeadInvalidInput"

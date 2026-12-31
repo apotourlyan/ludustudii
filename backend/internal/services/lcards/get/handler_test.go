@@ -261,9 +261,11 @@ func TestHandler_Wiring(t *testing.T) {
 		getFn: func(_ context.Context, p getParams) (getResult, error) {
 			gotParams = p
 			return getResult{
-				ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-				Title:       "Title",
-				Description: "Description",
+				ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+				Title:        "Title",
+				Description:  "Description",
+				ChangeNumber: 7,
+				LatestChange: 9,
 			}, nil
 		},
 	}
@@ -274,6 +276,10 @@ func TestHandler_Wiring(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	if got := rec.Header().Get("X-Change-Number"); got != "9" {
+		t.Errorf("X-Change-Number: got %q, want %q", got, "9")
 	}
 
 	wantParams := getParams{
@@ -290,9 +296,10 @@ func TestHandler_Wiring(t *testing.T) {
 	}
 
 	wantResp := response{
-		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-		Title:       "Title",
-		Description: "Description",
+		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:        "Title",
+		Description:  "Description",
+		ChangeNumber: 7,
 	}
 	if gotResp != wantResp {
 		t.Errorf("resp: got %+v, want %+v", gotResp, wantResp)

@@ -5,6 +5,11 @@ package domain
 // CardsPath is the base URL path of the learning cards resource.
 const CardsPath = "/api/library/cards"
 
+// ChangeNumberHeader is the response header with the number of the owner's
+// last change that the answer is current to, or, on the answer to a delete,
+// the deletion's own number (ADR 0080).
+const ChangeNumberHeader = "X-Change-Number"
+
 // Page size limits for listing learning cards. ListDefaultLimit applies when
 // the request gives no limit.
 const (

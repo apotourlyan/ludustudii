@@ -822,6 +822,16 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description The corresponding GET of cards succeeded. No response body. */
+        HeadCardsSuccess: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Change-Number": components["headers"]["ChangeNumber"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description Invalid query parameters or card ID. No response body. */
         HeadInvalidInput: {
             headers: {
@@ -1400,6 +1410,17 @@ export interface components {
          */
         CacheControlNoStoreOptional: "no-store";
         /**
+         * @description The number of the last change to the user's cards that the response is
+         *     current to: it has every change up to that number, and none after it. 0
+         *     when the user has never had a card.
+         */
+        ChangeNumber: number;
+        /**
+         * @description The number of the deletion, which was the user's last change when it was
+         *     made.
+         */
+        DeletionChangeNumber: components["schemas"]["ChangeNumber"];
+        /**
          * @description Expires the session cookie, whether or not the request carried one:
          *     __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.
          */
@@ -1617,6 +1638,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Change-Number": components["headers"]["ChangeNumber"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1718,7 +1740,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["HeadSuccess"];
+            200: components["responses"]["HeadCardsSuccess"];
             400: components["responses"]["HeadInvalidInput"];
             401: components["responses"]["HeadUnauthenticated"];
             413: components["responses"]["HeadPayloadTooLarge"];
@@ -1753,6 +1775,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Change-Number": components["headers"]["ChangeNumber"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1842,6 +1865,7 @@ export interface operations {
             204: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Change-Number": components["headers"]["DeletionChangeNumber"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1879,7 +1903,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["HeadSuccess"];
+            200: components["responses"]["HeadCardsSuccess"];
             400: components["responses"]["HeadInvalidInput"];
             401: components["responses"]["HeadUnauthenticated"];
             404: components["responses"]["HeadNotFound"];

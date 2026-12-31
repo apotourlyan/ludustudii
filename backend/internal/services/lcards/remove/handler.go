@@ -4,6 +4,7 @@ package remove
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/apotourlyan/ludustudii/internal/kit/authn"
@@ -11,6 +12,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 )
 
 type deleter interface {
@@ -38,16 +40,17 @@ func NewHandler(s deleter, p publisher) *Handler {
 	}
 }
 
-// Handle deletes the card whose ID is the {id} path parameter, publishes it
-// as a contract.CardDeleted, which the event stream carries to the owner
-// (ADR 0065), and responds 204, 400 for an invalid ID, or 404 for an ID the
-// user that authn.UserID reports has no card with. Someone else's card is
-// not found, exactly like one that doesn't exist (ADR 0055). The event is
-// published once the store has returned, and only when it deleted a card,
-// so a 404 publishes nothing; a subscriber can't fail the request (ADR
-// 0066). The API rejects anonymous requests before Handle
-// runs; the handler still checks UserID's ok as a safeguard, so the store never
-// runs without an owner, and returns 401 unauthenticated without one.
+// Handle deletes the card whose ID is the {id} path parameter, publishes it as
+// a contract.CardDeleted, which the event stream carries to the owner (ADR
+// 0065), and responds 204 with the deletion's number in
+// domain.ChangeNumberHeader (ADR 0080), 400 for an invalid ID, or 404 for an
+// ID the user that authn.UserID reports has no card with. Someone else's card
+// is not found, exactly like one that doesn't exist (ADR 0055). The event is
+// published once the store has returned, and only when it deleted a card, so a
+// 404 publishes nothing; a subscriber can't fail the request (ADR 0066). The
+// API rejects anonymous requests before Handle runs; the handler still checks
+// UserID's ok as a safeguard, so the store never runs without an owner, and
+// returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -68,6 +71,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 
 	h.events.Publish(ctx, toEvent(id, ownerID, number))
 
+	w.Header().Set(domain.ChangeNumberHeader, strconv.FormatInt(number, 10))
 	return httpkit.NoContent(w, http.StatusNoContent)
 }
 

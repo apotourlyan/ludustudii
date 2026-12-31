@@ -40,14 +40,15 @@ func TestStore_Get(t *testing.T) {
 	s := NewStore(db)
 
 	// The timestamps all differ, so a row that gets the other card's or
-	// swaps its own fails the comparison.
+	// swaps its own fails the comparison. The card isn't the owner's last
+	// change, so its number and the owner's differ too.
 	another := getResult{
 		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066a",
 		Title:        "Title 1",
 		Description:  "Description 1",
 		CreatedAt:    time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC),
 		UpdatedAt:    time.Date(2026, 11, 18, 9, 5, 0, 0, time.UTC),
-		ChangeNumber: 1,
+		ChangeNumber: 2,
 	}
 	want := getResult{
 		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066b",
@@ -55,10 +56,11 @@ func TestStore_Get(t *testing.T) {
 		Description:  "Description 2",
 		CreatedAt:    time.Date(2026, 11, 18, 10, 0, 0, 123456000, time.UTC),
 		UpdatedAt:    time.Date(2026, 11, 18, 10, 30, 0, 654321000, time.UTC),
-		ChangeNumber: 2,
+		ChangeNumber: 1,
+		LatestChange: 2,
 	}
-	insertCard(t, db, owner, another)
 	insertCard(t, db, owner, want)
+	insertCard(t, db, owner, another)
 
 	got, err := s.Get(t.Context(), getParams{ID: want.ID, OwnerID: owner})
 	if err != nil {

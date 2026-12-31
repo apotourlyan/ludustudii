@@ -27,9 +27,10 @@ func TestCheckResponse(t *testing.T) {
 			panic("jsonHeaders: odd number of key/value arguments")
 		}
 		h := http.Header{
-			"Cache-Control": {"no-store"},
-			"Content-Type":  {"application/json"},
-			"X-Request-Id":  {"req-1"},
+			"Cache-Control":   {"no-store"},
+			"Content-Type":    {"application/json"},
+			"X-Change-Number": {"1"},
+			"X-Request-Id":    {"req-1"},
 		}
 		for i := 0; i < len(extra); i += 2 {
 			h.Set(extra[i], extra[i+1])
@@ -96,7 +97,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "Content-Type": {"application/json"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "Content-Type": {"application/json"}},
 			body:    cardBody,
 			wantErr: `header "X-Request-Id" missing`,
 		},
@@ -114,7 +115,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
 			wantErr: `Content-Type has unexpected value: ""`,
 		},
@@ -149,7 +150,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodDelete,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusNoContent,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `{}`,
 			wantErr: "status 204 declares no content",
 		},
@@ -158,14 +159,14 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 		},
 		{
 			name:    "API response missing Cache-Control fails",
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Content-Type": {"application/json"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
 			wantErr: `header "Cache-Control" missing`,
 		},
@@ -174,7 +175,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}},
 			wantErr: `header "X-Request-Id" missing`,
 		},
 		{
@@ -182,7 +183,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `x`,
 			wantErr: "status 200 declares no content",
 		},

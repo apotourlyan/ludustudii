@@ -231,6 +231,10 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusNoContent)
 	}
 
+	if got := rec.Header().Get("X-Change-Number"); got != "7" {
+		t.Errorf("X-Change-Number: got %q, want %q", got, "7")
+	}
+
 	wantParams := deleteParams{
 		ID:      "01a1730e-199d-7f9f-b59d-3bcd6f84066c", // lowercased
 		OwnerID: ownerID,

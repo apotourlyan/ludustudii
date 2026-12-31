@@ -872,6 +872,67 @@ func TestLifecycle(t *testing.T) {
 	testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
 }
 
+// Each change of a user's cards takes the user's next number, which the card
+// carries. Every answer that reads cards, a HEAD's included, says which change
+// it's current to, and a deletion's answer gives its own number; a 404 has
+// none. Another user's changes don't count (ADR 0080).
+func TestChangeNumbers(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+	other := apitest.NewUser(t, srv)
+
+	const cards = "/api/library/cards"
+	send := func(as apitest.User, method, path string, wantStatus int, wantHeader string) testkit.Response {
+		t.Helper()
+		o := testkit.DoOpts{Method: method, Path: path}
+		if method == http.MethodPost || method == http.MethodPut {
+			o.ContentType = "application/json"
+			o.Body = `{"title":"Title","description":"Description"}`
+		}
+		resp := do(t, srv, as, o)
+		testkit.AssertStatus(t, resp, wantStatus)
+		if got := resp.Header.Get("X-Change-Number"); got != wantHeader {
+			t.Errorf("%s %s: X-Change-Number: got %q, want %q", method, path, got, wantHeader)
+		}
+		return resp
+	}
+	type card struct {
+		ID           string `json:"id"`
+		ChangeNumber int64  `json:"change_number"`
+	}
+	assertCard := func(resp testkit.Response, want int64) card {
+		t.Helper()
+		var got card
+		if err := json.Unmarshal(resp.Body, &got); err != nil {
+			t.Fatalf("unmarshal card: %v\n%s", err, resp.Body)
+		}
+		if got.ChangeNumber != want {
+			t.Errorf("change_number: got %d, want %d", got.ChangeNumber, want)
+		}
+		return got
+	}
+
+	send(u, http.MethodGet, cards, http.StatusOK, "0")
+	first := assertCard(send(u, http.MethodPost, cards, http.StatusCreated, ""), 1)
+	second := assertCard(send(u, http.MethodPost, cards, http.StatusCreated, ""), 2)
+	assertCard(send(u, http.MethodPut, cards+"/"+first.ID, http.StatusOK, ""), 3)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		send(u, method, cards, http.StatusOK, "3")
+		send(u, method, cards+"/"+second.ID, http.StatusOK, "3")
+		send(other, method, cards, http.StatusOK, "0")
+	}
+	assertCard(send(u, http.MethodGet, cards+"/"+second.ID, http.StatusOK, "3"), 2)
+
+	send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusNoContent, "4")
+	send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodPut, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodGet, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodGet, cards, http.StatusOK, "4")
+
+	assertCard(send(other, http.MethodPost, cards, http.StatusCreated, ""), 1)
+}
+
 // Strict binding rejects any field a request body doesn't take, the card's
 // read-only timestamps included, and the card stays as it was.
 func TestUnknownRequestFields(t *testing.T) {
