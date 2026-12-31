@@ -106,9 +106,9 @@ This record amends what 0057's trail carries. The rest of 0057 stays in force.
   can push out older ones.
 - An `other_tab_changed_user` entry lasts only until the page reloads, so only a
   failure in between reports it.
-- A tab still running an older version sends `changed`, which the server now
-  refuses with the whole batch. Its reports with that entry are lost until it
-  reloads.
+- A tab still running an older version sends a session entry's change as
+  `change`, a field the server now refuses with the whole batch. Its reports
+  with such an entry are lost until it reloads.
 - Unit tests check which changes make an entry, that further failed attempts
   add none, and that the server refuses unknown values. Nothing but this record
   keeps an ID out of a later kind of entry.
