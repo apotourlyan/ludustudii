@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/server"
@@ -118,7 +119,7 @@ func Run() (err error) {
 		return fmt.Errorf("create telemetry service: %w", err)
 	}
 
-	runner, err := jobs.NewRunner(log, identity.PeriodicJobs(), jobs.Config{RunTimeout: ev.AppOperationTimeout})
+	runner, err := jobs.NewRunner(log, slices.Concat(identity.PeriodicJobs(), cards.PeriodicJobs()), jobs.Config{RunTimeout: ev.AppOperationTimeout})
 	if err != nil {
 		return fmt.Errorf("create jobs runner: %w", err)
 	}

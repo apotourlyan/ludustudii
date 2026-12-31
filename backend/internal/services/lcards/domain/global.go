@@ -2,6 +2,8 @@
 // endpoints.
 package domain
 
+import "time"
+
 // CardsPath is the base URL path of the learning cards resource.
 const CardsPath = "/api/library/cards"
 
@@ -22,3 +24,13 @@ const (
 // most, deleted ones included. When more changed, a client reloads its cards
 // instead (ADR 0080).
 const ChangesLimit = 100
+
+// How deleted cards are removed for good (ADR 0080): a card once it was
+// deleted longer ago than DeletedCardRetention, by a job that runs every
+// DeletedCardCleanupInterval and removes at most DeletedCardCleanupBatch
+// cards a run, which leaves the rest to the next one.
+const (
+	DeletedCardRetention       = 30 * 24 * time.Hour
+	DeletedCardCleanupInterval = time.Hour
+	DeletedCardCleanupBatch    = 1000
+)

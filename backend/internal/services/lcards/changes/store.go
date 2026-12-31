@@ -50,9 +50,10 @@ type sinceResult struct {
 }
 
 // Since returns what changed in p.OwnerID's cards after the change p.Since:
-// each card once, as it is now, or its ID when it's deleted. When more than
-// p.Limit cards changed, deleted ones included, it says to reload instead
-// (ADR 0080).
+// each card once, as it is now, or its ID when it's deleted. It says to reload
+// instead when a card deleted after p.Since was removed for good since, so its
+// deletion can't be told, or when more than p.Limit cards changed, deleted ones
+// included (ADR 0080).
 func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
 	// Fetch one extra row to learn whether more cards changed.
 	rows, err := s.db.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
@@ -62,13 +63,14 @@ func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
 	defer rows.Close()
 
 	var data sinceResult
+	var removed int64
 	for rows.Next() {
 		var id, title, description sql.Null[string]
 		var createdAt, updatedAt sql.Null[time.Time]
 		var number sql.Null[int64]
 		var deleted bool
 		if err := rows.Scan(
-			&data.LatestChange, &id, &title, &description, &createdAt, &updatedAt, &number, &deleted,
+			&data.LatestChange, &removed, &id, &title, &description, &createdAt, &updatedAt, &number, &deleted,
 		); err != nil {
 			return sinceResult{}, fmt.Errorf("scan: %w", err)
 		}
@@ -92,7 +94,7 @@ func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
 		return sinceResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
-	if len(data.Cards)+len(data.DeletedIDs) > p.Limit {
+	if p.Since < removed || len(data.Cards)+len(data.DeletedIDs) > p.Limit {
 		return sinceResult{Reload: true, LatestChange: data.LatestChange}, nil
 	}
 	return data, nil

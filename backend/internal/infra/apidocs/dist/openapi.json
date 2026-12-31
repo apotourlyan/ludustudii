@@ -1866,7 +1866,7 @@
     },
     "/api/library/cards/changes": {
       "get": {
-        "description": "Returns what changed in the current user's cards after the change\nnumbered since: each card created or updated, once, as it is now, and the\nID of each card deleted, both in the order of the cards' last changes.\nAnother user's changes are never told.\n\nWhen more than 100 cards changed, deleted ones included, reload is true\nand there are no changes: the client reads its cards again instead.\n\nRequires a session, but doesn't extend it: a client asks on its own, once\nit finds that it missed a change, and that isn't use of the app.\n",
+        "description": "Returns what changed in the current user's cards after the change\nnumbered since: each card created or updated, once, as it is now, and the\nID of each card deleted, both in the order of the cards' last changes.\nAnother user's changes are never told.\n\nA deleted card's ID is kept for at least 30 days after its deletion, and\nthen removed. When one deleted after since was removed, or more than 100\ncards changed, deleted ones included, reload is true and there are no\nchanges: the client reads its cards again instead.\n\nRequires a session, but doesn't extend it: a client asks on its own, once\nit finds that it missed a change, and that isn't use of the app.\n",
         "operationId": "listLearningCardChanges",
         "parameters": [
           {

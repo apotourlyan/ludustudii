@@ -130,6 +130,43 @@ func TestStore_Since_Limit(t *testing.T) {
 	}
 }
 
+// Once a deleted card was removed for good, a client that doesn't know of its
+// deletion is told to reload, since the deletion can't be told anymore. One
+// that knows of it is told the changes after it.
+func TestStore_Since_Removed(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	insertCard(t, db, owner, 1)                    // Change 1.
+	lcardstest.DeleteCard(t, db, owner, cardID(1)) // Change 2.
+	third := insertCard(t, db, owner, 3)           // Change 3.
+	insertCard(t, db, other, 4)                    // The other owner's change 1.
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM learning_cards WHERE id = $1`, cardID(1)); err != nil {
+		t.Fatalf("remove the card: %v", err)
+	}
+	if _, err := db.ExecContext(t.Context(),
+		`UPDATE learning_card_counters SET last_removed = 2 WHERE owner_id = $1`, owner,
+	); err != nil {
+		t.Fatalf("record the removal: %v", err)
+	}
+
+	for number, want := range map[int64]sinceResult{
+		0: {Reload: true, LatestChange: 3},
+		1: {Reload: true, LatestChange: 3},
+		2: {Cards: []changedCard{third}, LatestChange: 3},
+		3: {LatestChange: 3},
+	} {
+		if got := since(t, s, owner, number, 100); !reflect.DeepEqual(got, want) {
+			t.Errorf("since %d: got %+v, want %+v", number, got, want)
+		}
+	}
+	if got := since(t, s, other, 0, 100); got.Reload {
+		t.Error("the other owner is told to reload")
+	}
+}
+
 func TestStore_Since_CanceledContext(t *testing.T) {
 	t.Parallel()
 

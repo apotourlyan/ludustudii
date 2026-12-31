@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func (h errorRecorder) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// A run of identity's job, on a database that never answers, fails once
+// A run of each service's job, on a database that never answers, fails once
 // it runs out of time, and leaves no connection in use (ADR 0077).
 func TestDatabaseSilent_JobRun(t *testing.T) {
 	t.Parallel()
@@ -135,7 +136,7 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 	if err := db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	periodic := s.Identity.PeriodicJobs()
+	periodic := slices.Concat(s.Identity.PeriodicJobs(), s.Lcards.PeriodicJobs())
 	failures := make(errorRecorder, len(periodic))
 	runner, err := jobs.NewRunner(slog.New(failures), periodic, jobs.Config{RunTimeout: testLimit})
 	if err != nil {

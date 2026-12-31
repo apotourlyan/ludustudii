@@ -1,11 +1,12 @@
 -- $1 owner_id, $2 since, $3 limit plus one
 -- The number comes from the same statement as the cards, so they have every
--- change up to it (ADR 0080). When no card changed, there's one row, with the
--- number alone.
-SELECT latest.number, c.id, c.title, c.description, c.created_at, c.updated_at, c.change_number,
+-- change up to it (ADR 0080). So does the highest number of a deleted card
+-- that was removed since. When no card changed, there's one row, with these
+-- alone.
+SELECT latest.number, latest.removed, c.id, c.title, c.description, c.created_at, c.updated_at, c.change_number,
     c.deleted_at IS NOT NULL
 FROM (
-    SELECT coalesce(max(last_change), 0) AS number
+    SELECT coalesce(max(last_change), 0) AS number, coalesce(max(last_removed), 0) AS removed
     FROM learning_card_counters
     WHERE owner_id = $1
 ) AS latest

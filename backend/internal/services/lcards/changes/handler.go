@@ -53,12 +53,13 @@ func NewHandler(s store) *Handler {
 // authn.UserID reports after the change numbered since, a query parameter: the
 // cards created or updated, as they are now, and the IDs of those deleted.
 // domain.ChangeNumberHeader has the number of the user's last change, which the
-// answer is current to. When more than domain.ChangesLimit cards changed, the
-// answer says to reload instead, and has no changes (ADR 0080). Someone else's
-// changes are never told (ADR 0055). A missing or invalid since gets 400. The
-// API rejects anonymous requests before Handle runs; the handler still checks
-// UserID's ok as a safeguard, so the store never runs without an owner, and
-// returns 401 unauthenticated without one.
+// answer is current to. When a card deleted after that change was removed for
+// good since, or more than domain.ChangesLimit cards changed, the answer says
+// to reload instead, and has no changes (ADR 0080). Someone else's changes are
+// never told (ADR 0055). A missing or invalid since gets 400. The API rejects
+// anonymous requests before Handle runs; the handler still checks UserID's ok
+// as a safeguard, so the store never runs without an owner, and returns 401
+// unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 

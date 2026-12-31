@@ -213,8 +213,10 @@ export interface paths {
          *     ID of each card deleted, both in the order of the cards' last changes.
          *     Another user's changes are never told.
          *
-         *     When more than 100 cards changed, deleted ones included, reload is true
-         *     and there are no changes: the client reads its cards again instead.
+         *     A deleted card's ID is kept for at least 30 days after its deletion, and
+         *     then removed. When one deleted after since was removed, or more than 100
+         *     cards changed, deleted ones included, reload is true and there are no
+         *     changes: the client reads its cards again instead.
          *
          *     Requires a session, but doesn't extend it: a client asks on its own, once
          *     it finds that it missed a change, and that isn't use of the app.
