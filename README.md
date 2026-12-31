@@ -518,10 +518,10 @@ and registration, which refuses one), and counts as open.
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
   (invalid path ID), `invalid_cursor` (invalid pagination token),
   `invalid_format` (an email that isn't an address in RFC 5322 syntax, or a
-  client error report's kind, session change or its source, stream state, app
-  load ID, request ID or param name that isn't one), `invalid_characters` (a
-  password with a control character or U+FFFD), `taken` (an email that has an
-  account).
+  client error report's kind, session change, session end source, stream
+  state, app load ID, request ID or param name that isn't one),
+  `invalid_characters` (a password with a control character or U+FFFD),
+  `taken` (an email that has an account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
   `Origin` against `Host`) with `403 cross_origin_request`. Requests without
@@ -1927,18 +1927,18 @@ The server's side is [Client error reports](#client-error-reports).
   splat's as `_splat` only.
   - **A change of session** starts the reporter over: a login, a logout, an
     end or another tab's login, the same user's included. The trail then
-    begins with a `session` entry that names the change, as `sessionTrail`
-    (`model/trail.ts`) says: `logged_in`, `logged_out`, `ended`,
-    `other_tab_renewed` or `other_tab_changed_user`. An `ended` one has a
-    `source`: `api_request`, `event_stream` or `other_tab`. So a report after
-    a renewal lacks the steps before it ([ADR
+    begins with a `session` entry whose `session_change` names the change, as
+    `sessionTrail` (`model/trail.ts`) says: `logged_in`, `logged_out`,
+    `ended`, `other_tab_renewed` or `other_tab_changed_user`. An `ended` one
+    has a `session_end_source`: `api_request`, `event_stream` or `other_tab`.
+    So a report after a renewal lacks the steps before it ([ADR
     0075](docs/adr/0075-one-client-owns-the-tabs-session.md)).
   - **The event stream** has `stream` entries, only in the tab that holds it,
-    each with a `state`: `opened`, `reconnecting` when `EventSource` is
-    trying again, `refused` when the server refused it, or `reopened` when
-    the tab took an open stream for dead and is opening another. Until the
-    stream opens, `reconnecting` and `refused` are recorded once each, so
-    failing attempts don't fill the trail ([ADR
+    each with a `stream_state`: `opened`, `reconnecting` when `EventSource`
+    is trying again, `refused` when the server refused it, or `reopened`
+    when the tab took an open stream for dead and is opening another. Until
+    the stream opens, `reconnecting` and `refused` are recorded once each,
+    so failing attempts don't fill the trail ([ADR
     0082](docs/adr/0082-the-error-trail-records-the-event-stream-and-each-session-change.md)).
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
