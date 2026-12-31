@@ -524,6 +524,12 @@ export interface components {
              */
             route?: string;
             stack?: string;
+            /**
+             * @description Whether the event stream was connected when the failure occurred, as
+             *     the tab knew it, whichever tab holds the stream. Absent from a tab
+             *     still running a version that didn't send it.
+             */
+            stream_connected?: boolean;
             /** @description What happened before the failure, oldest first. Absent means none. */
             trail?: components["schemas"]["ClientTrailEntry"][];
         };
@@ -548,8 +554,10 @@ export interface components {
         /**
          * @description One thing that happened before a failure: a navigation (route and
          *     params), an API response (method, path, status and request_id), a
-         *     notification shown (message) or the session ending or changing
-         *     (change). Every field but at and kind is optional, whatever the kind.
+         *     notification shown (message), a change of the app's session
+         *     (session_change, and session_end_source when it ended) or what happened
+         *     to the event stream (stream_state). Every field but at and kind is
+         *     optional, whatever the kind.
          */
         ClientTrailEntry: {
             /**
@@ -559,9 +567,7 @@ export interface components {
              */
             at: string;
             /** @enum {string} */
-            change?: "ended" | "changed";
-            /** @enum {string} */
-            kind: "navigation" | "response" | "notification" | "session";
+            kind: "navigation" | "response" | "notification" | "session" | "stream";
             /**
              * @description The notification shown.
              * @example Couldn't save the card.
@@ -594,8 +600,29 @@ export interface components {
              * @example /library/cards/$id
              */
             route?: string;
+            /**
+             * @description What changed the session: this tab's login or logout, its end, or
+             *     another tab's login, as the same user or as another.
+             * @enum {string}
+             */
+            session_change?: "logged_in" | "logged_out" | "ended" | "other_tab_renewed" | "other_tab_changed_user";
+            /**
+             * @description Who said the session ended: a request's 401, the event stream or
+             *     another tab.
+             * @enum {string}
+             */
+            session_end_source?: "api_request" | "event_stream" | "other_tab";
             /** @example 404 */
             status?: number;
+            /**
+             * @description What happened to the event stream, in the tab that holds it: it
+             *     opened, its connection failed and the browser is trying again, the
+             *     server refused it, or the app took it for dead and is opening
+             *     another. A failure or a refusal is recorded once until the stream
+             *     opens.
+             * @enum {string}
+             */
+            stream_state?: "opened" | "reconnecting" | "refused" | "reopened";
         };
         /**
          * @description The account's email in canonical form: NFC, trimmed and lowercased. It
@@ -1291,6 +1318,7 @@ export interface components {
                  *           "message": "Request failed with status 500",
                  *           "occurred_at": "2026-12-09T09:30:00.123Z",
                  *           "route": "/library/cards/$id",
+                 *           "stream_connected": true,
                  *           "trail": [
                  *             {
                  *               "at": "2026-12-09T09:29:58.004Z",
@@ -1444,11 +1472,12 @@ export interface operations {
              *     missing timestamp or app version), min_length (an empty batch),
              *     max_length (a string, a param name, or a list of reports, trail
              *     entries or params, longer than its maximum), out_of_range (a count
-             *     or status) or invalid_format (a kind, change, app load ID, request
-             *     ID or param name). A field is named by its path, such as
-             *     reports[0].trail[2].message; a param name is reported on params
-             *     itself, only the first that fails, its value unchecked. A list or
-             *     params out of their count are reported alone, their items unchecked.
+             *     or status) or invalid_format (a kind, session change, session end
+             *     source, stream state, app load ID, request ID or param name). A
+             *     field is named by its path, such as reports[0].trail[2].message; a
+             *     param name is reported on params itself, only the first that fails,
+             *     its value unchecked. A list or params out of their count are
+             *     reported alone, their items unchecked.
              */
             400: {
                 headers: {

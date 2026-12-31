@@ -118,6 +118,7 @@
                   "message": "Request failed with status 500",
                   "occurred_at": "2026-12-09T09:30:00.123Z",
                   "route": "/library/cards/$id",
+                  "stream_connected": true,
                   "trail": [
                     {
                       "at": "2026-12-09T09:29:58.004Z",
@@ -920,6 +921,10 @@
             "maxLength": 10000,
             "type": "string"
           },
+          "stream_connected": {
+            "description": "Whether the event stream was connected when the failure occurred, as\nthe tab knew it, whichever tab holds the stream. Absent from a tab\nstill running a version that didn't send it.\n",
+            "type": "boolean"
+          },
           "trail": {
             "description": "What happened before the failure, oldest first. Absent means none.\n",
             "items": {
@@ -988,7 +993,7 @@
       },
       "ClientTrailEntry": {
         "additionalProperties": false,
-        "description": "One thing that happened before a failure: a navigation (route and\nparams), an API response (method, path, status and request_id), a\nnotification shown (message) or the session ending or changing\n(change). Every field but at and kind is optional, whatever the kind.\n",
+        "description": "One thing that happened before a failure: a navigation (route and\nparams), an API response (method, path, status and request_id), a\nnotification shown (message), a change of the app's session\n(session_change, and session_end_source when it ended) or what happened\nto the event stream (stream_state). Every field but at and kind is\noptional, whatever the kind.\n",
         "properties": {
           "at": {
             "description": "When it happened, as an RFC 3339 timestamp.",
@@ -996,19 +1001,13 @@
             "format": "date-time",
             "type": "string"
           },
-          "change": {
-            "enum": [
-              "ended",
-              "changed"
-            ],
-            "type": "string"
-          },
           "kind": {
             "enum": [
               "navigation",
               "response",
               "notification",
-              "session"
+              "session",
+              "stream"
             ],
             "type": "string"
           },
@@ -1050,11 +1049,41 @@
             "maxLength": 200,
             "type": "string"
           },
+          "session_change": {
+            "description": "What changed the session: this tab's login or logout, its end, or\nanother tab's login, as the same user or as another.\n",
+            "enum": [
+              "logged_in",
+              "logged_out",
+              "ended",
+              "other_tab_renewed",
+              "other_tab_changed_user"
+            ],
+            "type": "string"
+          },
+          "session_end_source": {
+            "description": "Who said the session ended: a request's 401, the event stream or\nanother tab.\n",
+            "enum": [
+              "api_request",
+              "event_stream",
+              "other_tab"
+            ],
+            "type": "string"
+          },
           "status": {
             "example": 404,
             "maximum": 599,
             "minimum": 100,
             "type": "integer"
+          },
+          "stream_state": {
+            "description": "What happened to the event stream, in the tab that holds it: it\nopened, its connection failed and the browser is trying again, the\nserver refused it, or the app took it for dead and is opening\nanother. A failure or a refusal is recorded once until the stream\nopens.\n",
+            "enum": [
+              "opened",
+              "reconnecting",
+              "refused",
+              "reopened"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1443,7 +1472,7 @@
                 }
               }
             },
-            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, a param name, or a list of reports, trail\nentries or params, longer than its maximum), out_of_range (a count\nor status) or invalid_format (a kind, change, app load ID, request\nID or param name). A field is named by its path, such as\nreports[0].trail[2].message; a param name is reported on params\nitself, only the first that fails, its value unchecked. A list or\nparams out of their count are reported alone, their items unchecked.\n",
+            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, a param name, or a list of reports, trail\nentries or params, longer than its maximum), out_of_range (a count\nor status) or invalid_format (a kind, session change, session end\nsource, stream state, app load ID, request ID or param name). A\nfield is named by its path, such as reports[0].trail[2].message; a\nparam name is reported on params itself, only the first that fails,\nits value unchecked. A list or params out of their count are\nreported alone, their items unchecked.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"

@@ -27,6 +27,9 @@ func reportLogValue(rep report) slog.Value {
 			attrs = append(attrs, a)
 		}
 	}
+	if rep.StreamConnected != nil {
+		attrs = append(attrs, slog.Bool("stream_connected", *rep.StreamConnected))
+	}
 	if fr := rep.FailedRequest; fr != nil {
 		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: failedRequestLogValue(*fr)})
 	}
@@ -102,8 +105,14 @@ func trailEntryLogValue(e trailEntry) map[string]any {
 	if e.Status != nil {
 		m["status"] = *e.Status
 	}
-	if e.Change != nil {
-		m["change"] = *e.Change
+	if e.SessionChange != nil {
+		m["session_change"] = *e.SessionChange
+	}
+	if e.SessionEndSource != nil {
+		m["session_end_source"] = *e.SessionEndSource
+	}
+	if e.StreamState != nil {
+		m["stream_state"] = *e.StreamState
 	}
 	return m
 }
