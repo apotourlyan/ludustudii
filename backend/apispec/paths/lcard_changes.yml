@@ -1,0 +1,80 @@
+parameters:
+  - $ref: '../components/parameters.yml#/RequestId'
+get:
+  tags: [Learning cards]
+  operationId: listLearningCardChanges
+  summary: List the changes to learning cards
+  description: |
+    Returns what changed in the current user's cards after the change
+    numbered since: each card created or updated, once, as it is now, and the
+    ID of each card deleted, both in the order of the cards' last changes.
+    Another user's changes are never told.
+
+    When more than 100 cards changed, deleted ones included, reload is true
+    and there are no changes: the client reads its cards again instead.
+
+    Requires a session, but doesn't extend it: a client asks on its own, once
+    it finds that it missed a change, and that isn't use of the app.
+  parameters:
+    - $ref: '../components/parameters.yml#/Since'
+  responses:
+    '200':
+      description: |
+        The changes after since, up to the one numbered in X-Change-Number,
+        or that the client has to reload.
+      headers:
+        X-Request-Id:
+          $ref: '../components/headers.yml#/RequestId'
+        Cache-Control:
+          $ref: '../components/headers.yml#/CacheControlNoStore'
+        X-Change-Number:
+          $ref: '../components/headers.yml#/ChangeNumber'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/lcard.yml#/LearningCardChanges'
+          examples:
+            changes:
+              value:
+                reload: false
+                cards:
+                  - id: 019a0000-0000-7000-8000-000000000001
+                    title: OpenAPI
+                    description: A specification for describing HTTP APIs.
+                    created_at: '2026-11-18T09:30:00.123456Z'
+                    updated_at: '2026-11-18T09:42:10.654321Z'
+                    change_number: 42
+                deleted_ids: [019a0000-0000-7000-8000-000000000002]
+            reload:
+              value:
+                reload: true
+                cards: []
+                deleted_ids: []
+    '400':
+      $ref: '../components/responses/errors.yml#/InvalidSince'
+    '401':
+      $ref: '../components/responses/errors.yml#/Unauthenticated'
+    '413':
+      $ref: '../components/responses/errors.yml#/PayloadTooLarge'
+    '500':
+      $ref: '../components/responses/errors.yml#/UnexpectedError'
+head:
+  tags: [Learning cards]
+  operationId: headLearningCardChanges
+  summary: Get changes response headers
+  description: |
+    Executes the get operation with the same query validation, without a
+    response body.
+  parameters:
+    - $ref: '../components/parameters.yml#/Since'
+  responses:
+    '200':
+      $ref: '../components/responses/head.yml#/HeadCardsSuccess'
+    '400':
+      $ref: '../components/responses/head.yml#/HeadInvalidInput'
+    '401':
+      $ref: '../components/responses/head.yml#/HeadUnauthenticated'
+    '413':
+      $ref: '../components/responses/head.yml#/HeadPayloadTooLarge'
+    '500':
+      $ref: '../components/responses/head.yml#/HeadUnexpectedError'

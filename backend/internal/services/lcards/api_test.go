@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -977,6 +979,206 @@ func TestChangeNumbers(t *testing.T) {
 	send(u, http.MethodGet, cards, http.StatusOK, "4")
 
 	assertCard(send(other, http.MethodPost, cards, http.StatusCreated, ""), 1)
+}
+
+// changesPath is the changes endpoint's path, without its since.
+const changesPath = "/api/library/cards/changes?since="
+
+// changes is an answer to asking for the changes: its body, and its number.
+type changes struct {
+	Reload bool `json:"reload"`
+	Cards  []struct {
+		ID           string `json:"id"`
+		ChangeNumber int64  `json:"change_number"`
+	} `json:"cards"`
+	DeletedIDs []string `json:"deleted_ids"`
+	number     int64
+}
+
+// changesSince asks for u's changes after since.
+func changesSince(t *testing.T, srv *httptest.Server, u apitest.User, since int64) changes {
+	t.Helper()
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + strconv.FormatInt(since, 10)})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	var got changes
+	if err := json.Unmarshal(resp.Body, &got); err != nil {
+		t.Fatalf("unmarshal changes: %v\n%s", err, resp.Body)
+	}
+	number, err := strconv.ParseInt(resp.Header.Get("X-Change-Number"), 10, 64)
+	if err != nil {
+		t.Fatalf("X-Change-Number: %v", err)
+	}
+	got.number = number
+	return got
+}
+
+// A client that knows a change is told the later ones: a card as its GET
+// returns it, and a deleted card's ID alone. Another user is told nothing of
+// them, and a HEAD answers without a body (ADR 0080).
+func TestChanges(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+	other := apitest.NewUser(t, srv)
+
+	const (
+		known   = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		deleted = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+		created = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	)
+	insertCard(t, db, u.ID, known, "Known", "Description")
+	insertCard(t, db, u.ID, deleted, "Deleted", "Description")
+	insertCard(t, db, u.ID, created, "Created", "Description")
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/library/cards/" + deleted})
+	testkit.AssertStatus(t, resp, http.StatusNoContent)
+
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "2"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	card := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + created})
+	testkit.AssertStatus(t, card, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body,
+		`{"reload":false,"cards":[`+string(card.Body)+`],"deleted_ids":["`+deleted+`"]}`)
+	if got := resp.Header.Get("X-Change-Number"); got != "4" {
+		t.Errorf("X-Change-Number: got %q, want %q", got, "4")
+	}
+
+	resp = do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body, `{"reload":false,"cards":[],"deleted_ids":[]}`)
+
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodHead, Path: changesPath + "2"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	if got := resp.Header.Get("X-Change-Number"); got != "4" {
+		t.Errorf("HEAD: X-Change-Number: got %q, want %q", got, "4")
+	}
+}
+
+// Asking for the changes requires a session but doesn't extend it, since the
+// client asks on its own, while listing the cards, the user's activity, does
+// (ADR 0079).
+func TestChanges_DoesNotExtendTheSession(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
+	testkit.AssertStatus(t, resp, http.StatusUnauthorized)
+
+	// Last used two minutes ago, so a route that extends the session records
+	// this use.
+	var lastSeenAt time.Time
+	if err := db.QueryRowContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'
+		WHERE user_id = $1
+		RETURNING last_seen_at`, u.ID,
+	).Scan(&lastSeenAt); err != nil {
+		t.Fatal(err)
+	}
+	extended := func() bool {
+		t.Helper()
+		var got time.Time
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT last_seen_at FROM sessions WHERE user_id = $1`, u.ID,
+		).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got.After(lastSeenAt)
+	}
+
+	changesSince(t, srv, u, 0)
+	if extended() {
+		t.Error("asking for the changes extended the session")
+	}
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	if !extended() {
+		t.Error("listing the cards didn't extend the session")
+	}
+}
+
+func TestChanges_InvalidSince(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+
+	for since, code := range map[string]string{"": "required", "abc": "invalid_integer", "-1": "out_of_range"} {
+		resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + since})
+		testkit.AssertStatus(t, resp, http.StatusBadRequest)
+		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"since","code":"`+code+`"}]}`)
+	}
+}
+
+// With 100 changed cards the changes are told, and with 101 the client is
+// told to reload, which is a normal answer with the current number.
+func TestChanges_TooMany(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+	for range 101 {
+		insertCard(t, db, u.ID, uuid.Must(uuid.NewV7()).String(), "Title", "Description")
+	}
+
+	got := changesSince(t, srv, u, 1)
+	if got.Reload || len(got.Cards) != 100 || got.number != 101 {
+		t.Errorf("100 changes: got reload %v, %d cards, number %d; want 100 cards and number 101",
+			got.Reload, len(got.Cards), got.number)
+	}
+	got = changesSince(t, srv, u, 0)
+	if !got.Reload || len(got.Cards) != 0 || got.number != 101 {
+		t.Errorf("101 changes: got reload %v, %d cards, number %d; want only to reload, and number 101",
+			got.Reload, len(got.Cards), got.number)
+	}
+}
+
+// Cards that one user creates at once are all told to a client that asks as
+// they're stored, each time from the number of its last answer, whichever is
+// stored first: an answer has every change up to its number, so none is ever
+// behind the client (ADR 0080).
+func TestChanges_WritesAtOnce(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+
+	const writers, cardsEach = 5, 8
+	created := make(chan struct{})
+	var wg sync.WaitGroup
+	defer wg.Wait() // A failure below still waits for the writers.
+	for range writers {
+		wg.Go(func() {
+			for range cardsEach {
+				resp := do(t, srv, u, testkit.DoOpts{
+					Method: http.MethodPost, Path: "/api/library/cards", ContentType: "application/json",
+					Body: `{"title":"Title","description":"Description"}`,
+				})
+				if resp.StatusCode != http.StatusCreated {
+					t.Errorf("create: got %d, want 201\n%s", resp.StatusCode, resp.Body)
+				}
+			}
+		})
+	}
+	go func() {
+		wg.Wait()
+		close(created)
+	}()
+
+	var since int64
+	for asked := false; !asked; {
+		select {
+		case <-created:
+			asked = true // This is the last time: nothing changes anymore.
+		default:
+		}
+		got := changesSince(t, srv, u, since)
+		// Each change is another card, so the answer has one per number.
+		if want := got.number - since; int64(len(got.Cards)) != want {
+			t.Fatalf("since %d: got %d cards up to %d, want %d", since, len(got.Cards), got.number, want)
+		}
+		for i, c := range got.Cards {
+			if want := since + int64(i) + 1; c.ChangeNumber != want {
+				t.Fatalf("since %d: card %d: got number %d, want %d", since, i, c.ChangeNumber, want)
+			}
+		}
+		since = got.number
+	}
+	if since != writers*cardsEach {
+		t.Errorf("last number: got %d, want %d", since, writers*cardsEach)
+	}
 }
 
 // Strict binding rejects any field a request body doesn't take, the card's

@@ -1,0 +1,142 @@
+//go:build integration
+
+package changes
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
+)
+
+// owner and other are the two users whose cards the tests keep apart.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
+
+// cardID returns the ID of the test's card n, from 0 to 4095.
+func cardID(n int) string {
+	return fmt.Sprintf("01a1730e-199d-7f9f-b59d-3bcd6f840%03x", n)
+}
+
+// insertCard inserts card n, owned by ownerID, as its next change, and
+// returns the card as Since does.
+func insertCard(t *testing.T, db *sql.DB, ownerID string, n int) changedCard {
+	t.Helper()
+	// The timestamps differ, so a row that swaps them fails the comparison.
+	card := changedCard{
+		ID:          cardID(n),
+		Title:       fmt.Sprintf("Title %d", n),
+		Description: fmt.Sprintf("Description %d", n),
+		CreatedAt:   time.Date(2026, 11, 18, 9, 0, n, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, n, 0, time.UTC),
+	}
+	card.ChangeNumber = lcardstest.InsertCard(t, db, lcardstest.Card{
+		ID: card.ID, OwnerID: ownerID, Title: card.Title, Description: card.Description,
+		CreatedAt: card.CreatedAt, UpdatedAt: card.UpdatedAt,
+	})
+	return card
+}
+
+// since returns what Since returns for ownerID, with the timestamps in UTC,
+// so they compare whatever location the driver returns them in.
+func since(t *testing.T, s *Store, ownerID string, number int64, limit int) sinceResult {
+	t.Helper()
+	got, err := s.Since(t.Context(), sinceParams{OwnerID: ownerID, Since: number, Limit: limit})
+	if err != nil {
+		t.Fatalf("since %d: %v", number, err)
+	}
+	for i := range got.Cards {
+		got.Cards[i].CreatedAt = got.Cards[i].CreatedAt.UTC()
+		got.Cards[i].UpdatedAt = got.Cards[i].UpdatedAt.UTC()
+	}
+	return got
+}
+
+// Since returns the owner's cards that changed after the number, in the
+// order of their last changes, those deleted by ID, and never another
+// owner's. Another owner's changes don't move the number either.
+func TestStore_Since(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	first := insertCard(t, db, owner, 1)          // Change 1.
+	second := insertCard(t, db, owner, 2)         // Change 2, moved to 5 below.
+	third := insertCard(t, db, owner, 3)          // Change 3.
+	lcardstest.DeleteCard(t, db, owner, first.ID) // Change 4.
+	others := insertCard(t, db, other, 4)         // The other owner's change 1.
+	if _, err := db.ExecContext(t.Context(), `
+		WITH counter AS (
+			UPDATE learning_card_counters SET last_change = last_change + 1
+			WHERE owner_id = $1 RETURNING last_change
+		)
+		UPDATE learning_cards SET change_number = last_change FROM counter WHERE id = $2`,
+		owner, second.ID,
+	); err != nil {
+		t.Fatalf("change the second card: %v", err)
+	}
+	second.ChangeNumber = 5
+
+	deleted := []string{first.ID}
+	for _, tt := range []struct {
+		name    string
+		ownerID string
+		since   int64
+		want    sinceResult
+	}{
+		{"before the first", owner, 0, sinceResult{Cards: []changedCard{third, second}, DeletedIDs: deleted, LatestChange: 5}},
+		{"before the deletion", owner, 3, sinceResult{Cards: []changedCard{second}, DeletedIDs: deleted, LatestChange: 5}},
+		{"after the deletion", owner, 4, sinceResult{Cards: []changedCard{second}, LatestChange: 5}},
+		{"the last", owner, 5, sinceResult{LatestChange: 5}},
+		{"the other owner's", other, 0, sinceResult{Cards: []changedCard{others}, LatestChange: 1}},
+		{"a user without cards", "019a0000-0000-7000-8000-000000000003", 0, sinceResult{}},
+	} {
+		if got := since(t, s, tt.ownerID, tt.since, 100); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// As many changed cards as the limit are told, deleted ones included. One
+// more, and the answer says to reload, without any of them, with the current
+// number.
+func TestStore_Since_Limit(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	insertCard(t, db, owner, 1)                    // Change 1, moved to 4 below.
+	second := insertCard(t, db, owner, 2)          // Change 2.
+	third := insertCard(t, db, owner, 3)           // Change 3.
+	lcardstest.DeleteCard(t, db, owner, cardID(1)) // Change 4.
+
+	want := sinceResult{Cards: []changedCard{second, third}, DeletedIDs: []string{cardID(1)}, LatestChange: 4}
+	if got := since(t, s, owner, 0, 3); !reflect.DeepEqual(got, want) {
+		t.Errorf("at the limit: got %+v, want %+v", got, want)
+	}
+	want = sinceResult{Reload: true, LatestChange: 4}
+	if got := since(t, s, owner, 0, 2); !reflect.DeepEqual(got, want) {
+		t.Errorf("over the limit: got %+v, want %+v", got, want)
+	}
+}
+
+func TestStore_Since_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := NewStore(testkit.NewDB(t)).Since(ctx, sinceParams{OwnerID: owner, Limit: 100})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err: got %v, want %v", err, context.Canceled)
+	}
+}

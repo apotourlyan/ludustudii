@@ -27,8 +27,9 @@ info:
     session.
 
     Every operation that requires a session extends its idle expiry, except
-    the event stream (GET /api/events): an open stream isn't use of the
-    app, so it doesn't keep an idle session alive.
+    the event stream (GET /api/events) and the changes to learning cards
+    (GET /api/library/cards/changes): a client requests both on its own,
+    which isn't use of the app, so neither keeps an idle session alive.
 
     Unsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from
     another origin, judged by Sec-Fetch-Site or Origin, return 403 with code
@@ -72,7 +73,8 @@ tags:
     description: Register, log in and out, and read the current user.
   - name: Learning cards
     description: |
-      Create, read, replace, and delete the current user's learning cards.
+      Create, read, replace, and delete the current user's learning cards,
+      and ask what changed in them.
   - name: Telemetry
     description: Report the client app's failures to the server's log.
   - name: Events
@@ -96,6 +98,8 @@ paths:
     $ref: './paths/sessions.yml#/current'
   /api/library/cards:
     $ref: './paths/lcards.yml'
+  /api/library/cards/changes:
+    $ref: './paths/lcard_changes.yml'
   /api/library/cards/{id}:
     $ref: './paths/lcard_by_id.yml'
   /api/client-errors:
@@ -120,6 +124,8 @@ components:
       $ref: './components/parameters.yml#/Limit'
     Cursor:
       $ref: './components/parameters.yml#/Cursor'
+    Since:
+      $ref: './components/parameters.yml#/Since'
   headers:
     CacheControlNoStore:
       $ref: './components/headers.yml#/CacheControlNoStore'
@@ -159,6 +165,8 @@ components:
       $ref: './components/schemas/lcard.yml#/LearningCard'
     LearningCardPage:
       $ref: './components/schemas/lcard.yml#/LearningCardPage'
+    LearningCardChanges:
+      $ref: './components/schemas/lcard.yml#/LearningCardChanges'
     UserId:
       $ref: './components/schemas/user.yml#/UserId'
     Email:
@@ -208,6 +216,8 @@ components:
       $ref: './components/responses/probes.yml#/HeadProbeUnavailable'
     InvalidQuery:
       $ref: './components/responses/errors.yml#/InvalidQuery'
+    InvalidSince:
+      $ref: './components/responses/errors.yml#/InvalidSince'
     InvalidCreateInput:
       $ref: './components/responses/errors.yml#/InvalidCreateInput'
     InvalidReplaceInput:

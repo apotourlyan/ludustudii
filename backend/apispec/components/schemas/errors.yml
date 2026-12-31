@@ -43,8 +43,9 @@ FieldError:
         Registration reports required, max_length, invalid_format or taken
         (email) and required, invalid_characters, min_length or max_length
         (password); login reports required or max_length (email, password).
-        Query parameters report invalid_integer or out_of_range (limit) and
-        invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
+        Query parameters report invalid_integer or out_of_range (limit),
+        invalid_cursor (cursor) and required, invalid_integer or
+        out_of_range (since). Path IDs report invalid_uuid7 (id). Client
         error reports report required, min_length, max_length, out_of_range
         or invalid_format, naming a field by its path, such as
         reports[0].trail[2].message.

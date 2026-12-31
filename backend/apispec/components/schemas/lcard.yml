@@ -90,3 +90,26 @@ LearningCardPage:
         Opaque pagination token; null on the final page. Pass this value
         unchanged as the cursor query parameter to fetch the next page. Clients
         must not parse, construct, or rely on the token's format.
+LearningCardChanges:
+  type: object
+  additionalProperties: false
+  required: [reload, cards, deleted_ids]
+  properties:
+    reload:
+      type: boolean
+      description: |
+        Whether the changes can't be told, and the client has to read its
+        cards again. There are no changes here then.
+    cards:
+      type: array
+      maxItems: 100
+      description: The cards created or updated, as they are now.
+      items:
+        $ref: '#/LearningCard'
+    deleted_ids:
+      type: array
+      maxItems: 100
+      description: |
+        The IDs of the cards deleted, one the client never heard of included.
+      items:
+        $ref: '#/CardId'

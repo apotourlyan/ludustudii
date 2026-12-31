@@ -17,3 +17,8 @@ const (
 	ListMinLimit     = 1
 	ListMaxLimit     = 100
 )
+
+// ChangesLimit is how many changed cards an answer about changes holds at
+// most, deleted ones included. When more changed, a client reloads its cards
+// instead (ADR 0080).
+const ChangesLimit = 100

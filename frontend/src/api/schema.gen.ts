@@ -190,6 +190,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/cards/changes": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the changes to learning cards
+         * @description Returns what changed in the current user's cards after the change
+         *     numbered since: each card created or updated, once, as it is now, and the
+         *     ID of each card deleted, both in the order of the cards' last changes.
+         *     Another user's changes are never told.
+         *
+         *     When more than 100 cards changed, deleted ones included, reload is true
+         *     and there are no changes: the client reads its cards again instead.
+         *
+         *     Requires a session, but doesn't extend it: a client asks on its own, once
+         *     it finds that it missed a change, and that isn't use of the app.
+         */
+        get: operations["listLearningCardChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Get changes response headers
+         * @description Executes the get operation with the same query validation, without a
+         *     response body.
+         */
+        head: operations["headLearningCardChanges"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/cards/{id}": {
         parameters: {
             query?: never;
@@ -639,8 +682,9 @@ export interface components {
              *     Registration reports required, max_length, invalid_format or taken
              *     (email) and required, invalid_characters, min_length or max_length
              *     (password); login reports required or max_length (email, password).
-             *     Query parameters report invalid_integer or out_of_range (limit) and
-             *     invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
+             *     Query parameters report invalid_integer or out_of_range (limit),
+             *     invalid_cursor (cursor) and required, invalid_integer or
+             *     out_of_range (since). Path IDs report invalid_uuid7 (id). Client
              *     error reports report required, min_length, max_length, out_of_range
              *     or invalid_format, naming a field by its path, such as
              *     reports[0].trail[2].message.
@@ -686,6 +730,17 @@ export interface components {
              * @example 2026-11-18T09:42:10.654321Z
              */
             readonly updated_at: string;
+        };
+        LearningCardChanges: {
+            /** @description The cards created or updated, as they are now. */
+            cards: components["schemas"]["LearningCard"][];
+            /** @description The IDs of the cards deleted, one the client never heard of included. */
+            deleted_ids: components["schemas"]["CardId"][];
+            /**
+             * @description Whether the changes can't be told, and the client has to read its
+             *     cards again. There are no changes here then.
+             */
+            reload: boolean;
         };
         /**
          * @description Length constraints apply to the canonical form of each field: NFC
@@ -1070,6 +1125,32 @@ export interface components {
             };
         };
         /**
+         * @description An invalid since returns validation_error with a field error: required when
+         *     it's missing or empty, invalid_integer when it's malformed or overflows,
+         *     and out_of_range when it's negative.
+         */
+        InvalidSince: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "validation_error",
+                 *       "errors": [
+                 *         {
+                 *           "code": "required",
+                 *           "field": "since"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /**
          * @description The current user has no card with this ID. A card of another user's is
          *     not found too, exactly like one that doesn't exist.
          */
@@ -1295,6 +1376,13 @@ export interface components {
          *     X-Request-Id response header and included in server logs.
          */
         RequestId: string;
+        /**
+         * @description The number of the last change the client knows, in canonical decimal form,
+         *     or 0 for every change. A missing or empty value returns validation_error
+         *     with since/required, and a malformed or overflowing one with
+         *     since/invalid_integer.
+         */
+        Since: number;
     };
     requestBodies: {
         /**
@@ -1728,6 +1816,86 @@ export interface operations {
                  *     return validation_error with cursor/invalid_cursor.
                  */
                 cursor?: components["parameters"]["Cursor"];
+            };
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HeadCardsSuccess"];
+            400: components["responses"]["HeadInvalidInput"];
+            401: components["responses"]["HeadUnauthenticated"];
+            413: components["responses"]["HeadPayloadTooLarge"];
+            500: components["responses"]["HeadUnexpectedError"];
+        };
+    };
+    listLearningCardChanges: {
+        parameters: {
+            query: {
+                /**
+                 * @description The number of the last change the client knows, in canonical decimal form,
+                 *     or 0 for every change. A missing or empty value returns validation_error
+                 *     with since/required, and a malformed or overflowing one with
+                 *     since/invalid_integer.
+                 */
+                since: components["parameters"]["Since"];
+            };
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The changes after since, up to the one numbered in X-Change-Number,
+             *     or that the client has to reload.
+             */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Change-Number": components["headers"]["ChangeNumber"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningCardChanges"];
+                };
+            };
+            400: components["responses"]["InvalidSince"];
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["UnexpectedError"];
+        };
+    };
+    headLearningCardChanges: {
+        parameters: {
+            query: {
+                /**
+                 * @description The number of the last change the client knows, in canonical decimal form,
+                 *     or 0 for every change. A missing or empty value returns validation_error
+                 *     with since/required, and a malformed or overflowing one with
+                 *     since/invalid_integer.
+                 */
+                since: components["parameters"]["Since"];
             };
             header?: {
                 /**

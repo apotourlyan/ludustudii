@@ -114,6 +114,18 @@
         "schema": {
           "type": "string"
         }
+      },
+      "Since": {
+        "description": "The number of the last change the client knows, in canonical decimal form,\nor 0 for every change. A missing or empty value returns validation_error\nwith since/required, and a malformed or overflowing one with\nsince/invalid_integer.\n",
+        "in": "query",
+        "name": "since",
+        "required": true,
+        "schema": {
+          "example": 41,
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        }
       }
     },
     "requestBodies": {
@@ -600,6 +612,33 @@
           }
         },
         "description": "An invalid path ID returns validation_error with id/invalid_uuid7 before\nbody binding. Malformed JSON, incompatible JSON types and unknown fields,\nincluding the card's read-only created_at and updated_at, return bind_error.\nEmpty bodies and invalid field values return validation_error.\n",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "InvalidSince": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "validation_error",
+              "errors": [
+                {
+                  "code": "required",
+                  "field": "since"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "description": "An invalid since returns validation_error with a field error: required when\nit's missing or empty, invalid_integer when it's malformed or overflows,\nand out_of_range when it's negative.\n",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"
@@ -1152,7 +1191,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required, invalid_characters, min_length or max_length\n(password); login reports required or max_length (email, password).\nQuery parameters report invalid_integer or out_of_range (limit) and\ninvalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client\nerror reports report required, min_length, max_length, out_of_range\nor invalid_format, naming a field by its path, such as\nreports[0].trail[2].message.\nuntrimmed and not_normalized are reserved: fields are canonicalized\nbefore validation, so these codes are not currently returned.\n",
+            "description": "Card fields (title, description) report required or max_length.\nRegistration reports required, max_length, invalid_format or taken\n(email) and required, invalid_characters, min_length or max_length\n(password); login reports required or max_length (email, password).\nQuery parameters report invalid_integer or out_of_range (limit),\ninvalid_cursor (cursor) and required, invalid_integer or\nout_of_range (since). Path IDs report invalid_uuid7 (id). Client\nerror reports report required, min_length, max_length, out_of_range\nor invalid_format, naming a field by its path, such as\nreports[0].trail[2].message.\nuntrimmed and not_normalized are reserved: fields are canonicalized\nbefore validation, so these codes are not currently returned.\n",
             "enum": [
               "invalid_uuid7",
               "invalid_cursor",
@@ -1234,6 +1273,37 @@
           "created_at",
           "updated_at",
           "change_number"
+        ],
+        "type": "object"
+      },
+      "LearningCardChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "description": "The cards created or updated, as they are now.",
+            "items": {
+              "$ref": "#/components/schemas/LearningCard"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "deleted_ids": {
+            "description": "The IDs of the cards deleted, one the client never heard of included.\n",
+            "items": {
+              "$ref": "#/components/schemas/CardId"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "reload": {
+            "description": "Whether the changes can't be told, and the client has to read its\ncards again. There are no changes here then.\n",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reload",
+          "cards",
+          "deleted_ids"
         ],
         "type": "object"
       },
@@ -1429,7 +1499,7 @@
     }
   },
   "info": {
-    "description": "Backend API for accounts, sessions, learning cards, client app error\nreports and the stream of the user's changes.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which login (POST /api/sessions) sets and logout\n(DELETE /api/sessions/current) expires. The token never appears in a\nresponse body. Every operation requires a valid session, and answers 401\nwith code unauthenticated without one, unless it is open: it declares\nsecurity: [], or security: [{}, {sessionCookie: []}] when it uses a session\nif one is present but doesn't need it. Registration is one: with a valid\nsession, it answers 403 with code already_logged_in. A failed login answers\n401 with code invalid_credentials. Neither sends WWW-Authenticate, since\ncookie sessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout (DELETE\n/api/sessions/current) and client error reports (POST /api/client-errors),\nwhich use the session when one is present, and the probes (/livez and\n/readyz). Every learning card operation requires a session. Unknown paths\nand methods answer 404 and 405 whether or not the request carries a\nsession.\n\nEvery operation that requires a session extends its idle expiry, except\nthe event stream (GET /api/events): an open stream isn't use of the\napp, so it doesn't keep an idle session alive.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login, registration and client error reports are\nrate limited, and answer 429 with code too_many_requests and Retry-After\nwhen over a limit. A user may have a limited number of event streams\nopen at once, and one more answers 429 with code too_many_streams,\nwithout Retry-After; the server, too, has a limit on the streams it\nholds open, a capacity limit, and one more answers 503 with code\nserver_busy, without Retry-After. No /api response may be cached: every\none carries Cache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB), and client error\nreports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code\npayload_too_large, whether the size is declared in Content-Length or\nonly discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
+    "description": "Backend API for accounts, sessions, learning cards, client app error\nreports and the stream of the user's changes.\n\nSessions are carried in the __Host-session cookie (HttpOnly, Secure,\nSameSite=Lax, Path=/), which login (POST /api/sessions) sets and logout\n(DELETE /api/sessions/current) expires. The token never appears in a\nresponse body. Every operation requires a valid session, and answers 401\nwith code unauthenticated without one, unless it is open: it declares\nsecurity: [], or security: [{}, {sessionCookie: []}] when it uses a session\nif one is present but doesn't need it. Registration is one: with a valid\nsession, it answers 403 with code already_logged_in. A failed login answers\n401 with code invalid_credentials. Neither sends WWW-Authenticate, since\ncookie sessions have no registered scheme. The open operations are\nregistration (POST /api/users), login (POST /api/sessions), logout (DELETE\n/api/sessions/current) and client error reports (POST /api/client-errors),\nwhich use the session when one is present, and the probes (/livez and\n/readyz). Every learning card operation requires a session. Unknown paths\nand methods answer 404 and 405 whether or not the request carries a\nsession.\n\nEvery operation that requires a session extends its idle expiry, except\nthe event stream (GET /api/events) and the changes to learning cards\n(GET /api/library/cards/changes): a client requests both on its own,\nwhich isn't use of the app, so neither keeps an idle session alive.\n\nUnsafe requests (POST, PUT, PATCH, DELETE) that a browser sends from\nanother origin, judged by Sec-Fetch-Site or Origin, return 403 with code\ncross_origin_request. Login, registration and client error reports are\nrate limited, and answer 429 with code too_many_requests and Retry-After\nwhen over a limit. A user may have a limited number of event streams\nopen at once, and one more answers 429 with code too_many_streams,\nwithout Retry-After; the server, too, has a limit on the streams it\nholds open, a capacity limit, and one more answers 503 with code\nserver_busy, without Retry-After. No /api response may be cached: every\none carries Cache-Control: no-store.\n\nRequests with JSON bodies must use Content-Type: application/json\n(type and subtype are case-insensitive; media-type parameters are accepted).\nOther or missing Content-Types on a\nnonempty body return 415 with code unsupported_media_type. Titles,\ndescriptions and emails are normalized to Unicode NFC and trimmed\nbefore validation and storage, and emails are lowercased; passwords are\nnormalized to NFC but never trimmed. Length limits count Unicode code\npoints after this sanitization.\n\nRequest bodies are limited to 1,048,576 bytes (1 MiB), and client error\nreports to 65,536 bytes (64 KiB). Oversized bodies return 413 with code\npayload_too_large, whether the size is declared in Content-Length or\nonly discovered while reading a chunked body.\n\nEvery response includes X-Request-Id, reusing the incoming header when\nprovided or generating an ID otherwise. /api, /api/library and unknown\n/api/* paths return 404 with code not_found. Unsupported methods on\n/api/library/cards return 405 with code method_not_allowed and\nAllow: GET, HEAD, POST; unsupported methods on /api/library/cards/{id}\nreturn 405 with Allow: DELETE, GET, HEAD, PUT. Deeper paths below\n/api/library/cards/{id} return 404.\n",
     "license": {
       "name": "MIT",
       "url": "https://opensource.org/licenses/MIT"
@@ -1793,6 +1863,118 @@
           "Learning cards"
         ]
       }
+    },
+    "/api/library/cards/changes": {
+      "get": {
+        "description": "Returns what changed in the current user's cards after the change\nnumbered since: each card created or updated, once, as it is now, and the\nID of each card deleted, both in the order of the cards' last changes.\nAnother user's changes are never told.\n\nWhen more than 100 cards changed, deleted ones included, reload is true\nand there are no changes: the client reads its cards again instead.\n\nRequires a session, but doesn't extend it: a client asks on its own, once\nit finds that it missed a change, and that isn't use of the app.\n",
+        "operationId": "listLearningCardChanges",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Since"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "changes": {
+                    "value": {
+                      "cards": [
+                        {
+                          "change_number": 42,
+                          "created_at": "2026-11-18T09:30:00.123456Z",
+                          "description": "A specification for describing HTTP APIs.",
+                          "id": "019a0000-0000-7000-8000-000000000001",
+                          "title": "OpenAPI",
+                          "updated_at": "2026-11-18T09:42:10.654321Z"
+                        }
+                      ],
+                      "deleted_ids": [
+                        "019a0000-0000-7000-8000-000000000002"
+                      ],
+                      "reload": false
+                    }
+                  },
+                  "reload": {
+                    "value": {
+                      "cards": [],
+                      "deleted_ids": [],
+                      "reload": true
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LearningCardChanges"
+                }
+              }
+            },
+            "description": "The changes after since, up to the one numbered in X-Change-Number,\nor that the client has to reload.\n",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Change-Number": {
+                "$ref": "#/components/headers/ChangeNumber"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidSince"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/UnexpectedError"
+          }
+        },
+        "summary": "List the changes to learning cards",
+        "tags": [
+          "Learning cards"
+        ]
+      },
+      "head": {
+        "description": "Executes the get operation with the same query validation, without a\nresponse body.\n",
+        "operationId": "headLearningCardChanges",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Since"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HeadCardsSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/HeadInvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/HeadUnauthenticated"
+          },
+          "413": {
+            "$ref": "#/components/responses/HeadPayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadUnexpectedError"
+          }
+        },
+        "summary": "Get changes response headers",
+        "tags": [
+          "Learning cards"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RequestId"
+        }
+      ]
     },
     "/api/library/cards/{id}": {
       "delete": {
@@ -2385,7 +2567,7 @@
       "name": "Identity"
     },
     {
-      "description": "Create, read, replace, and delete the current user's learning cards.\n",
+      "description": "Create, read, replace, and delete the current user's learning cards,\nand ask what changed in them.\n",
       "name": "Learning cards"
     },
     {
