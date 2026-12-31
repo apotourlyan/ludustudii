@@ -518,9 +518,10 @@ and registration, which refuses one), and counts as open.
   `not_normalized`, `invalid_integer`, `out_of_range`, `invalid_uuid7`
   (invalid path ID), `invalid_cursor` (invalid pagination token),
   `invalid_format` (an email that isn't an address in RFC 5322 syntax, or a
-  client error report's kind, session change, app load ID, request ID or
-  param name that isn't one), `invalid_characters` (a password with a control
-  character or U+FFFD), `taken` (an email that has an account).
+  client error report's kind, session change or its source, stream state, app
+  load ID, request ID or param name that isn't one), `invalid_characters` (a
+  password with a control character or U+FFFD), `taken` (an email that has an
+  account).
 - **Cross-origin requests**: `http.CrossOriginProtection` answers an unsafe
   method that a browser sent from another origin (by `Sec-Fetch-Site`, or
   `Origin` against `Host`) with `403 cross_origin_request`. Requests without
@@ -1803,9 +1804,10 @@ reload.
   while the user works in another tab. Before the first heartbeat, there's
   no watchdog and no reopening after being hidden. The stream's failures are
   the browser's reconnections, not the app's errors, so nothing reports
-  them. In `make dev`, Vite's `/api` proxy passes the stream on as it comes
-  and keeps it open past Node's 5-minute request timeout, so the stream
-  needs no proxy setting of its own.
+  them, but the error reporter's trail records them (see [Error
+  reports](#error-reports)). In `make dev`, Vite's `/api` proxy passes the
+  stream on as it comes and keeps it open past Node's 5-minute request
+  timeout, so the stream needs no proxy setting of its own.
 - **A session that ended**: `openEventStream` hands `session.ended` to its
   `sessionEnded` handler, never to a binding or the cache, and reports one
   whose data isn't an object. It's a fact about the stream, like its
@@ -1916,17 +1918,28 @@ The server's side is [Client error reports](#client-error-reports).
   (`src/api/http.ts`) emits each response's method, path template
   (openapi-fetch's `schemaPath`), status, or none for a network failure,
   and request ID; `errorNotifications` (`src/shared/lib/notify.ts`) each
-  error toast's message; and `sessionClient.changes` (`src/session/`)
-  each change of the tab's session. Each is a `Subscribable`
-  (`src/kit/listeners.ts`), which the reporter listens to with
-  `.on(...)`; only the code that owns the event emits it. Navigations come
-  from the router's `onResolved`, by route pattern and params, a splat's
-  as `_splat` only. On a change of session, a login, a logout, an end or another
-  tab's login, the same user's included, the reporter starts over, then records
-  the change, as `sessionTrail` (`model/trail.ts`) says: another session
-  starting, after a login or another tab's, or the session ending; a logout
-  records nothing. So a report after a renewal lacks the steps before it
-  ([ADR 0075](docs/adr/0075-one-client-owns-the-tabs-session.md)).
+  error toast's message; `sessionClient.changes` (`src/session/`) each
+  change of the tab's session; and `streamStates`
+  (`src/app/events/connection.ts`) what happens to the event stream. Each is
+  a `Subscribable` (`src/kit/listeners.ts`), which the reporter listens to
+  with `.on(...)`; only the code that owns the event emits it. Navigations
+  come from the router's `onResolved`, by route pattern and params, a
+  splat's as `_splat` only.
+  - **A change of session** starts the reporter over: a login, a logout, an
+    end or another tab's login, the same user's included. The trail then
+    begins with a `session` entry that names the change, as `sessionTrail`
+    (`model/trail.ts`) says: `logged_in`, `logged_out`, `ended`,
+    `other_tab_renewed` or `other_tab_changed_user`. An `ended` one has a
+    `source`: `api_request`, `event_stream` or `other_tab`. So a report after
+    a renewal lacks the steps before it ([ADR
+    0075](docs/adr/0075-one-client-owns-the-tabs-session.md)).
+  - **The event stream** has `stream` entries, only in the tab that holds it,
+    each with a `state`: `opened`, `reconnecting` when `EventSource` is
+    trying again, `refused` when the server refused it, or `reopened` when
+    the tab took an open stream for dead and is opening another. Until the
+    stream opens, `reconnecting` and `refused` are recorded once each, so
+    failing attempts don't fill the trail ([ADR
+    0082](docs/adr/0082-the-error-trail-records-the-event-stream-and-each-session-change.md)).
 - **Never what the user entered**: no form values, mutation variables,
   search strings or request bodies, and no user or session, which the
   server adds from the request's cookie. An error's message and stack go
