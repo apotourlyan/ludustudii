@@ -46,6 +46,7 @@ func fullEntry() trailEntry {
 		RequestID: "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 		Message:   "Couldn't load the card.",
 		Change:    new("ended"),
+		Source:    new("event_stream"),
 	}
 }
 
@@ -164,11 +165,12 @@ func TestValidate_InvalidValues(t *testing.T) {
 		{"trail request_id", onEntry(func(e *trailEntry) { e.RequestID = "a b" }), entryField + "request_id", validator.CodeInvalidFormat},
 		{"trail message", onEntry(func(e *trailEntry) { e.Message = over(domain.NoticeMaxLength) }), entryField + "message", validator.CodeMaxLength},
 		{"trail change", onEntry(func(e *trailEntry) { e.Change = new("renewed") }), entryField + "change", validator.CodeInvalidFormat},
+		{"trail source", onEntry(func(e *trailEntry) { e.Source = new("timeout") }), entryField + "source", validator.CodeInvalidFormat},
 	})
 }
 
 // An optional field passes when absent and is checked when present, an
-// empty change included: it isn't one of the changes.
+// empty change or source included: it isn't one of their values.
 func TestValidate_OptionalFields(t *testing.T) {
 	t.Parallel()
 	runValidateCases(t, []validateCase{
@@ -185,6 +187,9 @@ func TestValidate_OptionalFields(t *testing.T) {
 		{"trail change absent", onEntry(func(e *trailEntry) { e.Change = nil }), "", ""},
 		{"trail change empty", onEntry(func(e *trailEntry) { e.Change = new("") }), entryField + "change", validator.CodeInvalidFormat},
 		{"trail change invalid", onEntry(func(e *trailEntry) { e.Change = new("renewed") }), entryField + "change", validator.CodeInvalidFormat},
+		{"trail source absent", onEntry(func(e *trailEntry) { e.Source = nil }), "", ""},
+		{"trail source empty", onEntry(func(e *trailEntry) { e.Source = new("") }), entryField + "source", validator.CodeInvalidFormat},
+		{"trail source invalid", onEntry(func(e *trailEntry) { e.Source = new("timeout") }), entryField + "source", validator.CodeInvalidFormat},
 	})
 }
 

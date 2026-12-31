@@ -107,6 +107,7 @@ func validEntry() map[string]any {
 		"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 		"message":    "Couldn't load the card.",
 		"change":     "ended",
+		"source":     "event_stream",
 	}
 }
 
@@ -211,7 +212,8 @@ func TestHandler_LogsEachReport(t *testing.T) {
 			"status": 500,
 			"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 			"message": "Couldn't load the card.",
-			"change": "ended"
+			"change": "ended",
+			"source": "event_stream"
 		}]
 	}`)
 	assertJSONEqual(t, recs[1]["client"], `{
@@ -276,7 +278,7 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	r := minimalReport()
 	r["trail"] = []any{
 		map[string]any{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "changed"},
+		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"},
 	}
 
 	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
@@ -289,7 +291,7 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	client, _ := recs[0]["client"].(map[string]any)
 	assertJSONEqual(t, client["trail"], `[
 		{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "changed"}
+		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"}
 	]`)
 }
 
@@ -541,7 +543,8 @@ func TestHandler_ValidationError(t *testing.T) {
 	assertFieldResult(t, batch(t, r), "reports[0].count", validator.CodeOutOfRange)
 }
 
-// Every kind of report, trail entry and session change is accepted.
+// Every kind of report and trail entry, session change and source is
+// accepted.
 func TestHandler_EnumValues(t *testing.T) {
 	t.Parallel()
 	for _, kind := range domain.ReportKinds {
@@ -557,6 +560,11 @@ func TestHandler_EnumValues(t *testing.T) {
 	for _, change := range domain.SessionChanges {
 		r := validReport()
 		setEntry("change", change)(r)
+		assertFieldResult(t, batch(t, r), "", "")
+	}
+	for _, source := range domain.SessionEndSources {
+		r := validReport()
+		setEntry("source", source)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 }

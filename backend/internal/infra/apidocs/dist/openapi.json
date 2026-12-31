@@ -988,7 +988,7 @@
       },
       "ClientTrailEntry": {
         "additionalProperties": false,
-        "description": "One thing that happened before a failure: a navigation (route and\nparams), an API response (method, path, status and request_id), a\nnotification shown (message) or the session ending or changing\n(change). Every field but at and kind is optional, whatever the kind.\n",
+        "description": "One thing that happened before a failure: a navigation (route and\nparams), an API response (method, path, status and request_id), a\nnotification shown (message) or a change of the app's session (change,\nand source when it ended). Every field but at and kind is optional,\nwhatever the kind.\n",
         "properties": {
           "at": {
             "description": "When it happened, as an RFC 3339 timestamp.",
@@ -997,9 +997,13 @@
             "type": "string"
           },
           "change": {
+            "description": "What changed the session: this tab's login or logout, its end, or\nanother tab's login, as the same user or as another.\n",
             "enum": [
+              "logged_in",
+              "logged_out",
               "ended",
-              "changed"
+              "other_tab_renewed",
+              "other_tab_changed_user"
             ],
             "type": "string"
           },
@@ -1048,6 +1052,15 @@
             "description": "The route pattern navigated to.",
             "example": "/library/cards/$id",
             "maxLength": 200,
+            "type": "string"
+          },
+          "source": {
+            "description": "Who said the session ended: a request's 401, the event stream or\nanother tab.\n",
+            "enum": [
+              "api_request",
+              "event_stream",
+              "other_tab"
+            ],
             "type": "string"
           },
           "status": {
@@ -1443,7 +1456,7 @@
                 }
               }
             },
-            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, a param name, or a list of reports, trail\nentries or params, longer than its maximum), out_of_range (a count\nor status) or invalid_format (a kind, change, app load ID, request\nID or param name). A field is named by its path, such as\nreports[0].trail[2].message; a param name is reported on params\nitself, only the first that fails, its value unchecked. A list or\nparams out of their count are reported alone, their items unchecked.\n",
+            "description": "Malformed JSON, incompatible JSON types (such as a timestamp that\nisn't RFC 3339) and unknown fields, at any depth, return bind_error.\nA field out of its limits returns validation_error: required (a\nmissing timestamp or app version), min_length (an empty batch),\nmax_length (a string, a param name, or a list of reports, trail\nentries or params, longer than its maximum), out_of_range (a count\nor status) or invalid_format (a kind, change, source, app load ID,\nrequest ID or param name). A field is named by its path, such as\nreports[0].trail[2].message; a param name is reported on params\nitself, only the first that fails, its value unchecked. A list or\nparams out of their count are reported alone, their items unchecked.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"

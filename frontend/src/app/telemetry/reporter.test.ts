@@ -482,7 +482,7 @@ test("a report carries the trail of what happened before it, oldest first", asyn
     requestId: undefined,
   });
   reporter.recordNotification("Something went wrong while trying to delete the card.");
-  reporter.recordSession("ended");
+  reporter.recordSession({ change: "ended", source: "api_request" });
   reporter.reportUncaughtError(new Error("x"));
   await vi.advanceTimersByTimeAsync(BATCH_DELAY_MS);
 
@@ -508,7 +508,7 @@ test("a report carries the trail of what happened before it, oldest first", asyn
       kind: "notification",
       message: "Something went wrong while trying to delete the card.",
     },
-    { at: later, kind: "session", change: "ended" },
+    { at: later, kind: "session", change: "ended", source: "api_request" },
   ]);
 });
 

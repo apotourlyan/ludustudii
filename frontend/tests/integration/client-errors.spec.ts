@@ -1,12 +1,14 @@
 // Error reports (ADR 0057), as the fake backend receives them: a server
-// error on the cards page is reported with the failed request, and what
-// the user typed appears nowhere in a report. Cards fail with a server
-// error in the failing-cards scenario; the reports go through.
+// error on the cards page is reported with the failed request, what the
+// user typed appears nowhere in a report, and a change of session starts
+// the trail over with an entry that names it (ADR 0082). Cards fail with a
+// server error in the failing-cards scenario; the reports go through.
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { awaitReports } from "../support/client-errors";
+import { awaitReports, raiseUncaughtError } from "../support/client-errors";
 import { fastForwardUntil } from "../support/clock";
+import { expireSession, openStreams, watchEventStreams } from "../support/event-streams";
 import { toast } from "../support/toasts";
 
 // The X-Request-Id of each response to the page's requests whose path
@@ -81,3 +83,31 @@ test("what the user typed appears nowhere in a report", async ({ page }) => {
   expect(sent).not.toContain(title);
   expect(sent).not.toContain(description);
 });
+
+for (const { name, leave, entry } of [
+  {
+    name: "the event stream says the session ended",
+    leave: expireSession,
+    entry: { kind: "session", change: "ended", source: "event_stream" },
+  },
+  {
+    name: "a logout",
+    leave: (page: Page) => page.getByRole("button", { name: "Log out" }).click(),
+    entry: { kind: "session", change: "logged_out" },
+  },
+]) {
+  test(`after ${name}, a report's trail starts with it`, async ({ page }) => {
+    await page.clock.install();
+    await watchEventStreams(page);
+    await page.goto("/library/cards");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+    await expect.poll(() => openStreams(page)).toBe(1);
+
+    await leave(page);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+    await raiseUncaughtError(page);
+    const [report] = await awaitReports(page, 1);
+
+    expect(report?.trail?.[0]).toEqual({ at: expect.any(String), ...entry });
+  });
+}

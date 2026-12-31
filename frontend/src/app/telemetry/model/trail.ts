@@ -1,5 +1,5 @@
 import type { ClientTrailEntry } from "@/api/telemetry";
-import type { SessionChange } from "@/session";
+import type { SessionChange, SessionEndSource } from "@/session";
 
 import { reportLimits } from "./fit";
 
@@ -30,26 +30,36 @@ export function routePattern(fullPath: string): string {
   return fullPath.length > 1 && fullPath.endsWith("/") ? fullPath.slice(0, -1) : fullPath;
 }
 
-// What a change of the tab's session does to the trail (ADR 0057, 0075):
-// undefined when the session stays the one it was, and otherwise the trail
-// starts over for the next one, so one user's trail never shows in
-// another's report, and then records what `record` says, if anything:
-// another session starting, after this tab's login or another tab's, or the
-// session ending. The same user's login starts it over too, since a report
-// is logged with the session of the request that sends it (ADR 0075). A
-// logout is the user's own, and records nothing.
-export function sessionTrail(
-  change: SessionChange,
-): { record: NonNullable<ClientTrailEntry["change"]> | undefined } | undefined {
+// The session entry a change of the tab's session leaves in the trail (ADR
+// 0082): the change, by the session client's name for it, and, of an end,
+// who said so.
+export type SessionEntry = Pick<ClientTrailEntry, "change" | "source">;
+
+// The source of an end, as a trail entry carries it.
+const endSources: Record<SessionEndSource, NonNullable<ClientTrailEntry["source"]>> = {
+  "api-request": "api_request",
+  "event-stream": "event_stream",
+  "other-tab": "other_tab",
+};
+
+// What a change of the tab's session does to the trail (ADR 0057, 0075,
+// 0082): undefined when the session stays the one it was, and otherwise the
+// entry that names the change, which the trail starts over with, so one
+// user's trail never shows in another's report. The same user's login starts
+// it over too, since a report is logged with the session of the request that
+// sends it (ADR 0075).
+export function sessionTrail(change: SessionChange): SessionEntry | undefined {
   switch (change.kind) {
     case "logged-in":
-    case "other-tab-renewed":
-    case "other-tab-changed-user":
-      return { record: "changed" };
-    case "ended":
-      return { record: "ended" };
+      return { change: "logged_in" };
     case "logged-out":
-      return { record: undefined };
+      return { change: "logged_out" };
+    case "ended":
+      return { change: "ended", source: endSources[change.source] };
+    case "other-tab-renewed":
+      return { change: "other_tab_renewed" };
+    case "other-tab-changed-user":
+      return { change: "other_tab_changed_user" };
     case "authenticated":
     case "unauthenticated":
     case "logout-started":

@@ -16,8 +16,8 @@ import { ErrorReporter } from "./reporter";
 // error notifications and the changes of the tab's session, through the
 // listeners the router, src/api/, src/shared/ and src/session/ offer, so
 // no lower layer knows the reporter. On a change of session, it starts
-// over, then records the change, as sessionTrail says. They stay for the
-// app's life.
+// over with the entry that names the change, as sessionTrail says. They stay
+// for the app's life.
 export function startErrorReporter(): ErrorReporter {
   const reporter = new ErrorReporter({
     send: sendClientErrors,
@@ -37,13 +37,10 @@ export function startErrorReporter(): ErrorReporter {
   apiResponses.on((response) => reporter.recordResponse(response));
   errorNotifications.on((message) => reporter.recordNotification(message));
   sessionClient.changes.on((change) => {
-    const trail = sessionTrail(change);
-    if (trail === undefined) {
-      return;
-    }
-    reporter.startOver();
-    if (trail.record !== undefined) {
-      reporter.recordSession(trail.record);
+    const entry = sessionTrail(change);
+    if (entry !== undefined) {
+      reporter.startOver();
+      reporter.recordSession(entry);
     }
   });
   return reporter;

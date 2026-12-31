@@ -54,31 +54,42 @@ test.each([
 });
 
 test.each<[string, SessionChange, ReturnType<typeof sessionTrail>]>([
+  ["this tab's login", { kind: "logged-in" }, { change: "logged_in" }],
+  ["this tab's logout", { kind: "logged-out" }, { change: "logged_out" }],
   [
-    "this tab's login starts over, then records the change",
-    { kind: "logged-in" },
-    { record: "changed" },
+    "an end a request said",
+    { kind: "ended", source: "api-request" },
+    { change: "ended", source: "api_request" },
   ],
   [
-    "the same user's login in another tab starts over, then records the change",
-    { kind: "other-tab-renewed" },
-    { record: "changed" },
-  ],
-  [
-    "anyone else's login in another tab starts over, then records the change",
-    { kind: "other-tab-changed-user" },
-    { record: "changed" },
-  ],
-  [
-    "an end starts over, then records it",
+    "an end the event stream said",
     { kind: "ended", source: "event-stream" },
-    { record: "ended" },
+    { change: "ended", source: "event_stream" },
   ],
-  ["a logout starts over, and records nothing", { kind: "logged-out" }, { record: undefined }],
-  ["the server's user leaves the trail alone", { kind: "authenticated" }, undefined],
-  ["the server's nobody leaves the trail alone", { kind: "unauthenticated" }, undefined],
-  ["a logout under way leaves the trail alone", { kind: "logout-started" }, undefined],
-  ["a failed logout leaves the trail alone", { kind: "logout-failed" }, undefined],
-])("%s", (_name, change, trail) => {
-  expect(sessionTrail(change)).toEqual(trail);
+  [
+    "an end another tab said",
+    { kind: "ended", source: "other-tab" },
+    { change: "ended", source: "other_tab" },
+  ],
+  [
+    "the same user's login in another tab",
+    { kind: "other-tab-renewed" },
+    { change: "other_tab_renewed" },
+  ],
+  [
+    "anyone else's login in another tab",
+    { kind: "other-tab-changed-user" },
+    { change: "other_tab_changed_user" },
+  ],
+])("%s starts the trail over with an entry that names it", (_name, change, expected) => {
+  expect(sessionTrail(change)).toEqual(expected);
+});
+
+test.each<[string, SessionChange]>([
+  ["the server's user", { kind: "authenticated" }],
+  ["the server's nobody", { kind: "unauthenticated" }],
+  ["a logout under way", { kind: "logout-started" }],
+  ["a failed logout", { kind: "logout-failed" }],
+])("%s leaves the trail alone", (_name, change) => {
+  expect(sessionTrail(change)).toBeUndefined();
 });

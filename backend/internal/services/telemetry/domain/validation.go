@@ -34,11 +34,13 @@ const (
 	NoticeMaxLength     = 300
 )
 
-// The values of a report's kind, a trail entry's kind and a session change.
+// The values of a report's kind, a trail entry's kind, a session change and
+// who said that the session ended.
 var (
-	ReportKinds    = []string{"uncaught", "rejection", "route", "server", "contract", "query", "mutation"}
-	TrailKinds     = []string{"navigation", "response", "notification", "session"}
-	SessionChanges = []string{"ended", "changed"}
+	ReportKinds       = []string{"uncaught", "rejection", "route", "server", "contract", "query", "mutation"}
+	TrailKinds        = []string{"navigation", "response", "notification", "session"}
+	SessionChanges    = []string{"logged_in", "logged_out", "ended", "other_tab_renewed", "other_tab_changed_user"}
+	SessionEndSources = []string{"api_request", "event_stream", "other_tab"}
 )
 
 // ErrInvalidParamKey reports a trail param key that isn't a route param
@@ -123,6 +125,11 @@ func ValidateNotice(field, val string) error {
 // ValidateSessionChange checks that val is one of SessionChanges.
 func ValidateSessionChange(field, val string) error {
 	return validator.OneOf(field, val, SessionChanges)
+}
+
+// ValidateSessionEndSource checks that val is one of SessionEndSources.
+func ValidateSessionEndSource(field, val string) error {
+	return validator.OneOf(field, val, SessionEndSources)
 }
 
 // ValidateParamKey checks that key, a key of the params named field, has

@@ -6,7 +6,7 @@ import type { ClientErrorReport, ClientTrailEntry } from "@/api/telemetry";
 import { BATCH_DELAY_MS, ReportQueue } from "./model/batch";
 import { errorFields, failureKind, isAppFailure } from "./model/failure";
 import { fitReport } from "./model/fit";
-import { navigationParams, withEntry } from "./model/trail";
+import { navigationParams, type SessionEntry, withEntry } from "./model/trail";
 
 // What a reporter needs from its surroundings, injected so tests drive
 // them.
@@ -93,7 +93,7 @@ function retryAfterSeconds(error: unknown): number | undefined {
 //
 // Each report carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
-// notifications, and the session ending or changing. A new user starts
+// notifications, and the changes of the tab's session. A new user starts
 // over (startOver), so one user's trail never shows in another's report,
 // and nothing queued before the change is sent after it.
 //
@@ -219,10 +219,10 @@ export class ErrorReporter {
     });
   }
 
-  // Records the session ending, or another one starting.
-  recordSession(change: NonNullable<ClientTrailEntry["change"]>): void {
+  // Records a change of the tab's session, and who said so when it ended.
+  recordSession(entry: SessionEntry): void {
     swallowErrors(() => {
-      this.#record({ kind: "session", change });
+      this.#record({ kind: "session", ...entry });
     });
   }
 
