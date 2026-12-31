@@ -33,7 +33,7 @@ This record amends what 0057's trail carries. The rest of 0057 stays in force.
 
 ### The stream
 
-- **A new kind of entry, `stream`, has a `state`:**
+- **A new kind of entry, `stream`, has a `stream_state`:**
 
   | State | What happened | Recorded |
   |---|---|---|
@@ -49,8 +49,8 @@ This record amends what 0057's trail carries. The rest of 0057 stays in force.
 - **Only the tab that holds the stream records it.** The other tabs hear of the
   stream through the relay, and record nothing of it.
 - **The stream's session ending is a session entry, not a stream one**: `ended`,
-  with `event_stream` as its source. A stream entry would be emptied with the
-  trail as soon as it was written.
+  with `event_stream` as its `session_end_source`. A stream entry would be
+  emptied with the trail as soon as it was written.
 - **`src/app/events/` offers what happens to the stream through a listener**, as
   `src/api/` offers its responses, and `src/app/telemetry/start.ts` listens. The
   events code doesn't know the reporter, and the reporter only records: what the
@@ -58,11 +58,11 @@ This record amends what 0057's trail carries. The rest of 0057 stays in force.
 
 ### The session
 
-- **Each change that empties the trail leaves one entry that names it**, after
-  the session client's own name for the change: `logged_in`, `logged_out`,
-  `ended`, `other_tab_renewed` or `other_tab_changed_user`. They replace `ended`
-  and `changed`.
-- **An `ended` entry has a `source`**, who said so: `api_request`,
+- **Each change that empties the trail leaves one entry that names it**, in
+  `session_change`, after the session client's own name for the change:
+  `logged_in`, `logged_out`, `ended`, `other_tab_renewed` or
+  `other_tab_changed_user`. They replace `ended` and `changed`.
+- **An `ended` entry has a `session_end_source`**, who said so: `api_request`,
   `event_stream` or `other_tab`. The other changes have none, since their name
   says which tab made them.
 - **The changes that keep the trail record nothing.** The server's answer about
@@ -73,6 +73,8 @@ This record amends what 0057's trail carries. The rest of 0057 stays in force.
 - **No entry carries user input, or a user's or a session's ID.** Each new
   value is one of a fixed list of words
   ([0062](0062-errors-the-client-app-throws-carry-no-user-input.md)).
+- **The new fields are named for what they belong to**: every kind of entry
+  shares one flat object, where `state` alone wouldn't say whose.
 - **The server refuses a value it doesn't know**, as for every other field with
   a list of values.
 
