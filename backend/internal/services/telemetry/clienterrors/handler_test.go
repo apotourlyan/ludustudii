@@ -97,18 +97,18 @@ func validReport() map[string]any {
 // whatever its kind: the fields are limited, not tied to a kind.
 func validEntry() map[string]any {
 	return map[string]any{
-		"at":         "2026-12-09T09:29:58.004Z",
-		"kind":       "response",
-		"route":      "/library/cards/$id",
-		"params":     map[string]any{"id": "019a0000-0000-7000-8000-000000000001"},
-		"method":     "GET",
-		"path":       "/api/library/cards/{id}",
-		"status":     500,
-		"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
-		"message":    "Couldn't load the card.",
-		"change":     "ended",
-		"source":     "event_stream",
-		"state":      "opened",
+		"at":                 "2026-12-09T09:29:58.004Z",
+		"kind":               "response",
+		"route":              "/library/cards/$id",
+		"params":             map[string]any{"id": "019a0000-0000-7000-8000-000000000001"},
+		"method":             "GET",
+		"path":               "/api/library/cards/{id}",
+		"status":             500,
+		"request_id":         "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
+		"message":            "Couldn't load the card.",
+		"session_change":     "ended",
+		"session_end_source": "event_stream",
+		"stream_state":       "opened",
 	}
 }
 
@@ -213,9 +213,9 @@ func TestHandler_LogsEachReport(t *testing.T) {
 			"status": 500,
 			"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 			"message": "Couldn't load the card.",
-			"change": "ended",
-			"source": "event_stream",
-			"state": "opened"
+			"session_change": "ended",
+			"session_end_source": "event_stream",
+			"stream_state": "opened"
 		}]
 	}`)
 	assertJSONEqual(t, recs[1]["client"], `{
@@ -280,8 +280,8 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	r := minimalReport()
 	r["trail"] = []any{
 		map[string]any{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"},
-		map[string]any{"at": "2026-12-09T09:29:02Z", "kind": "stream", "state": "refused"},
+		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "session_change": "logged_in"},
+		map[string]any{"at": "2026-12-09T09:29:02Z", "kind": "stream", "stream_state": "refused"},
 	}
 
 	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
@@ -294,8 +294,8 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	client, _ := recs[0]["client"].(map[string]any)
 	assertJSONEqual(t, client["trail"], `[
 		{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"},
-		{"at": "2026-12-09T09:29:02Z", "kind": "stream", "state": "refused"}
+		{"at": "2026-12-09T09:29:01Z", "kind": "session", "session_change": "logged_in"},
+		{"at": "2026-12-09T09:29:02Z", "kind": "stream", "stream_state": "refused"}
 	]`)
 }
 
@@ -547,8 +547,8 @@ func TestHandler_ValidationError(t *testing.T) {
 	assertFieldResult(t, batch(t, r), "reports[0].count", validator.CodeOutOfRange)
 }
 
-// Every kind of report and trail entry, session change, source and stream
-// state is accepted.
+// Every kind of report and trail entry, session change, session end source
+// and stream state is accepted.
 func TestHandler_EnumValues(t *testing.T) {
 	t.Parallel()
 	for _, kind := range domain.ReportKinds {
@@ -563,17 +563,17 @@ func TestHandler_EnumValues(t *testing.T) {
 	}
 	for _, change := range domain.SessionChanges {
 		r := validReport()
-		setEntry("change", change)(r)
+		setEntry("session_change", change)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 	for _, source := range domain.SessionEndSources {
 		r := validReport()
-		setEntry("source", source)(r)
+		setEntry("session_end_source", source)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 	for _, state := range domain.StreamStates {
 		r := validReport()
-		setEntry("state", state)(r)
+		setEntry("stream_state", state)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 }

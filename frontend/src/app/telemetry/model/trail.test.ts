@@ -54,32 +54,32 @@ test.each([
 });
 
 test.each<[string, SessionChange, ReturnType<typeof sessionTrail>]>([
-  ["this tab's login", { kind: "logged-in" }, { change: "logged_in" }],
-  ["this tab's logout", { kind: "logged-out" }, { change: "logged_out" }],
+  ["this tab's login", { kind: "logged-in" }, { session_change: "logged_in" }],
+  ["this tab's logout", { kind: "logged-out" }, { session_change: "logged_out" }],
   [
     "an end a request said",
     { kind: "ended", source: "api-request" },
-    { change: "ended", source: "api_request" },
+    { session_change: "ended", session_end_source: "api_request" },
   ],
   [
     "an end the event stream said",
     { kind: "ended", source: "event-stream" },
-    { change: "ended", source: "event_stream" },
+    { session_change: "ended", session_end_source: "event_stream" },
   ],
   [
     "an end another tab said",
     { kind: "ended", source: "other-tab" },
-    { change: "ended", source: "other_tab" },
+    { session_change: "ended", session_end_source: "other_tab" },
   ],
   [
     "the same user's login in another tab",
     { kind: "other-tab-renewed" },
-    { change: "other_tab_renewed" },
+    { session_change: "other_tab_renewed" },
   ],
   [
     "anyone else's login in another tab",
     { kind: "other-tab-changed-user" },
-    { change: "other_tab_changed_user" },
+    { session_change: "other_tab_changed_user" },
   ],
 ])("%s starts the trail over with an entry that names it", (_name, change, expected) => {
   expect(sessionTrail(change)).toEqual(expected);

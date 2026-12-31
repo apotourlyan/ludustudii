@@ -228,9 +228,9 @@ export class ErrorReporter {
   }
 
   // Records what happened to the event stream, in the tab that holds it.
-  recordStream(state: NonNullable<ClientTrailEntry["state"]>): void {
+  recordStream(state: NonNullable<ClientTrailEntry["stream_state"]>): void {
     swallowErrors(() => {
-      this.#record({ kind: "stream", state });
+      this.#record({ kind: "stream", stream_state: state });
     });
   }
 

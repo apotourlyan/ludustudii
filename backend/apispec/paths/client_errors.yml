@@ -47,12 +47,12 @@ post:
         missing timestamp or app version), min_length (an empty batch),
         max_length (a string, a param name, or a list of reports, trail
         entries or params, longer than its maximum), out_of_range (a count
-        or status) or invalid_format (a kind, change, source, state, app
-        load ID, request ID or param name). A field is named by its path,
-        such as reports[0].trail[2].message; a param name is reported on
-        params itself, only the first that fails, its value unchecked. A
-        list or params out of their count are reported alone, their items
-        unchecked.
+        or status) or invalid_format (a kind, session change, session end
+        source, stream state, app load ID, request ID or param name). A
+        field is named by its path, such as reports[0].trail[2].message; a
+        param name is reported on params itself, only the first that fails,
+        its value unchecked. A list or params out of their count are
+        reported alone, their items unchecked.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'

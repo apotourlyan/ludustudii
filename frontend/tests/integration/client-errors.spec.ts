@@ -95,12 +95,12 @@ for (const { name, leave, entry } of [
   {
     name: "the event stream says the session ended",
     leave: expireSession,
-    entry: { kind: "session", change: "ended", source: "event_stream" },
+    entry: { kind: "session", session_change: "ended", session_end_source: "event_stream" },
   },
   {
     name: "a logout",
     leave: (page: Page) => page.getByRole("button", { name: "Log out" }).click(),
-    entry: { kind: "session", change: "logged_out" },
+    entry: { kind: "session", session_change: "logged_out" },
   },
 ]) {
   test(`after ${name}, a report's trail starts with it`, async ({ page }) => {
@@ -150,7 +150,7 @@ test("only the page that holds the event stream records what happens to it", asy
     ["opened", "reconnecting", "refused"].map((state) => ({
       at: expect.any(String),
       kind: "stream",
-      state,
+      stream_state: state,
     })),
   );
   expect(fromFollower?.trail).not.toHaveLength(0);

@@ -33,10 +33,10 @@ export function routePattern(fullPath: string): string {
 // The session entry a change of the tab's session leaves in the trail (ADR
 // 0082): the change, by the session client's name for it, and, of an end,
 // who said so.
-export type SessionEntry = Pick<ClientTrailEntry, "change" | "source">;
+export type SessionEntry = Pick<ClientTrailEntry, "session_change" | "session_end_source">;
 
 // The source of an end, as a trail entry carries it.
-const endSources: Record<SessionEndSource, NonNullable<ClientTrailEntry["source"]>> = {
+const endSources: Record<SessionEndSource, NonNullable<ClientTrailEntry["session_end_source"]>> = {
   "api-request": "api_request",
   "event-stream": "event_stream",
   "other-tab": "other_tab",
@@ -51,15 +51,15 @@ const endSources: Record<SessionEndSource, NonNullable<ClientTrailEntry["source"
 export function sessionTrail(change: SessionChange): SessionEntry | undefined {
   switch (change.kind) {
     case "logged-in":
-      return { change: "logged_in" };
+      return { session_change: "logged_in" };
     case "logged-out":
-      return { change: "logged_out" };
+      return { session_change: "logged_out" };
     case "ended":
-      return { change: "ended", source: endSources[change.source] };
+      return { session_change: "ended", session_end_source: endSources[change.source] };
     case "other-tab-renewed":
-      return { change: "other_tab_renewed" };
+      return { session_change: "other_tab_renewed" };
     case "other-tab-changed-user":
-      return { change: "other_tab_changed_user" };
+      return { session_change: "other_tab_changed_user" };
     case "authenticated":
     case "unauthenticated":
     case "logout-started":
