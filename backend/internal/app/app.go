@@ -99,7 +99,10 @@ func Run() (err error) {
 		return fmt.Errorf("create identity service: %w", err)
 	}
 
-	cards := lcards.New(db, dispatcher)
+	cards, err := lcards.New(db, dispatcher, lcards.Config{OperationTimeout: ev.AppOperationTimeout})
+	if err != nil {
+		return fmt.Errorf("create learning cards service: %w", err)
+	}
 
 	events, err := events.New(log, dispatcher.Asker(), eventsConfig(&ev.EventsVars))
 	if err != nil {
@@ -108,7 +111,7 @@ func Run() (err error) {
 
 	dispatcher.RegisterEvents(identity, cards)
 	dispatcher.RegisterSubscriptions(events)
-	dispatcher.RegisterAnswers(identity)
+	dispatcher.RegisterAnswers(identity, cards)
 	dispatcher.RegisterQuestions(events)
 	if err := dispatcher.Check(); err != nil {
 		return fmt.Errorf("check service interactions: %w", err)

@@ -76,8 +76,10 @@ export interface paths {
          *     connection stays open: changes made from any of the user's sessions,
          *     tabs or devices, through this server instance. Another user's changes
          *     are never sent. A change made while no stream was open isn't sent
-         *     later, and Last-Event-ID is ignored, so a client reloads what it shows
-         *     each time the stream opens.
+         *     later, and Last-Event-ID is ignored. Instead, each stream opens with the
+         *     number of the last change to the user's cards, so a client can tell
+         *     whether it missed any, and ask for them
+         *     (GET /api/library/cards/changes).
          *
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
@@ -123,6 +125,9 @@ export interface paths {
          *       milliseconds): first, before any other event, on every stream, and
          *       after each silence of that interval. A client may start watching for
          *       silence with a stream's first heartbeat.
+         *     - card.latest_change: CardLatestChangeEvent, the number of the last
+         *       change to the user's cards: once, after the first heartbeat and before
+         *       any change. A change up to that number can still be sent after it.
          *     - card.created: CardCreatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's created.
          *     - card.updated: CardUpdatedEvent, the card as
@@ -526,6 +531,19 @@ export interface components {
          * @example 019a0000-0000-7000-8000-000000000001
          */
         CardId: string;
+        /**
+         * @description The data of a card.latest_change event, which each stream opens with: the
+         *     number of the last change to the user's cards. A client that has every
+         *     change up to it missed nothing.
+         */
+        CardLatestChangeEvent: {
+            /**
+             * Format: int64
+             * @description The last change's number, or 0 when there was none.
+             * @example 42
+             */
+            change_number: number;
+        };
         /**
          * @description The data of a card.updated event: the card that was updated, as
          *     GET /api/library/cards/{id} returns it after the update.
@@ -1653,6 +1671,10 @@ export interface operations {
                      *
                      *     event: heartbeat
                      *     data: {"interval_ms":25000}
+                     *
+                     *     id: 019a0000-0000-7000-8000-0000000000a9
+                     *     event: card.latest_change
+                     *     data: {"change_number":41}
                      *
                      *     id: 019a0000-0000-7000-8000-0000000000aa
                      *     event: card.created

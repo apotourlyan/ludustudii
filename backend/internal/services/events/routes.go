@@ -18,7 +18,7 @@ import (
 // background route, whose middleware answers a request without a session with
 // 401 unauthenticated, and has no step that extends the session.
 func (s *Service) RegisterRoutes(router *httpkit.Router) {
-	h := stream.NewHandler(s.log, s.broker, s.isSessionActive, s.endSession, sse.Config{
+	h := stream.NewHandler(s.log, s.broker, s.isSessionActive, s.latestChange, s.endSession, sse.Config{
 		Retry:        domain.RetryDelay,
 		Heartbeat:    domain.HeartbeatInterval,
 		WriteTimeout: domain.WriteTimeout,

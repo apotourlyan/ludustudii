@@ -97,10 +97,13 @@ func TestNew_NilAsker(t *testing.T) {
 }
 
 // The service declares the questions it asks: IsSessionActive, which
-// identity answers.
+// identity answers, and LatestChange, which lcards does.
 func TestService_Asks(t *testing.T) {
 	t.Parallel()
-	want := []dispatch.Question{dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer]()}
+	want := []dispatch.Question{
+		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer](),
+		dispatch.QuestionOf[lcards.LatestChange, lcards.LatestChangeAnswer](),
+	}
 	if got := newService(t).Asks(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

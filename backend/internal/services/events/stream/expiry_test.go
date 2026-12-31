@@ -179,7 +179,7 @@ func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordin
 	b := newBroker(t, 4, perUser)
 	var logs bytes.Buffer
 	ends := &sessionEnds{broker: b}
-	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, ends.endSession, bubbleConfig)
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, noChange, ends.endSession, bubbleConfig)
 	return h, b, &logs, ends
 }
 

@@ -64,6 +64,7 @@ func TestServerConfig_ShutdownEndsEventStreams(t *testing.T) {
 		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},
 	})
 	stream.Next(t) // The heartbeat it starts with.
+	stream.Next(t) // The latest change's number.
 
 	start := time.Now()
 	if err := stop(); err != nil {

@@ -8,6 +8,9 @@ const (
 	CardCreatedEventName = "card.created"
 	CardUpdatedEventName = "card.updated"
 	CardDeletedEventName = "card.deleted"
+	// CardLatestChangeEventName is the event each stream opens with, after
+	// its first heartbeat (ADR 0080).
+	CardLatestChangeEventName = "card.latest_change"
 	// SessionEndedEventName is the last event of a session's streams when
 	// the session ended with nothing in its place.
 	SessionEndedEventName = "session.ended"
@@ -43,6 +46,13 @@ type CardUpdatedEvent struct {
 type CardDeletedEvent struct {
 	ID           string `json:"id"`
 	ChangeNumber int64  `json:"change_number"`
+}
+
+// CardLatestChangeEvent is the data of a card.latest_change event: the number
+// of the last change to the user's cards, or 0 when there was none (ADR 0080).
+// It matches the spec's CardLatestChangeEvent schema.
+type CardLatestChangeEvent struct {
+	ChangeNumber int64 `json:"change_number"`
 }
 
 // SessionEndedEvent is the data of a session.ended event: none, an empty

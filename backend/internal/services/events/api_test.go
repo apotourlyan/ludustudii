@@ -79,13 +79,16 @@ func openRaw(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream
 	})
 }
 
-// open opens u's event stream on srv, and reads the heartbeat it starts
-// with, so the stream's next event is a change's.
+// open opens u's event stream on srv, and reads what it starts with, the
+// heartbeat and the latest change's number, so its next event is a change's.
 func open(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
 	t.Helper()
 	s := openRaw(t, srv, u)
 	if e := s.Next(t); e.Name != "heartbeat" {
 		t.Fatalf("first event: got %s %s, want the heartbeat", e.Name, e.Data)
+	}
+	if e := s.Next(t); e.Name != "card.latest_change" {
+		t.Fatalf("second event: got %s %s, want card.latest_change", e.Name, e.Data)
 	}
 	return s
 }
@@ -176,6 +179,31 @@ func TestStream_StartsWithAHeartbeat(t *testing.T) {
 	}
 	want := `{"interval_ms":` + strconv.FormatInt(domain.HeartbeatInterval.Milliseconds(), 10) + `}`
 	assertEvent(t, e, "heartbeat", []byte(want))
+}
+
+// After the heartbeat, a stream sends the number of the last change to its
+// user's cards, 0 before the first, and a deletion's included, so a client can
+// tell what it missed (ADR 0080). Another user's changes don't count.
+func TestStream_OpensWithTheLatestChange(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	opening := func(want string) {
+		t.Helper()
+		s := openRaw(t, srv, u)
+		defer s.Close()
+		s.Next(t) // The heartbeat.
+		assertEvent(t, s.Next(t), "card.latest_change", []byte(`{"change_number":`+want+`}`))
+	}
+
+	createCard(t, srv, other, "Other's")
+	opening("0")
+	id := createCard(t, srv, u, "Owner's")
+	opening("1")
+	if got := changeCard(t, srv, u, http.MethodDelete, id); got != http.StatusNoContent {
+		t.Fatalf("delete: got %d, want 204", got)
+	}
+	opening("2")
 }
 
 func TestStream_Unauthenticated(t *testing.T) {
@@ -480,7 +508,11 @@ func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 
 	ev.Close()
 
-	open(t, srv, u).AssertEnds(t)
+	s := openRaw(t, srv, u)
+	if e := s.Next(t); e.Name != "heartbeat" {
+		t.Fatalf("first event: got %s %s, want the heartbeat", e.Name, e.Data)
+	}
+	s.AssertEnds(t)
 }
 
 // A stream subscribes, then asks identity whether its session is active,

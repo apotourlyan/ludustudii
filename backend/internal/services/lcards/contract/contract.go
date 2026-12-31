@@ -1,8 +1,8 @@
-// Package contract is what lcards offers other services (ADR 0066): the
-// events it publishes, through kit/dispatch. They're plain types, which any
-// service may import, and the package imports no service, lcards included.
-// Each event names itself with DispatchKey, a key that never changes once
-// published.
+// Package contract is what lcards offers other services (ADR 0066): the events
+// it publishes and the questions it answers, through kit/dispatch. They're
+// plain types, which any service may import, and the package imports no
+// service, lcards included. Each event and question names itself with
+// DispatchKey, a key that never changes once published.
 package contract
 
 import "time"
@@ -51,3 +51,19 @@ type CardDeleted struct {
 
 // DispatchKey names it to kit/dispatch.
 func (CardDeleted) DispatchKey() string { return "lcards.card_deleted" }
+
+// LatestChange asks for the number of the last change to the cards of the
+// user OwnerID (ADR 0080). Lcards answers it with a LatestChangeAnswer.
+type LatestChange struct {
+	OwnerID string
+}
+
+// DispatchKey names it to kit/dispatch.
+func (LatestChange) DispatchKey() string { return "lcards.latest_change" }
+
+// LatestChangeAnswer is lcards' answer to LatestChange.
+type LatestChangeAnswer struct {
+	// ChangeNumber is the last change's number, or 0 when there was none.
+	// Every change up to it is committed, and any other gets a higher one.
+	ChangeNumber int64
+}

@@ -35,7 +35,7 @@ func open(t *testing.T, method string, events <-chan []byte, cfg Config) (*http.
 	t.Helper()
 	done := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done <- Serve(w, r, events, cfg)
+		done <- Serve(w, r, nil, events, cfg)
 	}))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
@@ -140,6 +140,42 @@ func TestServe_Events(t *testing.T) {
 	}
 }
 
+// What a stream opens with comes after the first heartbeat, and before any
+// event, one that's already waiting included.
+func TestServe_Opening(t *testing.T) {
+	t.Parallel()
+	const opening, event = "id: 1\nevent: opening\ndata: {}\n\n", "id: 2\nevent: card.created\ndata: {}\n\n"
+	events := make(chan []byte, 1)
+	events <- []byte(event)
+	close(events)
+	done := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		done <- Serve(w, r, []byte(opening), events, testConfig)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read the body to its end: %v", err)
+	}
+	if got, want := string(body), "retry: 3000\n\n"+heartbeat+opening+event; got != want {
+		t.Errorf("body: got %q, want %q", got, want)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("got %v, want nil", err)
+	}
+}
+
 // A stream writes the heartbeat once it opens, right after the retry
 // field, then again whenever it has been silent for the heartbeat
 // interval.
@@ -201,7 +237,7 @@ func TestServe_ClearFails(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	if err := Serve(rec, r, make(chan []byte), testConfig); !errors.Is(err, http.ErrNotSupported) {
+	if err := Serve(rec, r, nil, make(chan []byte), testConfig); !errors.Is(err, http.ErrNotSupported) {
 		t.Fatalf("got %v, want ErrNotSupported", err)
 	}
 	if rec.Flushed || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
@@ -217,7 +253,7 @@ func TestServe_WritePastDeadline(t *testing.T) {
 	cfg.WriteTimeout = -time.Second
 	done := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done <- Serve(w, r, make(chan []byte), cfg)
+		done <- Serve(w, r, nil, make(chan []byte), cfg)
 	}))
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(t.Context())

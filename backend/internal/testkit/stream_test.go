@@ -67,9 +67,10 @@ func TestParseStream_Malformed(t *testing.T) {
 func TestEventSchemaName(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{
-		"card.created":  "CardCreatedEvent",
-		"session.ended": "SessionEndedEvent",
-		"card":          "CardEvent",
+		"card.created":       "CardCreatedEvent",
+		"card.latest_change": "CardLatestChangeEvent",
+		"session.ended":      "SessionEndedEvent",
+		"card":               "CardEvent",
 	} {
 		if got := eventSchemaName(name); got != want {
 			t.Errorf("%s: got %s, want %s", name, got, want)

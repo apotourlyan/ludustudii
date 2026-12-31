@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 const (
@@ -73,12 +75,17 @@ func (b *recordingBroker) tries() int {
 // whether a stream's session is active with isSessionActive. Its streams'
 // sessions expire later than any of these tests runs, so it never ends one.
 func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
-	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, func(string, string) {}, testConfig)
+	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, noChange, func(string, string) {}, testConfig)
 }
 
 // active answers that every session is active, expiring in an hour.
 func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
 	return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+// noChange answers that no user's cards ever changed.
+func noChange(context.Context, lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+	return lcards.LatestChangeAnswer{}, nil
 }
 
 // notAsked returns a question that fails the test when it's asked.
@@ -334,6 +341,74 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 
 	if err := returned(t, errs); !errors.Is(err, errBroken) {
 		t.Fatalf("got %v, want errBroken", err)
+	}
+	assertClosed(t, b)
+}
+
+// Once its session is known to be active, a stream asks for the latest change
+// to its user's cards, and opens with it, after the first heartbeat and before
+// a change that's published while it asks, which it gets since it has already
+// subscribed.
+func TestHandler_Handle_LatestChange(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	const change = "id: 1\nevent: card.created\ndata: {}\n\n"
+	sessionChecked := false
+	h := newHandler(b, func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+		sessionChecked = true
+		return active(ctx, q)
+	})
+	h.latestChange = func(_ context.Context, q lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+		if !sessionChecked {
+			t.Error("asked for the latest change before the session was checked")
+		}
+		if q.OwnerID != userID {
+			t.Errorf("asked for the changes of %q, want %q", q.OwnerID, userID)
+		}
+		b.Publish(userID, []byte(change))
+		b.CloseGroup(userID, sessionID) // Ends the stream after the change.
+		return lcards.LatestChangeAnswer{ChangeNumber: 7}, nil
+	}
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read the body to its end: %v", err)
+	}
+	const start = "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":3600000}\n\nid: "
+	rest, ok := strings.CutPrefix(string(body), start)
+	if !ok {
+		t.Fatalf("body: got %q, want it to start with %q", body, start)
+	}
+	_, rest, _ = strings.Cut(rest, "\n") // The event's own ID.
+	if want := "event: card.latest_change\ndata: {\"change_number\":7}\n\n" + change; rest != want {
+		t.Errorf("after the heartbeat: got %q, want %q", rest, want)
+	}
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// When asking for the latest change fails, the stream doesn't open: the
+// error is returned, and the subscription closed.
+func TestHandler_Handle_LatestChangeFails(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := newHandler(b, active)
+	h.latestChange = func(context.Context, lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+		return lcards.LatestChangeAnswer{ChangeNumber: 7}, errBroken
+	}
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, errBroken) {
+		t.Fatalf("got %v, want errBroken", err)
+	}
+	if got := res.Header.Get("Content-Type"); got == "text/event-stream" {
+		t.Error("the stream opened")
 	}
 	assertClosed(t, b)
 }

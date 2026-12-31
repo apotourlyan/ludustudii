@@ -197,6 +197,8 @@ components:
       $ref: './components/schemas/events.yml#/CardUpdatedEvent'
     CardDeletedEvent:
       $ref: './components/schemas/events.yml#/CardDeletedEvent'
+    CardLatestChangeEvent:
+      $ref: './components/schemas/events.yml#/CardLatestChangeEvent'
     SessionEndedEvent:
       $ref: './components/schemas/events.yml#/SessionEndedEvent'
     HeartbeatEvent:
