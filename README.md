@@ -68,20 +68,24 @@ backend/
     │   │   ├── extendsession/ # handler.go + store.go: records the session's use, extending it
     │   │   ├── sessionactive/ # handler.go + store.go: answers whether a session is active
     │   │   └── cleanup/   # handler.go + store.go: deletes expired sessions, hourly
-    │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint;
-    │   │   │              # publishes.go declares its events
-    │   │   ├── contract/  # the events it publishes: CardCreated, CardUpdated, CardDeleted
+    │   ├── lcards/        # learning cards: New builds the service, one subpackage per endpoint
+    │   │   │              # or job; routes.go registers the routes, jobs.go declares the jobs,
+    │   │   │              # publishes.go and answers.go its events and questions
+    │   │   ├── contract/  # what it offers other services: CardCreated, CardUpdated, CardDeleted, LatestChange
     │   │   ├── domain/    # shared rules, limits and constants
     │   │   ├── create/    # handler.go + store.go
     │   │   ├── get/
     │   │   ├── list/
     │   │   ├── update/
-    │   │   └── remove/
+    │   │   ├── remove/    # marks a card deleted
+    │   │   ├── changes/   # handler.go + store.go: what changed since a change's number
+    │   │   ├── latestchange/ # handler.go + store.go: answers the number of a user's last change
+    │   │   └── cleanup/   # handler.go + store.go: removes cards deleted more than 30 days ago, hourly
     │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
     │   │   └── clienterrors/ # handler.go + limits.go, log.go, validation.go: logs reports; no store
     │   └── events/        # the event stream: New builds the service and its broker;
-    │       │              # subscribes.go and asks.go declare the events it takes and the question it asks
+    │       │              # subscribes.go and asks.go declare the events it takes and the questions it asks
     │       ├── domain/    # the stream's path, heartbeat interval, reconnection delay and buffer, and its events' data
     │       ├── stream/    # handler.go: streams the user's changes; no store
     │       ├── sessiondeleted/ # handler.go: ends a deleted session's streams
@@ -89,7 +93,8 @@ backend/
     └── testkit/           # test-only helpers: isolated DBs, HTTP client, OpenAPI checks
         ├── apitest/       # the API surface with every service, for service API tests; the test
         │                  # telemetry and events configuration, with generous limits, and users
-        └── identitytest/  # the identity service with cheap hashing and generous limits
+        ├── identitytest/  # the identity service with cheap hashing and generous limits
+        └── lcardstest/    # learning cards written straight to the database
 ```
 
 Each endpoint is a vertical slice with its own `Handler`, in `handler.go`, and
@@ -155,7 +160,8 @@ and hold no reference to each other.
   as plain types: the events it publishes, named in the past tense (identity's
   `SessionDeleted`, lcards' `CardCreated`, `CardUpdated` and `CardDeleted`),
   and the questions it answers, each with its answer (identity's
-  `IsSessionActive`, answered by `IsSessionActiveAnswer`).
+  `IsSessionActive`, answered by `IsSessionActiveAnswer`, and lcards'
+  `LatestChange`, answered by `LatestChangeAnswer`).
 - **Each event and question names itself** with a `DispatchKey` method,
   returning `"<service>.<name>"` in snake case (`identity.session_deleted`,
   `lcards.card_created`, `identity.is_session_active`). The dispatcher knows
@@ -216,7 +222,8 @@ subscribe to or ask it, a service named by its package:
     "lcards.card_updated": { "published_by": ["lcards"], "subscribed_by": ["events"] }
   },
   "questions": {
-    "identity.is_session_active": { "answered_by": ["identity"], "asked_by": ["events"] }
+    "identity.is_session_active": { "answered_by": ["identity"], "asked_by": ["events"] },
+    "lcards.latest_change": { "answered_by": ["lcards"], "asked_by": ["events"] }
   }
 }
 ```
@@ -251,7 +258,8 @@ its `New`. It maps the `AUTH_` variables to an `identity.Config` and passes it
 to `identity.New` with the dispatcher, which identity publishes its events to;
 `identity.New` builds the password hasher and the session policy
 (`password.NewHasher` and `domain.NewSessionPolicy` check their bounds).
-`lcards.New` needs only the database and the dispatcher. It maps the `EVENTS_`
+`lcards.New` takes the database, the dispatcher and an `lcards.Config` with the
+time limit of the questions it answers. It maps the `EVENTS_`
 variables to an `events.Config` and passes it to `events.New` with the logger
 and the dispatcher, which the events service asks through; `events.New` builds
 the `pubsub.Broker` its streams read from, with the stream's buffer and limits
@@ -419,6 +427,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `GET` | `/api/library/cards/{id}` | Get a card | `200` |
 | `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `200` |
 | `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
+| `GET` | `/api/library/cards/changes` | List what changed in the cards since a change | `200` |
 | `POST` | `/api/client-errors` | Report client app errors | `202` |
 | `GET` | `/api/events` | Stream the current user's changes | `200` + `text/event-stream` |
 
@@ -428,8 +437,9 @@ default `security` is the `sessionCookie` scheme (the `__Host-session`
 cookie), so every operation requires a session unless it declares
 `security: []`, as the open ones do: login, and the probes, which are
 outside `/api`. Every learning card route requires a session, and
-so does the event stream, which doesn't extend it (see
-[Event stream](#event-stream)). An
+so does the event stream. The stream and
+`GET /api/library/cards/changes` don't extend it (see
+[Event stream](#event-stream) and [Card changes](#card-changes)). An
 operation that uses a session when one is present but doesn't need it
 declares `security: [{}, {sessionCookie: []}]` (logout, client error reports
 and registration, which refuses one), and counts as open.
@@ -452,13 +462,15 @@ and registration, which refuses one), and counts as open.
   doesn't exist, for GET, PUT and DELETE alike. Each handler reads the user
   with `authn.UserID` and passes it to its store, whose SQL filters on the
   owner.
-- **Cards** have `id`, `title`, `description`, `created_at` and
-  `updated_at`, in single-card responses and in list items. The timestamps
-  are the database's clock, as RFC 3339 in UTC (`2026-11-18T09:30:00.123456Z`):
-  `updated_at` equals `created_at` until the first update and changes with
-  every one ([ADR 0040](docs/adr/0040-row-timestamps-in-the-api.md)). They
-  are read-only: request bodies take only `title` and `description`, and a
-  body with either timestamp gets `400 bind_error`, like any unknown field.
+- **Cards** have `id`, `title`, `description`, `created_at`, `updated_at` and
+  `change_number`, the number of the card's last change (see [Card
+  changes](#card-changes)), in single-card responses and in list items. The
+  timestamps are the database's clock, as RFC 3339 in UTC
+  (`2026-11-18T09:30:00.123456Z`): `updated_at` equals `created_at` until the
+  first update and changes with every one ([ADR
+  0040](docs/adr/0040-row-timestamps-in-the-api.md)). They and `change_number`
+  are read-only: request bodies take only `title` and `description`, and a body
+  with any of the three gets `400 bind_error`, like any unknown field.
 - **Input** strings are normalized to Unicode NFC and trimmed before
   validation. Title is 1–200 and description 1–2000 code points; the database
   enforces the same limits with `CHECK` constraints. Emails are also
@@ -467,8 +479,9 @@ and registration, which refuses one), and counts as open.
 - **IDs** are hyphenated UUIDv7, accepted in any letter case.
 - **Concurrency**: the last write wins
   ([ADR 0039](docs/adr/0039-last-write-wins-for-user-edited-resources.md)).
-  PUT replaces a card and DELETE removes it, whatever the client read before;
-  cards have no version, and there are no conditional requests. Requests check
+  PUT replaces a card and DELETE deletes it, whatever the client read before;
+  no request depends on a card's `change_number`, and there are no conditional
+  requests. Requests check
   path ID, binding, sanitization, validation, then storage.
 - **Pagination**: `limit` (1–100, default 20) and `cursor` (the previous page's
   `next_cursor`, an opaque token to pass unchanged). `next_cursor` is `null` on
@@ -662,9 +675,10 @@ Routing). The public routes are `POST /api/users` (register),
   error reports only name who sent them, so a tab that reports failures on
   its own doesn't keep an idle session alive
   ([ADR 0079](docs/adr/0079-api-middleware-time-limit-and-session-use.md)).
-  The event stream requires a session without extending it: it's a
-  background route (`HandleBackgroundFunc`), whose list doesn't extend the
-  session, so an open tab doesn't keep an idle session alive
+  The event stream and `GET /api/library/cards/changes` require a session
+  without extending it: they're background routes (`HandleBackgroundFunc`),
+  whose list doesn't extend the session, so an open tab doesn't keep an idle
+  session alive
   ([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)).
 - **Expired sessions are deleted hourly** by the periodic job
   `identity.delete_expired_sessions` (`cleanup.Handler`, see Background
@@ -736,6 +750,40 @@ the server's log
   that stops, it waits for the next report, however late. The
   `TELEMETRY_CLIENT_ERRORS_` variables set the limits (see Configuration).
 
+#### Card changes
+
+Each user's card changes are numbered, so a client can tell whether it missed
+one, and ask for what it missed
+([ADR 0080](docs/adr/0080-card-changes-are-numbered-per-owner.md)).
+
+- **The numbers**: `learning_card_counters` has a row per owner with the number
+  of their last change. Every create, update and delete takes the next number
+  in its own transaction, before it touches the card, and stores it as the
+  card's `change_number`. The counter's row stays locked until the commit, so a
+  user's changes commit in the order of their numbers. A write that finds no
+  card is rolled back and takes no number, so the numbers have no gaps. The
+  card's events carry the number too.
+- **`X-Change-Number`**: the answers that read cards (the list, a card, the
+  changes below) say in this header which change they're current to, read in
+  the same statement as the cards, 0 for a user who has never changed one. The
+  `204` to a delete carries the deletion's number in it.
+- **A deleted card stays, marked**: a delete sets the card's `deleted_at`, and
+  every query on cards leaves such cards out, so the API answers as if they were
+  gone. There's no way to restore one. The hourly job
+  `lcards.remove_deleted_cards` (`cleanup.Handler`, see
+  [Background jobs](#background-jobs)) removes the cards deleted more than 30
+  days ago (`domain.DeletedCardRetention`), at most 1000 per run, and records
+  the highest number it removed in the owner's counter row (`last_removed`).
+- **`GET /api/library/cards/changes?since=N`** has the cards created or updated
+  after change N, as they are now, in `cards`, and the IDs of those deleted
+  after it in `deleted_ids`. When N is below the highest number removed, or
+  when more than 100 cards changed, deleted ones included
+  (`domain.ChangesLimit`), it answers `"reload": true` with neither, still
+  `200`: the client loads its cards again. `since` is required, an integer of 0
+  or more.
+- The client app doesn't use the numbers yet: it loads its cards again each time
+  the event stream opens (see [The event stream](#the-event-stream)).
+
 #### Event stream
 
 The `events` service streams each user's changes to their browser as
@@ -744,46 +792,51 @@ server-sent events (`GET /api/events`,
 so a change made in one tab or device shows in the others.
 
 - **Publishing**: a service that changes a user's resources publishes an event
-  from its contract once the change is stored, through the dispatcher (see
-  [How services interact](#how-services-interact)). The learning cards
-  service publishes `CardCreated` and `CardUpdated` with the card as stored,
-  and `CardDeleted` with the card's ID, each with its owner. A request that
-  changes no card, such as one that answers `404`, publishes nothing. The
-  events service subscribes to them, and owns the stream's format:
-  `cardchanges` maps each one to its stream event, `card.created` and
-  `card.updated` with the card as its GET returns it and `card.deleted` with
-  its ID, encodes it once, with a UUIDv7 `id:`, its name and its JSON data
-  on one `data:` line (`kit/sse`), and publishes it to the
-  `pubsub.Broker` (`kit/pubsub`), keyed by the owner's ID. Every stream
-  writes those bytes as they are. An event whose encoding fails is returned
-  for the dispatcher to log at `ERROR`; the request still succeeds. The spec
-  names each event's data schema after the event (`card.created` is
-  `CardCreatedEvent`), and `events/domain` holds its data's type.
-- **The stream** (`stream.Handler`) subscribes to its user's events, in
-  its session's group, then asks identity whether its session is active
-  (`IsSessionActive`, whose answer also carries the session's
-  `ExpiresAt`): when it isn't, it answers `401 unauthenticated`, and when
-  asking fails, the error, closing its subscription either way.
-  Otherwise it clears the request's time limit (`httpkit.ClearTimeout`) and
-  the server's write deadline, either of which would end it, and
-  answers `200` as `text/event-stream` with
-  `X-Accel-Buffering: no`. It starts with `retry: 3000` and the
-  heartbeat, the first message of every stream, before any event, the one
-  an `EventSource` opens when it reconnects on its own included, then
-  writes each event as it arrives, and the heartbeat again after 25
-  seconds without one. The heartbeat (`sse.WriteHeartbeat`) is an
-  event named `heartbeat`, without an `id:`, so the client's last event ID
-  is never a heartbeat's, whose data is its interval, `{"interval_ms":25000}`
-  (`HeartbeatEvent` in the spec), from `domain.HeartbeatInterval`: proxies
-  don't drop the stream as idle, and the client, which takes the interval
-  from it and keeps no copy, can tell a quiet stream from a dead one (see
-  [The event stream](#the-event-stream)). Each write gets 10
-  seconds of its own from when it starts, unrelated to the server's
-  `APP_WRITE_TIMEOUT`: a write waits only once the connection's send
-  buffer is full, which a live client never lets a small event do. Each
-  is flushed. A `HEAD` ends after the first flush. Last-Event-ID is
-  ignored and nothing is replayed: a client reloads what it shows each
-  time the stream opens.
+  from its contract once the change is stored, through the dispatcher (see [How
+  services interact](#how-services-interact)). The learning cards service
+  publishes `CardCreated` and `CardUpdated` with the card as stored, and
+  `CardDeleted` with the card's ID, each with its owner and its change's
+  number. A request that changes no card, such as one that answers `404`,
+  publishes nothing. The events service subscribes to them, and owns the
+  stream's format: `cardchanges` maps each one to its stream event,
+  `card.created` and `card.updated` with the card as its GET returns it and
+  `card.deleted` with its ID and the deletion's `change_number`, encodes it
+  once, with a UUIDv7 `id:`, its name and its JSON data on one `data:` line
+  (`kit/sse`), and publishes it to the `pubsub.Broker` (`kit/pubsub`), keyed by
+  the owner's ID. Every stream writes those bytes as they are. An event whose
+  encoding fails is returned for the dispatcher to log at `ERROR`; the request
+  still succeeds. The spec names each event's data schema after the event
+  (`card.created` is `CardCreatedEvent`), and `events/domain` holds its data's
+  type.
+- **The stream** (`stream.Handler`) subscribes to its user's events, in its
+  session's group, then asks identity whether its session is active
+  (`IsSessionActive`, whose answer also carries the session's `ExpiresAt`):
+  when it isn't, it answers `401 unauthenticated`, and when asking fails, the
+  error, closing its subscription either way. Otherwise it asks lcards for the
+  number of the user's last card change (`LatestChange`), and when that fails,
+  it returns the error too, so the stream doesn't open. Then it clears the
+  request's time limit (`httpkit.ClearTimeout`) and the server's write
+  deadline, either of which would end it, and answers `200` as
+  `text/event-stream` with `X-Accel-Buffering: no`. It starts with
+  `retry: 3000` and the heartbeat, the first message of every stream, before
+  any event, the one an `EventSource` opens when it reconnects on its own
+  included, then sends `card.latest_change` with that number,
+  `{"change_number":7}`, 0 when there's none (`CardLatestChangeEvent` in the
+  spec), so a client can tell whether it missed a change (see [Card
+  changes](#card-changes)). It asked after it subscribed, so a later change
+  arrives as an event. It then writes each event as it arrives, and the
+  heartbeat again after 25 seconds without one. The heartbeat
+  (`sse.WriteHeartbeat`) is an event named `heartbeat`, without an `id:`, so
+  the client's last event ID is never a heartbeat's, whose data is its
+  interval, `{"interval_ms":25000}` (`HeartbeatEvent` in the spec), from
+  `domain.HeartbeatInterval`: proxies don't drop the stream as idle, and the
+  client, which takes the interval from it and keeps no copy, can tell a quiet
+  stream from a dead one (see [The event stream](#the-event-stream)). Each
+  write gets 10 seconds of its own from when it starts, unrelated to the
+  server's `APP_WRITE_TIMEOUT`: a write waits only once the connection's send
+  buffer is full, which a live client never lets a small event do. Each is
+  flushed. A `HEAD` ends after the first flush. Last-Event-ID is ignored and
+  nothing is replayed.
 - **A stream watches its session's expiry**: once open, the handler sets
   a timer for the session's `ExpiresAt`, the earlier of its idle limit
   and its absolute end, and asks identity again when it fires. A session
@@ -1709,14 +1762,16 @@ reload.
   in again, and reloads the other tabs (ADR 0075).
 - **Connected or not**: each `connected` invalidates every binding's key once
   in every tab, since a change made before the stream opened never arrives as
-  an event. While the tab is connected, the queries under a binding's key go
-  stale only after 5 minutes, and don't refetch on focus: one that goes stale
-  refetches only when it's read again, mounted or navigated back to, not while
-  it stays on screen. Otherwise, before the first opening, after a failure and
-  while the stream is refused, they go stale after `QUERY_STALE_TIME_MS`
-  (`src/api/config.ts`, 30 seconds) and refetch on focus. Both are the query
-  client's defaults for each binding's key, as functions that read the status,
-  so a service's queries carry no rule of the stream's.
+  an event. The server's numbers can say whether there was one (see [Card
+  changes](#card-changes)), but the client app doesn't read them, and ignores
+  `card.latest_change`. While the tab is connected, the queries under a
+  binding's key go stale only after 5 minutes, and don't refetch on focus: one
+  that goes stale refetches only when it's read again, mounted or navigated
+  back to, not while it stays on screen. Otherwise, before the first opening,
+  after a failure and while the stream is refused, they go stale after
+  `QUERY_STALE_TIME_MS` (`src/api/config.ts`, 30 seconds) and refetch on focus.
+  Both are the query client's defaults for each binding's key, as functions
+  that read the status, so a service's queries carry no rule of the stream's.
 - **This tab's own changes** are applied from the server's answer, connected
   or not, and no request follows. The create, the edit and the delete each
   apply what their event would (`src/api/lcards/mutations.ts`), through the
@@ -2916,7 +2971,9 @@ A table of a resource a user creates has `owner_id UUID NOT NULL`, the ID
 of the user who created it, and an index on `(owner_id, id)`, which serves
 the owner's list and its keyset cursor; lookups by `id` use the primary key
 ([ADR 0055](docs/adr/0055-resources-belong-to-the-user-who-created-them.md)).
-`learning_cards` is the first. `owner_id` has no foreign key to `users`:
+`learning_cards` is the first. `learning_card_counters`, which has a row per
+owner rather than per resource, has `owner_id` as its primary key. `owner_id`
+has no foreign key to `users`:
 that table belongs to `identity`, and services don't share foreign keys
 ([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)). The
 migration that added it to `learning_cards` deleted the cards there were,
@@ -3027,7 +3084,9 @@ test runs the check. The identity API tests build their service from a changed
 own, and mount both with `apitest.NewWith`, which builds the services a test
 doesn't pass on that dispatcher; the telemetry API tests do the same with
 `apitest.TelemetryConfig()`, generous limits by default, and the events API
-tests with `apitest.EventsConfig()`. `apitest.NewUser` registers a user and
+tests with `apitest.EventsConfig()`. `lcardstest`
+(`internal/testkit/lcardstest`) puts cards in the database as their owner's next
+change, without the service. `apitest.NewUser` registers a user and
 logs them in, and `apitest.LogIn` starts another of their sessions. They are
 their own packages because the services' store tests import `testkit`. A test in
 `internal/app/handler_integration_test.go` reads the operations from the spec

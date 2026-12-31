@@ -236,7 +236,7 @@ the reference slice.
      request that's the user's activity, which is most routes.
    - `router.HandleBackgroundFunc` runs `BackgroundRoutes`: it requires a
      session without extending it. Use it for a request the app makes on
-     its own, such as the event stream.
+     its own, such as the event stream or the card changes.
    - `router.HandlePublicFunc` runs `PublicRoutes`: it's open to anonymous
      requests, matching `security: []` in the spec, or
      `[{}, {sessionCookie: []}]` when it uses a session that's present.
@@ -410,8 +410,7 @@ each other role it has: `jobs.go` when it has jobs, and `publishes.go`,
   has configuration, holding only values mapped from the environment. It
   returns `(*Service, error)` when it takes a `Config` or construction can
   fail, and `*Service` otherwise:
-  `lcards`' `New(db *sql.DB, events dispatch.Publisher) *Service`,
-  `identity`'s `New(db *sql.DB, events dispatch.Publisher,
+  `lcards`' and `identity`'s `New(db *sql.DB, events dispatch.Publisher,
   cfg Config) (*Service, error)`,
   `telemetry`'s `New(log *slog.Logger, cfg Config) (*Service, error)` and
   `events`' `New(log *slog.Logger, asker *dispatch.Asker,
@@ -590,6 +589,13 @@ Surfaces and startup).
   default). INSERT sets both explicitly to `now()`. Every UPDATE sets
   `updated_at = now()`. Never use `time.Now()` for row timestamps, and never
   write `created_at` after insert.
+- Every create, update and delete of a learning card takes its owner's next
+  change number before it touches the card, in the same transaction, and
+  publishes the number with its event. One that finds no card is rolled back,
+  so it takes no number. Every query on cards leaves out the deleted ones
+  (`deleted_at IS NULL`), except those about deletions, `changes` and
+  `cleanup`: only its tests check that, so they include a deleted card ([ADR
+  0080](docs/adr/0080-card-changes-are-numbered-per-owner.md)).
 - Job handlers are idempotent: delivery is at least once, so a job can run
   more than once, or on several instances at once
   ([ADR 0051](docs/adr/0051-background-and-scheduled-jobs.md)). Say why in
