@@ -154,26 +154,33 @@ func TestStore_List_ExactlyLimit(t *testing.T) {
 	}
 }
 
-func TestStore_List_DeletedCursor(t *testing.T) {
+// A deleted card is on no page, though its row is still there, and counts as
+// none of a page's cards. Its deletion is a change the page is current to, and
+// its ID still works as a cursor (ADR 0080).
+func TestStore_List_Deleted(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
 	s := NewStore(db)
 	seedABC(t, db)
+	lcardstest.DeleteCard(t, db, owner, cardB.ID)
 
-	if _, err := db.ExecContext(t.Context(),
-		`DELETE FROM learning_cards WHERE id = $1`, cardB.ID,
-	); err != nil {
-		t.Fatalf("delete card: %v", err)
-	}
-
-	got, err := s.List(t.Context(), listParams{OwnerID: owner, Limit: 20, Cursor: cardB.ID})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	want := listResult{Cards: []listCard{cardA}, LatestChange: 3}
-	if !reflect.DeepEqual(inUTC(got), want) {
-		t.Errorf("page: got %+v, want %+v", got, want)
+	for name, tt := range map[string]struct {
+		params listParams
+		want   listResult
+	}{
+		"first page":        {listParams{Limit: 2}, listResult{Cards: []listCard{cardC, cardA}, LatestChange: 4}},
+		"after a card":      {listParams{Limit: 1, Cursor: cardC.ID}, listResult{Cards: []listCard{cardA}, LatestChange: 4}},
+		"after the deleted": {listParams{Limit: 2, Cursor: cardB.ID}, listResult{Cards: []listCard{cardA}, LatestChange: 4}},
+	} {
+		tt.params.OwnerID = owner
+		got, err := s.List(t.Context(), tt.params)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+		if !reflect.DeepEqual(inUTC(got), tt.want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, tt.want)
+		}
 	}
 }
 

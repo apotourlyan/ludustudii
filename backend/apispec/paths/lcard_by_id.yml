@@ -90,6 +90,9 @@ delete:
   tags: [Learning cards]
   operationId: deleteLearningCard
   summary: Delete a learning card
+  description: |
+    Deletes the card for good: every later request for it gets 404, and no
+    operation brings it back.
   responses:
     '204':
       description: Card deleted successfully. No response body.

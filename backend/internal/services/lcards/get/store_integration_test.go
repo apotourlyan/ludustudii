@@ -112,6 +112,23 @@ func TestStore_Get_OtherOwner(t *testing.T) {
 	}
 }
 
+// A deleted card is not found, though its row is still there (ADR 0080).
+func TestStore_Get_Deleted(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	lcardstest.InsertCard(t, db, lcardstest.Card{ID: id, OwnerID: owner, Title: "Title", Description: "Description"})
+	lcardstest.DeleteCard(t, db, owner, id)
+
+	_, err := s.Get(t.Context(), getParams{ID: id, OwnerID: owner})
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+}
+
 // TestStore_Get_RejectsNonUUID pins that learning_cards.id is a UUID column
 // rather than TEXT (which would return kit.ErrNotFound instead of 22P02).
 func TestStore_Get_RejectsNonUUID(t *testing.T) {

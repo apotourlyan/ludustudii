@@ -154,6 +154,31 @@ func TestStore_Update_NotFound(t *testing.T) {
 	}
 }
 
+// A deleted card is not found, though its row is still there, and
+// stays as it was (ADR 0080).
+func TestStore_Update_Deleted(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Original Title", "Original Description")
+	original := getCard(t, db, id)
+	deletion := lcardstest.DeleteCard(t, db, owner, id)
+
+	_, err := s.Update(t.Context(), updateParams{ID: id, OwnerID: owner, Title: "New Title", Description: "New Description"})
+	if !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("err: got %v, want %v", err, kit.ErrNotFound)
+	}
+	if got := getCard(t, db, id); got != original {
+		t.Errorf("card: got %+v, want unchanged %+v", got, original)
+	}
+	if got := lcardstest.LastChange(t, db, owner); got != deletion {
+		t.Errorf("last change: got %d, want the deletion's %d", got, deletion)
+	}
+}
+
 // TestStore_Update_RejectsNonUUID pins that learning_cards.id is a UUID column
 // rather than TEXT (which would return kit.ErrNotFound instead of 22P02). The
 // owner has a card, so the query on the cards runs.

@@ -221,7 +221,11 @@ export interface paths {
          */
         put: operations["replaceLearningCard"];
         post?: never;
-        /** Delete a learning card */
+        /**
+         * Delete a learning card
+         * @description Deletes the card for good: every later request for it gets 404, and no
+         *     operation brings it back.
+         */
         delete: operations["deleteLearningCard"];
         options?: never;
         /**

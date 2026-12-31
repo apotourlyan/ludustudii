@@ -45,6 +45,30 @@ func InsertCard(t *testing.T, db *sql.DB, c Card) int64 {
 	return number
 }
 
+// DeleteCard marks card id, which ownerID owns, deleted, as the owner's next
+// change, and returns the change's number.
+func DeleteCard(t *testing.T, db *sql.DB, ownerID, id string) int64 {
+	t.Helper()
+	var number int64
+	err := db.QueryRowContext(t.Context(), `
+		WITH counter AS (
+			UPDATE learning_card_counters
+			SET last_change = last_change + 1, updated_at = now()
+			WHERE owner_id = $1
+			RETURNING last_change
+		)
+		UPDATE learning_cards
+		SET deleted_at = now(), updated_at = now(), change_number = last_change
+		FROM counter
+		WHERE id = $2 AND owner_id = $1
+		RETURNING change_number`, ownerID, id,
+	).Scan(&number)
+	if err != nil {
+		t.Fatalf("delete card %s: %v", id, err)
+	}
+	return number
+}
+
 // orNow returns t as a query's argument, NULL when it's zero.
 func orNow(t time.Time) sql.NullTime {
 	return sql.NullTime{Time: t, Valid: !t.IsZero()}

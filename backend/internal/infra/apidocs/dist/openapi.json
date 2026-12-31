@@ -1796,6 +1796,7 @@
     },
     "/api/library/cards/{id}": {
       "delete": {
+        "description": "Deletes the card for good: every later request for it gets 404, and no\noperation brings it back.\n",
         "operationId": "deleteLearningCard",
         "responses": {
           "204": {

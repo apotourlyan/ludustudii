@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/kit"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
@@ -25,11 +26,12 @@ func insertCard(t *testing.T, db *sql.DB, id, title, description string) {
 	lcardstest.InsertCard(t, db, lcardstest.Card{ID: id, OwnerID: owner, Title: title, Description: description})
 }
 
+// cardExists reports whether card id is there and isn't marked deleted.
 func cardExists(t *testing.T, db *sql.DB, id string) bool {
 	t.Helper()
 	var exists bool
 	err := db.QueryRowContext(t.Context(),
-		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1)`, id,
+		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1 AND deleted_at IS NULL)`, id,
 	).Scan(&exists)
 	if err != nil {
 		t.Fatalf("check card exists: %v", err)
@@ -37,6 +39,9 @@ func cardExists(t *testing.T, db *sql.DB, id string) bool {
 	return exists
 }
 
+// A deletion marks the owner's card, and no other, with its time and its
+// number, and keeps the row for the clients that ask what was deleted. A card
+// deleted before is not found, and keeps its first deletion's (ADR 0080).
 func TestStore_Delete(t *testing.T) {
 	t.Parallel()
 
@@ -50,15 +55,42 @@ func TestStore_Delete(t *testing.T) {
 	insertCard(t, db, id1, "Title 1", "Description 1")
 	insertCard(t, db, id2, "Title 2", "Description 2")
 
-	if _, err := s.Delete(t.Context(), deleteParams{ID: id1, OwnerID: owner}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	type marked struct {
+		DeletedAt    time.Time
+		UpdatedAt    time.Time
+		ChangeNumber int64
+	}
+	mark := func() marked {
+		t.Helper()
+		var got marked
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT deleted_at, updated_at, change_number FROM learning_cards WHERE id = $1`, id1,
+		).Scan(&got.DeletedAt, &got.UpdatedAt, &got.ChangeNumber); err != nil {
+			t.Fatalf("query the deleted card: %v", err)
+		}
+		return got
 	}
 
-	if cardExists(t, db, id1) {
-		t.Errorf("card %s still exists after delete", id1)
+	number, err := s.Delete(t.Context(), deleteParams{ID: id1, OwnerID: owner})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	first := mark()
+	if first.DeletedAt.IsZero() || !first.UpdatedAt.Equal(first.DeletedAt) {
+		t.Errorf("deleted card: got %+v, want updated_at set to deleted_at", first)
+	}
+	if first.ChangeNumber != number {
+		t.Errorf("deleted card's number: got %d, want the returned %d", first.ChangeNumber, number)
 	}
 	if !cardExists(t, db, id2) {
 		t.Errorf("other card %s was deleted", id2)
+	}
+
+	if _, err := s.Delete(t.Context(), deleteParams{ID: id1, OwnerID: owner}); !errors.Is(err, kit.ErrNotFound) {
+		t.Errorf("second delete: got %v, want %v", err, kit.ErrNotFound)
+	}
+	if again := mark(); again != first {
+		t.Errorf("after the second delete: got %+v, want unchanged %+v", again, first)
 	}
 }
 

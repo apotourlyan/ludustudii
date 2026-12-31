@@ -44,11 +44,11 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Update replaces the title and description of card p.ID if p.OwnerID owns
-// it, and returns the card as the update left it, with the owner's next
-// change number (ADR 0080), or returns kit.ErrNotFound: someone else's card
-// is not found, like an unknown ID (ADR 0055). A card that isn't found takes
-// no number: the transaction that took it is rolled back.
+// Update replaces the title and description of card p.ID if p.OwnerID owns it,
+// and returns the card as the update left it, with the owner's next change
+// number (ADR 0080), or returns kit.ErrNotFound: someone else's card is not
+// found, like an unknown ID (ADR 0055) or a deleted card. A card that isn't
+// found takes no number: the transaction that took it is rolled back.
 func (s *Store) Update(ctx context.Context, p updateParams) (updateResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

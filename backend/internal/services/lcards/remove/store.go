@@ -21,7 +21,7 @@ type deleteParams struct {
 	OwnerID string
 }
 
-// Store deletes learning cards from the database.
+// Store marks learning cards deleted in the database.
 type Store struct {
 	db *sql.DB
 }
@@ -31,10 +31,12 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// Delete removes card p.ID if p.OwnerID owns it, and returns the deletion's
-// number, the owner's next (ADR 0080), or returns kit.ErrNotFound: someone
-// else's card is not found, like an unknown ID (ADR 0055). A card that isn't
-// found takes no number: the transaction that took it is rolled back.
+// Delete marks card p.ID deleted if p.OwnerID owns it, and returns the
+// deletion's number, the owner's next, which the card keeps until a job
+// removes it (ADR 0080), or returns kit.ErrNotFound: someone else's card is
+// not found, like an unknown ID (ADR 0055) or a card deleted before. A card
+// that isn't found takes no number: the transaction that took it is rolled
+// back.
 func (s *Store) Delete(ctx context.Context, p deleteParams) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -51,7 +53,7 @@ func (s *Store) Delete(ctx context.Context, p deleteParams) (int64, error) {
 		return 0, fmt.Errorf("delete: next change: %w", err)
 	}
 
-	res, err := tx.ExecContext(ctx, removeSQL, p.ID, p.OwnerID)
+	res, err := tx.ExecContext(ctx, removeSQL, p.ID, p.OwnerID, number)
 	if err != nil {
 		return 0, fmt.Errorf("delete: %w", err)
 	}

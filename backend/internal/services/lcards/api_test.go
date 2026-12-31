@@ -76,11 +76,12 @@ func getCard(t *testing.T, db *sql.DB, id string) cardRow {
 	return got
 }
 
+// cardExists reports whether card id is there and isn't marked deleted.
 func cardExists(t *testing.T, db *sql.DB, id string) bool {
 	t.Helper()
 	var exists bool
 	err := db.QueryRowContext(t.Context(),
-		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1)`, id,
+		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1 AND deleted_at IS NULL)`, id,
 	).Scan(&exists)
 	if err != nil {
 		t.Fatalf("check card exists: %v", err)
@@ -799,6 +800,51 @@ func TestDelete(t *testing.T) {
 		testkit.AssertStatus(t, resp, http.StatusBadRequest)
 		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"id","code":"invalid_uuid7"}]}`)
 	})
+}
+
+// A deleted card is gone from every operation, though its row stays for a
+// while (ADR 0080): the list has only the others, and the card itself is not
+// found, exactly like one that doesn't exist.
+func TestDeletedCard(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+
+	const (
+		id   = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		kept = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+		path = "/api/library/cards"
+	)
+	insertCard(t, db, u.ID, id, "Deleted", "Description")
+	insertCard(t, db, u.ID, kept, "Kept", "Description")
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: path + "/" + id})
+	testkit.AssertStatus(t, resp, http.StatusNoContent)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
+		o := testkit.DoOpts{Method: method, Path: path + "/" + id}
+		if method == http.MethodPut {
+			o.ContentType = "application/json"
+			o.Body = `{"title":"Back","description":"Description"}`
+		}
+		resp := do(t, srv, u, o)
+		testkit.AssertStatus(t, resp, http.StatusNotFound)
+		if method != http.MethodHead {
+			testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
+		}
+	}
+
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: path})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	var page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(resp.Body, &page); err != nil {
+		t.Fatalf("unmarshal page: %v\n%s", err, resp.Body)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != kept {
+		t.Errorf("list: got %+v, want only %s", page.Items, kept)
+	}
 }
 
 func TestLifecycle(t *testing.T) {
