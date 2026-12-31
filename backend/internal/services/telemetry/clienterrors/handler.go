@@ -15,16 +15,19 @@ type request struct {
 }
 
 type report struct {
-	Kind          string         `json:"kind"`
-	Message       string         `json:"message"`
-	Stack         string         `json:"stack"`
-	OccurredAt    time.Time      `json:"occurred_at"`
-	Route         string         `json:"route"`
-	AppLoadID     string         `json:"app_load_id"`
-	AppVersion    string         `json:"app_version"`
-	Count         int            `json:"count"`
-	FailedRequest *failedRequest `json:"failed_request"`
-	Trail         []trailEntry   `json:"trail"`
+	Kind       string    `json:"kind"`
+	Message    string    `json:"message"`
+	Stack      string    `json:"stack"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Route      string    `json:"route"`
+	// StreamConnected is a pointer so an absent one, from a client that
+	// doesn't send it, isn't taken for a stream that wasn't connected.
+	StreamConnected *bool          `json:"stream_connected"`
+	AppLoadID       string         `json:"app_load_id"`
+	AppVersion      string         `json:"app_version"`
+	Count           int            `json:"count"`
+	FailedRequest   *failedRequest `json:"failed_request"`
+	Trail           []trailEntry   `json:"trail"`
 }
 
 type failedRequest struct {

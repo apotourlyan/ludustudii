@@ -12,6 +12,7 @@ export function makeReport(overrides: Partial<ClientErrorReport> = {}): ClientEr
     message: "x is undefined",
     occurred_at: "2026-12-09T09:30:00.123Z",
     route: "/library/cards",
+    stream_connected: true,
     app_load_id: SAMPLE_APP_LOAD_ID,
     app_version: "abc1234",
     count: 1,

@@ -76,14 +76,15 @@ func newRequest(t *testing.T, body []byte) *http.Request {
 // validReport returns a report with every field, within its limits.
 func validReport() map[string]any {
 	return map[string]any{
-		"kind":        "server",
-		"message":     "Request failed with status 500",
-		"stack":       "Error: Request failed\n    at load (app.js:1:2)",
-		"occurred_at": "2026-12-09T09:30:00.123Z",
-		"route":       "/library/cards/$id",
-		"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
-		"app_version": "1.0.0",
-		"count":       2,
+		"kind":             "server",
+		"message":          "Request failed with status 500",
+		"stack":            "Error: Request failed\n    at load (app.js:1:2)",
+		"occurred_at":      "2026-12-09T09:30:00.123Z",
+		"route":            "/library/cards/$id",
+		"stream_connected": true,
+		"app_load_id":      "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+		"app_version":      "1.0.0",
+		"count":            2,
 		"failed_request": map[string]any{
 			"status":     500,
 			"code":       "unexpected_error",
@@ -195,6 +196,7 @@ func TestHandler_LogsEachReport(t *testing.T) {
 		"stack": "Error: Request failed\n    at load (app.js:1:2)",
 		"occurred_at": "2026-12-09T09:30:00.123Z",
 		"route": "/library/cards/$id",
+		"stream_connected": true,
 		"app_load_id": "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
 		"app_version": "1.0.0",
 		"count": 2,
@@ -270,6 +272,27 @@ func TestHandler_LogsOnlyTheReportFieldsGiven(t *testing.T) {
 				"count": 1
 			}`)
 		})
+	}
+}
+
+// A stream that wasn't connected is logged as such, not left out as if the
+// report didn't say.
+func TestHandler_LogsAStreamNotConnected(t *testing.T) {
+	t.Parallel()
+	h, logs := testHandler(allowing())
+	r := minimalReport()
+	r["stream_connected"] = false
+
+	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	recs := records(t, logs)
+	if len(recs) != 1 {
+		t.Fatalf("records: got %d, want 1", len(recs))
+	}
+	client, _ := recs[0]["client"].(map[string]any)
+	if got := client["stream_connected"]; got != false {
+		t.Errorf("stream_connected: got %v, want false", got)
 	}
 }
 
@@ -456,6 +479,9 @@ func TestHandler_BindErrors(t *testing.T) {
 			r["occurred_at"] = "09/12/2026"
 			return batch(t, r)
 		}},
+		{"stream_connected not a boolean", func() []byte {
+			return batch(t, withField(minimalReport(), "stream_connected"))
+		}},
 		{"param not a string", func() []byte {
 			r := minimalReport()
 			e := validEntry()
@@ -527,12 +553,13 @@ func setEntry(key string, val any) func(map[string]any) {
 	return func(r map[string]any) { r["trail"].([]any)[0].(map[string]any)[key] = val }
 }
 
-// A report without stack, failed_request and trail status binds, the
-// absent fields as the zero value or nil, and is accepted.
+// A report without stack, stream_connected, failed_request and trail status
+// binds, the absent fields as the zero value or nil, and is accepted.
 func TestHandler_AcceptsAbsentOptionalFields(t *testing.T) {
 	t.Parallel()
 	r := validReport()
 	delete(r, "stack")
+	delete(r, "stream_connected")
 	delete(r, "failed_request")
 	delete(r["trail"].([]any)[0].(map[string]any), "status")
 	assertFieldResult(t, batch(t, r), "", "")

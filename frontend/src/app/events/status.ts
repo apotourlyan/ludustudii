@@ -4,8 +4,9 @@ import { QUERY_STALE_TIME_MS } from "@/api/config";
 // one tab of the browser holds the stream and tells the others when it
 // opens and fails, so every tab knows, whichever holds it. Until a tab
 // hears that the stream is open, it isn't connected. Only the process
-// sets it (follow.ts, use-event-stream.ts), and nothing outside it reads
-// it but the query defaults below.
+// sets it (follow.ts, use-event-stream.ts). Outside it, only the query
+// defaults below and the error reporter's reports
+// (src/app/telemetry/start.ts) read it.
 let connected = false;
 
 // How long the data of a binding's queries stays fresh while the stream
@@ -19,6 +20,12 @@ const CONNECTED_STALE_TIME_MS = 5 * 60_000;
 // Records whether the stream is connected, as the tab that holds it says.
 export function setStreamConnected(value: boolean): void {
   connected = value;
+}
+
+// Whether the stream is connected now, for code that asks once. A component
+// can't follow it: nothing says when it changes.
+export function isStreamConnected(): boolean {
+  return connected;
 }
 
 // The query defaults for each binding's key, which the query client sets

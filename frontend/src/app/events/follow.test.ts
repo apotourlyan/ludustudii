@@ -7,7 +7,8 @@
 // applied to a list that was invalidated leaves it so, however a fetch
 // under way ends (ADR 0072). And what it does with the end of the stream's
 // session: it reports it to the session client, on that message alone (ADR
-// 0075).
+// 0075). The tab also knows whether the stream is connected from what the
+// holder relays.
 
 import {
   focusManager,
@@ -24,7 +25,7 @@ import { sessionClient } from "@/session";
 
 import { followEventStream } from "./follow";
 import type { EventRelay, EventRelayMessage } from "./relay";
-import { setStreamConnected } from "./status";
+import { isStreamConnected, setStreamConnected } from "./status";
 
 interface Page {
   items: LearningCard[];
@@ -333,6 +334,21 @@ function watchSessionEnds() {
   onTestFinished(() => ended.mockRestore());
   return ended;
 }
+
+test.each<[string, boolean, EventRelayMessage]>([
+  ["the stream's opening", true, { kind: "connected" }],
+  ["the stream's failure", false, { kind: "disconnected" }],
+  ["the holder's answer that it's connected", true, { kind: "status", connected: true }],
+  ["the holder's answer that it isn't", false, { kind: "status", connected: false }],
+])("after %s, the tab knows the stream's status: connected is %s", (_name, connected, message) => {
+  setStreamConnected(!connected);
+  const relay = tabRelay();
+  stop = followEventStream(relay, new QueryClient());
+
+  relay.send(message);
+
+  expect(isStreamConnected()).toBe(connected);
+});
 
 test("the session's end reports it to the session client once, from the stream", () => {
   const relay = tabRelay();

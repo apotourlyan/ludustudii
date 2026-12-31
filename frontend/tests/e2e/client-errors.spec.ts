@@ -48,6 +48,7 @@ test("an uncaught error is reported, with its trail, and the server accepts it",
         kind: "uncaught",
         message,
         route: "/library/cards/new",
+        stream_connected: true,
         trail: expect.arrayContaining([
           expect.objectContaining({ kind: "stream", stream_state: "opened" }),
           expect.objectContaining({ kind: "navigation", route: "/library/cards/new" }),

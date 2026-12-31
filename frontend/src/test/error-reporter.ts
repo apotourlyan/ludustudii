@@ -15,6 +15,7 @@ export function testErrorReporter() {
     appLoadId: SAMPLE_APP_LOAD_ID,
     appVersion: "test",
     currentRoute: () => undefined,
+    isStreamConnected: () => false,
     setTimer: () => 0,
     clearTimer: () => {},
   });

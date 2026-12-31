@@ -55,6 +55,12 @@ ClientErrorReport:
         The route pattern the failure occurred on. Absent before the router
         has a match.
       example: /library/cards/$id
+    stream_connected:
+      type: boolean
+      description: |
+        Whether the event stream was connected when the failure occurred, as
+        the tab knew it, whichever tab holds the stream. Absent from a tab
+        still running a version that didn't send it.
     app_load_id:
       type: string
       format: uuid

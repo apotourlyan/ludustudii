@@ -20,6 +20,8 @@ export interface ErrorReporterOptions {
   appVersion: string;
   // The route pattern the app is on or going to, if the router has one.
   currentRoute: () => string | undefined;
+  // Whether the event stream is connected now, as this tab knows it.
+  isStreamConnected: () => boolean;
   now?: () => Date;
   setTimer?: (callback: () => void, ms: number) => Timer;
   clearTimer?: (timer: Timer) => void;
@@ -91,7 +93,9 @@ function retryAfterSeconds(error: unknown): number | undefined {
 // other failed send is dropped. Neither is reported, and none of its entry
 // points throws.
 //
-// Each report carries the trail of what happened before it in this app
+// Each report says whether the event stream was connected when the failure
+// was recorded, as this tab knew it, whichever tab holds the stream (ADR
+// 0082). It also carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
 // notifications, the changes of the tab's session, and what happens to the
 // event stream in the tab that holds it. A new user starts over (startOver),
@@ -300,13 +304,14 @@ export class ErrorReporter {
   #queueReport(
     failure: Pick<ClientErrorReport, "kind" | "message" | "stack" | "failed_request">,
   ): void {
-    const { appLoadId, appVersion, currentRoute } = this.#options;
+    const { appLoadId, appVersion, currentRoute, isStreamConnected } = this.#options;
     const route = currentRoute();
     this.#queue.add(
       fitReport({
         ...failure,
         occurred_at: this.#now().toISOString(),
         route,
+        stream_connected: isStreamConnected(),
         app_load_id: appLoadId,
         app_version: appVersion,
         count: 1,

@@ -60,6 +60,14 @@ export function streamOpenings(page: Page): Promise<number> {
   );
 }
 
+// How many times the page has been told that the stream isn't connected: that
+// it failed, or that another tab took it over or gave it up.
+export function streamDisconnections(page: Page): Promise<number> {
+  return page.evaluate(
+    () => window.eventRelayMessages!.filter(({ kind }) => kind === "disconnected").length,
+  );
+}
+
 // How many of the page's event streams are open, receiving events.
 export function openStreams(page: Page): Promise<number> {
   return page.evaluate(

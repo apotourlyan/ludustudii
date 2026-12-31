@@ -16,14 +16,15 @@ import (
 // entry, fullEntry.
 func fullReport() report {
 	return report{
-		Kind:       "server",
-		Message:    "Request failed with status 500",
-		Stack:      "Error: Request failed\n    at load (app.js:1:2)",
-		OccurredAt: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC),
-		Route:      "/library/cards/$id",
-		AppLoadID:  "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
-		AppVersion: "1.0.0",
-		Count:      2,
+		Kind:            "server",
+		Message:         "Request failed with status 500",
+		Stack:           "Error: Request failed\n    at load (app.js:1:2)",
+		OccurredAt:      time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC),
+		Route:           "/library/cards/$id",
+		StreamConnected: new(true),
+		AppLoadID:       "3f2c8a4e-1b7d-4c2e-9a6f-0d5e7b8c9a1f",
+		AppVersion:      "1.0.0",
+		Count:           2,
 		FailedRequest: &failedRequest{
 			Status:    500,
 			Code:      "unexpected_error",

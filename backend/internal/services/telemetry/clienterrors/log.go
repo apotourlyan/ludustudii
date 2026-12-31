@@ -27,6 +27,9 @@ func reportLogValue(rep report) slog.Value {
 			attrs = append(attrs, a)
 		}
 	}
+	if rep.StreamConnected != nil {
+		attrs = append(attrs, slog.Bool("stream_connected", *rep.StreamConnected))
+	}
 	if fr := rep.FailedRequest; fr != nil {
 		attrs = append(attrs, slog.Attr{Key: "failed_request", Value: failedRequestLogValue(*fr)})
 	}

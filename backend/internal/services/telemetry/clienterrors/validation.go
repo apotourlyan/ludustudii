@@ -19,7 +19,8 @@ func validate(req request) error {
 
 // validateReport returns the rule for the report named field: its own
 // fields in their order, then its failed request, when it has one, and its
-// trail, each entry checked by validateTrailEntry.
+// trail, each entry checked by validateTrailEntry. stream_connected has no
+// rule: either value is valid, and so is its absence.
 func validateReport(field string, rep report) validator.Rule {
 	f := func(name string) string { return field + "." + name }
 	return validator.All(

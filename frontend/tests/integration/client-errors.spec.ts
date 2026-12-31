@@ -1,21 +1,29 @@
 // Error reports (ADR 0057), as the fake backend receives them: a server
-// error on the cards page is reported with the failed request, what the
-// user typed appears nowhere in a report, and a change of session starts
-// the trail over with an entry that names it, and the page that holds the
-// event stream records what happens to it (ADR 0082). Cards fail with a
-// server error in the failing-cards scenario; the reports go through.
+// error on the cards page is reported with the failed request, and what the
+// user typed appears nowhere in a report. A change of session starts the
+// trail over with an entry that names it, the page that holds the event
+// stream records what happens to it, and every page's report says whether
+// the stream was connected (ADR 0082). Cards fail with a server error in the
+// failing-cards scenario, and the stream-busy scenario refuses the stream;
+// the reports go through.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { awaitReports, raiseUncaughtError } from "../support/client-errors";
+import { awaitReports, raiseUncaughtError, type ClientErrorReport } from "../support/client-errors";
 import { fastForwardUntil } from "../support/clock";
 import {
   dropStreams,
   expireSession,
   openStreams,
+  reopenStream,
+  streamDisconnections,
+  streamOpenings,
   unclosedStreams,
+  watchEventRelay,
   watchEventStreams,
 } from "../support/event-streams";
+import { logInThroughUi } from "../support/login";
+import { recordApiRequests } from "../support/requests";
 import { toast } from "../support/toasts";
 
 // The X-Request-Id of each response to the page's requests whose path
@@ -119,6 +127,21 @@ for (const { name, leave, entry } of [
   });
 }
 
+// A page of the context showing the overview of the scenario, with its event
+// streams and what the tabs tell each other of them watched.
+async function openOverview(context: BrowserContext, scenario = "default"): Promise<Page> {
+  const page = await context.newPage();
+  await watchEventStreams(page);
+  await watchEventRelay(page);
+  await page.goto(`/library/cards?scenario=${scenario}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+  return page;
+}
+
+// The report's entries of what happened to the event stream.
+const streamEntries = (report: ClientErrorReport | undefined) =>
+  report?.trail?.filter(({ kind }) => kind === "stream");
+
 // Two pages of one browser context stand in for two tabs. The fake drops the
 // stream, and refuses the request with which EventSource reconnects, after
 // the server's 3-second retry.
@@ -126,16 +149,9 @@ test("only the page that holds the event stream records what happens to it", asy
   context,
 }) => {
   await context.clock.install();
-  const openOverview = async () => {
-    const page = await context.newPage();
-    await watchEventStreams(page);
-    await page.goto("/library/cards");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
-    return page;
-  };
-  const leader = await openOverview();
+  const leader = await openOverview(context);
   await expect.poll(() => openStreams(leader)).toBe(1);
-  const follower = await openOverview();
+  const follower = await openOverview(context);
 
   await dropStreams(leader);
   await expect.poll(() => unclosedStreams(leader), { timeout: 10_000 }).toBe(0);
@@ -144,8 +160,6 @@ test("only the page that holds the event stream records what happens to it", asy
   const [fromLeader] = await awaitReports(leader, 1);
   const [fromFollower] = await awaitReports(follower, 1);
 
-  const streamEntries = (report: typeof fromLeader) =>
-    report?.trail?.filter(({ kind }) => kind === "stream");
   expect(streamEntries(fromLeader)).toEqual(
     ["opened", "reconnecting", "refused"].map((state) => ({
       at: expect.any(String),
@@ -155,4 +169,55 @@ test("only the page that holds the event stream records what happens to it", asy
   );
   expect(fromFollower?.trail).not.toHaveLength(0);
   expect(streamEntries(fromFollower)).toEqual([]);
+});
+
+// The reopening tells the page that doesn't hold the stream that it's
+// connected, whatever it had heard before.
+test("a page that doesn't hold the event stream reports whether it was connected", async ({
+  context,
+}) => {
+  await context.clock.install();
+  const leader = await openOverview(context);
+  await expect.poll(() => openStreams(leader)).toBe(1);
+  const follower = await openOverview(context);
+  await reopenStream(leader);
+  await expect.poll(() => streamOpenings(follower)).toBeGreaterThan(0);
+
+  await raiseUncaughtError(follower);
+  await awaitReports(follower, 1);
+  const disconnections = await streamDisconnections(follower);
+  await dropStreams(leader);
+  await expect.poll(() => streamDisconnections(follower)).toBeGreaterThan(disconnections);
+  await raiseUncaughtError(follower);
+  const reports = await awaitReports(follower, 2);
+
+  expect(reports.map((report) => report.stream_connected)).toEqual([true, false]);
+  expect(reports.map(streamEntries)).toEqual([[], []]);
+  expect(await follower.evaluate(() => window.eventStreams!.length)).toBe(0);
+});
+
+// The renewal empties the trail, the refusal's entry with it, and the page
+// keeps its stream, whose next refusals aren't recorded.
+test("after the same user's login in another page, a report still says the refused stream isn't connected", async ({
+  context,
+}) => {
+  await context.clock.install();
+  const page = await openOverview(context, "stream-busy");
+  await expect.poll(() => page.evaluate(() => window.eventStreams!.length)).toBeGreaterThan(0);
+  await expect.poll(() => unclosedStreams(page)).toBe(0);
+  const requests = recordApiRequests(page);
+  const other = await context.newPage();
+  await other.goto("/account/login?reason=renew&scenario=stream-busy");
+
+  await logInThroughUi(other);
+  await expect.poll(() => requests).toContain("GET /api/sessions/current");
+  await raiseUncaughtError(page);
+  const [report] = await awaitReports(page, 1);
+
+  expect(report?.trail?.[0]).toMatchObject({
+    kind: "session",
+    session_change: "other_tab_renewed",
+  });
+  expect(streamEntries(report)).toEqual([]);
+  expect(report?.stream_connected).toBe(false);
 });

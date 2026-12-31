@@ -4,6 +4,7 @@ import { sessionClient } from "@/session";
 import { errorNotifications } from "@/shared/lib/notify";
 
 import { streamStates } from "../events/connection";
+import { isStreamConnected } from "../events/status";
 import { router } from "../router";
 import { routePattern, sessionTrail } from "./model/trail";
 import { ErrorReporter } from "./reporter";
@@ -26,6 +27,7 @@ export function startErrorReporter(): ErrorReporter {
     appLoadId: crypto.randomUUID(),
     appVersion: import.meta.env.APP_VERSION,
     currentRoute,
+    isStreamConnected,
   });
   reporter.listen(window);
   // A change of the search string alone, such as the overview's view, is

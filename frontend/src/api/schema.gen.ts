@@ -524,6 +524,12 @@ export interface components {
              */
             route?: string;
             stack?: string;
+            /**
+             * @description Whether the event stream was connected when the failure occurred, as
+             *     the tab knew it, whichever tab holds the stream. Absent from a tab
+             *     still running a version that didn't send it.
+             */
+            stream_connected?: boolean;
             /** @description What happened before the failure, oldest first. Absent means none. */
             trail?: components["schemas"]["ClientTrailEntry"][];
         };
@@ -1312,6 +1318,7 @@ export interface components {
                  *           "message": "Request failed with status 500",
                  *           "occurred_at": "2026-12-09T09:30:00.123Z",
                  *           "route": "/library/cards/$id",
+                 *           "stream_connected": true,
                  *           "trail": [
                  *             {
                  *               "at": "2026-12-09T09:29:58.004Z",

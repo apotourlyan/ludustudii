@@ -118,6 +118,7 @@
                   "message": "Request failed with status 500",
                   "occurred_at": "2026-12-09T09:30:00.123Z",
                   "route": "/library/cards/$id",
+                  "stream_connected": true,
                   "trail": [
                     {
                       "at": "2026-12-09T09:29:58.004Z",
@@ -919,6 +920,10 @@
           "stack": {
             "maxLength": 10000,
             "type": "string"
+          },
+          "stream_connected": {
+            "description": "Whether the event stream was connected when the failure occurred, as\nthe tab knew it, whichever tab holds the stream. Absent from a tab\nstill running a version that didn't send it.\n",
+            "type": "boolean"
           },
           "trail": {
             "description": "What happened before the failure, oldest first. Absent means none.\n",
