@@ -93,9 +93,10 @@ function retryAfterSeconds(error: unknown): number | undefined {
 //
 // Each report carries the trail of what happened before it in this app
 // load, its last 30 entries: navigations, API responses, error
-// notifications, and the changes of the tab's session. A new user starts
-// over (startOver), so one user's trail never shows in another's report,
-// and nothing queued before the change is sent after it.
+// notifications, the changes of the tab's session, and what happens to the
+// event stream in the tab that holds it. A new user starts over (startOver),
+// so one user's trail never shows in another's report, and nothing queued
+// before the change is sent after it.
 //
 // The app makes one, at startup (start.ts); its tests make their own.
 export class ErrorReporter {
@@ -223,6 +224,13 @@ export class ErrorReporter {
   recordSession(entry: SessionEntry): void {
     swallowErrors(() => {
       this.#record({ kind: "session", ...entry });
+    });
+  }
+
+  // Records what happened to the event stream, in the tab that holds it.
+  recordStream(state: NonNullable<ClientTrailEntry["state"]>): void {
+    swallowErrors(() => {
+      this.#record({ kind: "stream", state });
     });
   }
 

@@ -7,6 +7,7 @@
 // run's output.
 
 import { expect, test } from "../support/accounts";
+import { openStreams, watchEventStreams } from "../support/event-streams";
 
 // The batch goes 5 seconds after its first report.
 const BATCH_TIMEOUT_MS = 15_000;
@@ -15,9 +16,11 @@ test("an uncaught error is reported, with its trail, and the server accepts it",
   page,
 }) => {
   const message = `End-to-end uncaught error ${Date.now()}`;
+  await watchEventStreams(page);
   await page.goto("/library/cards");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
-  // A navigation, so the report has a trail.
+  // The stream's opening and a navigation, so the report has a trail.
+  await expect.poll(() => openStreams(page)).toBe(1);
   await page.getByRole("main").getByRole("link", { name: "Add card" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add card");
 
@@ -46,6 +49,7 @@ test("an uncaught error is reported, with its trail, and the server accepts it",
         message,
         route: "/library/cards/new",
         trail: expect.arrayContaining([
+          expect.objectContaining({ kind: "stream", state: "opened" }),
           expect.objectContaining({ kind: "navigation", route: "/library/cards/new" }),
         ]),
       }),

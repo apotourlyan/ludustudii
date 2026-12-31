@@ -1,4 +1,5 @@
 import { openEventStream, type StreamEvent } from "@/api/events";
+import { createListeners, type Subscribable } from "@/kit/listeners";
 
 import { createBackoff } from "./backoff";
 import { streamEventNames } from "./bindings";
@@ -12,6 +13,25 @@ export interface ConnectionHandlers {
   disconnected(): void;
   sessionEnded(): void;
 }
+
+// What happens to the stream, for whoever records it, such as the error
+// reporter's trail (ADR 0082):
+// - opened: the stream opened, the first time or again;
+// - reconnecting: the connection failed, and EventSource is trying again;
+// - refused: the server refused the stream, and a new one opens after the
+//   backoff;
+// - reopened: the connection took an open stream for dead, closed it and is
+//   opening another.
+// The stream's session ending isn't one: the session client tells it, in
+// every tab (follow.ts).
+export type StreamState = "opened" | "reconnecting" | "refused" | "reopened";
+
+const states = createListeners<StreamState>();
+
+// Each state of the stream this tab holds, as it gets there; nothing in a tab
+// that doesn't hold it. Until the stream opens, reconnecting and refused are
+// told once each, however many attempts fail.
+export const streamStates: Subscribable<StreamState> = states;
 
 // The event stream's connection, for the tab that holds it (lead.ts), open
 // until the returned function closes it. EventSource reconnects on its own
@@ -50,6 +70,8 @@ export interface ConnectionHandlers {
 export function connect(handlers: ConnectionHandlers): () => void {
   const backoff = createBackoff();
   let connected = false;
+  // The failures told to streamStates since the stream last opened.
+  const failuresTold = new Set<StreamState>();
   // When the page was hidden, while it is.
   let hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
   const watchdog = createWatchdog(reopenStream);
@@ -64,6 +86,15 @@ export function connect(handlers: ConnectionHandlers): () => void {
     }
   }
 
+  // Tells a failed attempt to streamStates, unless it has told one like it
+  // since the stream last opened.
+  function tellFailure(state: "reconnecting" | "refused"): void {
+    if (!failuresTold.has(state)) {
+      failuresTold.add(state);
+      states.emit(state);
+    }
+  }
+
   // Opens a stream, and returns the function that closes it, which also
   // stops the watchdog.
   function openStream(): () => void {
@@ -71,6 +102,8 @@ export function connect(handlers: ConnectionHandlers): () => void {
       opened: () => {
         backoff.reset();
         connected = true;
+        failuresTold.clear();
+        states.emit("opened");
         handlers.connected();
       },
       received: (event) => {
@@ -82,9 +115,11 @@ export function connect(handlers: ConnectionHandlers): () => void {
       // starts with starts the watchdog again.
       failed: () => {
         watchdog.stop();
+        tellFailure("reconnecting");
         disconnect();
       },
       refused: () => {
+        tellFailure("refused");
         disconnect();
         closeStream();
         backoff.after(() => {
@@ -112,6 +147,7 @@ export function connect(handlers: ConnectionHandlers): () => void {
     if (!connected) {
       return;
     }
+    states.emit("reopened");
     disconnect();
     closeStream();
     closeStream = openStream();

@@ -108,6 +108,7 @@ func validEntry() map[string]any {
 		"message":    "Couldn't load the card.",
 		"change":     "ended",
 		"source":     "event_stream",
+		"state":      "opened",
 	}
 }
 
@@ -213,7 +214,8 @@ func TestHandler_LogsEachReport(t *testing.T) {
 			"request_id": "QZ6BTTX7VLPRDLXW3CJ7ZJQ5WI",
 			"message": "Couldn't load the card.",
 			"change": "ended",
-			"source": "event_stream"
+			"source": "event_stream",
+			"state": "opened"
 		}]
 	}`)
 	assertJSONEqual(t, recs[1]["client"], `{
@@ -279,6 +281,7 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	r["trail"] = []any{
 		map[string]any{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
 		map[string]any{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"},
+		map[string]any{"at": "2026-12-09T09:29:02Z", "kind": "stream", "state": "refused"},
 	}
 
 	if err := h.Handle(httptest.NewRecorder(), newRequest(t, batch(t, r))); err != nil {
@@ -291,7 +294,8 @@ func TestHandler_LogsOnlyTheTrailFieldsGiven(t *testing.T) {
 	client, _ := recs[0]["client"].(map[string]any)
 	assertJSONEqual(t, client["trail"], `[
 		{"at": "2026-12-09T09:29:00Z", "kind": "navigation", "route": "/library"},
-		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"}
+		{"at": "2026-12-09T09:29:01Z", "kind": "session", "change": "logged_in"},
+		{"at": "2026-12-09T09:29:02Z", "kind": "stream", "state": "refused"}
 	]`)
 }
 
@@ -543,8 +547,8 @@ func TestHandler_ValidationError(t *testing.T) {
 	assertFieldResult(t, batch(t, r), "reports[0].count", validator.CodeOutOfRange)
 }
 
-// Every kind of report and trail entry, session change and source is
-// accepted.
+// Every kind of report and trail entry, session change, source and stream
+// state is accepted.
 func TestHandler_EnumValues(t *testing.T) {
 	t.Parallel()
 	for _, kind := range domain.ReportKinds {
@@ -565,6 +569,11 @@ func TestHandler_EnumValues(t *testing.T) {
 	for _, source := range domain.SessionEndSources {
 		r := validReport()
 		setEntry("source", source)(r)
+		assertFieldResult(t, batch(t, r), "", "")
+	}
+	for _, state := range domain.StreamStates {
+		r := validReport()
+		setEntry("state", state)(r)
 		assertFieldResult(t, batch(t, r), "", "")
 	}
 }

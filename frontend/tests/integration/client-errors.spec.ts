@@ -1,14 +1,21 @@
 // Error reports (ADR 0057), as the fake backend receives them: a server
 // error on the cards page is reported with the failed request, what the
 // user typed appears nowhere in a report, and a change of session starts
-// the trail over with an entry that names it (ADR 0082). Cards fail with a
+// the trail over with an entry that names it, and the page that holds the
+// event stream records what happens to it (ADR 0082). Cards fail with a
 // server error in the failing-cards scenario; the reports go through.
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { awaitReports, raiseUncaughtError } from "../support/client-errors";
 import { fastForwardUntil } from "../support/clock";
-import { expireSession, openStreams, watchEventStreams } from "../support/event-streams";
+import {
+  dropStreams,
+  expireSession,
+  openStreams,
+  unclosedStreams,
+  watchEventStreams,
+} from "../support/event-streams";
 import { toast } from "../support/toasts";
 
 // The X-Request-Id of each response to the page's requests whose path
@@ -111,3 +118,41 @@ for (const { name, leave, entry } of [
     expect(report?.trail?.[0]).toEqual({ at: expect.any(String), ...entry });
   });
 }
+
+// Two pages of one browser context stand in for two tabs. The fake drops the
+// stream, and refuses the request with which EventSource reconnects, after
+// the server's 3-second retry.
+test("only the page that holds the event stream records what happens to it", async ({
+  context,
+}) => {
+  await context.clock.install();
+  const openOverview = async () => {
+    const page = await context.newPage();
+    await watchEventStreams(page);
+    await page.goto("/library/cards");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
+    return page;
+  };
+  const leader = await openOverview();
+  await expect.poll(() => openStreams(leader)).toBe(1);
+  const follower = await openOverview();
+
+  await dropStreams(leader);
+  await expect.poll(() => unclosedStreams(leader), { timeout: 10_000 }).toBe(0);
+  await raiseUncaughtError(leader);
+  await raiseUncaughtError(follower);
+  const [fromLeader] = await awaitReports(leader, 1);
+  const [fromFollower] = await awaitReports(follower, 1);
+
+  const streamEntries = (report: typeof fromLeader) =>
+    report?.trail?.filter(({ kind }) => kind === "stream");
+  expect(streamEntries(fromLeader)).toEqual(
+    ["opened", "reconnecting", "refused"].map((state) => ({
+      at: expect.any(String),
+      kind: "stream",
+      state,
+    })),
+  );
+  expect(fromFollower?.trail).not.toHaveLength(0);
+  expect(streamEntries(fromFollower)).toEqual([]);
+});

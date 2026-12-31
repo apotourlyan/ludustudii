@@ -108,5 +108,8 @@ func trailEntryLogValue(e trailEntry) map[string]any {
 	if e.Source != nil {
 		m["source"] = *e.Source
 	}
+	if e.State != nil {
+		m["state"] = *e.State
+	}
 	return m
 }
