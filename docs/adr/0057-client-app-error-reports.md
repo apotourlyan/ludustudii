@@ -13,7 +13,10 @@
   over after the same user's login in another tab too, though the cache
   stays),
   [0079](0079-api-middleware-time-limit-and-session-use.md) (reports don't
-  extend the session)
+  extend the session),
+  [0082](0082-the-error-trail-records-the-event-stream-and-each-session-change.md)
+  (the trail also carries what happens to the event stream, and names each
+  change of session that empties it)
 - Date: 2026-12-09
 - Tags: front-end, back-end, observability, security
 - Amends: [0047](0047-cookie-sessions-and-cross-site-request-protection.md)
