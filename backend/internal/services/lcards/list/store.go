@@ -73,8 +73,10 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	// It only reads, so there's nothing to commit.
 	defer func() { _ = tx.Rollback() }()
 
-	latest, err := latestChange(ctx, tx, p.OwnerID)
-	if err != nil {
+	// It stays 0 when the owner has no counter, having never changed a card.
+	var latest int64
+	err = tx.QueryRowContext(ctx, latestChangeSQL, p.OwnerID).Scan(&latest)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return listResult{}, fmt.Errorf("find latest change: %w", err)
 	}
 
@@ -113,15 +115,4 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	}
 
 	return listResult{Cards: data, NextCursor: next, LatestChange: latest}, nil
-}
-
-// latestChange returns the number of ownerID's latest change, or 0 when there
-// was none, so the owner has no counter.
-func latestChange(ctx context.Context, tx *sql.Tx, ownerID string) (int64, error) {
-	var number int64
-	err := tx.QueryRowContext(ctx, latestChangeSQL, ownerID).Scan(&number)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return number, err
 }
