@@ -41,7 +41,7 @@ is built after it.
   ([0016](0016-row-metadata-set-in-store-sql.md)).
 - **The API returns a card with its number.** Every answer that reads cards, a
   list, a single card or the changes below, also says in a header the number of
-  the owner's latest change, read in the same statement as the cards, so the
+  the owner's latest change, read from the same snapshot as the cards, so the
   answer has every change up to it. The answer to a delete has the card's ID
   and the deletion's number in its body, as its event does.
 
