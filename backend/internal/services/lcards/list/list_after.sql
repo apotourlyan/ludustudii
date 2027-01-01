@@ -4,7 +4,7 @@
 -- alone.
 SELECT latest.number, c.id, c.title, c.description, c.created_at, c.updated_at, c.change_number
 FROM (
-    SELECT coalesce(max(last_change), 0) AS number
+    SELECT coalesce(max(latest_change), 0) AS number
     FROM learning_card_counters
     WHERE owner_id = $1
 ) AS latest

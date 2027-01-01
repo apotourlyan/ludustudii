@@ -76,10 +76,10 @@ func TestStore_Since(t *testing.T) {
 	others := insertCard(t, db, other, 4)         // The other owner's change 1.
 	if _, err := db.ExecContext(t.Context(), `
 		WITH counter AS (
-			UPDATE learning_card_counters SET last_change = last_change + 1
-			WHERE owner_id = $1 RETURNING last_change
+			UPDATE learning_card_counters SET latest_change = latest_change + 1
+			WHERE owner_id = $1 RETURNING latest_change
 		)
-		UPDATE learning_cards SET change_number = last_change FROM counter WHERE id = $2`,
+		UPDATE learning_cards SET change_number = latest_change FROM counter WHERE id = $2`,
 		owner, second.ID,
 	); err != nil {
 		t.Fatalf("change the second card: %v", err)

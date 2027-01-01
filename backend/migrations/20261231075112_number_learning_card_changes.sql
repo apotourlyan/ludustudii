@@ -1,6 +1,6 @@
 -- +goose Up
 -- Every change to an owner's cards takes the next number (ADR 0080).
--- last_change is the number of the owner's latest change. The row is locked
+-- latest_change is the number of the owner's latest change. The row is locked
 -- from when a write takes its number until the write commits, so the owner's
 -- changes commit in the order of their numbers. updated_at isn't checked
 -- against created_at: a write that started before the one that made the row
@@ -10,13 +10,13 @@
 -- removed for good, or 0. A client that knows no later change can't be told
 -- what it missed, and reloads instead.
 CREATE TABLE learning_card_counters (
-    owner_id     UUID PRIMARY KEY,
-    last_change  BIGINT NOT NULL CHECK (last_change > 0),
-    created_at   timestamptz NOT NULL,
-    updated_at   timestamptz NOT NULL,
-    last_removed BIGINT NOT NULL DEFAULT 0,
+    owner_id      UUID PRIMARY KEY,
+    latest_change BIGINT NOT NULL CHECK (latest_change > 0),
+    created_at    timestamptz NOT NULL,
+    updated_at    timestamptz NOT NULL,
+    last_removed  BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT learning_card_counters_last_removed_check
-        CHECK (last_removed BETWEEN 0 AND last_change)
+        CHECK (last_removed BETWEEN 0 AND latest_change)
 );
 
 -- change_number is the number of the card's last change. It has no default, so

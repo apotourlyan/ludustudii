@@ -27,14 +27,14 @@ func InsertCard(t *testing.T, db *sql.DB, c Card) int64 {
 	var number int64
 	err := db.QueryRowContext(t.Context(), `
 		WITH counter AS (
-			INSERT INTO learning_card_counters (owner_id, last_change, created_at, updated_at)
+			INSERT INTO learning_card_counters (owner_id, latest_change, created_at, updated_at)
 			VALUES ($2, 1, now(), now())
 			ON CONFLICT (owner_id) DO UPDATE
-			SET last_change = learning_card_counters.last_change + 1, updated_at = now()
-			RETURNING last_change
+			SET latest_change = learning_card_counters.latest_change + 1, updated_at = now()
+			RETURNING latest_change
 		)
 		INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at, change_number)
-		SELECT $1, $2, $3, $4, coalesce($5, now()), coalesce($6, now()), last_change
+		SELECT $1, $2, $3, $4, coalesce($5, now()), coalesce($6, now()), latest_change
 		FROM counter
 		RETURNING change_number`,
 		c.ID, c.OwnerID, c.Title, c.Description, orNow(c.CreatedAt), orNow(c.UpdatedAt),
@@ -53,12 +53,12 @@ func DeleteCard(t *testing.T, db *sql.DB, ownerID, id string) int64 {
 	err := db.QueryRowContext(t.Context(), `
 		WITH counter AS (
 			UPDATE learning_card_counters
-			SET last_change = last_change + 1, updated_at = now()
+			SET latest_change = latest_change + 1, updated_at = now()
 			WHERE owner_id = $1
-			RETURNING last_change
+			RETURNING latest_change
 		)
 		UPDATE learning_cards
-		SET deleted_at = now(), updated_at = now(), change_number = last_change
+		SET deleted_at = now(), updated_at = now(), change_number = latest_change
 		FROM counter
 		WHERE id = $2 AND owner_id = $1
 		RETURNING change_number`, ownerID, id,
@@ -80,7 +80,7 @@ func LatestChange(t *testing.T, db *sql.DB, ownerID string) int64 {
 	t.Helper()
 	var number int64
 	err := db.QueryRowContext(t.Context(),
-		`SELECT last_change FROM learning_card_counters WHERE owner_id = $1`, ownerID,
+		`SELECT latest_change FROM learning_card_counters WHERE owner_id = $1`, ownerID,
 	).Scan(&number)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("query latest change: %v", err)

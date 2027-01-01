@@ -6,7 +6,7 @@
 SELECT latest.number, latest.removed, c.id, c.title, c.description, c.created_at, c.updated_at, c.change_number,
     c.deleted_at IS NOT NULL
 FROM (
-    SELECT coalesce(max(last_change), 0) AS number, coalesce(max(last_removed), 0) AS removed
+    SELECT coalesce(max(latest_change), 0) AS number, coalesce(max(last_removed), 0) AS removed
     FROM learning_card_counters
     WHERE owner_id = $1
 ) AS latest
