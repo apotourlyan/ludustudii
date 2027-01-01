@@ -202,7 +202,8 @@ fields and headers, events, environment variables, exported types, packages, the
 words of a new record) lists them for the maintainer before the code is written,
 as part of its plan when it has one: each with what it is, and another candidate
 where you hesitated. If the maintainer isn't there to answer, go on, and put the
-list in the pull request's description.
+list in the pull request's description. Say in the pull request's description
+which names the maintainer chose.
 
 ## Test file naming
 
