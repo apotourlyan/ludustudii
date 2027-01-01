@@ -78,7 +78,7 @@ backend/
     │   │   ├── list/
     │   │   ├── update/
     │   │   ├── remove/    # marks a card deleted
-    │   │   ├── changes/   # handler.go + store.go: what changed since a change's number
+    │   │   ├── changes/   # handler.go + store.go: the changes since a change's number
     │   │   ├── latestchange/ # handler.go + store.go: answers the number of a user's latest change
     │   │   └── cleanup/   # handler.go + store.go: removes cards deleted more than 30 days ago, hourly
     │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
@@ -429,7 +429,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `GET` | `/api/library/cards/{id}` | Get a card | `200` |
 | `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `200` |
 | `DELETE` | `/api/library/cards/{id}` | Delete a card | `200` |
-| `GET` | `/api/library/cards/changes` | List what changed in the cards since a change | `200` |
+| `GET` | `/api/library/cards/changes` | List the cards created, updated or deleted since a change | `200` |
 | `POST` | `/api/client-errors` | Report client app errors | `202` |
 | `GET` | `/api/events` | Stream the current user's changes | `200` + `text/event-stream` |
 
@@ -782,11 +782,14 @@ one, and ask for what it missed
   in the owner's counter row (`latest_removed_change`) the number of the latest
   change whose card it removed.
 - **`GET /api/library/cards/changes?since=N`** has the cards created or updated
-  after change N, as they are now, in `cards`, and the IDs of those deleted
-  after it in `deleted_ids`. When N is below `latest_removed_change`, or when
-  more than 100 cards changed, deleted ones included (`domain.ChangesLimit`), it
-  answers `"reload": true` with neither, still `200`: the client loads its cards
-  again. `since` is required, an integer of 0 or more.
+  after change N, as they are now, in `changed`, and those deleted after it in
+  `deleted`, each with its `id` and its deletion's `change_number`, as the
+  answer to a delete has them (`DeletedLearningCard` in the spec). Each list is
+  in the order of the numbers, and a card is in only one of them. When N is
+  below `latest_removed_change`, or when more than 100 cards were created,
+  updated or deleted (`domain.ChangesLimit`), it answers `"reload": true` with
+  both empty, still `200`: the client loads its cards again. `since` is
+  required, an integer of 0 or more.
 - The client app doesn't use the numbers yet: it loads its cards again each time
   the event stream opens (see [The event stream](#the-event-stream)).
 
