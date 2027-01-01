@@ -775,10 +775,8 @@ func TestDelete(t *testing.T) {
 			Method: http.MethodDelete,
 			Path:   "/api/library/cards/" + id,
 		})
-		testkit.AssertStatus(t, resp, http.StatusNoContent)
-		if len(resp.Body) != 0 {
-			t.Errorf("first delete body: got %q, want empty", resp.Body)
-		}
+		testkit.AssertStatus(t, resp, http.StatusOK)
+		testkit.AssertJSON(t, resp.Body, `{"id":"`+id+`","change_number":2}`)
 		if cardExists(t, db, id) {
 			t.Errorf("card %s still exists after delete", id)
 		}
@@ -819,7 +817,7 @@ func TestDeletedCard(t *testing.T) {
 	insertCard(t, db, u.ID, id, "Deleted", "Description")
 	insertCard(t, db, u.ID, kept, "Kept", "Description")
 	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: path + "/" + id})
-	testkit.AssertStatus(t, resp, http.StatusNoContent)
+	testkit.AssertStatus(t, resp, http.StatusOK)
 
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
 		o := testkit.DoOpts{Method: method, Path: path + "/" + id}
@@ -906,10 +904,8 @@ func TestLifecycle(t *testing.T) {
 		Method: http.MethodDelete,
 		Path:   path,
 	})
-	testkit.AssertStatus(t, resp, http.StatusNoContent)
-	if len(resp.Body) != 0 {
-		t.Errorf("DELETE body: got %q, want empty", resp.Body)
-	}
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body, `{"id":"`+created.ID+`","change_number":3}`)
 
 	// 6. GET after delete -> 404
 	resp = do(t, srv, u, testkit.DoOpts{
@@ -920,10 +916,10 @@ func TestLifecycle(t *testing.T) {
 	testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
 }
 
-// Each change of a user's cards takes the user's next number, which the card
-// carries. Every answer that reads cards, a HEAD's included, says which change
-// it's current to, and a deletion's answer gives its own number; a 404 has
-// none. Another user's changes don't count (ADR 0080).
+// Each change of a user's cards takes the user's next number, which its answer
+// has in the body. Every answer that reads cards, a HEAD's included, and no
+// other, says in a header which change it's current to; a 404 has neither.
+// Another user's changes don't count (ADR 0080).
 func TestChangeNumbers(t *testing.T) {
 	t.Parallel()
 	srv, _, u := newServer(t)
@@ -972,7 +968,7 @@ func TestChangeNumbers(t *testing.T) {
 	}
 	assertCard(send(u, http.MethodGet, cards+"/"+second.ID, http.StatusOK, "3"), 2)
 
-	send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusNoContent, "4")
+	assertCard(send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusOK, ""), 4)
 	send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusNotFound, "")
 	send(u, http.MethodPut, cards+"/"+second.ID, http.StatusNotFound, "")
 	send(u, http.MethodGet, cards+"/"+second.ID, http.StatusNotFound, "")
@@ -1029,7 +1025,7 @@ func TestChanges(t *testing.T) {
 	insertCard(t, db, u.ID, deleted, "Deleted", "Description")
 	insertCard(t, db, u.ID, created, "Created", "Description")
 	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/library/cards/" + deleted})
-	testkit.AssertStatus(t, resp, http.StatusNoContent)
+	testkit.AssertStatus(t, resp, http.StatusOK)
 
 	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "2"})
 	testkit.AssertStatus(t, resp, http.StatusOK)

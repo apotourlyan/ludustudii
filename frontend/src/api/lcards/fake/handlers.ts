@@ -161,12 +161,11 @@ export function lcardsHandlers(
       switch (result.outcome) {
         case "not_found":
           return response(404).json({ code: "not_found" }, { headers });
-        case "removed":
-          events.publish(ownerId, {
-            name: "card.deleted",
-            data: { id, change_number: result.changeNumber },
-          } satisfies CardEvent);
-          return response(204).empty({ headers });
+        case "removed": {
+          const deleted = { id, change_number: result.changeNumber };
+          events.publish(ownerId, { name: "card.deleted", data: deleted } satisfies CardEvent);
+          return response(200).json(deleted, { headers });
+        }
       }
     }),
   ];

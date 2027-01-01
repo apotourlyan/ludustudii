@@ -16,6 +16,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/erresp"
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
+	"github.com/apotourlyan/ludustudii/internal/testkit"
 )
 
 // ownerID is the user every request carries unless a test makes it
@@ -140,7 +141,7 @@ func TestHandler_Handle(t *testing.T) {
 					return 7, nil
 				}
 			},
-			wantCode: http.StatusNoContent,
+			wantCode: http.StatusOK,
 		},
 	}
 
@@ -227,12 +228,8 @@ func TestHandler_Wiring(t *testing.T) {
 	if err := h.Handle(rec, c); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusNoContent)
-	}
-
-	if got := rec.Header().Get("X-Change-Number"); got != "7" {
-		t.Errorf("X-Change-Number: got %q, want %q", got, "7")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want %d", rec.Code, http.StatusOK)
 	}
 
 	wantParams := deleteParams{
@@ -243,9 +240,8 @@ func TestHandler_Wiring(t *testing.T) {
 		t.Errorf("params: got %+v, want %+v", gotParams, wantParams)
 	}
 
-	if rec.Body.Len() != 0 {
-		t.Errorf("body: got %q, want empty", rec.Body.String())
-	}
+	// The ID as stored, not as the path gave it.
+	testkit.AssertJSON(t, rec.Body.Bytes(), `{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","change_number":7}`)
 }
 
 // A deleted card's ID, as the path gives it in lower case, is published with

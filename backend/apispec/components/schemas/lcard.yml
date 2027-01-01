@@ -73,6 +73,16 @@ LearningCard:
       example: '2026-11-18T09:42:10.654321Z'
     change_number:
       $ref: '#/ChangeNumber'
+DeletedLearningCard:
+  description: A card that was deleted, and the number of its deletion.
+  type: object
+  additionalProperties: false
+  required: [id, change_number]
+  properties:
+    id:
+      $ref: '#/CardId'
+    change_number:
+      $ref: '#/ChangeNumber'
 LearningCardPage:
   type: object
   additionalProperties: false

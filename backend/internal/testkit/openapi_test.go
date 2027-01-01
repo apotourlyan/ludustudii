@@ -148,9 +148,9 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "non-empty body on 204 fails",
 			method:  http.MethodDelete,
-			path:    "/api/library/cards/" + validID,
+			path:    "/api/sessions/current",
 			status:  http.StatusNoContent,
-			headers: http.Header{"X-Change-Number": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"Set-Cookie": {"__Host-session=; Path=/; Max-Age=0"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `{}`,
 			wantErr: "status 204 declares no content",
 		},

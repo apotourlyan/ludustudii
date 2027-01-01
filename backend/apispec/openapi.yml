@@ -135,8 +135,6 @@ components:
       $ref: './components/headers.yml#/RequestId'
     ChangeNumber:
       $ref: './components/headers.yml#/ChangeNumber'
-    DeletionChangeNumber:
-      $ref: './components/headers.yml#/DeletionChangeNumber'
     SetSessionCookie:
       $ref: './components/headers.yml#/SetSessionCookie'
     ExpireSessionCookie:
@@ -163,6 +161,8 @@ components:
       $ref: './components/schemas/lcard.yml#/LearningCardInput'
     LearningCard:
       $ref: './components/schemas/lcard.yml#/LearningCard'
+    DeletedLearningCard:
+      $ref: './components/schemas/lcard.yml#/DeletedLearningCard'
     LearningCardPage:
       $ref: './components/schemas/lcard.yml#/LearningCardPage'
     LearningCardChanges:

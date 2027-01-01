@@ -200,8 +200,8 @@ func TestStream_OpensWithTheLatestChange(t *testing.T) {
 	opening("0")
 	id := createCard(t, srv, u, "Owner's")
 	opening("1")
-	if got := changeCard(t, srv, u, http.MethodDelete, id); got != http.StatusNoContent {
-		t.Fatalf("delete: got %d, want 204", got)
+	if got := changeCard(t, srv, u, http.MethodDelete, id); got != http.StatusOK {
+		t.Fatalf("delete: got %d, want 200", got)
 	}
 	opening("2")
 }
@@ -252,8 +252,8 @@ func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	}
 	assertEvent(t, s.Next(t), "card.updated", getCard(t, srv, owner, id))
 
-	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusNoContent {
-		t.Fatalf("delete: got %d, want 204", got)
+	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusOK {
+		t.Fatalf("delete: got %d, want 200", got)
 	}
 	assertEvent(t, s.Next(t), "card.deleted", []byte(`{"id":"`+id+`","change_number":3}`))
 

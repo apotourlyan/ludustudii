@@ -519,12 +519,9 @@ export interface components {
         CardCreatedEvent: components["schemas"]["LearningCard"];
         /**
          * @description The data of a card.deleted event: the ID of the card that was deleted, and
-         *     the number of its deletion.
+         *     the number of its deletion, as DELETE /api/library/cards/{id} answers.
          */
-        CardDeletedEvent: {
-            change_number: components["schemas"]["ChangeNumber"];
-            id: components["schemas"]["CardId"];
-        };
+        CardDeletedEvent: components["schemas"]["DeletedLearningCard"];
         /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
@@ -705,6 +702,11 @@ export interface components {
              * @enum {string}
              */
             stream_state?: "opened" | "reconnecting" | "refused" | "reopened";
+        };
+        /** @description A card that was deleted, and the number of its deletion. */
+        DeletedLearningCard: {
+            change_number: components["schemas"]["ChangeNumber"];
+            id: components["schemas"]["CardId"];
         };
         /**
          * @description The account's email in canonical form: NFC, trimmed and lowercased. It
@@ -1556,11 +1558,6 @@ export interface components {
          */
         ChangeNumber: number;
         /**
-         * @description The number of the deletion, which was the user's last change when it was
-         *     made.
-         */
-        DeletionChangeNumber: components["schemas"]["ChangeNumber"];
-        /**
          * @description Expires the session cookie, whether or not the request carried one:
          *     __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.
          */
@@ -2086,15 +2083,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Card deleted successfully. No response body. */
-            204: {
+            /**
+             * @description Card deleted. The body contains the card's ID and the deletion's
+             *     number.
+             */
+            200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    "X-Change-Number": components["headers"]["DeletionChangeNumber"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeletedLearningCard"];
+                };
             };
             400: components["responses"]["InvalidCardId"];
             401: components["responses"]["Unauthenticated"];

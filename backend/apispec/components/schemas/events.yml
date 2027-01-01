@@ -15,15 +15,9 @@ CardUpdatedEvent:
 CardDeletedEvent:
   description: |
     The data of a card.deleted event: the ID of the card that was deleted, and
-    the number of its deletion.
-  type: object
-  additionalProperties: false
-  required: [id, change_number]
-  properties:
-    id:
-      $ref: './lcard.yml#/CardId'
-    change_number:
-      $ref: './lcard.yml#/ChangeNumber'
+    the number of its deletion, as DELETE /api/library/cards/{id} answers.
+  allOf:
+    - $ref: './lcard.yml#/DeletedLearningCard'
 CardLatestChangeEvent:
   description: |
     The data of a card.latest_change event, which each stream opens with: the

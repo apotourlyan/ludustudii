@@ -30,13 +30,6 @@
           "type": "integer"
         }
       },
-      "DeletionChangeNumber": {
-        "description": "The number of the deletion, which was the user's last change when it was\nmade.\n",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/ChangeNumber"
-        }
-      },
       "ExpireSessionCookie": {
         "description": "Expires the session cookie, whether or not the request carried one:\n__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.\n",
         "required": true,
@@ -903,21 +896,12 @@
         "description": "The data of a card.created event: the card that was created, as\nGET /api/library/cards/{id} returns it.\n"
       },
       "CardDeletedEvent": {
-        "additionalProperties": false,
-        "description": "The data of a card.deleted event: the ID of the card that was deleted, and\nthe number of its deletion.\n",
-        "properties": {
-          "change_number": {
-            "$ref": "#/components/schemas/ChangeNumber"
-          },
-          "id": {
-            "$ref": "#/components/schemas/CardId"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeletedLearningCard"
           }
-        },
-        "required": [
-          "id",
-          "change_number"
         ],
-        "type": "object"
+        "description": "The data of a card.deleted event: the ID of the card that was deleted, and\nthe number of its deletion, as DELETE /api/library/cards/{id} answers.\n"
       },
       "CardId": {
         "description": "Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.",
@@ -1187,6 +1171,23 @@
         "required": [
           "at",
           "kind"
+        ],
+        "type": "object"
+      },
+      "DeletedLearningCard": {
+        "additionalProperties": false,
+        "description": "A card that was deleted, and the number of its deletion.",
+        "properties": {
+          "change_number": {
+            "$ref": "#/components/schemas/ChangeNumber"
+          },
+          "id": {
+            "$ref": "#/components/schemas/CardId"
+          }
+        },
+        "required": [
+          "id",
+          "change_number"
         ],
         "type": "object"
       },
@@ -2027,14 +2028,18 @@
         "description": "Deletes the card for good: every later request for it gets 404, and no\noperation brings it back.\n",
         "operationId": "deleteLearningCard",
         "responses": {
-          "204": {
-            "description": "Card deleted successfully. No response body.",
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedLearningCard"
+                }
+              }
+            },
+            "description": "Card deleted. The body contains the card's ID and the deletion's\nnumber.\n",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
-              },
-              "X-Change-Number": {
-                "$ref": "#/components/headers/DeletionChangeNumber"
               },
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

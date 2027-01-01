@@ -94,15 +94,19 @@ delete:
     Deletes the card for good: every later request for it gets 404, and no
     operation brings it back.
   responses:
-    '204':
-      description: Card deleted successfully. No response body.
+    '200':
+      description: |
+        Card deleted. The body contains the card's ID and the deletion's
+        number.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
-        X-Change-Number:
-          $ref: '../components/headers.yml#/DeletionChangeNumber'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/lcard.yml#/DeletedLearningCard'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCardId'
     '401':

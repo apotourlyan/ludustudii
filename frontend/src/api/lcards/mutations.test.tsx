@@ -239,8 +239,9 @@ const EVENTS = [
   {
     ...DELETE,
     outcome: ({ older, newer }: RenderedMutations) => {
-      const event: CardEvent = { name: "card.deleted", data: { id: older.id } };
-      return { event, answer: new HttpResponse(null, { status: 204 }), cards: [newer] };
+      const deleted = { id: older.id, change_number: newer.change_number + 1 };
+      const event: CardEvent = { name: "card.deleted", data: deleted };
+      return { event, answer: HttpResponse.json(deleted), cards: [newer] };
     },
   },
 ];
