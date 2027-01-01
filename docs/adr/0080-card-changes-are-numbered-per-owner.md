@@ -58,11 +58,12 @@ is built after it.
 ### Asking for the changes
 
 - **A client asks for the changes since a number.** The answer has the cards
-  changed after it, the IDs of those deleted after it, and the latest change's
+  created or updated after it, those deleted after it, each with its ID and its
+  deletion's number, as the answer to a delete has them, and the latest change's
   number.
 - **It says to reload instead** when the number asked from is below the highest
-  one removed, or when too many cards changed. That's a normal answer, not an
-  error, and it has the latest change's number too.
+  one removed, or when too many cards were created, updated or deleted. That's a
+  normal answer, not an error, and it has the latest change's number too.
 - **It's a background route**
   ([0079](0079-api-middleware-time-limit-and-session-use.md)), since the app
   asks on its own.
