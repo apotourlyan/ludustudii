@@ -24,6 +24,18 @@ concrete place, a rule, and a change.
 - **Bytes named like a flag.** The encoded `session.ended` was a `[]byte`
   field called `sessionEnded`. Fix: the handlers got a function that ends
   the session's streams, and the bytes stayed where they were encoded.
+- **Two words for one thing.** What a service publishes was a "fact" in its
+  record and comments, and an `Event` in the dispatcher's API. Rule: one word
+  per concept. Fix: event, in the code and the records.
+- **A field that doesn't say whose it is.** `change`, `source` and `state`
+  stood in the flat object every kind of trail entry shares. Rule: clear
+  where it's used. Fix: `session_change`, `session_end_source` and
+  `stream_state`.
+- **A picture for a state.** The dispatcher's flag was `sealed`, which said
+  nothing of what changes: `Check` passing. Rule: a plain word. Fix:
+  `checked`, with `mustBeChecked` and `mustNotBeChecked`.
+- **A parameter that hid a package.** The validator's `check` parameters hid
+  `kit/check`, so a helper existed only to reach it. Fix: `checkFn`.
 
 ## Ownership
 

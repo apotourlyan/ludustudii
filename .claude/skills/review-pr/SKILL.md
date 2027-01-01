@@ -22,15 +22,19 @@ or edit anything on GitHub.
    `gh pr view <N> --json commits` and `git show` for each. Each should be
    one feature, complete, and pass `make check-commit` on its own (AGENTS.md
    "Commits"). A `docs` commit changes only Markdown or code comments.
-3. **Read the whole diff with the checklist** in
-   `.claude/skills/self-review/SKILL.md`, section by section.
-4. **Hunt for failures** the checklist can't list: for every new path,
+3. **Check every name** the pull request adds or changes, by the steps in
+   "Names" of `.claude/skills/self-review/SKILL.md`, with the same subagent
+   and prompt. Propose each new name instead of making it, and ask a new
+   subagent about it. All names go into one finding ("Report" below).
+4. **Read the whole diff with the checklist** in the same file, section by
+   section.
+5. **Hunt for failures** the checklist can't list: for every new path,
    ask what happens on an error, a timeout, a cancellation, a shutdown, a
    second user, a concurrent request, a limit reached, and a client that
    leaves halfway. Trace callers and callees; don't stop at the diff.
-5. **Check the text against the code**: the pull request description,
+6. **Check the text against the code**: the pull request description,
    doc comments, the ADRs and AGENTS.md as the branch leaves them.
-6. **Check merge readiness**: CI
+7. **Check merge readiness**: CI
    (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`), whether it
    merges cleanly, and whether the description lists its Follow-ups.
 
@@ -58,7 +62,7 @@ For each candidate finding:
   - **important**: wrong behavior, a broken rule of an Accepted or In
     progress record, a failure path without a test, a rule about ordering
     without an end-to-end test;
-  - **nit**: a name, a stale comment, text that disagrees with the code;
+  - **nit**: a stale comment, text that disagrees with the code;
   - **question**: a design direction (how modules connect, what a record
     decides). Describe the options; don't pick.
 
@@ -78,6 +82,21 @@ Prompt:
   git rebase -x 'make check-commit' origin/<branch>, then
   make check-branch BASE=origin/<branch>. No attribution.
 ```
+
+**Names are one finding**, which doesn't count toward the ten: a table with a
+row per name and one prompt for all of them. It's important when one of them is
+in the database, the API, an event or a record, which are hard to change later,
+and a nit otherwise. Each row needs a rule or a wrong guess behind it:
+
+```
+| Old name | Proposed name | Why |
+| --- | --- | --- |
+| `<old>` (<file:line>) | `<new>` | <the rule, or what it was taken for> |
+```
+
+A name the maintainer chose, as the pull request's description or its commits
+say, gets no row and no part in the fix prompt. When the subagent misreads one,
+ask about it below the table, as a question with a candidate.
 
 Then **Merge readiness**: CI, mergeability, and what remains.
 
