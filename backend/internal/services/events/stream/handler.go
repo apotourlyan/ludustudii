@@ -151,11 +151,6 @@ func (h *Handler) publishLatestChange(ctx context.Context, userID string) error 
 	if err != nil {
 		return fmt.Errorf("ask for the latest change: %w", err)
 	}
-	event, err := sse.EncodeJSON(domain.CardLatestChangeEventName,
+	return sse.PublishJSON(h.broker, userID, domain.CardLatestChangeEventName,
 		domain.CardLatestChangeEvent{ChangeNumber: latest.ChangeNumber})
-	if err != nil {
-		return fmt.Errorf("encode %s: %w", domain.CardLatestChangeEventName, err)
-	}
-	h.broker.Publish(userID, event)
-	return nil
 }

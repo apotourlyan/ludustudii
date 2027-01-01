@@ -2,6 +2,7 @@
 // browser's EventSource reads, and serves them over HTTP. Its writers write
 // an event, the heartbeat and the reconnection delay to any io.Writer, so
 // an event can be encoded once, with EncodeJSON, and sent to many streams.
+// PublishJSON encodes one and hands it to a Publisher, such as a pubsub.Broker.
 // Serve streams such events as an HTTP response, paced by its Config, with
 // a heartbeat when it opens and after each silence, and Reconnect answers
 // one that ends at once, so EventSource reconnects.
@@ -80,6 +81,24 @@ func EncodeJSON(name string, data any) ([]byte, error) {
 		return nil, fmt.Errorf("encode %q: %w", name, err)
 	}
 	return b.Bytes(), nil
+}
+
+// Publisher delivers an encoded event to the streams of key, as pubsub.Broker
+// does.
+type Publisher interface {
+	Publish(key string, event []byte)
+}
+
+// PublishJSON encodes the event named name whose data is data, as EncodeJSON
+// does, and publishes it to key with p. When encoding fails, it returns
+// EncodeJSON's error and publishes nothing.
+func PublishJSON(p Publisher, key, name string, data any) error {
+	event, err := EncodeJSON(name, data)
+	if err != nil {
+		return err
+	}
+	p.Publish(key, event)
+	return nil
 }
 
 // HeartbeatEventName is the name of the heartbeat, the event that shows a
