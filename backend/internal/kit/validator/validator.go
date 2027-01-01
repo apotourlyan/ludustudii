@@ -99,8 +99,8 @@ func RequiredTime(field string, t time.Time) error {
 // shouldn't see. A check that takes a parameter passes as its factory, such
 // as MaxLengthOf.
 func First[T any](field string, val T, checks ...func(field string, val T) error) error {
-	for _, check := range checks {
-		if err := check(field, val); err != nil {
+	for _, checkFn := range checks {
+		if err := checkFn(field, val); err != nil {
 			return err
 		}
 	}

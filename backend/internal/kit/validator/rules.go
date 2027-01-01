@@ -70,24 +70,24 @@ func validate(limit int, rules ...Rule) error {
 	return errors.Join(errs...)
 }
 
-// Field returns a rule that runs check on val, the value of field, when
-// its result is pulled: a rule of one check. check is a plain check, such
+// Field returns a rule that runs checkFn on val, the value of field, when
+// its result is pulled: a rule of one check. checkFn is a plain check, such
 // as UUID, or a domain's rule, such as domain.ValidateTitle, and OrNil or
 // OrEmpty make it accept an absent value.
-func Field[T any](field string, val T, check func(field string, val T) error) Rule {
+func Field[T any](field string, val T, checkFn func(field string, val T) error) Rule {
 	return func(yield func(error) bool) {
-		yield(check(field, val))
+		yield(checkFn(field, val))
 	}
 }
 
-// FieldOf returns a function that builds Field(field, val, check), the
+// FieldOf returns a function that builds Field(field, val, checkFn), the
 // check function Slice and Map take for entries that are plain values,
 // such as Slice("tags", tags, b, FieldOf(MaxLengthOf(20))).
-// Building the rule runs nothing; check runs once, when its result is
+// Building the rule runs nothing; checkFn runs once, when its result is
 // pulled.
-func FieldOf[T any](check func(field string, val T) error) func(field string, val T) Rule {
+func FieldOf[T any](checkFn func(field string, val T) error) func(field string, val T) Rule {
 	return func(field string, val T) Rule {
-		return Field(field, val, check)
+		return Field(field, val, checkFn)
 	}
 }
 
@@ -105,25 +105,25 @@ func All(rules ...Rule) Rule {
 	}
 }
 
-// OrNil returns check made to accept a nil pointer, an absent optional
-// value, without calling check; any other val is checked as the value it
+// OrNil returns checkFn made to accept a nil pointer, an absent optional
+// value, without calling checkFn; any other val is checked as the value it
 // points to.
-func OrNil[T any](check func(field string, val T) error) func(field string, val *T) error {
+func OrNil[T any](checkFn func(field string, val T) error) func(field string, val *T) error {
 	return func(field string, val *T) error {
 		if val == nil {
 			return nil
 		}
-		return check(field, *val)
+		return checkFn(field, *val)
 	}
 }
 
-// OrEmpty returns check made to accept an empty string, an absent optional
-// value, without calling check; any other val is checked by check.
-func OrEmpty(check func(field, val string) error) func(field, val string) error {
+// OrEmpty returns checkFn made to accept an empty string, an absent optional
+// value, without calling checkFn; any other val is checked by checkFn.
+func OrEmpty(checkFn func(field, val string) error) func(field, val string) error {
 	return func(field, val string) error {
 		if val == "" {
 			return nil
 		}
-		return check(field, val)
+		return checkFn(field, val)
 	}
 }

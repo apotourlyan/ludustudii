@@ -289,7 +289,7 @@ func TestAll(t *testing.T) {
 	assertFields(t, r.calls, []string{"a", "b"})
 }
 
-// OrNil accepts a nil pointer without calling check, and checks the value
+// OrNil accepts a nil pointer without calling checkFn, and checks the value
 // any other points to.
 func TestOrNil(t *testing.T) {
 	t.Parallel()
@@ -312,7 +312,7 @@ func TestOrNil(t *testing.T) {
 	}
 }
 
-// OrEmpty accepts an empty string without calling check, and checks any
+// OrEmpty accepts an empty string without calling checkFn, and checks any
 // other.
 func TestOrEmpty(t *testing.T) {
 	t.Parallel()
