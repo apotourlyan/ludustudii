@@ -71,6 +71,10 @@ doesn't. Ask a subagent that doesn't either:
 4. **Check the list against AGENTS.md "Names"**, whose rules the subagent
    doesn't know. Search for the words and patterns the code already has.
 
+**A name the maintainer chose stays**: one they gave in a review, or approved
+in a list. When the subagent misreads one, leave it, and say so in your reply to
+the maintainer, with a candidate.
+
 ## Checklist
 
 ### Ownership

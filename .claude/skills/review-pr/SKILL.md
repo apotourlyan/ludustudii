@@ -94,6 +94,10 @@ and a nit otherwise. Each row needs a rule or a wrong guess behind it:
 | `<old>` (<file:line>) | `<new>` | <the rule, or what it was taken for> |
 ```
 
+A name the maintainer chose, as the pull request's description or its commits
+say, gets no row and no part in the fix prompt. When the subagent misreads one,
+ask about it below the table, as a question with a candidate.
+
 Then **Merge readiness**: CI, mergeability, and what remains.
 
 **Security findings go only in your reply, under their own heading,
