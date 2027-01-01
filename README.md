@@ -79,7 +79,7 @@ backend/
     │   │   ├── update/
     │   │   ├── remove/    # marks a card deleted
     │   │   ├── changes/   # handler.go + store.go: what changed since a change's number
-    │   │   ├── latestchange/ # handler.go + store.go: answers the number of a user's last change
+    │   │   ├── latestchange/ # handler.go + store.go: answers the number of a user's latest change
     │   │   └── cleanup/   # handler.go + store.go: removes cards deleted more than 30 days ago, hourly
     │   ├── telemetry/     # client app error reports: New builds the service, one subpackage per endpoint
     │   │   ├── domain/    # the limits of a report and a rule for each kind of value in it
@@ -758,7 +758,7 @@ one, and ask for what it missed
 ([ADR 0080](docs/adr/0080-card-changes-are-numbered-per-owner.md)).
 
 - **The numbers**: `learning_card_counters` has a row per owner with the number
-  of their last change. Every create, update and delete takes the next number
+  of their latest change. Every create, update and delete takes the next number
   in its own transaction, before it touches the card, and stores it as the
   card's `change_number`. The counter's row stays locked until the commit, so a
   user's changes commit in the order of their numbers. A write that finds no
@@ -766,9 +766,11 @@ one, and ask for what it missed
   change's event and the answer to its request both carry the number: a create
   and an update with the card, a delete with the card's `id` and the deletion's
   `change_number`.
-- **`X-Change-Number`**: the answers that read cards (the list, a card, the
-  changes below) say in this header which change they're current to, read in
-  the same statement as the cards, 0 for a user who has never changed one.
+- **`X-Latest-Change`**: the answers that read cards (the list, a card, the
+  changes below) have in this header the number of the user's latest change, 0
+  for a user who has never changed one. It's read in the same statement as the
+  cards, so they have every change up to it. A card's `change_number` is the
+  number of its own last change.
 - **A deleted card stays, marked**: a delete sets the card's `deleted_at`, and
   every query on cards leaves such cards out, so the API answers as if they were
   gone. There's no way to restore one. The hourly job
@@ -815,7 +817,7 @@ so a change made in one tab or device shows in the others.
   (`IsSessionActive`, whose answer also carries the session's `ExpiresAt`):
   when it isn't, it answers `401 unauthenticated`, and when asking fails, the
   error, closing its subscription either way. Otherwise it asks lcards for the
-  number of the user's last card change (`LatestChange`), and when that fails,
+  number of the user's latest card change (`LatestChange`), and when that fails,
   it returns the error too, so the stream doesn't open. Then it clears the
   request's time limit (`httpkit.ClearTimeout`) and the server's write
   deadline, either of which would end it, and answers `200` as
