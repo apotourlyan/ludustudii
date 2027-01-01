@@ -97,7 +97,8 @@ test("creating a card answers and publishes card.created to its owner with the c
   expect(published).toEqual([
     { userId: user.id, event: { name: "card.created", data: expect.objectContaining(CONTENT) } },
   ]);
-  const data = published[0]?.event.data;
+  const event = published[0]?.event;
+  const data = event?.name === "card.created" ? event.data : undefined;
   expect(created).toEqual({ status: 201, body: data });
   expect(await send("GET", `/api/library/cards/${data?.id}`)).toEqual({ status: 200, body: data });
 });

@@ -1,13 +1,13 @@
 // What a card event from the stream does to the cache (ADR 0065): it
 // changes each loaded list in place, by the card's ID, and keeps every
 // page's cursor; a list that isn't loaded stays unloaded, and an event that
-// changes nothing leaves a list's state alone. An update sets the card's
-// detail, and a deletion marks it deleted for good. An earlier version of a
-// card than the cache has replaces nothing (ADR 0072). The server's answer to
-// a save of the tab's own also makes the card's detail (setDetail). The
-// queries are seeded as fetched data, so nothing is fetched. The events go
-// through the cards' binding to the stream, as the stream process
-// dispatches them.
+// changes nothing leaves a list's state alone, as the latest change's number
+// always does. An update sets the card's detail, and a deletion marks it
+// deleted for good. An earlier version of a card than the cache has replaces
+// nothing (ADR 0072). The server's answer to a save of the tab's own also
+// makes the card's detail (setDetail). The queries are seeded as fetched
+// data, so nothing is fetched. The events go through the cards' binding to
+// the stream, as the stream process dispatches them.
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
@@ -201,6 +201,23 @@ test.each<[string, CardEvent]>([
   lcardsStream.handle(queryClient, event);
 
   expect(queryClient.getQueryCache().findAll()).toEqual([]);
+});
+
+test("the latest change's number leaves the list and the card's detail as they were, as fresh as they were", () => {
+  const card = makeCard();
+  const queryClient = withList([card]);
+  const detailKey = lcardQueries.detail(card.id).queryKey;
+  queryClient.setQueryData(detailKey, card);
+  const list = queryClient.getQueryState(listKey);
+  const detail = queryClient.getQueryState(detailKey);
+
+  lcardsStream.handle(queryClient, {
+    name: "card.latest_change",
+    data: { change_number: card.change_number + 1 },
+  });
+
+  expect(queryClient.getQueryState(listKey)).toBe(list);
+  expect(queryClient.getQueryState(detailKey)).toBe(detail);
 });
 
 test("a deleted card leaves every page, and the cursors stay", () => {

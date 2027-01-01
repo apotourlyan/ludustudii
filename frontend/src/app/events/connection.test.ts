@@ -50,9 +50,8 @@ class FakeEventSource extends EventTarget {
     );
   }
 
-  // Sends an event of a binding's.
-  receive(): void {
-    const name = streamEventNames[0];
+  // Sends an event of a binding's, or the one named.
+  receive(name = streamEventNames[0]): void {
     if (name === undefined) {
       throw new Error("no binding names an event");
     }
@@ -369,6 +368,25 @@ test("an event starts the watchdog over", () => {
   vi.advanceTimersByTime(1);
 
   expect(sources).toHaveLength(2);
+  close();
+});
+
+// The server's heartbeat follows a silence of its interval, and the number a
+// user's streams get when another one opens ends the silence (ADR 0080).
+test("a stream that gets only card.latest_change between two heartbeats isn't taken for dead", () => {
+  const close = connect(recordingHandlers());
+  latest().open();
+  latest().heartbeat(25_000);
+
+  vi.advanceTimersByTime(20_000);
+  latest().receive("card.latest_change");
+  vi.advanceTimersByTime(20_000);
+  latest().receive("card.latest_change");
+  vi.advanceTimersByTime(25_000);
+  latest().heartbeat(25_000);
+
+  expect(states).toEqual(["opened"]);
+  expect(sources).toHaveLength(1);
   close();
 });
 
