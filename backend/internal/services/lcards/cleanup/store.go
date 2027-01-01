@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-//go:embed lock_owners.sql
-var lockOwnersSQL string
+//go:embed lock_counters.sql
+var lockCountersSQL string
 
 //go:embed remove_deleted.sql
 var removeDeletedSQL string
@@ -43,14 +43,14 @@ func (s *Store) RemoveDeleted(ctx context.Context, p removeDeletedParams) error 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	owners, err := lockOwners(ctx, tx, p)
+	ownerIDs, err := lockCounters(ctx, tx, p)
 	if err != nil {
-		return fmt.Errorf("remove deleted cards: lock owners: %w", err)
+		return fmt.Errorf("remove deleted cards: lock counters: %w", err)
 	}
-	if len(owners) == 0 {
+	if len(ownerIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, removeDeletedSQL, p.Before, owners, p.Limit); err != nil {
+	if _, err := tx.ExecContext(ctx, removeDeletedSQL, p.Before, ownerIDs, p.Limit); err != nil {
 		return fmt.Errorf("remove deleted cards: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -59,22 +59,22 @@ func (s *Store) RemoveDeleted(ctx context.Context, p removeDeletedParams) error 
 	return nil
 }
 
-// lockOwners locks the counters of the owners whose cards p is about, and
+// lockCounters locks the counters of the owners whose cards p is about, and
 // returns the owners' IDs.
-func lockOwners(ctx context.Context, tx *sql.Tx, p removeDeletedParams) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, lockOwnersSQL, p.Before, p.Limit)
+func lockCounters(ctx context.Context, tx *sql.Tx, p removeDeletedParams) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, lockCountersSQL, p.Before, p.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var owners []string
+	var ownerIDs []string
 	for rows.Next() {
-		var owner string
-		if err := rows.Scan(&owner); err != nil {
+		var ownerID string
+		if err := rows.Scan(&ownerID); err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}
-		owners = append(owners, owner)
+		ownerIDs = append(ownerIDs, ownerID)
 	}
-	return owners, rows.Err()
+	return ownerIDs, rows.Err()
 }
