@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -345,14 +346,31 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 	assertClosed(t, b)
 }
 
+// eventsOf returns the events of a stream's body, without their own IDs, in the
+// order of their text, after checking that it starts with the heartbeat.
+func eventsOf(t *testing.T, body string) []string {
+	t.Helper()
+	const start = "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":3600000}\n\n"
+	rest, ok := strings.CutPrefix(body, start)
+	if !ok {
+		t.Fatalf("body: got %q, want it to start with %q", body, start)
+	}
+	var events []string
+	for event := range strings.SplitSeq(strings.TrimSuffix(rest, "\n\n"), "\n\n") {
+		_, event, _ = strings.Cut(event, "\n")
+		events = append(events, event)
+	}
+	slices.Sort(events)
+	return events
+}
+
 // Once its session is known to be active, a stream asks for the latest change
-// to its user's cards, and opens with it, after the first heartbeat and before
-// a change that's published while it asks, which it gets since it has already
-// subscribed.
+// to its user's cards, and gets its number once it opens. It also gets a change
+// saved right after the number was read, since it has already subscribed.
+// Which comes first doesn't matter.
 func TestHandler_Handle_LatestChange(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	const change = "id: 1\nevent: card.created\ndata: {}\n\n"
 	sessionChecked := false
 	h := newHandler(b, func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		sessionChecked = true
@@ -365,27 +383,64 @@ func TestHandler_Handle_LatestChange(t *testing.T) {
 		if q.OwnerID != userID {
 			t.Errorf("asked for the changes of %q, want %q", q.OwnerID, userID)
 		}
-		b.Publish(userID, []byte(change))
-		b.CloseGroup(userID, sessionID) // Ends the stream after the change.
+		b.Publish(userID, []byte("id: 1\nevent: card.created\ndata: {\"change_number\":8}\n\n"))
 		return lcards.LatestChangeAnswer{ChangeNumber: 7}, nil
 	}
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
 	defer func() { _ = res.Body.Close() }()
 
+	// The stream is open, and ends after the events it holds.
+	b.CloseGroup(userID, sessionID)
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		t.Fatalf("read the body to its end: %v", err)
 	}
-	const start = "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":3600000}\n\nid: "
-	rest, ok := strings.CutPrefix(string(body), start)
-	if !ok {
-		t.Fatalf("body: got %q, want it to start with %q", body, start)
+	want := []string{
+		"event: card.created\ndata: {\"change_number\":8}",
+		"event: card.latest_change\ndata: {\"change_number\":7}",
 	}
-	_, rest, _ = strings.Cut(rest, "\n") // The event's own ID.
-	if want := "event: card.latest_change\ndata: {\"change_number\":7}\n\n" + change; rest != want {
-		t.Errorf("after the heartbeat: got %q, want %q", rest, want)
+	if got := eventsOf(t, string(body)); !slices.Equal(got, want) {
+		t.Errorf("events: got %q, want %q", got, want)
 	}
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// The latest change's number goes to the user's other streams too, and to no
+// other user's.
+func TestHandler_Handle_LatestChangeToTheUsersStreams(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 2)
+	sameUsers, err := b.Broker.Subscribe(userID, "another session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	others, err := b.Broker.Subscribe("another user", "their session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(b, active)
+	srv, errs := server(t, h, false)
+	res, leave := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	// The stream is open, so the number has been published.
+	select {
+	case e := <-sameUsers.Events():
+		if want := "event: card.latest_change\ndata: {\"change_number\":0}\n\n"; !strings.HasSuffix(string(e), want) {
+			t.Errorf("the user's other stream: got %q, want %q", e, want)
+		}
+	default:
+		t.Error("the user's other stream didn't get the number")
+	}
+	select {
+	case e := <-others.Events():
+		t.Errorf("another user's stream got %q", e)
+	default:
+	}
+	leave()
 	if err := returned(t, errs); err != nil {
 		t.Fatalf("got %v, want nil", err)
 	}

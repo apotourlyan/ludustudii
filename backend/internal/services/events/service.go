@@ -51,7 +51,7 @@ type Service struct {
 // from cfg, with a broker whose subscriptions, the streams, each buffer
 // domain.StreamBuffer events, within cfg's stream limits, asking identity
 // through asker whether a stream's session is active, and when it expires, and
-// lcards for the number a stream opens with, questions it binds once. It
+// lcards for the number published when one opens, questions it binds once. It
 // encodes session.ended once, since its data never varies, and keeps it to
 // itself: the handlers that end a session's streams get endSession, which ends
 // them with it as their last event. It reports a stream limit, the server's or

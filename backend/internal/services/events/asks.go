@@ -10,7 +10,7 @@ import (
 // the dispatcher (ADR 0066), each with whose it is:
 //
 //	identity  IsSessionActive  a stream's session's activity and expiry (stream)
-//	lcards    LatestChange     the number a stream opens with (stream)
+//	lcards    LatestChange     the number published when a stream opens (stream)
 func (s *Service) Asks() []dispatch.Question {
 	return []dispatch.Question{
 		dispatch.QuestionOf[identity.IsSessionActive, identity.IsSessionActiveAnswer](),

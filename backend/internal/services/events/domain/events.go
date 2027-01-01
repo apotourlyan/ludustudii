@@ -8,8 +8,8 @@ const (
 	CardCreatedEventName = "card.created"
 	CardUpdatedEventName = "card.updated"
 	CardDeletedEventName = "card.deleted"
-	// CardLatestChangeEventName is the event each stream opens with, after
-	// its first heartbeat (ADR 0080).
+	// CardLatestChangeEventName is the event a user's streams get each time
+	// one of them opens (ADR 0080).
 	CardLatestChangeEventName = "card.latest_change"
 	// SessionEndedEventName is the last event of a session's streams when
 	// the session ended with nothing in its place.

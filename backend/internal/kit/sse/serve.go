@@ -19,26 +19,26 @@ type Config struct {
 	WriteTimeout time.Duration
 }
 
-// Serve streams opening, unless it's empty, and then events to w, each as it
-// arrives, all already encoded (as EncodeJSON encodes one), until r's context
-// ends (the client left), events closes or a write fails.
+// Serve streams events to w, each as it arrives, already encoded (as
+// EncodeJSON encodes one), until r's context ends (the client left), events
+// closes or a write fails.
 //
-// It first clears the server's write deadline, which counts from the start of
-// the request and would end the stream, and returns the error if it can't,
-// having written nothing. It then answers 200 as text/event-stream, with
-// X-Accel-Buffering: no so that proxies pass each event on at once, and writes
-// the reconnection delay, so the headers go out at once. A HEAD ends there.
-// After that, it writes the heartbeat (WriteHeartbeat), carrying
+// It first clears the server's write deadline, which counts from the start
+// of the request and would end the stream, and returns the error if it
+// can't, having written nothing. It then answers 200 as text/event-stream,
+// with X-Accel-Buffering: no so that proxies pass each event on at once, and
+// writes the reconnection delay, so the headers go out at once. A HEAD ends
+// there. After that, it writes the heartbeat (WriteHeartbeat), carrying
 // cfg.Heartbeat, so the client knows the interval from the start, then
-// opening, then each event, and the heartbeat again when the stream has been
-// silent for cfg.Heartbeat. Every write gets cfg.WriteTimeout from when it
-// starts, and is flushed.
+// each event, and the heartbeat again when the stream has been silent for
+// cfg.Heartbeat. Every write gets cfg.WriteTimeout from when it starts,
+// and is flushed.
 //
 // Once the response is committed, Serve returns nil however the stream
 // ends: there's no response left to change, and a client that leaves isn't
 // an error. A write that fails ends the stream, and is logged at debug, with
 // the reason.
-func Serve(w http.ResponseWriter, r *http.Request, opening []byte, events <-chan []byte, cfg Config) error {
+func Serve(w http.ResponseWriter, r *http.Request, events <-chan []byte, cfg Config) error {
 	ctx := r.Context()
 
 	rc := http.NewResponseController(w)
@@ -54,9 +54,6 @@ func Serve(w http.ResponseWriter, r *http.Request, opening []byte, events <-chan
 	err := WriteRetry(sw, cfg.Retry)
 	if err == nil && r.Method != http.MethodHead {
 		err = WriteHeartbeat(sw, cfg.Heartbeat)
-		if err == nil && len(opening) > 0 {
-			_, err = sw.Write(opening)
-		}
 		if err == nil {
 			err = relay(ctx, sw, events, cfg.Heartbeat)
 		}
@@ -83,7 +80,7 @@ var ended = func() chan []byte {
 // answers an error status instead, or every refused client would ask again
 // after each delay. It returns what Serve returns.
 func Reconnect(w http.ResponseWriter, r *http.Request, cfg Config) error {
-	return Serve(w, r, nil, ended, cfg)
+	return Serve(w, r, ended, cfg)
 }
 
 // relay writes each of events to w as it arrives, or the heartbeat when the

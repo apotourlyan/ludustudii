@@ -20,6 +20,7 @@ import (
 
 type broker interface {
 	Subscribe(key, group string) (*pubsub.Subscription, error)
+	Publish(key string, event []byte)
 }
 
 // Handler serves the GET /api/events endpoint.
@@ -35,9 +36,9 @@ type Handler struct {
 // NewHandler returns a Handler that streams the events b delivers, within
 // b's limits on streams for the whole server and per user, paced by cfg,
 // asking identity with isSessionActive whether a stream's session is
-// active, and when it expires, and lcards with latestChange for the number a
-// stream opens with, and ending an expired session's streams with
-// endSession, which sends each of them session.ended as its last event. It
+// active, and when it expires, and lcards with latestChange for the number it
+// publishes to b when a stream opens, and ending an expired session's streams
+// with endSession, which sends each of them session.ended as its last event. It
 // logs to log what its expiry timer can't return.
 func NewHandler(
 	log *slog.Logger,
@@ -80,24 +81,26 @@ func NewHandler(
 // unauthenticated, and when asking fails, the error: wrapping context.Canceled
 // when the client leaves while it asks, which the error handler takes for the
 // client leaving (ADR 0050). Then it asks lcards for the number of the latest
-// change to the user's cards (lcards.LatestChange), which the stream sends as
-// card.latest_change, after its first heartbeat and before any change, so the
-// client can tell whether it missed any (ADR 0080). A change committed after
-// the answer comes as an event, since the stream has already subscribed. When
-// asking fails, it returns the error, as for the session, and the stream
-// doesn't open. Then it clears the request's time limit (httpkit.ClearTimeout,
-// ADR 0079), which covers opening the stream, login check included, and which
-// the stream has to outlive. It returns the error when time has already run
-// out. Otherwise it returns what sse.Serve returns: the error when it can't
-// clear the server's write deadline, before anything is written, and nil once
-// the response is committed, however the stream ends (ADR 0050). While it
-// streams, it watches the session's expiry, from the answer (watchExpiry, in
-// expiry.go), which ends the stream only by closing subscriptions, so the
-// stream writes what its subscription holds first. It always stops watching,
-// and then closes its subscription, before it returns, so nothing outlives the
-// request. The API rejects anonymous requests before Handle runs; the handler
-// still checks CurrentSession's ok as a safeguard, and returns 401
-// unauthenticated without one.
+// change to the user's cards (lcards.LatestChange), and publishes it to the
+// user's streams as card.latest_change, so the client can tell whether it
+// missed any (ADR 0080). This stream gets it, and any change committed after
+// the answer, since it has already subscribed. The user's other streams get it
+// too, which is harmless: the number is the user's. It may come before or after
+// any change's event, and nothing may rely on which: it only says whether a
+// client is behind. When asking fails, it returns the error, as for the
+// session, and the stream doesn't open. Then it clears the request's time limit
+// (httpkit.ClearTimeout, ADR 0079), which covers opening the stream, login
+// check included, and which the stream has to outlive. It returns the error
+// when time has already run out. Otherwise it returns what sse.Serve returns:
+// the error when it can't clear the server's write deadline, before anything is
+// written, and nil once the response is committed, however the stream ends (ADR
+// 0050). While it streams, it watches the session's expiry, from the answer
+// (watchExpiry, in expiry.go), which ends the stream only by closing
+// subscriptions, so the stream writes what its subscription holds first. It
+// always stops watching, and then closes its subscription, before it returns,
+// so nothing outlives the request. The API rejects anonymous requests before
+// Handle runs; the handler still checks CurrentSession's ok as a safeguard, and
+// returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	session, ok := authn.CurrentSession(r.Context())
 	if !ok {
@@ -128,8 +131,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	if !answer.IsActive {
 		return httpkit.ErrUnauthenticated
 	}
-	opening, err := h.opening(r.Context(), session.UserID)
-	if err != nil {
+	if err := h.publishLatestChange(r.Context(), session.UserID); err != nil {
 		return err
 	}
 	if err := httpkit.ClearTimeout(r.Context()); err != nil {
@@ -139,20 +141,21 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	stopWatching := h.watchExpiry(r.Context(), sub, session, answer.ExpiresAt)
 	defer stopWatching()
 
-	return sse.Serve(w, r, opening, sub.Events(), h.cfg)
+	return sse.Serve(w, r, sub.Events(), h.cfg)
 }
 
-// opening returns the event a stream of userID's opens with, encoded:
-// card.latest_change, with the number lcards answers.
-func (h *Handler) opening(ctx context.Context, userID string) ([]byte, error) {
+// publishLatestChange publishes card.latest_change to userID's streams, with
+// the number lcards answers.
+func (h *Handler) publishLatestChange(ctx context.Context, userID string) error {
 	latest, err := h.latestChange(ctx, lcards.LatestChange{OwnerID: userID})
 	if err != nil {
-		return nil, fmt.Errorf("ask for the latest change: %w", err)
+		return fmt.Errorf("ask for the latest change: %w", err)
 	}
 	event, err := sse.EncodeJSON(domain.CardLatestChangeEventName,
 		domain.CardLatestChangeEvent{ChangeNumber: latest.ChangeNumber})
 	if err != nil {
-		return nil, fmt.Errorf("encode %s: %w", domain.CardLatestChangeEventName, err)
+		return fmt.Errorf("encode %s: %w", domain.CardLatestChangeEventName, err)
 	}
-	return event, nil
+	h.broker.Publish(userID, event)
+	return nil
 }

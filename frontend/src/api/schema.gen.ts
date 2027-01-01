@@ -76,7 +76,7 @@ export interface paths {
          *     connection stays open: changes made from any of the user's sessions,
          *     tabs or devices, through this server instance. Another user's changes
          *     are never sent. A change made while no stream was open isn't sent
-         *     later, and Last-Event-ID is ignored. Instead, each stream opens with the
+         *     later, and Last-Event-ID is ignored. Instead, a stream that opens gets the
          *     number of the latest change to the user's cards, so a client can tell
          *     whether it missed any, and ask for them
          *     (GET /api/library/cards/changes).
@@ -126,8 +126,10 @@ export interface paths {
          *       after each silence of that interval. A client may start watching for
          *       silence with a stream's first heartbeat.
          *     - card.latest_change: CardLatestChangeEvent, the number of the latest
-         *       change to the user's cards: once, after the first heartbeat and before
-         *       any change. A change up to that number can still be sent after it.
+         *       change to the user's cards, sent to all of the user's streams each time
+         *       one of them opens. It may come before or after any change's event,
+         *       whichever has the higher number. A client applies changes in the order
+         *       of their numbers, and this number only says whether it's behind.
          *     - card.created: CardCreatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's created.
          *     - card.updated: CardUpdatedEvent, the card as
@@ -530,9 +532,9 @@ export interface components {
          */
         CardId: string;
         /**
-         * @description The data of a card.latest_change event, which each stream opens with: the
-         *     number of the latest change to the user's cards. A client that has every
-         *     change up to it missed nothing.
+         * @description The data of a card.latest_change event, which the user's streams get each
+         *     time one of them opens: the number of the latest change to the user's
+         *     cards. A client that has every change up to it missed nothing.
          */
         CardLatestChangeEvent: {
             /**
