@@ -1,6 +1,7 @@
 -- $1 before, $2 owner IDs, $3 limit
--- Removes the owners' cards deleted longest ago, and records the highest
--- number removed per owner, for the clients that know no later change.
+-- Removes the owners' cards deleted longest ago, and records per owner the
+-- number of the latest change whose card was removed, for the clients that
+-- don't know of it.
 WITH removed AS (
     DELETE FROM learning_cards
     WHERE id IN (
@@ -17,6 +18,6 @@ WITH removed AS (
     GROUP BY owner_id
 )
 UPDATE learning_card_counters
-SET last_removed = greatest(last_removed, highest.number), updated_at = now()
+SET latest_removed_change = greatest(latest_removed_change, highest.number), updated_at = now()
 FROM highest
 WHERE learning_card_counters.owner_id = highest.owner_id;

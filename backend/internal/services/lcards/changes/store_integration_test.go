@@ -153,7 +153,7 @@ func TestStore_ListChanges_Removed(t *testing.T) {
 		t.Fatalf("remove the card: %v", err)
 	}
 	if _, err := db.ExecContext(t.Context(),
-		`UPDATE learning_card_counters SET last_removed = 2 WHERE owner_id = $1`, owner,
+		`UPDATE learning_card_counters SET latest_removed_change = 2 WHERE owner_id = $1`, owner,
 	); err != nil {
 		t.Fatalf("record the removal: %v", err)
 	}

@@ -74,22 +74,23 @@ func left(t *testing.T, db *sql.DB) []string {
 	return titles
 }
 
-// lastRemoved returns the highest number removed of ownerID's.
-func lastRemoved(t *testing.T, db *sql.DB, ownerID string) int64 {
+// latestRemovedChange returns the number of ownerID's latest change whose card
+// was removed.
+func latestRemovedChange(t *testing.T, db *sql.DB, ownerID string) int64 {
 	t.Helper()
 	var number int64
 	if err := db.QueryRowContext(t.Context(),
-		`SELECT last_removed FROM learning_card_counters WHERE owner_id = $1`, ownerID,
+		`SELECT latest_removed_change FROM learning_card_counters WHERE owner_id = $1`, ownerID,
 	).Scan(&number); err != nil {
-		t.Fatalf("query last removed: %v", err)
+		t.Fatalf("query latest removed change: %v", err)
 	}
 	return number
 }
 
 // RemoveDeleted removes the cards deleted before the time, of every owner,
 // keeps those deleted at it or later and those that aren't deleted, and
-// records each owner's highest number removed. Running it again changes
-// nothing.
+// records the number of each owner's latest change whose card it removed.
+// Running it again changes nothing.
 func TestStore_RemoveDeleted(t *testing.T) {
 	t.Parallel()
 
@@ -113,8 +114,8 @@ func TestStore_RemoveDeleted(t *testing.T) {
 			t.Errorf("%s run: cards left: got %v, want %v", run, got, want)
 		}
 		for ownerID, want := range map[string]int64{owner: 6, other: 2, third: 0} {
-			if got := lastRemoved(t, db, ownerID); got != want {
-				t.Errorf("%s run: last removed of %s: got %d, want %d", run, ownerID, got, want)
+			if got := latestRemovedChange(t, db, ownerID); got != want {
+				t.Errorf("%s run: latest removed change of %s: got %d, want %d", run, ownerID, got, want)
 			}
 		}
 	}
@@ -124,8 +125,8 @@ func TestStore_RemoveDeleted(t *testing.T) {
 }
 
 // A run removes at most the limit, those deleted longest ago first, and the
-// next ones the rest. The highest number removed never goes back, though a
-// later run removes a lower one.
+// next ones the rest. The latest removed change never goes back, though a later
+// run removes the card of an earlier one.
 func TestStore_RemoveDeleted_Batches(t *testing.T) {
 	t.Parallel()
 
@@ -139,8 +140,8 @@ func TestStore_RemoveDeleted_Batches(t *testing.T) {
 	deleteCard(t, db, owner, 2, before.Add(-2*time.Hour)) // Change 6.
 
 	for _, tt := range []struct {
-		left        []string
-		lastRemoved int64
+		left                []string
+		latestRemovedChange int64
 	}{{[]string{"0"}, 6}, {nil, 6}} {
 		if err := s.RemoveDeleted(t.Context(), removeDeletedParams{Before: before, Limit: 2}); err != nil {
 			t.Fatalf("remove: %v", err)
@@ -148,8 +149,8 @@ func TestStore_RemoveDeleted_Batches(t *testing.T) {
 		if got := left(t, db); !slices.Equal(got, tt.left) {
 			t.Errorf("cards left: got %v, want %v", got, tt.left)
 		}
-		if got := lastRemoved(t, db, owner); got != tt.lastRemoved {
-			t.Errorf("last removed: got %d, want %d", got, tt.lastRemoved)
+		if got := latestRemovedChange(t, db, owner); got != tt.latestRemovedChange {
+			t.Errorf("latest removed change: got %d, want %d", got, tt.latestRemovedChange)
 		}
 	}
 }
@@ -189,8 +190,8 @@ func TestStore_RemoveDeleted_AtOnce(t *testing.T) {
 		t.Errorf("cards left: got %v, want only the new %v", got, want)
 	}
 	for _, o := range owners {
-		if got := lastRemoved(t, db, o); got != 40 {
-			t.Errorf("last removed of %s: got %d, want its last deletion's 40", o, got)
+		if got := latestRemovedChange(t, db, o); got != 40 {
+			t.Errorf("latest removed change of %s: got %d, want its last deletion's 40", o, got)
 		}
 	}
 }

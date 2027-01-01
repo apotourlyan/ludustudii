@@ -33,9 +33,9 @@ type removeDeletedParams struct {
 
 // RemoveDeleted removes the cards deleted before p.Before, those deleted
 // longest ago first, at most p.Limit of them, and records per owner the
-// highest number it removed, in the same transaction, so no client is told of
-// changes that lack a removed card's deletion (ADR 0080). Removing none isn't
-// an error.
+// number of the latest change whose card it removed, in the same transaction,
+// so no client is told of changes that lack a removed card's deletion (ADR
+// 0080). Removing none isn't an error.
 func (s *Store) RemoveDeleted(ctx context.Context, p removeDeletedParams) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
