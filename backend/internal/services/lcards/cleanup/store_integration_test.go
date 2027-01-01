@@ -196,6 +196,50 @@ func TestStore_RemoveDeleted_AtOnce(t *testing.T) {
 	}
 }
 
+// A transaction that holds the owner's counter makes a run wait before it
+// touches the owner's deleted card, as it makes every write wait, so they can't
+// deadlock (ADR 0080).
+func TestStore_RemoveDeleted_TakesTheCountersFirst(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	insertCard(t, db, owner, 0)
+	deleteCard(t, db, owner, 0, before.Add(-time.Hour))
+
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(),
+		`SELECT 1 FROM learning_card_counters WHERE owner_id = $1 FOR UPDATE`, owner,
+	); err != nil {
+		t.Fatalf("lock the counter: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- s.RemoveDeleted(t.Context(), removeDeletedParams{Before: before, Limit: 1}) }()
+	lcardstest.WaitForBlocked(t, db)
+
+	// Were the card already locked, this would fail at once.
+	if _, err := tx.ExecContext(t.Context(),
+		`SELECT 1 FROM learning_cards WHERE id = $1 FOR UPDATE NOWAIT`, cardID(0),
+	); err != nil {
+		t.Errorf("lock the card: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	if err := <-done; err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if got := left(t, db); len(got) != 0 {
+		t.Errorf("cards left: got %v, want none", got)
+	}
+}
+
 // A run moves the updated_at of the counter of an owner whose card it removes,
 // and keeps its created_at.
 func TestStore_RemoveDeleted_CounterTimestamps(t *testing.T) {
