@@ -1776,8 +1776,10 @@ reload.
 - **Connected or not**: each `connected` invalidates every binding's key once
   in every tab, since a change made before the stream opened never arrives as
   an event. The server's numbers can say whether there was one (see [Card
-  changes](#card-changes)), but the client app doesn't read them, and ignores
-  `card.latest_change`. While the tab is connected, the queries under a
+  changes](#card-changes)), but the client app doesn't read them. The cards'
+  binding takes `card.latest_change` and leaves the cache as it is, so that the
+  watchdog hears it (see "Opening again" below): it delays the server's next
+  heartbeat, like any event. While the tab is connected, the queries under a
   binding's key go stale only after 5 minutes, and don't refetch on focus: one
   that goes stale refetches only when it's read again, mounted or navigated
   back to, not while it stays on screen. Otherwise, before the first opening,
