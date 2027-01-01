@@ -21,23 +21,57 @@ them.
      `git diff origin/main...HEAD`;
    - for review fixes: `git log --reverse origin/<branch>..HEAD` and
      `git diff origin/<branch>...HEAD`, plus the code those commits touch.
-2. **Go through every section of the checklist**, against the diff and
+2. **Check every name** the branch adds or changes, as "Names" below says.
+   Renames are much of every review.
+3. **Go through every section of the checklist**, against the diff and
    the code around it. Note each finding with its `file:line`.
-3. **Fix what's mechanical**: a name, a stale comment, a missing test, a
+4. **Fix what's mechanical**: a name, a stale comment, a missing test, a
    leftover. Before the pull request is open, fold each fix into the
    commit it belongs to; after, add new commits (AGENTS.md "Commits").
-4. **Don't decide design.** When a fix would change how modules connect,
+5. **Don't decide design.** When a fix would change how modules connect,
    what a record decides, a public contract, or what a user sees, don't
    make it: describe the options and their trade-offs in the pull request
    description, and leave the choice to the maintainer.
-5. **Rewrite the pull request description** to the branch as it is now
+6. **Rewrite the pull request description** to the branch as it is now
    (below), then verify as AGENTS.md asks before pushing.
 
+## Names
+
+You know what each name means, so you can't see what it says to someone who
+doesn't. Ask a subagent that doesn't either:
+
+1. **List every name the branch adds or changes**: files, types, functions,
+   fields, parameters, columns, the words a record introduces, and locals that
+   live longer than a few lines. A word that names two things is listed twice.
+2. **Give a subagent only the list**, each name with one line that uses it: a
+   call, a read, a query, a response. Add a second line when it's also used
+   another way, such as a function that's called and passed as a listener. A
+   file's line is the other files in its folder. Never give a declaration, a
+   comment or an explanation. Write the list to a file of its own, and start a
+   fresh subagent with this prompt:
+
+   ```
+   Read <file>, and nothing else: no other file, command or search. It lists
+   names from a codebase you don't know, each with a line or two that use it.
+   First, say what you take each one to be, in at most 15 words: its kind (a
+   function, a flag, an event, a number…), what it holds, does or returns,
+   and whose it is. Say "can't tell" when you'd have to look it up before
+   using it, with the readings you hesitate between. A wrong guess is as
+   useful as a right one. One numbered line per name.
+   Then list the names that don't fit together: two words for what seems one
+   thing, one word for what seems two, a name that one of its lines
+   contradicts, a pair that doesn't match, a file not named like those
+   beside it.
+   ```
+
+3. **Compare each answer with what the thing is.** Where it's wrong, or can't
+   tell, rename, and ask a new subagent about the new names. Change only what
+   misled it: a right answer that hedges is no reason to rename, and a longer
+   name isn't a clearer one. Check each name in the second list too.
+4. **Check the list against AGENTS.md "Names"**, whose rules the subagent
+   doesn't know. Search for the words and patterns the code already has.
+
 ## Checklist
-
-### Names
-
-- **Every new name follows AGENTS.md "Names".**
 
 ### Ownership
 
