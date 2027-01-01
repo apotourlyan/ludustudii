@@ -77,6 +77,9 @@ func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChang
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return listChangesResult{}, fmt.Errorf("find latest change: %w", err)
 	}
+	if p.Since < latestRemoved {
+		return listChangesResult{Reload: true, LatestChange: latest}, nil
+	}
 
 	// Fetch one extra row to learn whether more cards changed.
 	rows, err := tx.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
@@ -104,7 +107,7 @@ func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChang
 		return listChangesResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
-	if p.Since < latestRemoved || len(data.Cards)+len(data.DeletedIDs) > p.Limit {
+	if len(data.Cards)+len(data.DeletedIDs) > p.Limit {
 		return listChangesResult{Reload: true, LatestChange: latest}, nil
 	}
 	return data, nil
