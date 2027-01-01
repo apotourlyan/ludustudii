@@ -26,19 +26,19 @@ const (
 )
 
 type mockStore struct {
-	sinceFn func(ctx context.Context, p sinceParams) (sinceResult, error)
+	listChangesFn func(ctx context.Context, p listChangesParams) (listChangesResult, error)
 }
 
-func (m *mockStore) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
-	return m.sinceFn(ctx, p)
+func (m *mockStore) ListChanges(ctx context.Context, p listChangesParams) (listChangesResult, error) {
+	return m.listChangesFn(ctx, p)
 }
 
 // unusedStore returns a store that fails the test when it's called.
 func unusedStore(t *testing.T) *mockStore {
 	t.Helper()
-	return &mockStore{sinceFn: func(context.Context, sinceParams) (sinceResult, error) {
-		t.Error("unexpected call to sinceFn")
-		return sinceResult{}, errors.New("")
+	return &mockStore{listChangesFn: func(context.Context, listChangesParams) (listChangesResult, error) {
+		t.Error("unexpected call to listChangesFn")
+		return listChangesResult{}, errors.New("")
 	}}
 }
 
@@ -57,12 +57,12 @@ func TestHandler_Handle(t *testing.T) {
 	plusOne := time.FixedZone("UTC+1", 60*60)
 	for _, tt := range []struct {
 		name string
-		data sinceResult
+		data listChangesResult
 		want string
 	}{
 		{
 			name: "changes",
-			data: sinceResult{
+			data: listChangesResult{
 				Cards: []changedCard{{
 					ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 					Title:        "Title",
@@ -81,20 +81,20 @@ func TestHandler_Handle(t *testing.T) {
 		},
 		{
 			name: "no change",
-			data: sinceResult{LatestChange: 9},
+			data: listChangesResult{LatestChange: 9},
 			want: `{"reload":false,"cards":[],"deleted_ids":[]}`,
 		},
 		{
 			name: "reload",
-			data: sinceResult{Reload: true, LatestChange: 9},
+			data: listChangesResult{Reload: true, LatestChange: 9},
 			want: `{"reload":true,"cards":[],"deleted_ids":[]}`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var gotParams sinceParams
-			h := NewHandler(&mockStore{sinceFn: func(_ context.Context, p sinceParams) (sinceResult, error) {
+			var gotParams listChangesParams
+			h := NewHandler(&mockStore{listChangesFn: func(_ context.Context, p listChangesParams) (listChangesResult, error) {
 				gotParams = p
 				return tt.data, nil
 			}})
@@ -107,7 +107,7 @@ func TestHandler_Handle(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status: got %d, want %d", rec.Code, http.StatusOK)
 			}
-			if want := (sinceParams{OwnerID: ownerID, Since: 5, Limit: domain.ChangesLimit}); gotParams != want {
+			if want := (listChangesParams{OwnerID: ownerID, Since: 5, Limit: domain.ChangesLimit}); gotParams != want {
 				t.Errorf("params: got %+v, want %+v", gotParams, want)
 			}
 			if got := rec.Header().Get("X-Latest-Change"); got != "9" {
@@ -169,8 +169,8 @@ func TestHandler_Handle_StoreError(t *testing.T) {
 	t.Parallel()
 
 	storeErr := errors.New("connection refused")
-	h := NewHandler(&mockStore{sinceFn: func(context.Context, sinceParams) (sinceResult, error) {
-		return sinceResult{LatestChange: 9}, storeErr
+	h := NewHandler(&mockStore{listChangesFn: func(context.Context, listChangesParams) (listChangesResult, error) {
+		return listChangesResult{LatestChange: 9}, storeErr
 	}})
 	r, rec := testContext(t, "/api/library/cards/changes?since=5")
 

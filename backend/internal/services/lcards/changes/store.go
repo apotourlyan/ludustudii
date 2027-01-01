@@ -25,7 +25,7 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-type sinceParams struct {
+type listChangesParams struct {
 	OwnerID string
 	Since   int64
 	Limit   int
@@ -41,7 +41,7 @@ type changedCard struct {
 	ChangeNumber int64
 }
 
-type sinceResult struct {
+type listChangesResult struct {
 	// Cards are the cards created or updated, and DeletedIDs the IDs of those
 	// deleted, in the order of their last changes.
 	Cards      []changedCard
@@ -53,44 +53,44 @@ type sinceResult struct {
 	LatestChange int64
 }
 
-// Since returns what changed in p.OwnerID's cards after the change p.Since:
-// each card once, as it is now, or its ID when it's deleted. It says to reload
-// instead when a card deleted after p.Since was removed for good since, so its
-// deletion can't be told, or when more than p.Limit cards changed, deleted ones
-// included. The number of the owner's latest change is read from the same
+// ListChanges returns what changed in p.OwnerID's cards after the change
+// p.Since: each card once, as it is now, or its ID when it's deleted. It says
+// to reload instead when a card deleted after p.Since was removed for good, so
+// its deletion can't be told, or when more than p.Limit cards changed, deleted
+// ones included. The number of the owner's latest change is read from the same
 // snapshot, so the answer has every change up to it (ADR 0080).
-func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
+func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChangesResult, error) {
 	// Both queries see the moment of the first one. At the default level, each
 	// statement sees what was committed before it, so the two could be from
 	// different moments, and a card that the cleanup job removes in between
 	// would be missed.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return sinceResult{}, fmt.Errorf("begin: %w", err)
+		return listChangesResult{}, fmt.Errorf("begin: %w", err)
 	}
 	// It only reads, so there's nothing to commit.
 	defer func() { _ = tx.Rollback() }()
 
 	latest, removed, err := latestChange(ctx, tx, p.OwnerID)
 	if err != nil {
-		return sinceResult{}, fmt.Errorf("find latest change: %w", err)
+		return listChangesResult{}, fmt.Errorf("find latest change: %w", err)
 	}
 
 	// Fetch one extra row to learn whether more cards changed.
 	rows, err := tx.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
 	if err != nil {
-		return sinceResult{}, fmt.Errorf("query: %w", err)
+		return listChangesResult{}, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 
-	data := sinceResult{LatestChange: latest}
+	data := listChangesResult{LatestChange: latest}
 	for rows.Next() {
 		var card changedCard
 		var deleted bool
 		if err := rows.Scan(
 			&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt, &card.ChangeNumber, &deleted,
 		); err != nil {
-			return sinceResult{}, fmt.Errorf("scan: %w", err)
+			return listChangesResult{}, fmt.Errorf("scan: %w", err)
 		}
 		if deleted {
 			data.DeletedIDs = append(data.DeletedIDs, card.ID)
@@ -99,11 +99,11 @@ func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
 		data.Cards = append(data.Cards, card)
 	}
 	if err := rows.Err(); err != nil {
-		return sinceResult{}, fmt.Errorf("iterate: %w", err)
+		return listChangesResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
 	if p.Since < removed || len(data.Cards)+len(data.DeletedIDs) > p.Limit {
-		return sinceResult{Reload: true, LatestChange: latest}, nil
+		return listChangesResult{Reload: true, LatestChange: latest}, nil
 	}
 	return data, nil
 }

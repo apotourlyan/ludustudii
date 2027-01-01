@@ -34,7 +34,7 @@ type response struct {
 }
 
 type store interface {
-	Since(ctx context.Context, p sinceParams) (sinceResult, error)
+	ListChanges(ctx context.Context, p listChangesParams) (listChangesResult, error)
 }
 
 // Handler serves the GET /api/library/cards/changes endpoint.
@@ -77,7 +77,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	data, err := h.store.Since(ctx, toParams(req, ownerID))
+	data, err := h.store.ListChanges(ctx, toParams(req, ownerID))
 	if err != nil {
 		return err
 	}
@@ -105,11 +105,11 @@ func validate(req request) error {
 	)
 }
 
-func toParams(req request, ownerID string) sinceParams {
-	return sinceParams{OwnerID: ownerID, Since: int64(req.Since), Limit: domain.ChangesLimit}
+func toParams(req request, ownerID string) listChangesParams {
+	return listChangesParams{OwnerID: ownerID, Since: int64(req.Since), Limit: domain.ChangesLimit}
 }
 
-func toResp(data sinceResult) response {
+func toResp(data listChangesResult) response {
 	cards := make([]card, 0, len(data.Cards))
 	for _, c := range data.Cards {
 		cards = append(cards, toCard(c))
