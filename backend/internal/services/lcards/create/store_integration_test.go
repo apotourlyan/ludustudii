@@ -251,3 +251,20 @@ func TestStore_Create_AtOnce(t *testing.T) {
 		}
 	}
 }
+
+// A card moves the updated_at of its owner's counter, and keeps its
+// created_at.
+func TestStore_Create_CounterTimestamps(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	create := func() {
+		if _, err := s.Create(t.Context(), createParams{OwnerID: owner, Title: "Title", Description: "Description"}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	create() // Makes the counter.
+	lcardstest.AssertUpdatesCounter(t, db, owner, create)
+}

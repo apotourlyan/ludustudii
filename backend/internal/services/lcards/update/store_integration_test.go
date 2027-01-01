@@ -447,3 +447,20 @@ func TestStore_Update_TakesTheNumberFirst(t *testing.T) {
 		t.Errorf("number: got %d, want 3, after the one that held the counter", got.number)
 	}
 }
+
+// An update moves the updated_at of the owner's counter, and keeps its
+// created_at.
+func TestStore_Update_CounterTimestamps(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Title", "Description")
+	lcardstest.AssertUpdatesCounter(t, db, owner, func() {
+		if _, err := s.Update(t.Context(), updateParams{ID: id, OwnerID: owner, Title: "New", Description: "New"}); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+	})
+}

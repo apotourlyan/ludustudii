@@ -196,6 +196,23 @@ func TestStore_RemoveDeleted_AtOnce(t *testing.T) {
 	}
 }
 
+// A run moves the updated_at of the counter of an owner whose card it removes,
+// and keeps its created_at.
+func TestStore_RemoveDeleted_CounterTimestamps(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	insertCard(t, db, owner, 0)
+	deleteCard(t, db, owner, 0, before.Add(-time.Hour))
+
+	lcardstest.AssertUpdatesCounter(t, db, owner, func() {
+		if err := s.RemoveDeleted(t.Context(), removeDeletedParams{Before: before, Limit: 1}); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+	})
+}
+
 func TestStore_RemoveDeleted_CanceledContext(t *testing.T) {
 	t.Parallel()
 

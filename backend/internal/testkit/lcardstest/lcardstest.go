@@ -122,6 +122,37 @@ func LatestChange(t *testing.T, db *sql.DB, ownerID string) int64 {
 	return number
 }
 
+// AssertUpdatesCounter runs change, and fails the test unless it moved the
+// updated_at of ownerID's counter and left its created_at. It sets both an hour
+// back first, so that they differ from change's now(). The owner needs a
+// counter, which their first card makes.
+func AssertUpdatesCounter(t *testing.T, db *sql.DB, ownerID string, change func()) {
+	t.Helper()
+	var before, createdAt, updatedAt time.Time
+	if err := db.QueryRowContext(t.Context(), `
+		UPDATE learning_card_counters
+		SET created_at = now() - interval '1 hour', updated_at = now() - interval '1 hour'
+		WHERE owner_id = $1
+		RETURNING created_at`, ownerID,
+	).Scan(&before); err != nil {
+		t.Fatalf("set the counter's times: %v", err)
+	}
+
+	change()
+
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT created_at, updated_at FROM learning_card_counters WHERE owner_id = $1`, ownerID,
+	).Scan(&createdAt, &updatedAt); err != nil {
+		t.Fatalf("query the counter's times: %v", err)
+	}
+	if !createdAt.Equal(before) {
+		t.Errorf("counter's created_at: got %v, want %v unchanged", createdAt, before)
+	}
+	if !updatedAt.After(before) {
+		t.Errorf("counter's updated_at: got %v, want after %v", updatedAt, before)
+	}
+}
+
 // WaitForBlocked returns once a query on db waits for a lock that another
 // transaction holds. It fails the test if none does within 10 seconds.
 func WaitForBlocked(t *testing.T, db *sql.DB) {

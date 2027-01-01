@@ -248,3 +248,20 @@ func TestStore_Delete_TakesTheNumberFirst(t *testing.T) {
 		t.Errorf("number: got %d, want 3, after the one that held the counter", got.number)
 	}
 }
+
+// A deletion moves the updated_at of the owner's counter, and keeps its
+// created_at.
+func TestStore_Delete_CounterTimestamps(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const id = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	insertCard(t, db, id, "Title", "Description")
+	lcardstest.AssertUpdatesCounter(t, db, owner, func() {
+		if _, err := s.Delete(t.Context(), deleteParams{ID: id, OwnerID: owner}); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+	})
+}
