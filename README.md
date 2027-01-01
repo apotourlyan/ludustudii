@@ -768,7 +768,7 @@ one, and ask for what it missed
   `change_number`.
 - **`X-Latest-Change`**: the answers that read cards (the list, a card, the
   changes below) have in this header the number of the user's latest change, 0
-  for a user who has never changed one. It's read in the same statement as the
+  for a user who has never changed one. It's read from the same snapshot as the
   cards, so they have every change up to it. A card's `change_number` is the
   number of its own last change.
 - **A deleted card stays, marked**: a delete sets the card's `deleted_at`, and
