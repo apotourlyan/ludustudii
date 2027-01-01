@@ -37,20 +37,7 @@ them.
 
 ### Names
 
-- **Follow the nearest existing convention.** Before naming anything,
-  find its closest equivalent in the code and match it: a store's
-  results are `<method>Result`, its inputs `<method>Params`; a
-  dependency is named for its role (`store`, `limits`), not its type.
-- **Name a type for its role, not its shape.** A wire format in `domain`
-  named like the domain's model (`Card`) will be mistaken for it.
-- **Avoid a word that will mean something else later,** or already does
-  elsewhere: a "key" in a message broker is a partition key; "expired"
-  doesn't describe a deleted session.
-- **Name a state after the public step that changes it**, not after an
-  implementation idea, and make paired helpers mirror each other
-  (`mustBeChecked`, `mustNotBeChecked`).
-- **A name doesn't read as another kind of value.** `sessionEnded` for
-  encoded bytes, or for a function, reads as a flag.
+- **Every new name follows AGENTS.md "Names".**
 
 ### Ownership
 

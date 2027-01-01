@@ -164,6 +164,39 @@ reader can follow in order, one feature at a time.
   any GitHub text: issues, pull requests, comments or commit messages.
   Report them to the maintainer in chat instead.
 
+## Names
+
+- **One word per concept, everywhere**: code, database, API, records and docs.
+  Before inventing a word, search for the one already used. Two different things
+  never share a word, nor does a name take one that will mean something else
+  later, as "key" does in a message broker.
+- **Clear where it's used**, without its comment or its declaration. A field in
+  a flat object says whose it is (`session_change`, not `change`), and a method
+  says what it does and returns (`ListChanges`, not `Since`).
+- **Exactly what the thing is or does now.** A function that locks counters
+  isn't `lockOwners`. A type or a dependency is named for its role, not its
+  shape or its type, and a state after the public step that changes it.
+- **Not like another kind of thing**: a function doesn't read as a flag or an
+  event, nor bytes as a state.
+- **A plain word**, not a picture or the way it's built: `checked`, not
+  `sealed`.
+- **Not hiding another name** its code needs: a parameter `check` hides the
+  package `kit/check`.
+- **Like its neighbors.** Find the closest equivalent and match it, and make
+  names that work as a pair mirror each other (`openStream`, `closeStream`).
+  The code's patterns:
+  - a store method's `<method>Params` and `<method>Result`, the latter in every
+    slice that runs the query, and a query's file and variable
+    (`lock_counters.sql`, `lockCountersSQL`);
+  - `to<Target>` for a function that maps one type to another (`toParams`,
+    `toEvent`, `toResp`);
+  - `Config`, held as `cfg`, for what a constructor is configured with;
+  - in the client app, `handle<Event>` for a function that handles an event,
+    `on<Event>` for the prop that takes one, and, as the exception to the rule
+    above, the bare event in a `Handlers` object (`opened`, `refused`);
+  - in `frontend/src/api/<svc>/`, a file named for what it holds, without the
+    service (`queries.ts`, `events.ts`).
+
 ## Test file naming
 
 - Unit tests use `<name>_test.go` with `//go:build unit`.
