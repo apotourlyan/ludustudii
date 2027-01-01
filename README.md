@@ -117,8 +117,10 @@ as `ValidateTitle(field, val string)` or
 the domain's limits, so a report's route and a trail entry's route share one
 rule. A slice's `validate` says where the values are: each field's path, which
 fields are optional, lists, maps and nested objects, as `validator.Validate`
-over `Field`, `Slice`, `Map`, `PointerOrNil` and `All` rules, with `OrNil` and
-`OrEmpty` for optional values. `kit/validator` holds only the checks and these
+over `Field`, `Slice`, `Map`, `Pointer`, `PointerOrNil` and `All` rules, with
+`OrNil` and `OrEmpty` for optional values. Binding only parses: a required query
+parameter binds with `httpkit.BindQueryIntOptional`, nil when it's missing, and
+`Pointer` reports that. `kit/validator` holds only the checks and these
 combinators: each check runs one of `kit/check`'s, which say only what is wrong
 with a value, and adds the field and the code. `Satisfies` is the exception: it
 runs a rule of the caller's and wraps the caller's error. A rule's checks run

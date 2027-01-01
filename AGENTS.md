@@ -205,9 +205,11 @@ the reference slice.
    [0059](docs/adr/0059-validation-rules-run-lazily-field-rules-in-domain.md)).
    The slice's `validate` states only the request's shape: each field's
    path, which fields are optional, lists, maps and nested objects, as
-   `validator.Validate` over `Field`, `Slice`, `Map`, `PointerOrNil` and
-   `All` rules over the domain's rules, with `validator.OrNil` or
-   `validator.OrEmpty` for an optional value. `kit/validator` holds
+   `validator.Validate` over `Field`, `Slice`, `Map`, `Pointer`,
+   `PointerOrNil` and `All` rules over the domain's rules, with
+   `validator.OrNil` or `validator.OrEmpty` for an optional value. Binding
+   doesn't check that a value is there: a required query parameter binds to
+   a pointer, which `Pointer` checks. `kit/validator` holds
    `kit/check`'s checks with a field and a code, and combinators, no rule
    of a service.
 4. One subpackage per endpoint. `handler.go` is always there; other files
