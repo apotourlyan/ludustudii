@@ -426,7 +426,7 @@ through `log/slog` (`fmt.Print*` and `log.*` are forbidden by the linter).
 | `POST` | `/api/library/cards` | Create a card | `201` + `Location` header |
 | `GET` | `/api/library/cards/{id}` | Get a card | `200` |
 | `PUT` | `/api/library/cards/{id}` | Replace a card's title and description | `200` |
-| `DELETE` | `/api/library/cards/{id}` | Delete a card | `204` |
+| `DELETE` | `/api/library/cards/{id}` | Delete a card | `200` |
 | `GET` | `/api/library/cards/changes` | List what changed in the cards since a change | `200` |
 | `POST` | `/api/client-errors` | Report client app errors | `202` |
 | `GET` | `/api/events` | Stream the current user's changes | `200` + `text/event-stream` |
@@ -763,11 +763,12 @@ one, and ask for what it missed
   card's `change_number`. The counter's row stays locked until the commit, so a
   user's changes commit in the order of their numbers. A write that finds no
   card is rolled back and takes no number, so the numbers have no gaps. The
-  card's events carry the number too.
+  change's event and the answer to its request both carry the number: a create
+  and an update with the card, a delete with the card's `id` and the deletion's
+  `change_number`.
 - **`X-Change-Number`**: the answers that read cards (the list, a card, the
   changes below) say in this header which change they're current to, read in
-  the same statement as the cards, 0 for a user who has never changed one. The
-  `204` to a delete carries the deletion's number in it.
+  the same statement as the cards, 0 for a user who has never changed one.
 - **A deleted card stays, marked**: a delete sets the card's `deleted_at`, and
   every query on cards leaves such cards out, so the API answers as if they were
   gone. There's no way to restore one. The hourly job
