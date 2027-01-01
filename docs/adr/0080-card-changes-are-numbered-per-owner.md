@@ -42,7 +42,8 @@ is built after it.
 - **The API returns a card with its number.** Every answer that reads cards, a
   list, a single card or the changes below, also says in a header which number
   it's current to, read in the same statement as the cards. The answer to a
-  delete has no body, and carries the deletion's number in that header.
+  delete has the card's ID and the deletion's number in its body, as its event
+  does.
 
 ### Deleting
 
