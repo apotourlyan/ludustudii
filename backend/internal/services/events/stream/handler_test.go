@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,7 +19,8 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
 const (
@@ -72,21 +75,26 @@ func (b *recordingBroker) tries() int {
 // newHandler returns a Handler on b, with testConfig, that asks
 // whether a stream's session is active with isSessionActive. Its streams'
 // sessions expire later than any of these tests runs, so it never ends one.
-func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
-	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, func(string, string) {}, testConfig)
+func newHandler(b broker, isSessionActive func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error)) *Handler {
+	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, noChange, func(string, string) {}, testConfig)
 }
 
 // active answers that every session is active, expiring in an hour.
-func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+func active(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
+	return identity.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+// noChange answers that no user's cards ever changed.
+func noChange(context.Context, lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+	return lcards.LatestChangeAnswer{}, nil
 }
 
 // notAsked returns a question that fails the test when it's asked.
-func notAsked(t *testing.T) func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+func notAsked(t *testing.T) func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 	t.Helper()
-	return func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	return func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		t.Error("asked whether the session is active")
-		return contract.IsSessionActiveAnswer{}, nil
+		return identity.IsSessionActiveAnswer{}, nil
 	}
 }
 
@@ -275,13 +283,13 @@ func assertClosed(t *testing.T, b *recordingBroker) {
 func TestHandler_Handle_ActiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	asked := make(chan contract.IsSessionActive, 1)
-	h := newHandler(b, func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	asked := make(chan identity.IsSessionActive, 1)
+	h := newHandler(b, func(_ context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
 		asked <- q
-		return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+		return identity.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, leave := get(t, srv)
@@ -290,7 +298,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 	if got := res.Header.Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("Content-Type: got %q, want text/event-stream", got)
 	}
-	if got, want := <-asked, (contract.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
+	if got, want := <-asked, (identity.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
 		t.Errorf("asked: got %+v, want %+v", got, want)
 	}
 	leave()
@@ -304,11 +312,11 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 func TestHandler_Handle_InactiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
-		return contract.IsSessionActiveAnswer{IsActive: false}, nil
+		return identity.IsSessionActiveAnswer{IsActive: false}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -325,8 +333,8 @@ func TestHandler_Handle_InactiveSession(t *testing.T) {
 func TestHandler_Handle_AskFails(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-		return contract.IsSessionActiveAnswer{IsActive: true}, errBroken
+	h := newHandler(b, func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
+		return identity.IsSessionActiveAnswer{IsActive: true}, errBroken
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -334,6 +342,128 @@ func TestHandler_Handle_AskFails(t *testing.T) {
 
 	if err := returned(t, errs); !errors.Is(err, errBroken) {
 		t.Fatalf("got %v, want errBroken", err)
+	}
+	assertClosed(t, b)
+}
+
+// eventsOf returns the events of a stream's body, without their own IDs, in the
+// order of their text, after checking that it starts with the heartbeat.
+func eventsOf(t *testing.T, body string) []string {
+	t.Helper()
+	const start = "retry: 3000\n\nevent: heartbeat\ndata: {\"interval_ms\":3600000}\n\n"
+	rest, ok := strings.CutPrefix(body, start)
+	if !ok {
+		t.Fatalf("body: got %q, want it to start with %q", body, start)
+	}
+	var events []string
+	for event := range strings.SplitSeq(strings.TrimSuffix(rest, "\n\n"), "\n\n") {
+		_, event, _ = strings.Cut(event, "\n")
+		events = append(events, event)
+	}
+	slices.Sort(events)
+	return events
+}
+
+// Once its session is known to be active, a stream asks for the latest change
+// to its user's cards, and gets its number once it opens. It also gets a change
+// saved right after the number was read, since it has already subscribed.
+// Which comes first doesn't matter.
+func TestHandler_Handle_LatestChange(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	sessionChecked := false
+	h := newHandler(b, func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
+		sessionChecked = true
+		return active(ctx, q)
+	})
+	h.latestChange = func(_ context.Context, q lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+		if !sessionChecked {
+			t.Error("asked for the latest change before the session was checked")
+		}
+		if q.OwnerID != userID {
+			t.Errorf("asked for the changes of %q, want %q", q.OwnerID, userID)
+		}
+		b.Publish(userID, []byte("id: 1\nevent: card.created\ndata: {\"change_number\":8}\n\n"))
+		return lcards.LatestChangeAnswer{ChangeNumber: 7}, nil
+	}
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	// The stream is open, and ends after the events it holds.
+	b.CloseGroup(userID, sessionID)
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read the body to its end: %v", err)
+	}
+	want := []string{
+		"event: card.created\ndata: {\"change_number\":8}",
+		"event: card.latest_change\ndata: {\"change_number\":7}",
+	}
+	if got := eventsOf(t, string(body)); !slices.Equal(got, want) {
+		t.Errorf("events: got %q, want %q", got, want)
+	}
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// The latest change's number goes to the user's other streams too, and to no
+// other user's.
+func TestHandler_Handle_LatestChangeToTheUsersStreams(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 2)
+	sameUsers, err := b.Broker.Subscribe(userID, "another session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	others, err := b.Broker.Subscribe("another user", "their session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(b, active)
+	srv, errs := server(t, h, false)
+	res, leave := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	// The stream is open, so the number has been published.
+	select {
+	case e := <-sameUsers.Events():
+		if want := "event: card.latest_change\ndata: {\"change_number\":0}\n\n"; !strings.HasSuffix(string(e), want) {
+			t.Errorf("the user's other stream: got %q, want %q", e, want)
+		}
+	default:
+		t.Error("the user's other stream didn't get the number")
+	}
+	select {
+	case e := <-others.Events():
+		t.Errorf("another user's stream got %q", e)
+	default:
+	}
+	leave()
+	if err := returned(t, errs); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+}
+
+// When asking for the latest change fails, the stream doesn't open: the
+// error is returned, and the subscription closed.
+func TestHandler_Handle_LatestChangeFails(t *testing.T) {
+	t.Parallel()
+	b := newBroker(t, 4, 1)
+	h := newHandler(b, active)
+	h.latestChange = func(context.Context, lcards.LatestChange) (lcards.LatestChangeAnswer, error) {
+		return lcards.LatestChangeAnswer{ChangeNumber: 7}, errBroken
+	}
+	srv, errs := server(t, h, false)
+	res, _ := get(t, srv)
+	defer func() { _ = res.Body.Close() }()
+
+	if err := returned(t, errs); !errors.Is(err, errBroken) {
+		t.Fatalf("got %v, want errBroken", err)
+	}
+	if got := res.Header.Get("Content-Type"); got == "text/event-stream" {
+		t.Error("the stream opened")
 	}
 	assertClosed(t, b)
 }
@@ -346,10 +476,10 @@ func TestHandler_Handle_LeavesWhileAsking(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
 	asking := make(chan struct{})
-	h := newHandler(b, func(ctx context.Context, _ contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(ctx context.Context, _ identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		close(asking)
 		<-ctx.Done()
-		return contract.IsSessionActiveAnswer{}, ctx.Err()
+		return identity.IsSessionActiveAnswer{}, ctx.Err()
 	})
 	ctx, leave := context.WithCancel(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: userID}))
 	defer leave()

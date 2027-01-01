@@ -6,7 +6,9 @@
 // replace and remove check nothing but that the owner's card exists (ADR
 // 0039); create sets created_at and updated_at to the same time, and
 // replace moves updated_at (ADR 0040). The time is the page's clock, which
-// tests control with page.clock. Handlers map the outcomes to HTTP.
+// tests control with page.clock. Each change takes its owner's next number,
+// and one that finds no card takes none (ADR 0080). Handlers map the outcomes
+// to HTTP.
 
 import { uuidv7 } from "../../fake/uuidv7";
 import type { components } from "../../schema.gen";
@@ -23,7 +25,7 @@ export interface CardPage {
 
 export type ReplaceResult = { outcome: "replaced"; card: LearningCard } | { outcome: "not_found" };
 
-export type RemoveResult = { outcome: "removed" } | { outcome: "not_found" };
+export type RemoveResult = { outcome: "removed"; changeNumber: number } | { outcome: "not_found" };
 
 // A card as the store holds it: the card, and the ID of the user who owns
 // it, which the API doesn't show.
@@ -38,19 +40,23 @@ export class CardStore {
   // page it ended. A cursor stays valid after that card is removed, as the
   // backend's does, and anything not in here is rejected.
   readonly #cursors = new Map<string, string>();
+  // The number of each owner's latest change, by the owner's ID.
+  readonly #latestChanges = new Map<string, number>();
 
-  // Removes every card and forgets every cursor.
+  // Removes every card, and forgets every cursor and number.
   reset(): void {
     this.#cards.clear();
     this.#cursors.clear();
+    this.#latestChanges.clear();
   }
 
   // Adds the cards as they are, owned by ownerId, replacing any with the
   // same ID. Build them with the factories so their IDs keep sorting in
-  // creation order.
+  // creation order. The owner's next change comes after theirs.
   seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
       this.#cards.set(card.id, { ownerId, card: { ...card } });
+      this.#latestChanges.set(ownerId, Math.max(this.#latestChange(ownerId), card.change_number));
     }
   }
 
@@ -90,7 +96,13 @@ export class CardStore {
   // Adds a card owned by ownerId.
   create(ownerId: string, content: CardContent): LearningCard {
     const now = new Date().toISOString();
-    const card: LearningCard = { id: uuidv7(), ...content, created_at: now, updated_at: now };
+    const card: LearningCard = {
+      id: uuidv7(),
+      ...content,
+      created_at: now,
+      updated_at: now,
+      change_number: this.#nextChange(ownerId),
+    };
     this.#cards.set(card.id, { ownerId, card });
     return { ...card };
   }
@@ -102,18 +114,33 @@ export class CardStore {
     if (!card) {
       return { outcome: "not_found" };
     }
-    const replaced = { ...card, ...content, updated_at: new Date().toISOString() };
+    const replaced = {
+      ...card,
+      ...content,
+      updated_at: new Date().toISOString(),
+      change_number: this.#nextChange(ownerId),
+    };
     this.#cards.set(id, { ownerId, card: replaced });
     return { outcome: "replaced", card: { ...replaced } };
   }
 
-  // Removes ownerId's card with this ID.
+  // Removes ownerId's card with this ID, and returns the deletion's number.
   remove(ownerId: string, id: string): RemoveResult {
     if (!this.#find(ownerId, id)) {
       return { outcome: "not_found" };
     }
     this.#cards.delete(id);
-    return { outcome: "removed" };
+    return { outcome: "removed", changeNumber: this.#nextChange(ownerId) };
+  }
+
+  #latestChange(ownerId: string): number {
+    return this.#latestChanges.get(ownerId) ?? 0;
+  }
+
+  #nextChange(ownerId: string): number {
+    const number = this.#latestChange(ownerId) + 1;
+    this.#latestChanges.set(ownerId, number);
+    return number;
   }
 
   // ownerId's card with this ID, as stored, or undefined: another owner's

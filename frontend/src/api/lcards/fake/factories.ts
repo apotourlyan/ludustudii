@@ -14,7 +14,7 @@ let sequence = 0;
 
 // A valid card with a unique title, overridden field by field. It was
 // created and last updated about a day before it is built; a card built
-// later has later times.
+// later has later times and a higher change number.
 export function makeCard(overrides: Partial<LearningCard> = {}): LearningCard {
   sequence += 1;
   const createdAt = new Date(Date.now() - SEED_AGE_MS + sequence * 1000).toISOString();
@@ -24,6 +24,7 @@ export function makeCard(overrides: Partial<LearningCard> = {}): LearningCard {
     description: `The description of card ${sequence}.`,
     created_at: createdAt,
     updated_at: createdAt,
+    change_number: sequence,
     ...overrides,
   };
 }

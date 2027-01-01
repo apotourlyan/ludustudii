@@ -10,11 +10,16 @@ import type { LearningCard, LearningCardPage } from "./requests";
 type Schemas = components["schemas"];
 
 // An event of the event stream about a card (ADR 0065): its name, and its
-// data, whose schema the spec names after it.
+// data, whose schema the spec names after it. A deletion that this client
+// makes from an answer may have no number, since a 404 has none (ADR 0080).
 export type CardEvent =
   | { name: "card.created"; data: Schemas["CardCreatedEvent"] }
   | { name: "card.updated"; data: Schemas["CardUpdatedEvent"] }
-  | { name: "card.deleted"; data: Schemas["CardDeletedEvent"] };
+  | {
+      name: "card.deleted";
+      data: Partial<Schemas["CardDeletedEvent"]> & Pick<Schemas["CardDeletedEvent"], "id">;
+    }
+  | { name: "card.latest_change"; data: Schemas["CardLatestChangeEvent"] };
 
 // A card list's cache entry: the pages fetched so far, and the cursor each
 // was fetched after.
@@ -25,7 +30,12 @@ type CardListData = InfiniteData<LearningCardPage, string | null>;
 // by handleCardEvent.
 export const lcardsStream = defineStreamBinding<CardEvent>({
   queryKey: lcardKeys.all,
-  names: { "card.created": true, "card.updated": true, "card.deleted": true },
+  names: {
+    "card.created": true,
+    "card.updated": true,
+    "card.deleted": true,
+    "card.latest_change": true,
+  },
   handle: handleCardEvent,
 });
 
@@ -45,6 +55,12 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
       return;
     case "card.deleted":
       handleDeleted(queryClient, event.data.id);
+      return;
+    case "card.latest_change":
+      // It changes no card, and each opening of the stream still invalidates
+      // the cards (ADR 0080). The binding names it so that the stream hears
+      // it: the server's heartbeat follows a silence, which this event ends,
+      // so a stream that didn't hear it could be taken for dead.
       return;
     default:
       // Compile time only: the stream dispatches only the binding's names.

@@ -13,6 +13,8 @@ get:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
+        X-Latest-Change:
+          $ref: '../components/headers.yml#/LatestChange'
       content:
         application/json:
           schema:
@@ -36,7 +38,7 @@ head:
     body.
   responses:
     '200':
-      $ref: '../components/responses/head.yml#/HeadSuccess'
+      $ref: '../components/responses/head.yml#/HeadCardsSuccess'
     '400':
       $ref: '../components/responses/head.yml#/HeadInvalidInput'
     '401':
@@ -88,14 +90,23 @@ delete:
   tags: [Learning cards]
   operationId: deleteLearningCard
   summary: Delete a learning card
+  description: |
+    Deletes the card for good: every later request for it gets 404, and no
+    operation brings it back.
   responses:
-    '204':
-      description: Card deleted successfully. No response body.
+    '200':
+      description: |
+        Card deleted. The body contains the card's ID and the deletion's
+        number.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/lcard.yml#/DeletedLearningCard'
     '400':
       $ref: '../components/responses/errors.yml#/InvalidCardId'
     '401':

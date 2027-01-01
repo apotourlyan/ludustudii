@@ -69,6 +69,9 @@ function applyElsewhere(userId: string, event: StreamEvent): void {
     case "card.deleted":
       cardStore.remove(userId, event.data.id);
       return;
+    case "card.latest_change":
+      // It changes no card.
+      return;
     default:
       // Compile time only: every card event is handled.
       event satisfies never;

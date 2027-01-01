@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,5 +72,41 @@ func TestBindQueryInt(t *testing.T) {
 				t.Errorf("value: got %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// A missing or empty value is nil, which a given one never is, 0 included. What
+// it takes for an integer is BindQueryInt's, which is built on it.
+func TestBindQueryIntOptional(t *testing.T) {
+	t.Parallel()
+
+	zero, five := 0, 5
+	for _, tt := range []struct {
+		name, query string
+		want        *int
+	}{
+		{"missing", "", nil},
+		{"empty", "?size=", nil},
+		{"unrelated parameter", "?limit=5", nil},
+		{"zero", "?size=0", &zero},
+		{"explicit", "?size=5", &five},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tt.query, nil)
+			got, err := BindQueryIntOptional(r, "size")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("value: got %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?size=abc", nil)
+	if got, err := BindQueryIntOptional(r, "size"); got != nil || StatusCode(err) != http.StatusBadRequest {
+		t.Errorf("letters: got %v, %v; want nil and a 400", got, err)
 	}
 }

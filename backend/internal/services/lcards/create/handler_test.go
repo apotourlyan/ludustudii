@@ -33,18 +33,20 @@ const (
 // that answers with it.
 var (
 	storedCard = createResult{
-		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
-		UpdatedAt:   time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:        "Title",
+		Description:  "Description",
+		CreatedAt:    time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		UpdatedAt:    time.Date(2026, 11, 18, 10, 30, 0, 123456000, time.FixedZone("UTC+1", 60*60)),
+		ChangeNumber: 7,
 	}
 	storedResponse = response{
-		ID:          "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
-		Title:       "Title",
-		Description: "Description",
-		CreatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
-		UpdatedAt:   time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
+		Title:        "Title",
+		Description:  "Description",
+		CreatedAt:    time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+		UpdatedAt:    time.Date(2026, 11, 18, 9, 30, 0, 123456000, time.UTC),
+		ChangeNumber: 7,
 	}
 )
 
@@ -425,6 +427,7 @@ func TestHandler_Handle_Publishes(t *testing.T) {
 		assertPublished(t, h, req, contract.CardCreated{
 			ID: storedCard.ID, OwnerID: ownerID, Title: storedCard.Title, Description: storedCard.Description,
 			CreatedAt: storedCard.CreatedAt, UpdatedAt: storedCard.UpdatedAt,
+			ChangeNumber: storedCard.ChangeNumber,
 		})
 	})
 

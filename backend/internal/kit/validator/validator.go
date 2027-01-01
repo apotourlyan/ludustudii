@@ -8,12 +8,12 @@
 // A request's validation is a list of rules that Validate runs, keeping at
 // most a limit of field errors (ADR 0058). A Rule is a sequence of checks
 // that run only when Validate pulls them, so none runs past the limit
-// (ADR 0059). Field binds a check to a value, Slice, Map and PointerOrNil
-// check lists, maps and optional objects with the rules their check
-// functions return, FieldOf makes such a function of a check for plain
-// values, and All runs rules in order. OrNil and OrEmpty make a
-// check accept an absent value. A service's rule for each kind of value
-// lives in its domain, built from these checks.
+// (ADR 0059). Field binds a check to a value. Slice, Map, Pointer and
+// PointerOrNil check lists, maps, and required and optional values behind a
+// pointer, with the rules their check functions return. FieldOf makes such a
+// function of a check for plain values, and All runs rules in order. OrNil
+// and OrEmpty make a check accept an absent value. A service's rule for each
+// kind of value lives in its domain, built from these checks.
 package validator
 
 import (
@@ -99,8 +99,8 @@ func RequiredTime(field string, t time.Time) error {
 // shouldn't see. A check that takes a parameter passes as its factory, such
 // as MaxLengthOf.
 func First[T any](field string, val T, checks ...func(field string, val T) error) error {
-	for _, check := range checks {
-		if err := check(field, val); err != nil {
+	for _, checkFn := range checks {
+		if err := checkFn(field, val); err != nil {
 			return err
 		}
 	}

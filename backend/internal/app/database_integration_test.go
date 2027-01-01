@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identitycontract "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	"github.com/apotourlyan/ludustudii/internal/services/lcards"
+	lcardscontract "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
 	"github.com/apotourlyan/ludustudii/internal/testkit/identitytest"
@@ -126,7 +129,7 @@ func (h errorRecorder) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// A run of identity's job, on a database that never answers, fails once
+// A run of each service's job, on a database that never answers, fails once
 // it runs out of time, and leaves no connection in use (ADR 0077).
 func TestDatabaseSilent_JobRun(t *testing.T) {
 	t.Parallel()
@@ -135,7 +138,7 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 	if err := db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	periodic := s.Identity.PeriodicJobs()
+	periodic := slices.Concat(s.Identity.PeriodicJobs(), s.Lcards.PeriodicJobs())
 	failures := make(errorRecorder, len(periodic))
 	runner, err := jobs.NewRunner(slog.New(failures), periodic, jobs.Config{RunTimeout: testLimit})
 	if err != nil {
@@ -171,10 +174,10 @@ func TestDatabaseSilent_JobRun(t *testing.T) {
 }
 
 // On a database that never answers, opening the event stream gets a 500 once
-// the request runs out of time, as on any other route (ADR 0079), and
-// identity's answer whether a session is active, which an open stream asks
-// for after its request's limit is cleared, fails at a limit of its own (ADR
-// 0077). Neither leaves a connection in use.
+// the request runs out of time, as on any other route (ADR 0079), and what it
+// asks, identity whether a session is active, which an open stream asks again
+// after its request's limit is cleared, and lcards for the latest change,
+// fails at a limit of its own (ADR 0077). None leaves a connection in use.
 func TestDatabaseSilent_EventStream(t *testing.T) {
 	t.Parallel()
 	db, proxy := testkit.NewProxiedDB(t)
@@ -183,6 +186,7 @@ func TestDatabaseSilent_EventStream(t *testing.T) {
 	cfg.OperationTimeout = testLimit
 	s := apitest.Build(t, db, apitest.Services{
 		Dispatcher: dispatcher, Identity: identitytest.NewWith(t, db, dispatcher, cfg),
+		Lcards: apitest.Lcards(t, db, dispatcher, lcards.Config{OperationTimeout: testLimit}),
 	})
 	working, limited := newLimitedServers(t, s)
 	u := apitest.NewUser(t, working)
@@ -193,17 +197,29 @@ func TestDatabaseSilent_EventStream(t *testing.T) {
 		t.Errorf("connections in use after opening the stream: %d, want 0", n)
 	}
 
-	start := time.Now()
-	_, err := dispatcher.Asker().Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](
-		t.Context(), contract.IsSessionActive{UserID: u.ID, SessionID: u.ID})
-	if elapsed := time.Since(start); elapsed > testPatience {
-		t.Errorf("the question took %v, want about %v", elapsed, testLimit)
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the question's error: got %v, want %v", err, context.DeadlineExceeded)
-	}
-	if n := db.Stats().InUse; n != 0 {
-		t.Errorf("connections in use after the question: %d, want 0", n)
+	for name, ask := range map[string]func() error{
+		"identity's question": func() error {
+			_, err := dispatcher.Asker().Ask[identitycontract.IsSessionActive, identitycontract.IsSessionActiveAnswer](
+				t.Context(), identitycontract.IsSessionActive{UserID: u.ID, SessionID: u.ID})
+			return err
+		},
+		"lcards' question": func() error {
+			_, err := dispatcher.Asker().Ask[lcardscontract.LatestChange, lcardscontract.LatestChangeAnswer](
+				t.Context(), lcardscontract.LatestChange{OwnerID: u.ID})
+			return err
+		},
+	} {
+		start := time.Now()
+		err := ask()
+		if elapsed := time.Since(start); elapsed > testPatience {
+			t.Errorf("%s took %v, want about %v", name, elapsed, testLimit)
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: got error %v, want %v", name, err, context.DeadlineExceeded)
+		}
+		if n := db.Stats().InUse; n != 0 {
+			t.Errorf("connections in use after %s: %d, want 0", name, n)
+		}
 	}
 }
 
@@ -218,6 +234,7 @@ func TestEventStream_OutlivesRequestLimit(t *testing.T) {
 		Method: http.MethodGet, Path: "/api/events", Cookies: []*http.Cookie{u.Cookie},
 	})
 	stream.Next(t) // The heartbeat it starts with.
+	stream.Next(t) // The latest change's number.
 
 	time.Sleep(2 * testLimit)
 	resp := testkit.Do(t, working, testkit.DoOpts{

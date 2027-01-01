@@ -42,3 +42,17 @@ Cursor:
     return validation_error with cursor/invalid_cursor.
   schema:
     type: string
+Since:
+  name: since
+  in: query
+  required: true
+  description: |
+    The number of the latest change the client knows, in canonical decimal
+    form, or 0 for every change. A missing or empty value returns
+    validation_error with since/required, and a malformed or overflowing one
+    with since/invalid_integer.
+  schema:
+    type: integer
+    format: int64
+    minimum: 0
+    example: 41

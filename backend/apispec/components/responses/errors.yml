@@ -17,6 +17,25 @@ InvalidQuery:
         errors:
           - field: limit
             code: out_of_range
+InvalidSince:
+  description: |
+    An invalid since returns validation_error with a field error: required when
+    it's missing or empty, invalid_integer when it's malformed or overflows,
+    and out_of_range when it's negative.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/errors.yml#/ErrorResponse'
+      example:
+        code: validation_error
+        errors:
+          - field: since
+            code: required
 InvalidCreateInput:
   description: |
     Malformed JSON, incompatible JSON types and unknown fields, including

@@ -13,8 +13,13 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
+type response struct {
+	ID           string `json:"id"`
+	ChangeNumber int64  `json:"change_number"`
+}
+
 type deleter interface {
-	Delete(ctx context.Context, p deleteParams) error
+	Delete(ctx context.Context, p deleteParams) (int64, error)
 }
 
 type publisher interface {
@@ -38,16 +43,17 @@ func NewHandler(s deleter, p publisher) *Handler {
 	}
 }
 
-// Handle deletes the card whose ID is the {id} path parameter, publishes it
-// as a contract.CardDeleted, which the event stream carries to the owner
-// (ADR 0065), and responds 204, 400 for an invalid ID, or 404 for an ID the
-// user that authn.UserID reports has no card with. Someone else's card is
-// not found, exactly like one that doesn't exist (ADR 0055). The event is
-// published once the store has returned, and only when it deleted a card,
-// so a 404 publishes nothing; a subscriber can't fail the request (ADR
-// 0066). The API rejects anonymous requests before Handle
-// runs; the handler still checks UserID's ok as a safeguard, so the store never
-// runs without an owner, and returns 401 unauthenticated without one.
+// Handle deletes the card whose ID is the {id} path parameter, publishes it as
+// a contract.CardDeleted, which the event stream carries to the owner (ADR
+// 0065), and responds 200 with the card's ID and the deletion's number, as the
+// event has them (ADR 0080), 400 for an invalid ID, or 404 for an ID the user
+// that authn.UserID reports has no card with. Someone else's card is not
+// found, exactly like one that doesn't exist (ADR 0055). The event is
+// published once the store has returned, and only when it deleted a card, so a
+// 404 publishes nothing; a subscriber can't fail the request (ADR 0066). The
+// API rejects anonymous requests before Handle runs; the handler still checks
+// UserID's ok as a safeguard, so the store never runs without an owner, and
+// returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -61,19 +67,24 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return httpkit.Validation(err)
 	}
 
-	if err := h.store.Delete(ctx, deleteParams{ID: id, OwnerID: ownerID}); err != nil {
+	number, err := h.store.Delete(ctx, deleteParams{ID: id, OwnerID: ownerID})
+	if err != nil {
 		return err
 	}
 
-	h.events.Publish(ctx, toEvent(id, ownerID))
+	h.events.Publish(ctx, toEvent(id, ownerID, number))
 
-	return httpkit.NoContent(w, http.StatusNoContent)
+	return httpkit.JSON(w, http.StatusOK, toResp(id, number))
 }
 
 func validateParamID(id string) error {
 	return validator.UUID7("id", id)
 }
 
-func toEvent(id, ownerID string) contract.CardDeleted {
-	return contract.CardDeleted{ID: id, OwnerID: ownerID}
+func toResp(id string, number int64) response {
+	return response{ID: id, ChangeNumber: number}
+}
+
+func toEvent(id, ownerID string, number int64) contract.CardDeleted {
+	return contract.CardDeleted{ID: id, OwnerID: ownerID, ChangeNumber: number}
 }

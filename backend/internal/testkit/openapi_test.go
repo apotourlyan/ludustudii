@@ -20,16 +20,17 @@ func TestCheckResponse(t *testing.T) {
 	t.Parallel()
 
 	const validID = "019a0000-0000-7000-8000-000000000001"
-	const cardBody = `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}`
+	const cardBody = `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","change_number":1}`
 
 	jsonHeaders := func(extra ...string) http.Header {
 		if len(extra)%2 != 0 {
 			panic("jsonHeaders: odd number of key/value arguments")
 		}
 		h := http.Header{
-			"Cache-Control": {"no-store"},
-			"Content-Type":  {"application/json"},
-			"X-Request-Id":  {"req-1"},
+			"Cache-Control":   {"no-store"},
+			"Content-Type":    {"application/json"},
+			"X-Latest-Change": {"1"},
+			"X-Request-Id":    {"req-1"},
 		}
 		for i := 0; i < len(extra); i += 2 {
 			h.Set(extra[i], extra[i+1])
@@ -61,7 +62,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
-			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","extra":true}`,
+			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","change_number":1,"extra":true}`,
 			wantErr: `property "extra" is unsupported`,
 		},
 		{
@@ -79,7 +80,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
-			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18","updated_at":"2026-11-18T09:30:00Z"}`,
+			body:    `{"id":"` + validID + `","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18","updated_at":"2026-11-18T09:30:00Z","change_number":1}`,
 			wantErr: `Error at "/created_at": string doesn't match the format "date-time"`,
 		},
 		{
@@ -96,7 +97,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "Content-Type": {"application/json"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Cache-Control": {"no-store"}, "Content-Type": {"application/json"}},
 			body:    cardBody,
 			wantErr: `header "X-Request-Id" missing`,
 		},
@@ -114,7 +115,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
 			wantErr: `Content-Type has unexpected value: ""`,
 		},
@@ -147,9 +148,9 @@ func TestCheckResponse(t *testing.T) {
 		{
 			name:    "non-empty body on 204 fails",
 			method:  http.MethodDelete,
-			path:    "/api/library/cards/" + validID,
+			path:    "/api/sessions/current",
 			status:  http.StatusNoContent,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"Set-Cookie": {"__Host-session=; Path=/; Max-Age=0"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `{}`,
 			wantErr: "status 204 declares no content",
 		},
@@ -158,14 +159,14 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 		},
 		{
 			name:    "API response missing Cache-Control fails",
 			method:  http.MethodGet,
 			path:    "/api/library/cards/" + validID,
 			status:  http.StatusOK,
-			headers: http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Content-Type": {"application/json"}, "X-Request-Id": {"req-1"}},
 			body:    cardBody,
 			wantErr: `header "Cache-Control" missing`,
 		},
@@ -174,7 +175,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Cache-Control": {"no-store"}},
 			wantErr: `header "X-Request-Id" missing`,
 		},
 		{
@@ -182,7 +183,7 @@ func TestCheckResponse(t *testing.T) {
 			method:  http.MethodHead,
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
-			headers: http.Header{"Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
+			headers: http.Header{"X-Latest-Change": {"1"}, "Cache-Control": {"no-store"}, "X-Request-Id": {"req-1"}},
 			body:    `x`,
 			wantErr: "status 200 declares no content",
 		},
@@ -492,7 +493,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
-			body:    `{"items":[{"id":"019A0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}],"next_cursor":null}`,
+			body:    `{"items":[{"id":"019A0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","change_number":1}],"next_cursor":null}`,
 			wantErr: `string doesn't match the regular expression`,
 		},
 		{
@@ -509,7 +510,7 @@ func TestCheckResponse(t *testing.T) {
 			path:    "/api/library/cards",
 			status:  http.StatusOK,
 			headers: jsonHeaders(),
-			body:    `{"items":[{"id":"019a0000-0000-4000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z"}],"next_cursor":null}`,
+			body:    `{"items":[{"id":"019a0000-0000-4000-8000-000000000001","title":"OpenAPI","description":"Contract test","created_at":"2026-11-18T09:30:00Z","updated_at":"2026-11-18T09:30:00Z","change_number":1}],"next_cursor":null}`,
 			wantErr: `string doesn't match the regular expression`,
 		},
 		{

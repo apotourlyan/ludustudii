@@ -16,6 +16,18 @@ CacheControlNoStore:
   schema:
     type: string
     enum: [no-store]
+LatestChange:
+  description: |
+    The number of the user's latest change when the response was read: the
+    response has every change up to that one, and none after it. 0 when the
+    user has never had a card. card.latest_change says the same when an event
+    stream opens. A card's change_number is the number of its own last change.
+  required: true
+  schema:
+    type: integer
+    format: int64
+    minimum: 0
+    example: 42
 SetSessionCookie:
   description: |
     The new session's cookie: __Host-session=<token>; Path=/; Max-Age=<the

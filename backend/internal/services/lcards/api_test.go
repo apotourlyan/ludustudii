@@ -10,13 +10,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/internal/testkit/apitest"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 	"github.com/google/uuid"
 )
 
@@ -44,25 +47,23 @@ type cardRow struct {
 	Description string
 }
 
-// The timestamps insertCard gives every card, written with an offset.
+// The timestamps insertCard gives every card, in another zone than UTC.
 // Responses give the same instants in UTC, as RFC 3339:
 // "2026-11-18T09:15:30.123456Z" and "2026-11-18T09:20:00Z". They differ, so
 // a response that swaps them fails.
-const (
-	seededCreatedAt = "2026-11-18T10:15:30.123456+01:00"
-	seededUpdatedAt = "2026-11-18T10:20:00+01:00"
+var (
+	seededCreatedAt = time.Date(2026, 11, 18, 10, 15, 30, 123456000, time.FixedZone("UTC+1", 60*60))
+	seededUpdatedAt = time.Date(2026, 11, 18, 10, 20, 0, 0, time.FixedZone("UTC+1", 60*60))
 )
 
-// insertCard inserts a card owned by the user whose ID is ownerID.
+// insertCard inserts a card owned by the user whose ID is ownerID, as the
+// owner's next change.
 func insertCard(t *testing.T, db *sql.DB, ownerID, id, title, description string) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(),
-		`INSERT INTO learning_cards (id, owner_id, title, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		id, ownerID, title, description, seededCreatedAt, seededUpdatedAt,
-	)
-	if err != nil {
-		t.Fatalf("insert card: %v", err)
-	}
+	lcardstest.InsertCard(t, db, lcardstest.Card{
+		ID: id, OwnerID: ownerID, Title: title, Description: description,
+		CreatedAt: seededCreatedAt, UpdatedAt: seededUpdatedAt,
+	})
 }
 
 func getCard(t *testing.T, db *sql.DB, id string) cardRow {
@@ -77,11 +78,12 @@ func getCard(t *testing.T, db *sql.DB, id string) cardRow {
 	return got
 }
 
+// cardExists reports whether card id is there and isn't marked deleted.
 func cardExists(t *testing.T, db *sql.DB, id string) bool {
 	t.Helper()
 	var exists bool
 	err := db.QueryRowContext(t.Context(),
-		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1)`, id,
+		`SELECT EXISTS (SELECT 1 FROM learning_cards WHERE id = $1 AND deleted_at IS NULL)`, id,
 	).Scan(&exists)
 	if err != nil {
 		t.Fatalf("check card exists: %v", err)
@@ -203,8 +205,8 @@ func TestList(t *testing.T) {
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
 			"items": [
-				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Newer Title","description":"Newer Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"},
-				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Older Title","description":"Older Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}
+				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Newer Title","description":"Newer Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":2},
+				{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Older Title","description":"Older Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}
 			],
 			"next_cursor": null
 		}`)
@@ -224,11 +226,11 @@ func TestList(t *testing.T) {
 		insertCard(t, db, u.ID, idC, "Title C", "Description C")
 
 		wantPages := []string{
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title C","description":"Description C","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c","title":"Title C","description":"Description C","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":3}],
 				"next_cursor":"01a1730e-199d-7f9f-b59d-3bcd6f84066c"}`,
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Title B","description":"Description B","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Title B","description":"Description B","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":2}],
 				"next_cursor":"01a1730e-199d-7f9f-b59d-3bcd6f84066b"}`,
-			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			`{"items":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 				"next_cursor":null}`,
 		}
 
@@ -280,7 +282,7 @@ func TestList(t *testing.T) {
 		})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
-			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066a","title":"Title A","description":"Description A","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 			"next_cursor": null
 		}`)
 	})
@@ -400,7 +402,8 @@ func TestGet(t *testing.T) {
 			"title": "Title",
 			"description": "Description",
 			"created_at": "2026-11-18T09:15:30.123456Z",
-			"updated_at": "2026-11-18T09:20:00Z"
+			"updated_at": "2026-11-18T09:20:00Z",
+			"change_number": 1
 		}`)
 	})
 
@@ -424,7 +427,8 @@ func TestGet(t *testing.T) {
 			"title": "Title",
 			"description": "Description",
 			"created_at": "2026-11-18T09:15:30.123456Z",
-			"updated_at": "2026-11-18T09:20:00Z"
+			"updated_at": "2026-11-18T09:20:00Z",
+			"change_number": 1
 		}`)
 	})
 
@@ -771,10 +775,8 @@ func TestDelete(t *testing.T) {
 			Method: http.MethodDelete,
 			Path:   "/api/library/cards/" + id,
 		})
-		testkit.AssertStatus(t, resp, http.StatusNoContent)
-		if len(resp.Body) != 0 {
-			t.Errorf("first delete body: got %q, want empty", resp.Body)
-		}
+		testkit.AssertStatus(t, resp, http.StatusOK)
+		testkit.AssertJSON(t, resp.Body, `{"id":"`+id+`","change_number":2}`)
 		if cardExists(t, db, id) {
 			t.Errorf("card %s still exists after delete", id)
 		}
@@ -798,6 +800,51 @@ func TestDelete(t *testing.T) {
 		testkit.AssertStatus(t, resp, http.StatusBadRequest)
 		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"id","code":"invalid_uuid7"}]}`)
 	})
+}
+
+// A deleted card is gone from every operation, though its row stays for a
+// while (ADR 0080): the list has only the others, and the card itself is not
+// found, exactly like one that doesn't exist.
+func TestDeletedCard(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+
+	const (
+		id   = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		kept = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+		path = "/api/library/cards"
+	)
+	insertCard(t, db, u.ID, id, "Deleted", "Description")
+	insertCard(t, db, u.ID, kept, "Kept", "Description")
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: path + "/" + id})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
+		o := testkit.DoOpts{Method: method, Path: path + "/" + id}
+		if method == http.MethodPut {
+			o.ContentType = "application/json"
+			o.Body = `{"title":"Back","description":"Description"}`
+		}
+		resp := do(t, srv, u, o)
+		testkit.AssertStatus(t, resp, http.StatusNotFound)
+		if method != http.MethodHead {
+			testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
+		}
+	}
+
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: path})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	var page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(resp.Body, &page); err != nil {
+		t.Fatalf("unmarshal page: %v\n%s", err, resp.Body)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != kept {
+		t.Errorf("list: got %+v, want only %s", page.Items, kept)
+	}
 }
 
 func TestLifecycle(t *testing.T) {
@@ -857,10 +904,8 @@ func TestLifecycle(t *testing.T) {
 		Method: http.MethodDelete,
 		Path:   path,
 	})
-	testkit.AssertStatus(t, resp, http.StatusNoContent)
-	if len(resp.Body) != 0 {
-		t.Errorf("DELETE body: got %q, want empty", resp.Body)
-	}
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body, `{"id":"`+created.ID+`","change_number":3}`)
 
 	// 6. GET after delete -> 404
 	resp = do(t, srv, u, testkit.DoOpts{
@@ -869,6 +914,265 @@ func TestLifecycle(t *testing.T) {
 	})
 	testkit.AssertStatus(t, resp, http.StatusNotFound)
 	testkit.AssertJSON(t, resp.Body, `{"code":"not_found"}`)
+}
+
+// Each change of a user's cards takes the user's next number, which its answer
+// has in the body. Every answer that reads cards, a HEAD's included, and no
+// other, says in a header what the user's latest change is; a 404 has neither.
+// Another user's changes don't count (ADR 0080).
+func TestChangeNumbers(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+	other := apitest.NewUser(t, srv)
+
+	const cards = "/api/library/cards"
+	send := func(as apitest.User, method, path string, wantStatus int, wantHeader string) testkit.Response {
+		t.Helper()
+		o := testkit.DoOpts{Method: method, Path: path}
+		if method == http.MethodPost || method == http.MethodPut {
+			o.ContentType = "application/json"
+			o.Body = `{"title":"Title","description":"Description"}`
+		}
+		resp := do(t, srv, as, o)
+		testkit.AssertStatus(t, resp, wantStatus)
+		if got := resp.Header.Get("X-Latest-Change"); got != wantHeader {
+			t.Errorf("%s %s: X-Latest-Change: got %q, want %q", method, path, got, wantHeader)
+		}
+		return resp
+	}
+	type card struct {
+		ID           string `json:"id"`
+		ChangeNumber int64  `json:"change_number"`
+	}
+	assertCard := func(resp testkit.Response, want int64) card {
+		t.Helper()
+		var got card
+		if err := json.Unmarshal(resp.Body, &got); err != nil {
+			t.Fatalf("unmarshal card: %v\n%s", err, resp.Body)
+		}
+		if got.ChangeNumber != want {
+			t.Errorf("change_number: got %d, want %d", got.ChangeNumber, want)
+		}
+		return got
+	}
+
+	send(u, http.MethodGet, cards, http.StatusOK, "0")
+	first := assertCard(send(u, http.MethodPost, cards, http.StatusCreated, ""), 1)
+	second := assertCard(send(u, http.MethodPost, cards, http.StatusCreated, ""), 2)
+	assertCard(send(u, http.MethodPut, cards+"/"+first.ID, http.StatusOK, ""), 3)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		send(u, method, cards, http.StatusOK, "3")
+		send(u, method, cards+"/"+second.ID, http.StatusOK, "3")
+		send(other, method, cards, http.StatusOK, "0")
+	}
+	assertCard(send(u, http.MethodGet, cards+"/"+second.ID, http.StatusOK, "3"), 2)
+
+	assertCard(send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusOK, ""), 4)
+	send(u, http.MethodDelete, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodPut, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodGet, cards+"/"+second.ID, http.StatusNotFound, "")
+	send(u, http.MethodGet, cards, http.StatusOK, "4")
+
+	assertCard(send(other, http.MethodPost, cards, http.StatusCreated, ""), 1)
+}
+
+// changesPath is the changes endpoint's path, without its since.
+const changesPath = "/api/library/cards/changes?since="
+
+// changes is an answer to asking for the changes: its body, and its number.
+type changes struct {
+	Reload  bool `json:"reload"`
+	Changed []struct {
+		ChangeNumber int64 `json:"change_number"`
+	} `json:"changed"`
+	number int64
+}
+
+// changesSince asks for u's changes after since.
+func changesSince(t *testing.T, srv *httptest.Server, u apitest.User, since int64) changes {
+	t.Helper()
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + strconv.FormatInt(since, 10)})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	var got changes
+	if err := json.Unmarshal(resp.Body, &got); err != nil {
+		t.Fatalf("unmarshal changes: %v\n%s", err, resp.Body)
+	}
+	number, err := strconv.ParseInt(resp.Header.Get("X-Latest-Change"), 10, 64)
+	if err != nil {
+		t.Fatalf("X-Latest-Change: %v", err)
+	}
+	got.number = number
+	return got
+}
+
+// A client that knows a change is told the later ones: a card as its GET
+// returns it, and a deleted card as its DELETE answered. Another user is told
+// nothing of them, and a HEAD answers without a body (ADR 0080).
+func TestChanges(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+	other := apitest.NewUser(t, srv)
+
+	const (
+		known   = "01a1730e-199d-7f9f-b59d-3bcd6f84066a"
+		deleted = "01a1730e-199d-7f9f-b59d-3bcd6f84066b"
+		created = "01a1730e-199d-7f9f-b59d-3bcd6f84066c"
+	)
+	insertCard(t, db, u.ID, known, "Known", "Description")
+	insertCard(t, db, u.ID, deleted, "Deleted", "Description")
+	insertCard(t, db, u.ID, created, "Created", "Description")
+	deletion := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/library/cards/" + deleted})
+	testkit.AssertStatus(t, deletion, http.StatusOK)
+
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "2"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	card := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + created})
+	testkit.AssertStatus(t, card, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body,
+		`{"reload":false,"changed":[`+string(card.Body)+`],"deleted":[`+string(deletion.Body)+`]}`)
+	if got := resp.Header.Get("X-Latest-Change"); got != "4" {
+		t.Errorf("X-Latest-Change: got %q, want %q", got, "4")
+	}
+
+	resp = do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	testkit.AssertJSON(t, resp.Body, `{"reload":false,"changed":[],"deleted":[]}`)
+
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodHead, Path: changesPath + "2"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	if got := resp.Header.Get("X-Latest-Change"); got != "4" {
+		t.Errorf("HEAD: X-Latest-Change: got %q, want %q", got, "4")
+	}
+}
+
+// Asking for the changes requires a session but doesn't extend it, since the
+// client asks on its own, while listing the cards, the user's activity, does
+// (ADR 0079).
+func TestChanges_DoesNotExtendTheSession(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+
+	resp := testkit.Do(t, srv, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
+	testkit.AssertStatus(t, resp, http.StatusUnauthorized)
+
+	// Last used two minutes ago, so a route that extends the session records
+	// this use.
+	var lastSeenAt time.Time
+	if err := db.QueryRowContext(t.Context(), `
+		UPDATE sessions
+		SET last_seen_at = last_seen_at - interval '2 minutes', created_at = created_at - interval '2 minutes'
+		WHERE user_id = $1
+		RETURNING last_seen_at`, u.ID,
+	).Scan(&lastSeenAt); err != nil {
+		t.Fatal(err)
+	}
+	extended := func() bool {
+		t.Helper()
+		var got time.Time
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT last_seen_at FROM sessions WHERE user_id = $1`, u.ID,
+		).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got.After(lastSeenAt)
+	}
+
+	changesSince(t, srv, u, 0)
+	if extended() {
+		t.Error("asking for the changes extended the session")
+	}
+	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
+	testkit.AssertStatus(t, resp, http.StatusOK)
+	if !extended() {
+		t.Error("listing the cards didn't extend the session")
+	}
+}
+
+func TestChanges_InvalidSince(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+
+	for since, code := range map[string]string{"": "required", "abc": "invalid_integer", "-1": "out_of_range"} {
+		resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + since})
+		testkit.AssertStatus(t, resp, http.StatusBadRequest)
+		testkit.AssertJSON(t, resp.Body, `{"code":"validation_error","errors":[{"field":"since","code":"`+code+`"}]}`)
+	}
+}
+
+// With 100 cards created the changes are told, and with 101 the client is
+// told to reload, which is a normal answer with the latest change's number.
+func TestChanges_TooMany(t *testing.T) {
+	t.Parallel()
+	srv, db, u := newServer(t)
+	for range 101 {
+		insertCard(t, db, u.ID, uuid.Must(uuid.NewV7()).String(), "Title", "Description")
+	}
+
+	got := changesSince(t, srv, u, 1)
+	if got.Reload || len(got.Changed) != 100 || got.number != 101 {
+		t.Errorf("100 changes: got reload %v, %d cards, number %d; want 100 cards and number 101",
+			got.Reload, len(got.Changed), got.number)
+	}
+	got = changesSince(t, srv, u, 0)
+	if !got.Reload || len(got.Changed) != 0 || got.number != 101 {
+		t.Errorf("101 changes: got reload %v, %d cards, number %d; want only to reload, and number 101",
+			got.Reload, len(got.Changed), got.number)
+	}
+}
+
+// Cards that one user creates at once are all told to a client that asks as
+// they're stored, each time from the number of its last answer, whichever is
+// stored first: an answer has every change up to its number, so none is ever
+// behind the client (ADR 0080).
+func TestChanges_WritesAtOnce(t *testing.T) {
+	t.Parallel()
+	srv, _, u := newServer(t)
+
+	const writers, cardsEach = 5, 8
+	created := make(chan struct{})
+	var wg sync.WaitGroup
+	defer wg.Wait() // A failure below still waits for the writers.
+	for range writers {
+		wg.Go(func() {
+			for range cardsEach {
+				resp := do(t, srv, u, testkit.DoOpts{
+					Method: http.MethodPost, Path: "/api/library/cards", ContentType: "application/json",
+					Body: `{"title":"Title","description":"Description"}`,
+				})
+				if resp.StatusCode != http.StatusCreated {
+					t.Errorf("create: got %d, want 201\n%s", resp.StatusCode, resp.Body)
+				}
+			}
+		})
+	}
+	go func() {
+		wg.Wait()
+		close(created)
+	}()
+
+	var since int64
+	for asked := false; !asked; {
+		select {
+		case <-created:
+			asked = true // This is the last time: nothing changes anymore.
+		default:
+		}
+		got := changesSince(t, srv, u, since)
+		// Each change is another card, so the answer has one per number.
+		if want := got.number - since; int64(len(got.Changed)) != want {
+			t.Fatalf("since %d: got %d cards up to %d, want %d", since, len(got.Changed), got.number, want)
+		}
+		for i, c := range got.Changed {
+			if want := since + int64(i) + 1; c.ChangeNumber != want {
+				t.Fatalf("since %d: card %d: got number %d, want %d", since, i, c.ChangeNumber, want)
+			}
+		}
+		since = got.number
+	}
+	if since != writers*cardsEach {
+		t.Errorf("latest change: got %d, want %d", since, writers*cardsEach)
+	}
 }
 
 // Strict binding rejects any field a request body doesn't take, the card's
@@ -996,7 +1300,7 @@ func TestOwnership(t *testing.T) {
 		resp := do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards"})
 		testkit.AssertStatus(t, resp, http.StatusOK)
 		testkit.AssertJSON(t, resp.Body, `{
-			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Other's Title","description":"Other's Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}],
+			"items": [{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066b","title":"Other's Title","description":"Other's Description","created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":1}],
 			"next_cursor": null
 		}`)
 

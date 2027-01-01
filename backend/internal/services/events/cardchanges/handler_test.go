@@ -60,14 +60,14 @@ func parseEvent(t *testing.T, encoded []byte) (id, name, data string) {
 // event with an ID of its own, named for the change, whose data is its
 // schema's: the card as the GET returns it, the description's line break
 // escaped in the JSON and the timestamps in UTC, and card.deleted with the
-// card's ID.
+// card's ID and the deletion's number.
 func TestHandler(t *testing.T) {
 	t.Parallel()
 	berlin := time.FixedZone("CET", 60*60)
 	created := time.Date(2026, 11, 18, 10, 15, 30, 123456000, berlin)
 	updated := time.Date(2026, 11, 18, 10, 20, 0, 0, berlin)
 	card := `{"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"A line\nand another",` +
-		`"created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z"}`
+		`"created_at":"2026-11-18T09:15:30.123456Z","updated_at":"2026-11-18T09:20:00Z","change_number":7}`
 
 	for _, tc := range []struct {
 		name   string
@@ -77,18 +77,18 @@ func TestHandler(t *testing.T) {
 		{"card.created", func(ctx context.Context, h *Handler) error {
 			return h.HandleCreated(ctx, contract.CardCreated{
 				ID: cardID, OwnerID: ownerID, Title: "OpenAPI", Description: "A line\nand another",
-				CreatedAt: created, UpdatedAt: updated,
+				CreatedAt: created, UpdatedAt: updated, ChangeNumber: 7,
 			})
 		}, card},
 		{"card.updated", func(ctx context.Context, h *Handler) error {
 			return h.HandleUpdated(ctx, contract.CardUpdated{
 				ID: cardID, OwnerID: ownerID, Title: "OpenAPI", Description: "A line\nand another",
-				CreatedAt: created, UpdatedAt: updated,
+				CreatedAt: created, UpdatedAt: updated, ChangeNumber: 7,
 			})
 		}, card},
 		{"card.deleted", func(ctx context.Context, h *Handler) error {
-			return h.HandleDeleted(ctx, contract.CardDeleted{ID: cardID, OwnerID: ownerID})
-		}, `{"id":"019a0000-0000-7000-8000-000000000001"}`},
+			return h.HandleDeleted(ctx, contract.CardDeleted{ID: cardID, OwnerID: ownerID, ChangeNumber: 7})
+		}, `{"id":"019a0000-0000-7000-8000-000000000001","change_number":7}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

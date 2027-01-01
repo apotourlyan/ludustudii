@@ -76,8 +76,10 @@ export interface paths {
          *     connection stays open: changes made from any of the user's sessions,
          *     tabs or devices, through this server instance. Another user's changes
          *     are never sent. A change made while no stream was open isn't sent
-         *     later, and Last-Event-ID is ignored, so a client reloads what it shows
-         *     each time the stream opens.
+         *     later, and Last-Event-ID is ignored. Instead, a stream that opens gets the
+         *     number of the latest change to the user's cards, so a client can tell
+         *     whether it missed any, and ask for them
+         *     (GET /api/library/cards/changes).
          *
          *     Requires a session, but doesn't extend it: an open stream isn't use of
          *     the app, so a session left idle expires while its stream is open. The
@@ -123,11 +125,17 @@ export interface paths {
          *       milliseconds): first, before any other event, on every stream, and
          *       after each silence of that interval. A client may start watching for
          *       silence with a stream's first heartbeat.
+         *     - card.latest_change: CardLatestChangeEvent, the number of the latest
+         *       change to the user's cards, sent to all of the user's streams each time
+         *       one of them opens. It may come before or after any change's event,
+         *       whichever has the higher number. A client applies changes in the order
+         *       of their numbers, and this number only says whether it's behind.
          *     - card.created: CardCreatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's created.
          *     - card.updated: CardUpdatedEvent, the card as
          *       GET /api/library/cards/{id} returns it, once it's updated.
-         *     - card.deleted: CardDeletedEvent, the card's ID, once it's deleted.
+         *     - card.deleted: CardDeletedEvent, the card's ID and the deletion's
+         *       number, once it's deleted.
          *     - session.ended: SessionEndedEvent, empty: the last event of a stream
          *       whose session ended with nothing in its place. A stream that ends
          *       for any other reason sends nothing first.
@@ -189,6 +197,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/cards/changes": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the changes to learning cards
+         * @description Returns the changes to the current user's cards after the change numbered
+         *     since: the cards created or updated, as they are now, in changed, and the
+         *     cards deleted, each with its ID and the number of its deletion, in deleted.
+         *     Each list is in the order of the numbers, and a card is in only one of
+         *     them, once. Another user's changes are never told.
+         *
+         *     A deleted card's ID and number are kept for at least 30 days after its
+         *     deletion, and then removed. When one deleted after since was removed, or
+         *     more than 100 cards were created, updated or deleted, reload is true and
+         *     both lists are empty: the client reads its cards again instead.
+         *
+         *     Requires a session, but doesn't extend it: a client asks on its own, once
+         *     it finds that it missed a change, and that isn't use of the app.
+         */
+        get: operations["listLearningCardChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Get changes response headers
+         * @description Executes the get operation with the same query validation, without a
+         *     response body.
+         */
+        head: operations["headLearningCardChanges"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/cards/{id}": {
         parameters: {
             query?: never;
@@ -220,7 +274,11 @@ export interface paths {
          */
         put: operations["replaceLearningCard"];
         post?: never;
-        /** Delete a learning card */
+        /**
+         * Delete a learning card
+         * @description Deletes the card for good: every later request for it gets 404, and no
+         *     operation brings it back.
+         */
         delete: operations["deleteLearningCard"];
         options?: never;
         /**
@@ -462,10 +520,11 @@ export interface components {
          *     GET /api/library/cards/{id} returns it.
          */
         CardCreatedEvent: components["schemas"]["LearningCard"];
-        /** @description The data of a card.deleted event: the ID of the card that was deleted. */
-        CardDeletedEvent: {
-            id: components["schemas"]["CardId"];
-        };
+        /**
+         * @description The data of a card.deleted event: the ID of the card that was deleted, and
+         *     the number of its deletion, as DELETE /api/library/cards/{id} answers.
+         */
+        CardDeletedEvent: components["schemas"]["DeletedLearningCard"];
         /**
          * Format: uuid
          * @description Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
@@ -473,10 +532,33 @@ export interface components {
          */
         CardId: string;
         /**
+         * @description The data of a card.latest_change event, which the user's streams get each
+         *     time one of them opens: the number of the latest change to the user's
+         *     cards. A client that has every change up to it missed nothing.
+         */
+        CardLatestChangeEvent: {
+            /**
+             * Format: int64
+             * @description The latest change's number, or 0 when there was none.
+             * @example 42
+             */
+            change_number: number;
+        };
+        /**
          * @description The data of a card.updated event: the card that was updated, as
          *     GET /api/library/cards/{id} returns it after the update.
          */
         CardUpdatedEvent: components["schemas"]["LearningCard"];
+        /**
+         * Format: int64
+         * @description The number of a change to the user's cards: on a card, of its last change.
+         *     Each creation, update and deletion of a card takes the user's next number,
+         *     without gaps, so of two changes the one with the higher number is the
+         *     later. A request that changes no card takes none. Request bodies don't
+         *     take it.
+         * @example 42
+         */
+        ChangeNumber: number;
         /**
          * @description One failure in the client app (ADR 0057), with what happened before it.
          *     It never carries what the user entered, the user or the session.
@@ -624,6 +706,11 @@ export interface components {
              */
             stream_state?: "opened" | "reconnecting" | "refused" | "reopened";
         };
+        /** @description A card that was deleted, and the number of its deletion. */
+        DeletedLearningCard: {
+            change_number: components["schemas"]["ChangeNumber"];
+            id: components["schemas"]["CardId"];
+        };
         /**
          * @description The account's email in canonical form: NFC, trimmed and lowercased. It
          *     is a bare address in RFC 5322 syntax (no display name, angle brackets,
@@ -647,8 +734,9 @@ export interface components {
              *     Registration reports required, max_length, invalid_format or taken
              *     (email) and required, invalid_characters, min_length or max_length
              *     (password); login reports required or max_length (email, password).
-             *     Query parameters report invalid_integer or out_of_range (limit) and
-             *     invalid_cursor (cursor). Path IDs report invalid_uuid7 (id). Client
+             *     Query parameters report invalid_integer or out_of_range (limit),
+             *     invalid_cursor (cursor) and required, invalid_integer or
+             *     out_of_range (since). Path IDs report invalid_uuid7 (id). Client
              *     error reports report required, min_length, max_length, out_of_range
              *     or invalid_format, naming a field by its path, such as
              *     reports[0].trail[2].message.
@@ -675,6 +763,7 @@ export interface components {
             interval_ms: number;
         };
         LearningCard: {
+            change_number: components["schemas"]["ChangeNumber"];
             /**
              * Format: date-time
              * @description When the card was created, as an RFC 3339 timestamp in UTC, from the
@@ -693,6 +782,27 @@ export interface components {
              * @example 2026-11-18T09:42:10.654321Z
              */
             readonly updated_at: string;
+        };
+        /**
+         * @description The cards created, updated or deleted after a change. Each is here once, in
+         *     changed or in deleted, never in both.
+         */
+        LearningCardChanges: {
+            /**
+             * @description The cards created or updated, as they are now, in the order of their
+             *     change numbers. One that was deleted since is only in deleted.
+             */
+            changed: components["schemas"]["LearningCard"][];
+            /**
+             * @description The cards deleted, each with its ID and the number of its deletion, in
+             *     the order of those numbers. One the client never heard of is here too.
+             */
+            deleted: components["schemas"]["DeletedLearningCard"][];
+            /**
+             * @description Whether the changes can't be told, and the client has to read its
+             *     cards again. There are no changes here then.
+             */
+            reload: boolean;
         };
         /**
          * @description Length constraints apply to the canonical form of each field: NFC
@@ -832,6 +942,16 @@ export interface components {
                  */
                 "application/json": components["schemas"]["ErrorResponse"];
             };
+        };
+        /** @description The corresponding GET of cards succeeded. No response body. */
+        HeadCardsSuccess: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Latest-Change": components["headers"]["LatestChange"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
         };
         /** @description Invalid query parameters or card ID. No response body. */
         HeadInvalidInput: {
@@ -1067,6 +1187,32 @@ export interface components {
             };
         };
         /**
+         * @description An invalid since returns validation_error with a field error: required when
+         *     it's missing or empty, invalid_integer when it's malformed or overflows,
+         *     and out_of_range when it's negative.
+         */
+        InvalidSince: {
+            headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "validation_error",
+                 *       "errors": [
+                 *         {
+                 *           "code": "required",
+                 *           "field": "since"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /**
          * @description The current user has no card with this ID. A card of another user's is
          *     not found too, exactly like one that doesn't exist.
          */
@@ -1292,6 +1438,13 @@ export interface components {
          *     X-Request-Id response header and included in server logs.
          */
         RequestId: string;
+        /**
+         * @description The number of the latest change the client knows, in canonical decimal
+         *     form, or 0 for every change. A missing or empty value returns
+         *     validation_error with since/required, and a malformed or overflowing one
+         *     with since/invalid_integer.
+         */
+        Since: number;
     };
     requestBodies: {
         /**
@@ -1416,6 +1569,13 @@ export interface components {
          *     __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.
          */
         ExpireSessionCookie: string;
+        /**
+         * @description The number of the user's latest change when the response was read: the
+         *     response has every change up to that one, and none after it. 0 when the
+         *     user has never had a card. card.latest_change says the same when an event
+         *     stream opens. A card's change_number is the number of its own last change.
+         */
+        LatestChange: number;
         /**
          * @description Valid first incoming X-Request-Id value, or a random base32 ID when missing,
          *     empty or invalid.
@@ -1552,9 +1712,13 @@ export interface operations {
                      *     event: heartbeat
                      *     data: {"interval_ms":25000}
                      *
+                     *     id: 019a0000-0000-7000-8000-0000000000a9
+                     *     event: card.latest_change
+                     *     data: {"change_number":41}
+                     *
                      *     id: 019a0000-0000-7000-8000-0000000000aa
                      *     event: card.created
-                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z"}
+                     *     data: {"id":"019a0000-0000-7000-8000-000000000001","title":"OpenAPI","description":"Specification.","created_at":"2026-11-18T09:30:00.123456Z","updated_at":"2026-11-18T09:30:00.123456Z","change_number":42}
                      *
                      *     event: heartbeat
                      *     data: {"interval_ms":25000}
@@ -1630,6 +1794,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1638,6 +1803,7 @@ export interface operations {
                      * @example {
                      *       "items": [
                      *         {
+                     *           "change_number": 42,
                      *           "created_at": "2026-11-18T09:30:00.123456Z",
                      *           "description": "A specification for describing HTTP APIs.",
                      *           "id": "019a0000-0000-7000-8000-000000000001",
@@ -1730,7 +1896,87 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["HeadSuccess"];
+            200: components["responses"]["HeadCardsSuccess"];
+            400: components["responses"]["HeadInvalidInput"];
+            401: components["responses"]["HeadUnauthenticated"];
+            413: components["responses"]["HeadPayloadTooLarge"];
+            500: components["responses"]["HeadUnexpectedError"];
+        };
+    };
+    listLearningCardChanges: {
+        parameters: {
+            query: {
+                /**
+                 * @description The number of the latest change the client knows, in canonical decimal
+                 *     form, or 0 for every change. A missing or empty value returns
+                 *     validation_error with since/required, and a malformed or overflowing one
+                 *     with since/invalid_integer.
+                 */
+                since: components["parameters"]["Since"];
+            };
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The changes after since, up to the user's latest, whose number is in
+             *     X-Latest-Change, or that the client has to reload.
+             */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningCardChanges"];
+                };
+            };
+            400: components["responses"]["InvalidSince"];
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["UnexpectedError"];
+        };
+    };
+    headLearningCardChanges: {
+        parameters: {
+            query: {
+                /**
+                 * @description The number of the latest change the client knows, in canonical decimal
+                 *     form, or 0 for every change. A missing or empty value returns
+                 *     validation_error with since/required, and a malformed or overflowing one
+                 *     with since/invalid_integer.
+                 */
+                since: components["parameters"]["Since"];
+            };
+            header?: {
+                /**
+                 * @description Optional client-supplied request ID. The first value is reused unchanged
+                 *     only if it contains 1–128 ASCII letters, digits, dots, underscores or
+                 *     hyphens. Missing, empty or invalid values are replaced with a random base32
+                 *     ID without rejecting the request. The selected ID is echoed in the
+                 *     X-Request-Id response header and included in server logs.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HeadCardsSuccess"];
             400: components["responses"]["HeadInvalidInput"];
             401: components["responses"]["HeadUnauthenticated"];
             413: components["responses"]["HeadPayloadTooLarge"];
@@ -1765,6 +2011,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1850,14 +2097,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Card deleted successfully. No response body. */
-            204: {
+            /**
+             * @description Card deleted. The body contains the card's ID and the deletion's
+             *     number.
+             */
+            200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeletedLearningCard"];
+                };
             };
             400: components["responses"]["InvalidCardId"];
             401: components["responses"]["Unauthenticated"];
@@ -1891,7 +2143,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["HeadSuccess"];
+            200: components["responses"]["HeadCardsSuccess"];
             400: components["responses"]["HeadInvalidInput"];
             401: components["responses"]["HeadUnauthenticated"];
             404: components["responses"]["HeadNotFound"];

@@ -60,14 +60,14 @@ func NewWith(t *testing.T, db *sql.DB, onError httpkit.ErrorHandler, s Services)
 }
 
 // Build returns s with every service it leaves nil built on db and on
-// s.Dispatcher, or on a new dispatcher when that's nil: the identity
-// service as identitytest.New builds it, the events service as Events
-// builds it from EventsConfig, the learning cards service, and the
-// telemetry service from TelemetryConfig,
-// discarding its reports. It then registers the services' declarations on
-// the dispatcher and checks it, as app.Run does, so every test that builds
-// services through it checks their graph. It fails the test if a service
-// can't be built or the check fails.
+// s.Dispatcher, or on a new dispatcher when that's nil: the identity service as
+// identitytest.New builds it, the events service as Events builds it from
+// EventsConfig, the learning cards service as Lcards builds it from
+// LcardsConfig, and the telemetry service from TelemetryConfig, discarding its
+// reports. It then registers the services' declarations on the dispatcher and
+// checks it, as app.Run does, so every test that builds services through it
+// checks their graph. It fails the test if a service can't be built or the
+// check fails.
 func Build(t *testing.T, db *sql.DB, s Services) Services {
 	t.Helper()
 	if s.Dispatcher == nil {
@@ -80,14 +80,14 @@ func Build(t *testing.T, db *sql.DB, s Services) Services {
 		s.Identity = identitytest.New(t, db, s.Dispatcher)
 	}
 	if s.Lcards == nil {
-		s.Lcards = lcards.New(db, s.Dispatcher)
+		s.Lcards = Lcards(t, db, s.Dispatcher, LcardsConfig())
 	}
 	if s.Telemetry == nil {
 		s.Telemetry = Telemetry(t, slog.New(slog.DiscardHandler))
 	}
 	s.Dispatcher.RegisterEvents(s.Identity, s.Lcards)
 	s.Dispatcher.RegisterSubscriptions(s.Events)
-	s.Dispatcher.RegisterAnswers(s.Identity)
+	s.Dispatcher.RegisterAnswers(s.Identity, s.Lcards)
 	s.Dispatcher.RegisterQuestions(s.Events)
 	if err := s.Dispatcher.Check(); err != nil {
 		t.Fatal(err)
@@ -117,6 +117,24 @@ func EventsConfig() events.Config {
 		StreamLimit:        1_000_000,
 		StreamLimitPerUser: 1_000_000,
 	}
+}
+
+// Lcards returns the learning cards service on db, built from cfg, which
+// publishes its events to the publisher events. It fails the test if the
+// service can't be built.
+func Lcards(t *testing.T, db *sql.DB, events dispatch.Publisher, cfg lcards.Config) *lcards.Service {
+	t.Helper()
+	s, err := lcards.New(db, events, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// LcardsConfig returns the configuration New builds the learning cards
+// service from, through Lcards: a minute to answer a question.
+func LcardsConfig() lcards.Config {
+	return lcards.Config{OperationTimeout: time.Minute}
 }
 
 // Telemetry returns the telemetry service built from TelemetryConfig,

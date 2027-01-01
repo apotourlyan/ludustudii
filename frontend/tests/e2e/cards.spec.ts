@@ -93,7 +93,7 @@ test("a card's URL opens its page, and its editor's URL the form", async ({ page
   // Keeps the worker's own list short for its next tests; the database goes
   // when the run ends either way.
   const deleted = await page.request.delete(location);
-  expect(deleted.status()).toBe(204);
+  expect(deleted.status()).toBe(200);
 });
 
 // A card response's timestamps, in milliseconds since the epoch.
@@ -139,7 +139,7 @@ test("the overview marks a card created and edited through the UI", async ({ pag
 
   // Keeps the worker's own list short for its next tests.
   const deleted = await page.request.delete(`/api/library/cards/${id}`);
-  expect(deleted.status()).toBe(204);
+  expect(deleted.status()).toBe(200);
 });
 
 test("a nonexistent card ID shows the not-found page", async ({ page }) => {

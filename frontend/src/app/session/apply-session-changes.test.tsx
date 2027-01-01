@@ -833,7 +833,9 @@ test.each([
     const cards = () =>
       queryClient.getQueryData(lcardQueries.list().queryKey)?.pages.flatMap(({ items }) => items);
     expect(cards()).toMatchObject([{ id: card.id }]);
-    const deletion = holdDelete(() => new HttpResponse(null, { status: 204 }));
+    const deletion = holdDelete(() =>
+      HttpResponse.json({ id: card.id, change_number: card.change_number + 1 }),
+    );
     const deleting = result.current.deletion.mutateAsync({ id: card.id });
     await expect.poll(deletion.sent).toBe(true);
     const hasUserChanged = sessionClient.watchForUserChange();

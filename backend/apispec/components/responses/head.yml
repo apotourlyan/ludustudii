@@ -5,6 +5,15 @@ HeadSuccess:
       $ref: '../headers.yml#/RequestId'
     Cache-Control:
       $ref: '../headers.yml#/CacheControlNoStore'
+HeadCardsSuccess:
+  description: The corresponding GET of cards succeeded. No response body.
+  headers:
+    X-Request-Id:
+      $ref: '../headers.yml#/RequestId'
+    Cache-Control:
+      $ref: '../headers.yml#/CacheControlNoStore'
+    X-Latest-Change:
+      $ref: '../headers.yml#/LatestChange'
 HeadInvalidInput:
   description: Invalid query parameters or card ID. No response body.
   headers:

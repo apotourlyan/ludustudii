@@ -77,7 +77,7 @@ export async function deleteCardElsewhere(page: Page, id: string): Promise<void>
     const response = await fetch(`/api/library/cards/${cardId}`, { method: "DELETE" });
     return response.status;
   }, id);
-  expect(status, "the delete from inside the page").toBe(204);
+  expect(status, "the delete from inside the page").toBe(200);
 }
 
 // From now on, answers the page's every request for the card with 404, as

@@ -4,6 +4,7 @@ package domain
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -120,6 +121,35 @@ func TestValidateListLimit(t *testing.T) {
 			}
 			if !errors.Is(err, validator.ErrOutOfRange) {
 				t.Errorf("err: got %v, want %v", err, validator.ErrOutOfRange)
+			}
+		})
+	}
+}
+
+func TestValidateSince(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		val   int
+		valid bool
+	}{
+		{name: "negative", val: -1},
+		{name: "before the first change", val: 0, valid: true},
+		{name: "a change", val: 1, valid: true},
+		{name: "the highest number", val: math.MaxInt, valid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateSince("since", tc.val)
+			if tc.valid {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			fe, ok := errors.AsType[*validator.FieldError](err)
+			if !ok || fe.Field != "since" || fe.Code != validator.CodeOutOfRange {
+				t.Fatalf("error: got %v, want since/out_of_range", err)
 			}
 		})
 	}

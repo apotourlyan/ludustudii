@@ -179,7 +179,7 @@ func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordin
 	b := newBroker(t, 4, perUser)
 	var logs bytes.Buffer
 	ends := &sessionEnds{broker: b}
-	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, ends.endSession, bubbleConfig)
+	h := NewHandler(slog.New(slog.NewTextHandler(&logs, nil)), b, a.ask, noChange, ends.endSession, bubbleConfig)
 	return h, b, &logs, ends
 }
 
@@ -187,7 +187,8 @@ func bubbleHandler(t *testing.T, a *stubAsker, perUser int) (*Handler, *recordin
 const theSession = userID + "/" + sessionID
 
 // subscribeSession subscribes to b in the test's session, as another of
-// its streams.
+// its streams. A test calls it once its own stream is open, so the number that
+// one publishes as it opens doesn't reach this one.
 func subscribeSession(t *testing.T, b *recordingBroker) *pubsub.Subscription {
 	t.Helper()
 	sub, err := b.Broker.Subscribe(userID, sessionID)
@@ -221,9 +222,9 @@ func TestHandler_Handle_ExpiredSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {expiresIn: -time.Second}}}
 		h, b, _, ends := bubbleHandler(t, a, 2)
-		other := subscribeSession(t, b)
 		start := time.Now()
 		s := openInBubble(t, h)
+		other := subscribeSession(t, b)
 
 		time.Sleep(time.Hour - time.Nanosecond)
 		synctest.Wait()
@@ -255,9 +256,9 @@ func TestHandler_Handle_SessionUsedMeanwhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := &stubAsker{t: t, answers: []answer{{expiresIn: time.Hour}, {expiresIn: 2 * time.Hour}, {expiresIn: -time.Second}}}
 		h, b, _, ends := bubbleHandler(t, a, 2)
-		other := subscribeSession(t, b)
 		start := time.Now()
 		s := openInBubble(t, h)
+		other := subscribeSession(t, b)
 
 		time.Sleep(2 * time.Hour)
 		synctest.Wait()
@@ -306,8 +307,8 @@ func TestHandler_Handle_ExpiryAskFails(t *testing.T) {
 				b.Publish(userID, []byte(c))
 			}
 		}
-		other := subscribeSession(t, b)
 		s := openInBubble(t, h)
+		other := subscribeSession(t, b)
 
 		time.Sleep(time.Hour)
 		synctest.Wait()

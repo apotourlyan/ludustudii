@@ -221,14 +221,13 @@ func eventStreamDecoder(body io.Reader, _ http.Header, _ *openapi3.SchemaRef, _ 
 }
 
 // eventSchemaName returns the name of the component schema of the data of
-// the event named name: its dot-separated parts, each with an upper-case
-// first letter, then "Event", so card.created is CardCreatedEvent.
+// the event named name: its words, separated by dots and underscores, each
+// with an upper-case first letter, then "Event", so card.created is
+// CardCreatedEvent, and card.latest_change is CardLatestChangeEvent.
 func eventSchemaName(name string) string {
 	var b strings.Builder
-	for part := range strings.SplitSeq(name, ".") {
-		if part != "" {
-			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
-		}
+	for word := range strings.FieldsFuncSeq(name, func(r rune) bool { return r == '.' || r == '_' }) {
+		b.WriteString(strings.ToUpper(word[:1]) + word[1:])
 	}
 	return b.String() + "Event"
 }

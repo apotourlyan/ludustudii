@@ -146,6 +146,52 @@ func TestEncodeJSON_RefusesALineBreakInTheName(t *testing.T) {
 	}
 }
 
+// recordingPublisher keeps the events it's given, by key.
+type recordingPublisher map[string][][]byte
+
+func (p recordingPublisher) Publish(key string, event []byte) {
+	p[key] = append(p[key], event)
+}
+
+// PublishJSON publishes the event, encoded as EncodeJSON encodes it, once, and
+// to its key alone.
+func TestPublishJSON(t *testing.T) {
+	t.Parallel()
+	p := recordingPublisher{}
+	if err := PublishJSON(p, "user", "card.created", map[string]int{"change_number": 7}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p) != 1 || len(p["user"]) != 1 {
+		t.Fatalf("published %q, want one event, to user", p)
+	}
+	id, name, data := encodedFields(t, p["user"][0])
+	if u, err := uuid.Parse(id); err != nil || u.Version() != 7 {
+		t.Errorf("ID %q: want a UUIDv7", id)
+	}
+	if name != "card.created" {
+		t.Errorf("name: got %q, want card.created", name)
+	}
+	if want := `{"change_number":7}`; data != want {
+		t.Errorf("data: got %s, want %s", data, want)
+	}
+}
+
+// When the event can't be encoded, for its name or its data, the error is
+// returned and nothing is published.
+func TestPublishJSON_EncodingFails(t *testing.T) {
+	t.Parallel()
+	p := recordingPublisher{}
+	if err := PublishJSON(p, "user", "card\ncreated", struct{}{}); !errors.Is(err, ErrLineBreak) {
+		t.Errorf("a line break in the name: got %v, want ErrLineBreak", err)
+	}
+	if err := PublishJSON(p, "user", "card.created", func() {}); err == nil {
+		t.Error("data that isn't JSON: got nil, want an error")
+	}
+	if len(p) != 0 {
+		t.Errorf("published %q, want nothing", p)
+	}
+}
+
 // The heartbeat is an event named heartbeat, without an ID, whose data is
 // its interval in whole milliseconds.
 func TestWriteHeartbeat(t *testing.T) {

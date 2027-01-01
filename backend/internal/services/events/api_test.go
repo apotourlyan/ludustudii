@@ -79,15 +79,30 @@ func openRaw(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream
 	})
 }
 
-// open opens u's event stream on srv, and reads the heartbeat it starts
-// with, so the stream's next event is a change's.
+// open opens u's event stream on srv, and reads the heartbeat it starts with
+// and the latest change's number, published as it opens. No change is made
+// meanwhile, so that's the next event.
 func open(t *testing.T, srv *httptest.Server, u apitest.User) *testkit.Stream {
 	t.Helper()
 	s := openRaw(t, srv, u)
 	if e := s.Next(t); e.Name != "heartbeat" {
 		t.Fatalf("first event: got %s %s, want the heartbeat", e.Name, e.Data)
 	}
+	if e := s.Next(t); e.Name != "card.latest_change" {
+		t.Fatalf("second event: got %s %s, want card.latest_change", e.Name, e.Data)
+	}
 	return s
+}
+
+// next returns s's next event but for card.latest_change, which the user's
+// streams get each time another one opens.
+func next(t *testing.T, s *testkit.Stream) testkit.Event {
+	t.Helper()
+	for {
+		if e := s.Next(t); e.Name != "card.latest_change" {
+			return e
+		}
+	}
 }
 
 // createCard creates a card titled title as u, and returns its ID.
@@ -178,6 +193,31 @@ func TestStream_StartsWithAHeartbeat(t *testing.T) {
 	assertEvent(t, e, "heartbeat", []byte(want))
 }
 
+// Once it opens, a stream gets the number of the latest change to its user's
+// cards, 0 before the first, and a deletion's included, so a client can tell
+// whether it missed any (ADR 0080). Another user's changes don't count.
+func TestStream_LatestChange(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	u, other := apitest.NewUser(t, srv), apitest.NewUser(t, srv)
+	opening := func(want string) {
+		t.Helper()
+		s := openRaw(t, srv, u)
+		defer s.Close()
+		s.Next(t) // The heartbeat.
+		assertEvent(t, s.Next(t), "card.latest_change", []byte(`{"change_number":`+want+`}`))
+	}
+
+	createCard(t, srv, other, "Other's")
+	opening("0")
+	id := createCard(t, srv, u, "Owner's")
+	opening("1")
+	if got := changeCard(t, srv, u, http.MethodDelete, id); got != http.StatusOK {
+		t.Fatalf("delete: got %d, want 200", got)
+	}
+	opening("2")
+}
+
 func TestStream_Unauthenticated(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -200,17 +240,18 @@ func TestStream_CardCreated(t *testing.T) {
 
 	id := createCard(t, srv, owner, "Owner's")
 	want := getCard(t, srv, owner, id)
-	assertEvent(t, first.Next(t), "card.created", want)
-	assertEvent(t, second.Next(t), "card.created", want)
+	assertEvent(t, next(t, first), "card.created", want)
+	assertEvent(t, next(t, second), "card.created", want)
 
 	// The owner's card was published before the other user's was created,
 	// so if it had reached the other user's stream, it would come first.
 	otherID := createCard(t, srv, other, "Other's")
-	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+	assertEvent(t, next(t, others), "card.created", getCard(t, srv, other, otherID))
 }
 
 // An update reaches its owner's streams with the card as the update left
-// it, and a deletion with the card's ID; neither reaches another user's.
+// it, and a deletion with the card's ID and its own number, the owner's third
+// change; neither reaches another user's.
 func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	t.Parallel()
 	srv, _ := newServer(t)
@@ -221,16 +262,16 @@ func TestStream_CardUpdatedAndDeleted(t *testing.T) {
 	if got := changeCard(t, srv, owner, http.MethodPut, id); got != http.StatusOK {
 		t.Fatalf("update: got %d, want 200", got)
 	}
-	assertEvent(t, s.Next(t), "card.updated", getCard(t, srv, owner, id))
+	assertEvent(t, next(t, s), "card.updated", getCard(t, srv, owner, id))
 
-	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusNoContent {
-		t.Fatalf("delete: got %d, want 204", got)
+	if got := changeCard(t, srv, owner, http.MethodDelete, id); got != http.StatusOK {
+		t.Fatalf("delete: got %d, want 200", got)
 	}
-	assertEvent(t, s.Next(t), "card.deleted", []byte(`{"id":"`+id+`"}`))
+	assertEvent(t, next(t, s), "card.deleted", []byte(`{"id":"`+id+`","change_number":3}`))
 
 	// Had either reached the other user's stream, it would come first.
 	otherID := createCard(t, srv, other, "Other's")
-	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+	assertEvent(t, next(t, others), "card.created", getCard(t, srv, other, otherID))
 }
 
 // A request that changes no card publishes nothing: an update or a
@@ -257,9 +298,9 @@ func TestStream_NoChangeNoEvent(t *testing.T) {
 
 	// Had any published an event, it would come before these.
 	id := createCard(t, srv, owner, "Owner's second")
-	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, owner, id))
+	assertEvent(t, next(t, s), "card.created", getCard(t, srv, owner, id))
 	otherID := createCard(t, srv, other, "Other's")
-	assertEvent(t, others.Next(t), "card.created", getCard(t, srv, other, otherID))
+	assertEvent(t, next(t, others), "card.created", getCard(t, srv, other, otherID))
 }
 
 // A user over the limit of open streams gets 429 too_many_streams, without
@@ -294,14 +335,14 @@ func TestStream_Limit(t *testing.T) {
 func assertOpen(t *testing.T, srv *httptest.Server, u apitest.User, s *testkit.Stream) {
 	t.Helper()
 	id := createCard(t, srv, u, "Still open")
-	assertEvent(t, s.Next(t), "card.created", getCard(t, srv, u, id))
+	assertEvent(t, next(t, s), "card.created", getCard(t, srv, u, id))
 }
 
 // assertSessionEnded fails the test unless s's next event is
 // session.ended, with empty data, and the stream ends after it.
 func assertSessionEnded(t *testing.T, s *testkit.Stream) {
 	t.Helper()
-	assertEvent(t, s.Next(t), "session.ended", []byte(`{}`))
+	assertEvent(t, next(t, s), "session.ended", []byte(`{}`))
 	s.AssertEnds(t)
 }
 
@@ -332,7 +373,10 @@ func TestStream_EndsWhenItsSessionIsReplaced(t *testing.T) {
 	srv, _ := newServer(t)
 	u := apitest.NewUser(t, srv)
 	other := apitest.LogIn(t, srv, u)
-	replaced, kept := open(t, srv, u), open(t, srv, other)
+	// The last to open gets no other stream's card.latest_change before it
+	// ends.
+	kept := open(t, srv, other)
+	replaced := open(t, srv, u)
 
 	apitest.LogIn(t, srv, u, u.Cookie)
 
@@ -479,7 +523,11 @@ func TestStream_EndsAtOnceOnceClosed(t *testing.T) {
 
 	ev.Close()
 
-	open(t, srv, u).AssertEnds(t)
+	s := openRaw(t, srv, u)
+	if e := s.Next(t); e.Name != "heartbeat" {
+		t.Fatalf("first event: got %s %s, want the heartbeat", e.Name, e.Data)
+	}
+	s.AssertEnds(t)
 }
 
 // A stream subscribes, then asks identity whether its session is active,

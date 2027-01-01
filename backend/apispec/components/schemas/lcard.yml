@@ -4,6 +4,17 @@ CardId:
   description: Canonical lowercase, hyphenated UUIDv7 with the RFC 9562 variant.
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
   example: 019a0000-0000-7000-8000-000000000001
+ChangeNumber:
+  type: integer
+  format: int64
+  minimum: 1
+  description: |
+    The number of a change to the user's cards: on a card, of its last change.
+    Each creation, update and deletion of a card takes the user's next number,
+    without gaps, so of two changes the one with the higher number is the
+    later. A request that changes no card takes none. Request bodies don't
+    take it.
+  example: 42
 LearningCardInput:
   type: object
   additionalProperties: false
@@ -34,7 +45,8 @@ LearningCardInput:
 LearningCard:
   type: object
   additionalProperties: false
-  required: [id, title, description, created_at, updated_at]
+  required:
+    [id, title, description, created_at, updated_at, change_number]
   properties:
     id:
       $ref: '#/CardId'
@@ -59,6 +71,18 @@ LearningCard:
         the database's clock. Equals created_at until the first update, and
         changes with every update. Read-only: request bodies don't take it.
       example: '2026-11-18T09:42:10.654321Z'
+    change_number:
+      $ref: '#/ChangeNumber'
+DeletedLearningCard:
+  description: A card that was deleted, and the number of its deletion.
+  type: object
+  additionalProperties: false
+  required: [id, change_number]
+  properties:
+    id:
+      $ref: '#/CardId'
+    change_number:
+      $ref: '#/ChangeNumber'
 LearningCardPage:
   type: object
   additionalProperties: false
@@ -76,3 +100,32 @@ LearningCardPage:
         Opaque pagination token; null on the final page. Pass this value
         unchanged as the cursor query parameter to fetch the next page. Clients
         must not parse, construct, or rely on the token's format.
+LearningCardChanges:
+  description: |
+    The cards created, updated or deleted after a change. Each is here once, in
+    changed or in deleted, never in both.
+  type: object
+  additionalProperties: false
+  required: [reload, changed, deleted]
+  properties:
+    reload:
+      type: boolean
+      description: |
+        Whether the changes can't be told, and the client has to read its
+        cards again. There are no changes here then.
+    changed:
+      type: array
+      maxItems: 100
+      description: |
+        The cards created or updated, as they are now, in the order of their
+        change numbers. One that was deleted since is only in deleted.
+      items:
+        $ref: '#/LearningCard'
+    deleted:
+      type: array
+      maxItems: 100
+      description: |
+        The cards deleted, each with its ID and the number of its deletion, in
+        the order of those numbers. One the client never heard of is here too.
+      items:
+        $ref: '#/DeletedLearningCard'

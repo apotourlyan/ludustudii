@@ -5,7 +5,9 @@ package create
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -13,10 +15,14 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards/domain"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 )
 
-// owner is the user whose cards the tests create.
-const owner = "019a0000-0000-7000-8000-000000000001"
+// owner and other are the two users whose cards the tests create.
+const (
+	owner = "019a0000-0000-7000-8000-000000000001"
+	other = "019a0000-0000-7000-8000-000000000002"
+)
 
 func TestStore_Create(t *testing.T) {
 	t.Parallel()
@@ -169,4 +175,96 @@ func TestStore_Create_CanceledContext(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err: got %v, want %v", err, context.Canceled)
 	}
+}
+
+// Each card takes its owner's next number, from 1, and stores it. One
+// owner's cards don't move another's, and a card the database rejects takes
+// none (ADR 0080).
+func TestStore_Create_ChangeNumber(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	create := func(ownerID string) createResult {
+		t.Helper()
+		data, err := s.Create(t.Context(), createParams{OwnerID: ownerID, Title: "Title", Description: "Description"})
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		var stored int64
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT change_number FROM learning_cards WHERE id = $1`, data.ID,
+		).Scan(&stored); err != nil {
+			t.Fatalf("query change number: %v", err)
+		}
+		if data.ChangeNumber != stored {
+			t.Errorf("returned number: got %d, want the stored %d", data.ChangeNumber, stored)
+		}
+		return data
+	}
+
+	if got := create(owner).ChangeNumber; got != 1 {
+		t.Errorf("first card: got number %d, want 1", got)
+	}
+	if got := create(owner).ChangeNumber; got != 2 {
+		t.Errorf("second card: got number %d, want 2", got)
+	}
+	if got := create(other).ChangeNumber; got != 1 {
+		t.Errorf("other owner's first card: got number %d, want 1", got)
+	}
+
+	if _, err := s.Create(t.Context(), createParams{OwnerID: owner, Title: "", Description: "Description"}); err == nil {
+		t.Fatal("create without a title: got no error")
+	}
+	if got := lcardstest.LatestChange(t, db, owner); got != 2 {
+		t.Errorf("latest change after a rejected card: got %d, want 2", got)
+	}
+}
+
+// Cards created at once get every number once, the first card's included,
+// whose counter they race to insert.
+func TestStore_Create_AtOnce(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	const cards = 20
+	numbers := make([]int64, cards)
+	var wg sync.WaitGroup
+	for i := range cards {
+		wg.Go(func() {
+			data, err := s.Create(t.Context(), createParams{OwnerID: owner, Title: "Title", Description: "Description"})
+			if err != nil {
+				t.Errorf("create: %v", err)
+			}
+			numbers[i] = data.ChangeNumber
+		})
+	}
+	wg.Wait()
+
+	slices.Sort(numbers)
+	for i, got := range numbers {
+		if want := int64(i + 1); got != want {
+			t.Fatalf("numbers: got %v, want 1 to %d", numbers, cards)
+		}
+	}
+}
+
+// A card moves the updated_at of its owner's counter, and keeps its
+// created_at.
+func TestStore_Create_CounterTimestamps(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+
+	create := func() {
+		if _, err := s.Create(t.Context(), createParams{OwnerID: owner, Title: "Title", Description: "Description"}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	create() // Makes the counter.
+	lcardstest.AssertUpdatesCounter(t, db, owner, create)
 }

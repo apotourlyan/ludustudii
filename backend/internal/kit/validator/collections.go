@@ -28,17 +28,17 @@ func (b Bounds) count(field string, n int) error {
 }
 
 // Slice returns a rule that checks that s has as many entries as b allows,
-// and then each item with the rule check returns for it, in index order,
-// naming item i field[i], such as "reports[2]". A nil check checks the
+// and then each item with the rule checkFn returns for it, in index order,
+// naming item i field[i], such as "reports[2]". A nil checkFn checks the
 // count only.
 //
 // The count comes first, and when it is out of range it is the only error:
-// check isn't called, so a long list can't cause a check per item. check is
-// called for an item only when the rule reaches it, after every result of
+// checkFn isn't called, so a long list can't cause a check per item. checkFn
+// is called for an item only when the rule reaches it, after every result of
 // the item before, and never once the consumer stops.
-func Slice[T any](field string, s []T, b Bounds, check func(field string, item T) Rule) Rule {
+func Slice[T any](field string, s []T, b Bounds, checkFn func(field string, item T) Rule) Rule {
 	return func(yield func(error) bool) {
-		if err := b.count(field, len(s)); err != nil || check == nil {
+		if err := b.count(field, len(s)); err != nil || checkFn == nil {
 			yield(err)
 			return
 		}
@@ -46,7 +46,7 @@ func Slice[T any](field string, s []T, b Bounds, check func(field string, item T
 			return
 		}
 		for i, item := range s {
-			for err := range check(fmt.Sprintf("%s[%d]", field, i), item) {
+			for err := range checkFn(fmt.Sprintf("%s[%d]", field, i), item) {
 				if !yield(err) {
 					return
 				}
@@ -62,17 +62,17 @@ func Slice[T any](field string, s []T, b Bounds, check func(field string, item T
 // on field itself and its value isn't checked, so a failing key never
 // appears in a field's path. Only the first key that fails is reported:
 // its error doesn't name the key, so the next would repeat it. Otherwise
-// the rule that check(field+"."+k, value) returns checks the value, naming
+// the rule that checkFn(field+"."+k, value) returns checks the value, naming
 // it such as "params.id". Either function may be nil.
 //
 // Neither function is called when the count is out of range. Each is
 // called for a key only when the rule reaches it, after every result of
 // the key before, and never once the consumer stops.
 func Map[V any](field string, m map[string]V, b Bounds,
-	key func(field, key string) error, check func(field string, val V) Rule,
+	key func(field, key string) error, checkFn func(field string, val V) Rule,
 ) Rule {
 	return func(yield func(error) bool) {
-		if err := b.count(field, len(m)); err != nil || (key == nil && check == nil) {
+		if err := b.count(field, len(m)); err != nil || (key == nil && checkFn == nil) {
 			yield(err)
 			return
 		}
@@ -95,10 +95,10 @@ func Map[V any](field string, m map[string]V, b Bounds,
 					return
 				}
 			}
-			if check == nil {
+			if checkFn == nil {
 				continue
 			}
-			for err := range check(field+"."+k, m[k]) {
+			for err := range checkFn(field+"."+k, m[k]) {
 				if !yield(err) {
 					return
 				}
@@ -107,16 +107,29 @@ func Map[V any](field string, m map[string]V, b Bounds,
 	}
 }
 
+// Pointer returns a rule that checks the value p points to, as PointerOrNil
+// does, and reports CodeRequired when p is nil, an absent required value. For a
+// plain value, checkFn is FieldOf of the value's check.
+func Pointer[T any](field string, p *T, checkFn func(field string, v T) Rule) Rule {
+	return func(yield func(error) bool) {
+		if err := check.RequiredPointer(p); err != nil {
+			yield(toFieldError(field, CodeRequired, err))
+			return
+		}
+		PointerOrNil(field, p, checkFn)(yield)
+	}
+}
+
 // PointerOrNil returns a rule that checks the object p points to with the
-// rule check returns for it, passing field through, and nothing when p is
-// nil, an absent optional object. check is called only when the rule's
+// rule checkFn returns for it, passing field through, and nothing when p is
+// nil, an absent optional object. checkFn is called only when the rule's
 // first result is pulled and p isn't nil.
-func PointerOrNil[T any](field string, p *T, check func(field string, v T) Rule) Rule {
+func PointerOrNil[T any](field string, p *T, checkFn func(field string, v T) Rule) Rule {
 	return func(yield func(error) bool) {
 		if p == nil {
 			return
 		}
-		for err := range check(field, *p) {
+		for err := range checkFn(field, *p) {
 			if !yield(err) {
 				return
 			}

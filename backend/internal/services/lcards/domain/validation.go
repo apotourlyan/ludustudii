@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"math"
+
 	"github.com/apotourlyan/ludustudii/internal/kit/validator"
 )
 
@@ -38,6 +40,13 @@ func ValidateDescription(field, val string) error {
 // ListMaxLimit, reporting validator.CodeOutOfRange for field otherwise.
 func ValidateListLimit(field string, val int) error {
 	return validator.IntRange(field, val, ListMinLimit, ListMaxLimit)
+}
+
+// ValidateSince checks that val, the latest change a client knows, is a
+// change's number, or 0 for none, reporting validator.CodeOutOfRange for field
+// otherwise.
+func ValidateSince(field string, val int) error {
+	return validator.IntRange(field, val, 0, math.MaxInt)
 }
 
 // CodeInvalidCursor identifies an invalid opaque pagination token.
