@@ -197,6 +197,13 @@ reader can follow in order, one feature at a time.
   - in `frontend/src/api/<svc>/`, a file named for what it holds, without the
     service (`queries.ts`, `events.ts`).
 
+A task that adds names others will depend on (tables and columns, API paths,
+fields and headers, events, environment variables, exported types, packages, the
+words of a new record) lists them for the maintainer before the code is written,
+as part of its plan when it has one: each with what it is, and another candidate
+where you hesitated. If the maintainer isn't there to answer, go on, and put the
+list in the pull request's description.
+
 ## Test file naming
 
 - Unit tests use `<name>_test.go` with `//go:build unit`.
