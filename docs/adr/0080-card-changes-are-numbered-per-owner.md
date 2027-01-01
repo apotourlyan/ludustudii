@@ -110,6 +110,9 @@ is built after it.
   until the job reaches it.
 - Every new query on cards has to leave out the deleted ones. Only tests check
   that.
+- After a database is restored from a backup, numbers are used again, and a
+  client that's ahead ignores the changes that have them. So a restore must
+  delete all sessions, which empties every client's cache.
 - If lcards moves to another origin, it has to expose the header to the app.
 - Tests cover, among others: every write moves the counter by one, and one that
   finds no card leaves it; two writes of one owner at once are both returned,
