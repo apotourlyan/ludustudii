@@ -823,18 +823,21 @@ so a change made in one tab or device shows in the others.
   when it isn't, it answers `401 unauthenticated`, and when asking fails, the
   error, closing its subscription either way. Otherwise it asks lcards for the
   number of the user's latest card change (`LatestChange`), and when that fails,
-  it returns the error too, so the stream doesn't open. Then it clears the
-  request's time limit (`httpkit.ClearTimeout`) and the server's write
-  deadline, either of which would end it, and answers `200` as
-  `text/event-stream` with `X-Accel-Buffering: no`. It starts with
-  `retry: 3000` and the heartbeat, the first message of every stream, before
-  any event, the one an `EventSource` opens when it reconnects on its own
-  included, then sends `card.latest_change` with that number,
-  `{"change_number":7}`, 0 when there's none (`CardLatestChangeEvent` in the
-  spec), so a client can tell whether it missed a change (see [Card
-  changes](#card-changes)). It asked after it subscribed, so a later change
-  arrives as an event. It then writes each event as it arrives, and the
-  heartbeat again after 25 seconds without one. The heartbeat
+  it returns the error too, so the stream doesn't open. It publishes the number
+  to the user's streams as `card.latest_change`, `{"change_number":7}`, 0 when
+  there's none (`CardLatestChangeEvent` in the spec), so a client can tell
+  whether it missed a change (see [Card changes](#card-changes)). The stream has
+  already subscribed, so it gets the number, and any later change as an event.
+  The user's other streams get it too, which is harmless: the number is the
+  user's. It may come before or after any change's event, and nothing relies on
+  which: a client applies changes in the order of their numbers, and this one
+  only says whether it's behind. Then the handler clears the request's time
+  limit (`httpkit.ClearTimeout`) and the server's write deadline, either of
+  which would end it, and answers `200` as `text/event-stream` with
+  `X-Accel-Buffering: no`. It starts with `retry: 3000` and the heartbeat, the
+  first message of every stream, before any event, the one an `EventSource`
+  opens when it reconnects on its own included. It then writes each event as it
+  arrives, and the heartbeat again after 25 seconds without one. The heartbeat
   (`sse.WriteHeartbeat`) is an event named `heartbeat`, without an `id:`, so
   the client's last event ID is never a heartbeat's, whose data is its
   interval, `{"interval_ms":25000}` (`HeartbeatEvent` in the spec), from
