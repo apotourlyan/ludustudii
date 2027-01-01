@@ -40,10 +40,10 @@ is built after it.
 - **It's explicit SQL in each store**, like the row timestamps
   ([0016](0016-row-metadata-set-in-store-sql.md)).
 - **The API returns a card with its number.** Every answer that reads cards, a
-  list, a single card or the changes below, also says in a header which number
-  it's current to, read in the same statement as the cards. The answer to a
-  delete has the card's ID and the deletion's number in its body, as its event
-  does.
+  list, a single card or the changes below, also says in a header the number of
+  the owner's latest change, read in the same statement as the cards, so the
+  answer has every change up to it. The answer to a delete has the card's ID
+  and the deletion's number in its body, as its event does.
 
 ### Deleting
 
@@ -58,19 +58,19 @@ is built after it.
 ### Asking for the changes
 
 - **A client asks for the changes since a number.** The answer has the cards
-  changed after it, the IDs of those deleted after it, and the number it's
-  current to.
-- **It says to reload instead** when that number is below the highest one
-  removed, or when too many cards changed. That's a normal answer, not an
-  error, and it has the current number too.
+  changed after it, the IDs of those deleted after it, and the latest change's
+  number.
+- **It says to reload instead** when the number asked from is below the highest
+  one removed, or when too many cards changed. That's a normal answer, not an
+  error, and it has the latest change's number too.
 - **It's a background route**
   ([0079](0079-api-middleware-time-limit-and-session-use.md)), since the app
   asks on its own.
 
 ### Opening the stream
 
-- **A stream that opens sends the owner's latest number**, after its first
-  heartbeat and before any change.
+- **A stream that opens sends the number of the owner's latest change**, after
+  its first heartbeat and before any change.
 - **The events service asks lcards for it** through the dispatcher
   ([0066](0066-modules-talk-through-contracts-and-a-dispatcher.md)), after
   subscribing, so a change committed later arrives as an event. If asking
@@ -90,7 +90,7 @@ is built after it.
 - **Replaying events from `Last-Event-ID`.** It needs a log of every event, and
   its position is the stream's. It helps the tab that holds the stream, not one
   that starts, or whose data is from another time.
-- **The current number in the body.** A single card's answer is the card
+- **The latest change's number in the body.** A single card's answer is the card
   itself, whose own number is that of its last change.
 
 ## Consequences

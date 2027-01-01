@@ -42,8 +42,8 @@ What goes with it:
 - **A higher number from an opening stream, or from the tab that holds the
   stream, means the same.** That tab passes on the opening's number, and tells
   a tab that starts the highest number it has seen.
-- **After an answer, the tab is at the answer's number**, and asks again if it
-  has heard of a higher one meanwhile.
+- **After an answer, the tab is at the answer's latest change**, and asks again
+  if it has heard of a higher number meanwhile.
 - **A save or a delete whose answer leaves a gap finishes once the tab has
   caught up**, or failed to. It never fails because of it.
 - **The first number is the lowest of the tab's first answers**, those to its
@@ -58,9 +58,9 @@ What goes with it:
 - **Tabs take turns, with a Web Lock.** A tab that has it asks only if it's
   still behind, and sends the answer to every tab, with the number it asked
   from. A tab applies it if its own number is at or above that one and below
-  the answer's. One further behind asks on its own turn.
+  the answer's latest change. One further behind asks on its own turn.
 - **Told to reload, or when asking fails, a tab invalidates its cards.** It
-  tells no other tab. After a reload it's at the answer's number. After a
+  tells no other tab. After a reload it's at the answer's latest change. After a
   failure its number stays, and the next change or opening makes it ask again.
 - **A tab gives up after 15 seconds**, which is a failure to ask. Otherwise a
   request that's never answered would block every other tab.
@@ -76,8 +76,8 @@ What goes with it:
   goes**, or leaves it out when that's past the last loaded card and more pages
   exist: its page brings it.
 - **A list ignores a change numbered at or below the number it was fetched at**,
-  since it already includes it. Each page keeps its answer's number in the
-  cache, and the lowest one counts for the list. Otherwise an old change, a
+  since it already includes it. Each page keeps its answer's latest change in
+  the cache, and the lowest one counts for the list. Otherwise an old change, a
   late save's answer or one written again after a slow fetch, could put a
   deleted card back.
 - **A card is never replaced by one with a lower number**, since a fetch can be
