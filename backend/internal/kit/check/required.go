@@ -17,3 +17,11 @@ func RequiredTime(val time.Time) error {
 	}
 	return nil
 }
+
+// RequiredPointer checks that val is not nil.
+func RequiredPointer[T any](val *T) error {
+	if val == nil {
+		return ErrRequired
+	}
+	return nil
+}

@@ -15,7 +15,8 @@ import (
 )
 
 type request struct {
-	Since int
+	// Since is nil when it's missing.
+	Since *int
 }
 
 type card struct {
@@ -86,27 +87,25 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	return httpkit.JSON(w, http.StatusOK, toResp(data))
 }
 
-// parse reads since, which has no default: a client that knows no change has
-// nothing to ask about, and lists its cards.
 func parse(r *http.Request) (request, error) {
-	if err := validator.Required("since", r.URL.Query().Get("since")); err != nil {
-		return request{}, httpkit.Validation(err)
-	}
-	since, err := httpkit.BindQueryInt(r, "since", 0)
+	since, err := httpkit.BindQueryIntOptional(r, "since")
 	if err != nil {
 		return request{}, err
 	}
 	return request{Since: since}, nil
 }
 
+// validate requires since: a client that knows no change has nothing to ask
+// about, and lists its cards.
 func validate(req request) error {
 	return validator.Validate(
-		validator.Field("since", req.Since, domain.ValidateSince),
+		validator.Pointer("since", req.Since, validator.FieldOf(domain.ValidateSince)),
 	)
 }
 
+// toParams takes a request that validate passed, whose since isn't nil.
 func toParams(req request, ownerID string) listChangesParams {
-	return listChangesParams{OwnerID: ownerID, Since: int64(req.Since), Limit: domain.ChangesLimit}
+	return listChangesParams{OwnerID: ownerID, Since: int64(*req.Since), Limit: domain.ChangesLimit}
 }
 
 func toResp(data listChangesResult) response {

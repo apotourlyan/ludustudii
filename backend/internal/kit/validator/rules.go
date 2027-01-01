@@ -19,8 +19,8 @@ const DefaultMaxErrors = 50
 //
 // A rule must return as soon as yield returns false: Go panics if it
 // calls yield again, which would turn a 400 validation error into a 500.
-// Rules are normally built with Field, Slice, Map, PointerOrNil and All,
-// which keep that contract.
+// Rules are normally built with Field, Slice, Map, Pointer, PointerOrNil and
+// All, which keep that contract.
 type Rule iter.Seq[error]
 
 // Validate pulls the results of rules in order and returns their field

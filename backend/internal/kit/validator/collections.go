@@ -107,6 +107,24 @@ func Map[V any](field string, m map[string]V, b Bounds,
 	}
 }
 
+// Pointer returns a rule that checks the value p points to, as PointerOrNil
+// does, and reports CodeRequired when p is nil, an absent required value. For a
+// plain value, check is FieldOf of the value's check.
+func Pointer[T any](field string, p *T, check func(field string, v T) Rule) Rule {
+	return func(yield func(error) bool) {
+		if err := requiredPointer(field, p); err != nil {
+			yield(err)
+			return
+		}
+		PointerOrNil(field, p, check)(yield)
+	}
+}
+
+// requiredPointer checks that p is not nil.
+func requiredPointer[T any](field string, p *T) error {
+	return toFieldError(field, CodeRequired, check.RequiredPointer(p))
+}
+
 // PointerOrNil returns a rule that checks the object p points to with the
 // rule check returns for it, passing field through, and nothing when p is
 // nil, an absent optional object. check is called only when the rule's

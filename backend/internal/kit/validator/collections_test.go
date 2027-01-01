@@ -262,6 +262,45 @@ func TestMap_NilFunctions(t *testing.T) {
 	assertCheck(t, err, CodeMaxLength, ErrMaxLength)
 }
 
+func TestPointer(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil is required, and isn't checked", func(t *testing.T) {
+		t.Parallel()
+		var r recorder
+		err := Validate(Pointer[int]("field", nil, fail[int](&r, 1)))
+		assertFields(t, fields(err), []string{"field: required"})
+		if len(r.calls) != 0 {
+			t.Errorf("checked %q, want nothing", r.calls)
+		}
+	})
+	t.Run("stops when the consumer stops", func(t *testing.T) {
+		t.Parallel()
+		var r recorder
+		v := 1
+		rule := Pointer("field", &v, func(field string, _ int) Rule {
+			return All(Field(field+".a", 0, failing[int](&r)), Field(field+".b", 0, failing[int](&r)))
+		})
+		assertFields(t, fields(firstError(rule)), []string{"field.a: required"})
+		assertFields(t, r.calls, []string{"field.a"})
+	})
+	t.Run("passes field and value through", func(t *testing.T) {
+		t.Parallel()
+		v := 0
+		gotField, gotVal := "", -1
+		err := Validate(Pointer("field", &v, FieldOf(func(field string, val int) error {
+			gotField, gotVal = field, val
+			return nil
+		})))
+		if err != nil {
+			t.Errorf("got %v, want nil", err)
+		}
+		if gotField != "field" || gotVal != 0 {
+			t.Errorf("check got %q, %d; want field, 0", gotField, gotVal)
+		}
+	})
+}
+
 func TestPointerOrNil(t *testing.T) {
 	t.Parallel()
 
