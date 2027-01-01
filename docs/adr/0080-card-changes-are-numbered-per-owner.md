@@ -70,13 +70,16 @@ is built after it.
 
 ### Opening the stream
 
-- **A stream that opens sends the number of the owner's latest change**, after
-  its first heartbeat and before any change.
+- **When a stream opens, it gets the number of the owner's latest change.** It's
+  published like any other event, to all of the owner's streams. The others
+  don't need it, but it's harmless: the number is the owner's.
 - **The events service asks lcards for it** through the dispatcher
   ([0066](0066-modules-talk-through-contracts-and-a-dispatcher.md)), after
   subscribing, so a change committed later arrives as an event. If asking
   fails, the stream doesn't open, and the client tries again as after any
   refusal.
+- **Nothing relies on it coming before other events.** A client applies changes
+  in the order of their numbers, and this number only says whether it's behind.
 
 ## Alternatives considered
 

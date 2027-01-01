@@ -39,9 +39,10 @@ number is:
 
 What goes with it:
 
-- **A higher number from an opening stream, or from the tab that holds the
-  stream, means the same.** That tab passes on the opening's number, and tells
-  a tab that starts the highest number it has seen.
+- **A higher number from a stream that opened, or from the tab that holds the
+  stream, means the same.** It may come before or after any change, since it
+  only says whether the tab is behind. The tab that holds the stream passes it
+  on, and tells a tab that starts the highest number it has seen.
 - **After an answer, the tab is at the answer's latest change**, and asks again
   if it has heard of a higher number meanwhile.
 - **A save or a delete whose answer leaves a gap finishes once the tab has
