@@ -99,9 +99,11 @@ is built after it.
 
 ## Consequences
 
-- Today's client app keeps working with this server. It ignores the new event,
-  the header and the numbers, and fetches everything at each opening until 0081
-  is built. Only its fake backend changes, to match the spec.
+- Today's client app keeps working with this server. It ignores the header and
+  the numbers, and fetches everything at each opening until 0081 is built. It
+  takes the new event only as a sign that the stream is alive: the server's
+  heartbeat follows a silence, so an event the client didn't hear would delay
+  the heartbeat, and the client would take the stream for dead.
 - An owner's writes wait for each other, even on different cards.
 - A stream opens only if lcards answers too.
 - What a user wrote on a deleted card stays in the database for 30 days, and
