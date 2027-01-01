@@ -133,8 +133,8 @@ components:
       $ref: './components/headers.yml#/CacheControlNoStoreOptional'
     RequestId:
       $ref: './components/headers.yml#/RequestId'
-    ChangeNumber:
-      $ref: './components/headers.yml#/ChangeNumber'
+    LatestChange:
+      $ref: './components/headers.yml#/LatestChange'
     SetSessionCookie:
       $ref: './components/headers.yml#/SetSessionCookie'
     ExpireSessionCookie:

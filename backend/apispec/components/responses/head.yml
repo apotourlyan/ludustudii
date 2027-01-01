@@ -12,8 +12,8 @@ HeadCardsSuccess:
       $ref: '../headers.yml#/RequestId'
     Cache-Control:
       $ref: '../headers.yml#/CacheControlNoStore'
-    X-Change-Number:
-      $ref: '../headers.yml#/ChangeNumber'
+    X-Latest-Change:
+      $ref: '../headers.yml#/LatestChange'
 HeadInvalidInput:
   description: Invalid query parameters or card ID. No response body.
   headers:

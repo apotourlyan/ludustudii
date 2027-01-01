@@ -79,7 +79,7 @@ func NewHandler(
 // (contract.IsSessionActive, ADR 0065). When it isn't, it returns 401
 // unauthenticated, and when asking fails, the error: wrapping context.Canceled
 // when the client leaves while it asks, which the error handler takes for the
-// client leaving (ADR 0050). Then it asks lcards for the number of the last
+// client leaving (ADR 0050). Then it asks lcards for the number of the latest
 // change to the user's cards (lcards.LatestChange), which the stream sends as
 // card.latest_change, after its first heartbeat and before any change, so the
 // client can tell whether it missed any (ADR 0080). A change committed after

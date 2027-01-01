@@ -15,8 +15,8 @@ type CardCreated struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	// ChangeNumber is the change's number, one more than the owner's last
-	// (ADR 0080).
+	// ChangeNumber is the change's number, one more than the owner's latest
+	// before it (ADR 0080).
 	ChangeNumber int64
 }
 
@@ -32,8 +32,8 @@ type CardUpdated struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	// ChangeNumber is the change's number, one more than the owner's last
-	// (ADR 0080).
+	// ChangeNumber is the change's number, one more than the owner's latest
+	// before it (ADR 0080).
 	ChangeNumber int64
 }
 
@@ -44,15 +44,15 @@ func (CardUpdated) DispatchKey() string { return "lcards.card_updated" }
 type CardDeleted struct {
 	ID      string
 	OwnerID string
-	// ChangeNumber is the deletion's number, one more than the owner's last
-	// change (ADR 0080).
+	// ChangeNumber is the deletion's number, one more than the owner's latest
+	// change before it (ADR 0080).
 	ChangeNumber int64
 }
 
 // DispatchKey names it to kit/dispatch.
 func (CardDeleted) DispatchKey() string { return "lcards.card_deleted" }
 
-// LatestChange asks for the number of the last change to the cards of the
+// LatestChange asks for the number of the latest change to the cards of the
 // user OwnerID (ADR 0080). Lcards answers it with a LatestChangeAnswer.
 type LatestChange struct {
 	OwnerID string
@@ -63,7 +63,7 @@ func (LatestChange) DispatchKey() string { return "lcards.latest_change" }
 
 // LatestChangeAnswer is lcards' answer to LatestChange.
 type LatestChangeAnswer struct {
-	// ChangeNumber is the last change's number, or 0 when there was none.
+	// ChangeNumber is the latest change's number, or 0 when there was none.
 	// Every change up to it is committed, and any other gets a higher one.
 	ChangeNumber int64
 }

@@ -43,7 +43,7 @@ type listCard struct {
 type listResult struct {
 	Cards      []listCard
 	NextCursor string
-	// LatestChange is the number of the owner's last change, read with the
+	// LatestChange is the number of the owner's latest change, read with the
 	// cards, or 0 when there was none.
 	LatestChange int64
 }

@@ -59,11 +59,11 @@ func NewHandler(s lister) *Handler {
 // (domain.ListMinLimit to domain.ListMaxLimit, default
 // domain.ListDefaultLimit). The optional cursor is the next_cursor of the
 // previous page, matched case-insensitively; next_cursor is null on the last
-// page. domain.ChangeNumberHeader has the number of the user's last change
-// that the page is current to, 0 when there was none (ADR 0080). Invalid
-// parameters get 400. The API rejects anonymous requests before Handle runs;
-// the handler still checks UserID's ok as a safeguard, so the store never runs
-// without an owner, and returns 401 unauthenticated without one.
+// page. domain.LatestChangeHeader has the number of the user's latest change
+// when the page was read, 0 when there was none (ADR 0080). Invalid parameters
+// get 400. The API rejects anonymous requests before Handle runs; the handler
+// still checks UserID's ok as a safeguard, so the store never runs without an
+// owner, and returns 401 unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -88,7 +88,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	w.Header().Set(domain.ChangeNumberHeader, strconv.FormatInt(data.LatestChange, 10))
+	w.Header().Set(domain.LatestChangeHeader, strconv.FormatInt(data.LatestChange, 10))
 	return httpkit.JSON(w, http.StatusOK, toResp(data))
 }
 

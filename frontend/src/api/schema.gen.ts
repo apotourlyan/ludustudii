@@ -77,7 +77,7 @@ export interface paths {
          *     tabs or devices, through this server instance. Another user's changes
          *     are never sent. A change made while no stream was open isn't sent
          *     later, and Last-Event-ID is ignored. Instead, each stream opens with the
-         *     number of the last change to the user's cards, so a client can tell
+         *     number of the latest change to the user's cards, so a client can tell
          *     whether it missed any, and ask for them
          *     (GET /api/library/cards/changes).
          *
@@ -125,7 +125,7 @@ export interface paths {
          *       milliseconds): first, before any other event, on every stream, and
          *       after each silence of that interval. A client may start watching for
          *       silence with a stream's first heartbeat.
-         *     - card.latest_change: CardLatestChangeEvent, the number of the last
+         *     - card.latest_change: CardLatestChangeEvent, the number of the latest
          *       change to the user's cards: once, after the first heartbeat and before
          *       any change. A change up to that number can still be sent after it.
          *     - card.created: CardCreatedEvent, the card as
@@ -530,13 +530,13 @@ export interface components {
         CardId: string;
         /**
          * @description The data of a card.latest_change event, which each stream opens with: the
-         *     number of the last change to the user's cards. A client that has every
+         *     number of the latest change to the user's cards. A client that has every
          *     change up to it missed nothing.
          */
         CardLatestChangeEvent: {
             /**
              * Format: int64
-             * @description The last change's number, or 0 when there was none.
+             * @description The latest change's number, or 0 when there was none.
              * @example 42
              */
             change_number: number;
@@ -934,7 +934,7 @@ export interface components {
         HeadCardsSuccess: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
-                "X-Change-Number": components["headers"]["ChangeNumber"];
+                "X-Latest-Change": components["headers"]["LatestChange"];
                 "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
@@ -1426,10 +1426,10 @@ export interface components {
          */
         RequestId: string;
         /**
-         * @description The number of the last change the client knows, in canonical decimal form,
-         *     or 0 for every change. A missing or empty value returns validation_error
-         *     with since/required, and a malformed or overflowing one with
-         *     since/invalid_integer.
+         * @description The number of the latest change the client knows, in canonical decimal
+         *     form, or 0 for every change. A missing or empty value returns
+         *     validation_error with since/required, and a malformed or overflowing one
+         *     with since/invalid_integer.
          */
         Since: number;
     };
@@ -1552,16 +1552,17 @@ export interface components {
          */
         CacheControlNoStoreOptional: "no-store";
         /**
-         * @description The number of the last change to the user's cards that the response is
-         *     current to: it has every change up to that number, and none after it. 0
-         *     when the user has never had a card.
-         */
-        ChangeNumber: number;
-        /**
          * @description Expires the session cookie, whether or not the request carried one:
          *     __Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax.
          */
         ExpireSessionCookie: string;
+        /**
+         * @description The number of the user's latest change when the response was read: the
+         *     response has every change up to that one, and none after it. 0 when the
+         *     user has never had a card. card.latest_change says the same when an event
+         *     stream opens. A card's change_number is the number of its own last change.
+         */
+        LatestChange: number;
         /**
          * @description Valid first incoming X-Request-Id value, or a random base32 ID when missing,
          *     empty or invalid.
@@ -1780,7 +1781,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    "X-Change-Number": components["headers"]["ChangeNumber"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1893,10 +1894,10 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description The number of the last change the client knows, in canonical decimal form,
-                 *     or 0 for every change. A missing or empty value returns validation_error
-                 *     with since/required, and a malformed or overflowing one with
-                 *     since/invalid_integer.
+                 * @description The number of the latest change the client knows, in canonical decimal
+                 *     form, or 0 for every change. A missing or empty value returns
+                 *     validation_error with since/required, and a malformed or overflowing one
+                 *     with since/invalid_integer.
                  */
                 since: components["parameters"]["Since"];
             };
@@ -1916,13 +1917,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /**
-             * @description The changes after since, up to the one numbered in X-Change-Number,
-             *     or that the client has to reload.
+             * @description The changes after since, up to the user's latest, whose number is in
+             *     X-Latest-Change, or that the client has to reload.
              */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    "X-Change-Number": components["headers"]["ChangeNumber"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
@@ -1940,10 +1941,10 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description The number of the last change the client knows, in canonical decimal form,
-                 *     or 0 for every change. A missing or empty value returns validation_error
-                 *     with since/required, and a malformed or overflowing one with
-                 *     since/invalid_integer.
+                 * @description The number of the latest change the client knows, in canonical decimal
+                 *     form, or 0 for every change. A missing or empty value returns
+                 *     validation_error with since/required, and a malformed or overflowing one
+                 *     with since/invalid_integer.
                  */
                 since: components["parameters"]["Since"];
             };
@@ -1997,7 +1998,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
-                    "X-Change-Number": components["headers"]["ChangeNumber"];
+                    "X-Latest-Change": components["headers"]["LatestChange"];
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };

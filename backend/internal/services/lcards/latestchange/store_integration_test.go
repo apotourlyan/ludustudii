@@ -11,8 +11,8 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/testkit/lcardstest"
 )
 
-// LatestChange returns the owner's last number, a deletion's included, 0 for
-// a user who never had a card, and never another owner's.
+// LatestChange returns the number of the owner's latest change, a deletion
+// included, 0 for a user who never had a card, and never another owner's.
 func TestStore_LatestChange(t *testing.T) {
 	t.Parallel()
 

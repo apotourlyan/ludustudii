@@ -74,16 +74,16 @@ func orNow(t time.Time) sql.NullTime {
 	return sql.NullTime{Time: t, Valid: !t.IsZero()}
 }
 
-// LastChange returns the number of ownerID's last change, or 0 when there
+// LatestChange returns the number of ownerID's latest change, or 0 when there
 // was none.
-func LastChange(t *testing.T, db *sql.DB, ownerID string) int64 {
+func LatestChange(t *testing.T, db *sql.DB, ownerID string) int64 {
 	t.Helper()
 	var number int64
 	err := db.QueryRowContext(t.Context(),
 		`SELECT last_change FROM learning_card_counters WHERE owner_id = $1`, ownerID,
 	).Scan(&number)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("query last change: %v", err)
+		t.Fatalf("query latest change: %v", err)
 	}
 	return number
 }

@@ -21,8 +21,8 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-// LatestChange returns the number of ownerID's last change, or 0 when there
-// was none.
+// LatestChange returns the number of ownerID's latest change, or 0 when
+// there was none.
 func (s *Store) LatestChange(ctx context.Context, ownerID string) (int64, error) {
 	var number int64
 	err := s.db.QueryRowContext(ctx, latestChangeSQL, ownerID).Scan(&number)

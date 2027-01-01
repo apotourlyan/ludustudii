@@ -118,8 +118,8 @@ func TestStore_RemoveDeleted(t *testing.T) {
 			}
 		}
 	}
-	if got := lcardstest.LastChange(t, db, owner); got != 7 {
-		t.Errorf("last change: got %d, want the last deletion's 7", got)
+	if got := lcardstest.LatestChange(t, db, owner); got != 7 {
+		t.Errorf("latest change: got %d, want the last deletion's 7", got)
 	}
 }
 

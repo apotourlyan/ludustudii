@@ -155,7 +155,7 @@ func TestStore_List_ExactlyLimit(t *testing.T) {
 }
 
 // A deleted card is on no page, though its row is still there, and counts as
-// none of a page's cards. Its deletion is a change the page is current to, and
+// none of a page's cards. Its deletion counts as the owner's latest change, and
 // its ID still works as a cursor (ADR 0080).
 func TestStore_List_Deleted(t *testing.T) {
 	t.Parallel()

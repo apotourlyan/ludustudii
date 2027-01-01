@@ -181,7 +181,7 @@ func TestStream_StartsWithAHeartbeat(t *testing.T) {
 	assertEvent(t, e, "heartbeat", []byte(want))
 }
 
-// After the heartbeat, a stream sends the number of the last change to its
+// After the heartbeat, a stream sends the number of the latest change to its
 // user's cards, 0 before the first, and a deletion's included, so a client can
 // tell what it missed (ADR 0080). Another user's changes don't count.
 func TestStream_OpensWithTheLatestChange(t *testing.T) {

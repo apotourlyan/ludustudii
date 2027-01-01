@@ -23,7 +23,7 @@ func NewHandler(s store) *Handler {
 	return &Handler{store: s}
 }
 
-// Handle answers the number of the last change to q.OwnerID's cards, 0 when
+// Handle answers the number of the latest change to q.OwnerID's cards, 0 when
 // there was none. A store error is returned, for the asker to handle.
 func (h *Handler) Handle(ctx context.Context, q contract.LatestChange) (contract.LatestChangeAnswer, error) {
 	number, err := h.store.LatestChange(ctx, q.OwnerID)

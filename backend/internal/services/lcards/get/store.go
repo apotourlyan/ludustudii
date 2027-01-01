@@ -37,15 +37,15 @@ type getResult struct {
 	UpdatedAt   time.Time
 	// ChangeNumber is the number of the card's last change (ADR 0080).
 	ChangeNumber int64
-	// LatestChange is the number of the owner's last change, read with the
+	// LatestChange is the number of the owner's latest change, read with the
 	// card.
 	LatestChange int64
 }
 
 // Get returns card p.ID if p.OwnerID owns it, or kit.ErrNotFound: someone
 // else's card is not found, like one that doesn't exist (ADR 0055). The
-// number of the owner's last change is read in the same statement, so the card
-// has every change up to it (ADR 0080).
+// number of the owner's latest change is read in the same statement, so the
+// card has every change up to it (ADR 0080).
 func (s *Store) Get(ctx context.Context, p getParams) (getResult, error) {
 	var data getResult
 	err := s.db.

@@ -8,7 +8,7 @@ import (
 // Answers returns the questions the service answers, all from its own
 // contract, which app.Run registers on the dispatcher (ADR 0066):
 //
-//	LatestChange  the number of the last change to a user's cards (latestchange)
+//	LatestChange  the number of a user's latest card change (latestchange)
 func (s *Service) Answers() []dispatch.Answer {
 	lc := latestchange.NewHandler(latestchange.NewStore(s.db))
 

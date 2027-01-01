@@ -49,7 +49,7 @@ func testContext(t *testing.T, target string) (*http.Request, *httptest.Response
 }
 
 // The handler asks the store for the user's changes after since, up to the
-// limit, and answers them, with the number they're current to in the header.
+// limit, and answers them, with the latest change's number in the header.
 // The timestamps are in UTC, and an answer without changes has empty arrays.
 func TestHandler_Handle(t *testing.T) {
 	t.Parallel()
@@ -110,8 +110,8 @@ func TestHandler_Handle(t *testing.T) {
 			if want := (sinceParams{OwnerID: ownerID, Since: 5, Limit: domain.ChangesLimit}); gotParams != want {
 				t.Errorf("params: got %+v, want %+v", gotParams, want)
 			}
-			if got := rec.Header().Get("X-Change-Number"); got != "9" {
-				t.Errorf("X-Change-Number: got %q, want %q", got, "9")
+			if got := rec.Header().Get("X-Latest-Change"); got != "9" {
+				t.Errorf("X-Latest-Change: got %q, want %q", got, "9")
 			}
 			var body response
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {

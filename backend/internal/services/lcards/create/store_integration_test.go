@@ -217,8 +217,8 @@ func TestStore_Create_ChangeNumber(t *testing.T) {
 	if _, err := s.Create(t.Context(), createParams{OwnerID: owner, Title: "", Description: "Description"}); err == nil {
 		t.Fatal("create without a title: got no error")
 	}
-	if got := lcardstest.LastChange(t, db, owner); got != 2 {
-		t.Errorf("last change after a rejected card: got %d, want 2", got)
+	if got := lcardstest.LatestChange(t, db, owner); got != 2 {
+		t.Errorf("latest change after a rejected card: got %d, want 2", got)
 	}
 }
 

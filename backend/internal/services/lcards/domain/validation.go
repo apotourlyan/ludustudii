@@ -42,8 +42,8 @@ func ValidateListLimit(field string, val int) error {
 	return validator.IntRange(field, val, ListMinLimit, ListMaxLimit)
 }
 
-// ValidateSince checks that val, the last change a client knows, is a change's
-// number, or 0 for none, reporting validator.CodeOutOfRange for field
+// ValidateSince checks that val, the latest change a client knows, is a
+// change's number, or 0 for none, reporting validator.CodeOutOfRange for field
 // otherwise.
 func ValidateSince(field string, val int) error {
 	return validator.IntRange(field, val, 0, math.MaxInt)

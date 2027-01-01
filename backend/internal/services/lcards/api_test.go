@@ -918,7 +918,7 @@ func TestLifecycle(t *testing.T) {
 
 // Each change of a user's cards takes the user's next number, which its answer
 // has in the body. Every answer that reads cards, a HEAD's included, and no
-// other, says in a header which change it's current to; a 404 has neither.
+// other, says in a header what the user's latest change is; a 404 has neither.
 // Another user's changes don't count (ADR 0080).
 func TestChangeNumbers(t *testing.T) {
 	t.Parallel()
@@ -935,8 +935,8 @@ func TestChangeNumbers(t *testing.T) {
 		}
 		resp := do(t, srv, as, o)
 		testkit.AssertStatus(t, resp, wantStatus)
-		if got := resp.Header.Get("X-Change-Number"); got != wantHeader {
-			t.Errorf("%s %s: X-Change-Number: got %q, want %q", method, path, got, wantHeader)
+		if got := resp.Header.Get("X-Latest-Change"); got != wantHeader {
+			t.Errorf("%s %s: X-Latest-Change: got %q, want %q", method, path, got, wantHeader)
 		}
 		return resp
 	}
@@ -1000,9 +1000,9 @@ func changesSince(t *testing.T, srv *httptest.Server, u apitest.User, since int6
 	if err := json.Unmarshal(resp.Body, &got); err != nil {
 		t.Fatalf("unmarshal changes: %v\n%s", err, resp.Body)
 	}
-	number, err := strconv.ParseInt(resp.Header.Get("X-Change-Number"), 10, 64)
+	number, err := strconv.ParseInt(resp.Header.Get("X-Latest-Change"), 10, 64)
 	if err != nil {
-		t.Fatalf("X-Change-Number: %v", err)
+		t.Fatalf("X-Latest-Change: %v", err)
 	}
 	got.number = number
 	return got
@@ -1033,8 +1033,8 @@ func TestChanges(t *testing.T) {
 	testkit.AssertStatus(t, card, http.StatusOK)
 	testkit.AssertJSON(t, resp.Body,
 		`{"reload":false,"cards":[`+string(card.Body)+`],"deleted_ids":["`+deleted+`"]}`)
-	if got := resp.Header.Get("X-Change-Number"); got != "4" {
-		t.Errorf("X-Change-Number: got %q, want %q", got, "4")
+	if got := resp.Header.Get("X-Latest-Change"); got != "4" {
+		t.Errorf("X-Latest-Change: got %q, want %q", got, "4")
 	}
 
 	resp = do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
@@ -1043,8 +1043,8 @@ func TestChanges(t *testing.T) {
 
 	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodHead, Path: changesPath + "2"})
 	testkit.AssertStatus(t, resp, http.StatusOK)
-	if got := resp.Header.Get("X-Change-Number"); got != "4" {
-		t.Errorf("HEAD: X-Change-Number: got %q, want %q", got, "4")
+	if got := resp.Header.Get("X-Latest-Change"); got != "4" {
+		t.Errorf("HEAD: X-Latest-Change: got %q, want %q", got, "4")
 	}
 }
 
@@ -1103,7 +1103,7 @@ func TestChanges_InvalidSince(t *testing.T) {
 }
 
 // With 100 changed cards the changes are told, and with 101 the client is
-// told to reload, which is a normal answer with the current number.
+// told to reload, which is a normal answer with the latest change's number.
 func TestChanges_TooMany(t *testing.T) {
 	t.Parallel()
 	srv, db, u := newServer(t)
@@ -1173,7 +1173,7 @@ func TestChanges_WritesAtOnce(t *testing.T) {
 		since = got.number
 	}
 	if since != writers*cardsEach {
-		t.Errorf("last number: got %d, want %d", since, writers*cardsEach)
+		t.Errorf("latest change: got %d, want %d", since, writers*cardsEach)
 	}
 }
 

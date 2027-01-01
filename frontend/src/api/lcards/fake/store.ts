@@ -40,14 +40,14 @@ export class CardStore {
   // page it ended. A cursor stays valid after that card is removed, as the
   // backend's does, and anything not in here is rejected.
   readonly #cursors = new Map<string, string>();
-  // The number of each owner's last change, by the owner's ID.
-  readonly #lastChanges = new Map<string, number>();
+  // The number of each owner's latest change, by the owner's ID.
+  readonly #latestChanges = new Map<string, number>();
 
   // Removes every card, and forgets every cursor and number.
   reset(): void {
     this.#cards.clear();
     this.#cursors.clear();
-    this.#lastChanges.clear();
+    this.#latestChanges.clear();
   }
 
   // Adds the cards as they are, owned by ownerId, replacing any with the
@@ -56,7 +56,7 @@ export class CardStore {
   seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
       this.#cards.set(card.id, { ownerId, card: { ...card } });
-      this.#lastChanges.set(ownerId, Math.max(this.#lastChange(ownerId), card.change_number));
+      this.#latestChanges.set(ownerId, Math.max(this.#latestChange(ownerId), card.change_number));
     }
   }
 
@@ -133,13 +133,13 @@ export class CardStore {
     return { outcome: "removed", changeNumber: this.#nextChange(ownerId) };
   }
 
-  #lastChange(ownerId: string): number {
-    return this.#lastChanges.get(ownerId) ?? 0;
+  #latestChange(ownerId: string): number {
+    return this.#latestChanges.get(ownerId) ?? 0;
   }
 
   #nextChange(ownerId: string): number {
-    const number = this.#lastChange(ownerId) + 1;
-    this.#lastChanges.set(ownerId, number);
+    const number = this.#latestChange(ownerId) + 1;
+    this.#latestChanges.set(ownerId, number);
     return number;
   }
 

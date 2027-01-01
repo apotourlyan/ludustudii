@@ -174,8 +174,8 @@ func TestStore_Update_Deleted(t *testing.T) {
 	if got := getCard(t, db, id); got != original {
 		t.Errorf("card: got %+v, want unchanged %+v", got, original)
 	}
-	if got := lcardstest.LastChange(t, db, owner); got != deletion {
-		t.Errorf("last change: got %d, want the deletion's %d", got, deletion)
+	if got := lcardstest.LatestChange(t, db, owner); got != deletion {
+		t.Errorf("latest change: got %d, want the deletion's %d", got, deletion)
 	}
 }
 
@@ -391,8 +391,8 @@ func TestStore_Update_ChangeNumber(t *testing.T) {
 		}
 	}
 	for ownerID, want := range map[string]int64{owner: 4, other: 1, "019a0000-0000-7000-8000-000000000003": 0} {
-		if got := lcardstest.LastChange(t, db, ownerID); got != want {
-			t.Errorf("last change of %s: got %d, want %d", ownerID, got, want)
+		if got := lcardstest.LatestChange(t, db, ownerID); got != want {
+			t.Errorf("latest change of %s: got %d, want %d", ownerID, got, want)
 		}
 	}
 }

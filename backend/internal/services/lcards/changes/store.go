@@ -44,7 +44,7 @@ type sinceResult struct {
 	DeletedIDs []string
 	// Reload is whether the changes can't be told, so there are none here.
 	Reload bool
-	// LatestChange is the number of the owner's last change, read with the
+	// LatestChange is the number of the owner's latest change, read with the
 	// cards, or 0 when there was none.
 	LatestChange int64
 }

@@ -107,8 +107,8 @@ func TestStore_Since(t *testing.T) {
 }
 
 // As many changed cards as the limit are told, deleted ones included. One
-// more, and the answer says to reload, without any of them, with the current
-// number.
+// more, and the answer says to reload, without any of them, with the latest
+// change's number.
 func TestStore_Since_Limit(t *testing.T) {
 	t.Parallel()
 

@@ -22,15 +22,15 @@ get:
   responses:
     '200':
       description: |
-        The changes after since, up to the one numbered in X-Change-Number,
-        or that the client has to reload.
+        The changes after since, up to the user's latest, whose number is in
+        X-Latest-Change, or that the client has to reload.
       headers:
         X-Request-Id:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
-        X-Change-Number:
-          $ref: '../components/headers.yml#/ChangeNumber'
+        X-Latest-Change:
+          $ref: '../components/headers.yml#/LatestChange'
       content:
         application/json:
           schema:

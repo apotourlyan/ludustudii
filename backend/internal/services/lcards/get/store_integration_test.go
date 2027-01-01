@@ -40,7 +40,7 @@ func TestStore_Get(t *testing.T) {
 	s := NewStore(db)
 
 	// The timestamps all differ, so a row that gets the other card's or
-	// swaps its own fails the comparison. The card isn't the owner's last
+	// swaps its own fails the comparison. The card isn't the owner's latest
 	// change, so its number and the owner's differ too.
 	another := getResult{
 		ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066a",

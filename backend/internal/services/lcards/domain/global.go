@@ -7,9 +7,10 @@ import "time"
 // CardsPath is the base URL path of the learning cards resource.
 const CardsPath = "/api/library/cards"
 
-// ChangeNumberHeader is the response header with the number of the owner's
-// last change that an answer that reads cards is current to (ADR 0080).
-const ChangeNumberHeader = "X-Change-Number"
+// LatestChangeHeader is the response header with the number of the owner's
+// latest change, on every answer that reads cards. It's read with them, so the
+// answer has every change up to it (ADR 0080).
+const LatestChangeHeader = "X-Latest-Change"
 
 // Page size limits for listing learning cards. ListDefaultLimit applies when
 // the request gives no limit.

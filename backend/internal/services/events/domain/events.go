@@ -49,8 +49,8 @@ type CardDeletedEvent struct {
 }
 
 // CardLatestChangeEvent is the data of a card.latest_change event: the number
-// of the last change to the user's cards, or 0 when there was none (ADR 0080).
-// It matches the spec's CardLatestChangeEvent schema.
+// of the latest change to the user's cards, or 0 when there was none (ADR
+// 0080). It matches the spec's CardLatestChangeEvent schema.
 type CardLatestChangeEvent struct {
 	ChangeNumber int64 `json:"change_number"`
 }

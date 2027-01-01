@@ -272,8 +272,8 @@ func TestHandler_Wiring(t *testing.T) {
 			if gotParams != tt.wantParams {
 				t.Errorf("params: got %+v, want %+v", gotParams, tt.wantParams)
 			}
-			if got := rec.Header().Get("X-Change-Number"); got != "9" {
-				t.Errorf("X-Change-Number: got %q, want %q", got, "9")
+			if got := rec.Header().Get("X-Latest-Change"); got != "9" {
+				t.Errorf("X-Latest-Change: got %q, want %q", got, "9")
 			}
 		})
 	}

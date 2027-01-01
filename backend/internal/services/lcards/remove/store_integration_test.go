@@ -192,8 +192,8 @@ func TestStore_Delete_ChangeNumber(t *testing.T) {
 		}
 	}
 	for ownerID, want := range map[string]int64{owner: 3, other: 1, "019a0000-0000-7000-8000-000000000003": 0} {
-		if got := lcardstest.LastChange(t, db, ownerID); got != want {
-			t.Errorf("last change of %s: got %d, want %d", ownerID, got, want)
+		if got := lcardstest.LatestChange(t, db, ownerID); got != want {
+			t.Errorf("latest change of %s: got %d, want %d", ownerID, got, want)
 		}
 	}
 }

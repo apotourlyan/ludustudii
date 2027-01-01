@@ -47,10 +47,10 @@ Since:
   in: query
   required: true
   description: |
-    The number of the last change the client knows, in canonical decimal form,
-    or 0 for every change. A missing or empty value returns validation_error
-    with since/required, and a malformed or overflowing one with
-    since/invalid_integer.
+    The number of the latest change the client knows, in canonical decimal
+    form, or 0 for every change. A missing or empty value returns
+    validation_error with since/required, and a malformed or overflowing one
+    with since/invalid_integer.
   schema:
     type: integer
     format: int64

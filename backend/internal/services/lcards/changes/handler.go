@@ -52,13 +52,13 @@ func NewHandler(s store) *Handler {
 // Handle responds 200 with what changed in the cards of the user that
 // authn.UserID reports after the change numbered since, a query parameter: the
 // cards created or updated, as they are now, and the IDs of those deleted.
-// domain.ChangeNumberHeader has the number of the user's last change, which the
-// answer is current to. When a card deleted after that change was removed for
-// good since, or more than domain.ChangesLimit cards changed, the answer says
-// to reload instead, and has no changes (ADR 0080). Someone else's changes are
-// never told (ADR 0055). A missing or invalid since gets 400. The API rejects
-// anonymous requests before Handle runs; the handler still checks UserID's ok
-// as a safeguard, so the store never runs without an owner, and returns 401
+// domain.LatestChangeHeader has the number of the user's latest change when
+// they were read. When a card deleted after since was removed for good, or more
+// than domain.ChangesLimit cards changed, the answer says to reload instead,
+// and has no changes (ADR 0080). Someone else's changes are never told (ADR
+// 0055). A missing or invalid since gets 400. The API rejects anonymous
+// requests before Handle runs; the handler still checks UserID's ok as a
+// safeguard, so the store never runs without an owner, and returns 401
 // unauthenticated without one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
@@ -82,7 +82,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	w.Header().Set(domain.ChangeNumberHeader, strconv.FormatInt(data.LatestChange, 10))
+	w.Header().Set(domain.LatestChangeHeader, strconv.FormatInt(data.LatestChange, 10))
 	return httpkit.JSON(w, http.StatusOK, toResp(data))
 }
 

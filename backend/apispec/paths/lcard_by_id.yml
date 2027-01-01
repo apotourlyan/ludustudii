@@ -13,8 +13,8 @@ get:
           $ref: '../components/headers.yml#/RequestId'
         Cache-Control:
           $ref: '../components/headers.yml#/CacheControlNoStore'
-        X-Change-Number:
-          $ref: '../components/headers.yml#/ChangeNumber'
+        X-Latest-Change:
+          $ref: '../components/headers.yml#/LatestChange'
       content:
         application/json:
           schema:
