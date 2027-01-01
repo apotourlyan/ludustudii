@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"time"
 )
+
+//go:embed latest_change.sql
+var latestChangeSQL string
 
 //go:embed list_first.sql
 var listFirstSQL string
@@ -51,10 +55,27 @@ type listResult struct {
 // List returns up to p.Limit of p.OwnerID's cards ordered by descending ID,
 // which for UUIDv7 is newest first, starting after p.Cursor if it is set.
 // NextCursor is the last returned ID when more cards follow, and empty
-// otherwise. p.Limit must be at least 1.
+// otherwise. p.Limit must be at least 1. The number of the owner's latest
+// change is read from the same snapshot, so the page has every change up to it
+// (ADR 0080).
 func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	if p.Limit < 1 {
 		return listResult{}, fmt.Errorf("invalid limit %d < 1", p.Limit)
+	}
+
+	// Both queries see the moment of the first one. At the default level, each
+	// statement sees what was committed before it, so the number and the cards
+	// could be from different moments.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return listResult{}, fmt.Errorf("begin: %w", err)
+	}
+	// It only reads, so there's nothing to commit.
+	defer func() { _ = tx.Rollback() }()
+
+	latest, err := latestChange(ctx, tx, p.OwnerID)
+	if err != nil {
+		return listResult{}, fmt.Errorf("find latest change: %w", err)
 	}
 
 	// Fetch one extra row to learn whether another page exists.
@@ -65,32 +86,21 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 		args = []any{p.OwnerID, p.Cursor, p.Limit + 1}
 	}
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return listResult{}, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 
 	var data []listCard
-	var latest int64
 	for rows.Next() {
-		var id, title, description sql.Null[string]
-		var createdAt, updatedAt sql.Null[time.Time]
-		var number sql.Null[int64]
-		if err := rows.Scan(&latest, &id, &title, &description, &createdAt, &updatedAt, &number); err != nil {
+		var card listCard
+		if err := rows.Scan(
+			&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt, &card.ChangeNumber,
+		); err != nil {
 			return listResult{}, fmt.Errorf("scan: %w", err)
 		}
-		if !id.Valid {
-			continue
-		}
-		data = append(data, listCard{
-			ID:           id.V,
-			Title:        title.V,
-			Description:  description.V,
-			CreatedAt:    createdAt.V,
-			UpdatedAt:    updatedAt.V,
-			ChangeNumber: number.V,
-		})
+		data = append(data, card)
 	}
 	if err := rows.Err(); err != nil {
 		return listResult{}, fmt.Errorf("iterate: %w", err)
@@ -103,4 +113,15 @@ func (s *Store) List(ctx context.Context, p listParams) (listResult, error) {
 	}
 
 	return listResult{Cards: data, NextCursor: next, LatestChange: latest}, nil
+}
+
+// latestChange returns the number of ownerID's latest change, or 0 when there
+// was none, so the owner has no counter.
+func latestChange(ctx context.Context, tx *sql.Tx, ownerID string) (int64, error) {
+	var number int64
+	err := tx.QueryRowContext(ctx, latestChangeSQL, ownerID).Scan(&number)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return number, err
 }

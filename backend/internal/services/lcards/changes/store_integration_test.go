@@ -53,11 +53,16 @@ func since(t *testing.T, s *Store, ownerID string, number int64, limit int) sinc
 	if err != nil {
 		t.Fatalf("since %d: %v", number, err)
 	}
-	for i := range got.Cards {
-		got.Cards[i].CreatedAt = got.Cards[i].CreatedAt.UTC()
-		got.Cards[i].UpdatedAt = got.Cards[i].UpdatedAt.UTC()
+	return inUTC(got)
+}
+
+// inUTC returns r with its cards' timestamps in UTC.
+func inUTC(r sinceResult) sinceResult {
+	for i := range r.Cards {
+		r.Cards[i].CreatedAt = r.Cards[i].CreatedAt.UTC()
+		r.Cards[i].UpdatedAt = r.Cards[i].UpdatedAt.UTC()
 	}
-	return got
+	return r
 }
 
 // Since returns the owner's cards that changed after the number, in the
@@ -164,6 +169,30 @@ func TestStore_Since_Removed(t *testing.T) {
 	}
 	if got := since(t, s, other, 0, 100); got.Reload {
 		t.Error("the other owner is told to reload")
+	}
+}
+
+// A card saved after the number is read and before the cards are is in neither:
+// both are from the same moment (ADR 0080).
+func TestStore_Since_SavedBetweenQueries(t *testing.T) {
+	t.Parallel()
+
+	db := testkit.NewDB(t)
+	s := NewStore(db)
+	first := insertCard(t, db, owner, 1)
+
+	var got sinceResult
+	var err error
+	saved := lcardstest.Card{ID: cardID(2), OwnerID: owner, Title: "Saved", Description: "Saved"}
+	lcardstest.InsertCardDuring(t, db, saved, func() {
+		got, err = s.Since(t.Context(), sinceParams{OwnerID: owner, Limit: 100})
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := sinceResult{Cards: []changedCard{first}, LatestChange: 1}
+	if !reflect.DeepEqual(inUTC(got), want) {
+		t.Errorf("changes: got %+v, want %+v", got, want)
 	}
 }
 

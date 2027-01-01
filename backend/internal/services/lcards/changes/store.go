@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"time"
 )
+
+//go:embed latest_change.sql
+var latestChangeSQL string
 
 //go:embed changes_since.sql
 var changesSinceSQL string
@@ -53,49 +57,64 @@ type sinceResult struct {
 // each card once, as it is now, or its ID when it's deleted. It says to reload
 // instead when a card deleted after p.Since was removed for good since, so its
 // deletion can't be told, or when more than p.Limit cards changed, deleted ones
-// included (ADR 0080).
+// included. The number of the owner's latest change is read from the same
+// snapshot, so the answer has every change up to it (ADR 0080).
 func (s *Store) Since(ctx context.Context, p sinceParams) (sinceResult, error) {
+	// Both queries see the moment of the first one. At the default level, each
+	// statement sees what was committed before it, so the two could be from
+	// different moments, and a card that the cleanup job removes in between
+	// would be missed.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return sinceResult{}, fmt.Errorf("begin: %w", err)
+	}
+	// It only reads, so there's nothing to commit.
+	defer func() { _ = tx.Rollback() }()
+
+	latest, removed, err := latestChange(ctx, tx, p.OwnerID)
+	if err != nil {
+		return sinceResult{}, fmt.Errorf("find latest change: %w", err)
+	}
+
 	// Fetch one extra row to learn whether more cards changed.
-	rows, err := s.db.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
+	rows, err := tx.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
 	if err != nil {
 		return sinceResult{}, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 
-	var data sinceResult
-	var removed int64
+	data := sinceResult{LatestChange: latest}
 	for rows.Next() {
-		var id, title, description sql.Null[string]
-		var createdAt, updatedAt sql.Null[time.Time]
-		var number sql.Null[int64]
+		var card changedCard
 		var deleted bool
 		if err := rows.Scan(
-			&data.LatestChange, &removed, &id, &title, &description, &createdAt, &updatedAt, &number, &deleted,
+			&card.ID, &card.Title, &card.Description, &card.CreatedAt, &card.UpdatedAt, &card.ChangeNumber, &deleted,
 		); err != nil {
 			return sinceResult{}, fmt.Errorf("scan: %w", err)
 		}
-		if !id.Valid {
-			continue
-		}
 		if deleted {
-			data.DeletedIDs = append(data.DeletedIDs, id.V)
+			data.DeletedIDs = append(data.DeletedIDs, card.ID)
 			continue
 		}
-		data.Cards = append(data.Cards, changedCard{
-			ID:           id.V,
-			Title:        title.V,
-			Description:  description.V,
-			CreatedAt:    createdAt.V,
-			UpdatedAt:    updatedAt.V,
-			ChangeNumber: number.V,
-		})
+		data.Cards = append(data.Cards, card)
 	}
 	if err := rows.Err(); err != nil {
 		return sinceResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
 	if p.Since < removed || len(data.Cards)+len(data.DeletedIDs) > p.Limit {
-		return sinceResult{Reload: true, LatestChange: data.LatestChange}, nil
+		return sinceResult{Reload: true, LatestChange: latest}, nil
 	}
 	return data, nil
+}
+
+// latestChange returns the number of ownerID's latest change, and the highest
+// number of their deleted cards that were removed for good. Each is 0 when
+// there was none, as when the owner has no counter.
+func latestChange(ctx context.Context, tx *sql.Tx, ownerID string) (latest, removed int64, err error) {
+	err = tx.QueryRowContext(ctx, latestChangeSQL, ownerID).Scan(&latest, &removed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return latest, removed, err
 }

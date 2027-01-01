@@ -3,6 +3,7 @@
 package lcardstest
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -20,9 +21,14 @@ type Card struct {
 	UpdatedAt time.Time
 }
 
+// querier is a database or a transaction on it.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // InsertCard inserts c as the owner's next change (ADR 0080), and returns
 // the change's number: 1 for the first, 2 for the second.
-func InsertCard(t *testing.T, db *sql.DB, c Card) int64 {
+func InsertCard(t *testing.T, db querier, c Card) int64 {
 	t.Helper()
 	var number int64
 	err := db.QueryRowContext(t.Context(), `
@@ -43,6 +49,34 @@ func InsertCard(t *testing.T, db *sql.DB, c Card) int64 {
 		t.Fatalf("insert card: %v", err)
 	}
 	return number
+}
+
+// InsertCardDuring runs read, and inserts c just before read's first query on
+// the cards: it locks their table, and inserts c once that query waits for it.
+// It returns when read has. read runs in a goroutine of its own, so it must not
+// end the test, as t.Fatal does.
+func InsertCardDuring(t *testing.T, db *sql.DB, c Card, read func()) {
+	t.Helper()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), `LOCK TABLE learning_cards IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatalf("lock the cards: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		read()
+	}()
+	WaitForBlocked(t, db)
+	InsertCard(t, tx, c)
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	<-done
 }
 
 // DeleteCard marks card id, which ownerID owns, deleted, as the owner's next

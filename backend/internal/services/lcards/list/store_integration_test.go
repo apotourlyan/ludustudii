@@ -184,6 +184,40 @@ func TestStore_List_Deleted(t *testing.T) {
 	}
 }
 
+// A card saved after the number is read and before the cards are is in neither:
+// both are from the same moment, on the first page and on a later one (ADR
+// 0080).
+func TestStore_List_SavedBetweenQueries(t *testing.T) {
+	t.Parallel()
+
+	for name, cursor := range map[string]string{
+		"first page":   "",
+		"after a card": "01a1730e-199d-7f9f-b59d-3bcd6f84066f",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			db := testkit.NewDB(t)
+			s := NewStore(db)
+			seedABC(t, db)
+
+			var got listResult
+			var err error
+			saved := lcardstest.Card{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", OwnerID: owner, Title: "Saved", Description: "Saved"}
+			lcardstest.InsertCardDuring(t, db, saved, func() {
+				got, err = s.List(t.Context(), listParams{OwnerID: owner, Limit: 20, Cursor: cursor})
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			want := listResult{Cards: []listCard{cardC, cardB, cardA}, LatestChange: 3}
+			if !reflect.DeepEqual(inUTC(got), want) {
+				t.Errorf("page: got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 // The list holds only the owner's cards, on every page. The other owner has
 // a card newer than all of the owner's and one older, so a first-page query
 // without the filter lists the newer one, and a query after the cursor
