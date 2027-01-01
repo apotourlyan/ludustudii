@@ -3022,9 +3022,7 @@ the owner's list and its keyset cursor; lookups by `id` use the primary key
 owner rather than per resource, has `owner_id` as its primary key. `owner_id`
 has no foreign key to `users`:
 that table belongs to `identity`, and services don't share foreign keys
-([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)). The
-migration that added it to `learning_cards` deleted the cards there were,
-which had no owner to give them.
+([ADR 0001](docs/adr/0001-single-binary-services-as-packages.md)).
 
 ### Testing
 
