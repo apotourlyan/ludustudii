@@ -16,7 +16,7 @@ import (
 //
 //	GET    /api/library/cards          list cards, newest first (list)
 //	POST   /api/library/cards          create a card (create)
-//	GET    /api/library/cards/changes  what changed since a change (changes)
+//	GET    /api/library/cards/changes  list the changes since a change (changes)
 //	GET    /api/library/cards/{id}     get a card (get)
 //	PUT    /api/library/cards/{id}     replace a card's title and description
 //	                                   (update)

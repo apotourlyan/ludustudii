@@ -1,4 +1,4 @@
-// Package changes implements asking what changed in a user's learning cards
+// Package changes implements asking for the changes to a user's learning cards
 // since a change they know (ADR 0080).
 package changes
 
@@ -28,10 +28,16 @@ type card struct {
 	ChangeNumber int64     `json:"change_number"`
 }
 
+// deletion is a deleted card as its deletion's answer and event have it.
+type deletion struct {
+	ID           string `json:"id"`
+	ChangeNumber int64  `json:"change_number"`
+}
+
 type response struct {
-	Reload     bool     `json:"reload"`
-	Cards      []card   `json:"cards"`
-	DeletedIDs []string `json:"deleted_ids"`
+	Reload  bool       `json:"reload"`
+	Changed []card     `json:"changed"`
+	Deleted []deletion `json:"deleted"`
 }
 
 type store interface {
@@ -50,17 +56,18 @@ func NewHandler(s store) *Handler {
 	return &Handler{store: s, parse: parse, validate: validate}
 }
 
-// Handle responds 200 with what changed in the cards of the user that
+// Handle responds 200 with the changes to the cards of the user that
 // authn.UserID reports after the change numbered since, a query parameter: the
-// cards created or updated, as they are now, and the IDs of those deleted.
-// domain.LatestChangeHeader has the number of the user's latest change when
-// they were read. When a card deleted after since was removed for good, or more
-// than domain.ChangesLimit cards changed, the answer says to reload instead,
-// and has no changes (ADR 0080). Someone else's changes are never told (ADR
-// 0055). A missing or invalid since gets 400. The API rejects anonymous
-// requests before Handle runs; the handler still checks UserID's ok as a
-// safeguard, so the store never runs without an owner, and returns 401
-// unauthenticated without one.
+// cards created or updated, as they are now, and those deleted, each with its
+// ID and the number of its deletion. domain.LatestChangeHeader has the number
+// of the user's latest change when they were read. When a card deleted after
+// since was removed for good, or more than domain.ChangesLimit cards were
+// created, updated or deleted, the answer says to reload instead, and has no
+// changes (ADR 0080). Someone else's changes are never told (ADR 0055). A
+// missing or invalid since gets 400. The API rejects anonymous requests before
+// Handle runs; the handler still checks UserID's ok as a safeguard, so the
+// store never runs without an owner, and returns 401 unauthenticated without
+// one.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -109,13 +116,16 @@ func toParams(req request, ownerID string) listChangesParams {
 }
 
 func toResp(data listChangesResult) response {
-	cards := make([]card, 0, len(data.Cards))
-	for _, c := range data.Cards {
-		cards = append(cards, toCard(c))
-	}
 	// A nil slice would serialize to null instead of [].
-	deletedIDs := append(make([]string, 0, len(data.DeletedIDs)), data.DeletedIDs...)
-	return response{Reload: data.Reload, Cards: cards, DeletedIDs: deletedIDs}
+	changed := make([]card, 0, len(data.Changed))
+	for _, c := range data.Changed {
+		changed = append(changed, toCard(c))
+	}
+	deleted := make([]deletion, 0, len(data.Deleted))
+	for _, c := range data.Deleted {
+		deleted = append(deleted, deletion(c))
+	}
+	return response{Reload: data.Reload, Changed: changed, Deleted: deleted}
 }
 
 // toCard returns the card with its timestamps in UTC, which JSON encodes as

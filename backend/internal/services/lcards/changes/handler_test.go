@@ -63,7 +63,7 @@ func TestHandler_Handle(t *testing.T) {
 		{
 			name: "changes",
 			data: listChangesResult{
-				Cards: []changedCard{{
+				Changed: []changedCard{{
 					ID:           "01a1730e-199d-7f9f-b59d-3bcd6f84066c",
 					Title:        "Title",
 					Description:  "Description",
@@ -71,23 +71,27 @@ func TestHandler_Handle(t *testing.T) {
 					UpdatedAt:    time.Date(2026, 11, 18, 10, 30, 0, 0, plusOne),
 					ChangeNumber: 7,
 				}},
-				DeletedIDs:   []string{"01a1730e-199d-7f9f-b59d-3bcd6f84066d"},
+				Deleted: []deletedCard{
+					{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066d", ChangeNumber: 6},
+					{ID: "01a1730e-199d-7f9f-b59d-3bcd6f84066e", ChangeNumber: 9},
+				},
 				LatestChange: 9,
 			},
-			want: `{"reload":false,"cards":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c",` +
+			want: `{"reload":false,"changed":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066c",` +
 				`"title":"Title","description":"Description","created_at":"2026-11-18T09:00:00.123456Z",` +
 				`"updated_at":"2026-11-18T09:30:00Z","change_number":7}],` +
-				`"deleted_ids":["01a1730e-199d-7f9f-b59d-3bcd6f84066d"]}`,
+				`"deleted":[{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066d","change_number":6},` +
+				`{"id":"01a1730e-199d-7f9f-b59d-3bcd6f84066e","change_number":9}]}`,
 		},
 		{
 			name: "no change",
 			data: listChangesResult{LatestChange: 9},
-			want: `{"reload":false,"cards":[],"deleted_ids":[]}`,
+			want: `{"reload":false,"changed":[],"deleted":[]}`,
 		},
 		{
 			name: "reload",
 			data: listChangesResult{Reload: true, LatestChange: 9},
-			want: `{"reload":true,"cards":[],"deleted_ids":[]}`,
+			want: `{"reload":true,"changed":[],"deleted":[]}`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

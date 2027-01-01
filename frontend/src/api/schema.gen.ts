@@ -213,15 +213,16 @@ export interface paths {
         };
         /**
          * List the changes to learning cards
-         * @description Returns what changed in the current user's cards after the change
-         *     numbered since: each card created or updated, once, as it is now, and the
-         *     ID of each card deleted, both in the order of the cards' last changes.
-         *     Another user's changes are never told.
+         * @description Returns the changes to the current user's cards after the change numbered
+         *     since: the cards created or updated, as they are now, in changed, and the
+         *     cards deleted, each with its ID and the number of its deletion, in deleted.
+         *     Each list is in the order of the numbers, and a card is in only one of
+         *     them, once. Another user's changes are never told.
          *
-         *     A deleted card's ID is kept for at least 30 days after its deletion, and
-         *     then removed. When one deleted after since was removed, or more than 100
-         *     cards changed, deleted ones included, reload is true and there are no
-         *     changes: the client reads its cards again instead.
+         *     A deleted card's ID and number are kept for at least 30 days after its
+         *     deletion, and then removed. When one deleted after since was removed, or
+         *     more than 100 cards were created, updated or deleted, reload is true and
+         *     both lists are empty: the client reads its cards again instead.
          *
          *     Requires a session, but doesn't extend it: a client asks on its own, once
          *     it finds that it missed a change, and that isn't use of the app.
@@ -780,11 +781,21 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /**
+         * @description The cards created, updated or deleted after a change. Each is here once, in
+         *     changed or in deleted, never in both.
+         */
         LearningCardChanges: {
-            /** @description The cards created or updated, as they are now. */
-            cards: components["schemas"]["LearningCard"][];
-            /** @description The IDs of the cards deleted, one the client never heard of included. */
-            deleted_ids: components["schemas"]["CardId"][];
+            /**
+             * @description The cards created or updated, as they are now, in the order of their
+             *     change numbers. One that was deleted since is only in deleted.
+             */
+            changed: components["schemas"]["LearningCard"][];
+            /**
+             * @description The cards deleted, each with its ID and the number of its deletion, in
+             *     the order of those numbers. One the client never heard of is here too.
+             */
+            deleted: components["schemas"]["DeletedLearningCard"][];
             /**
              * @description Whether the changes can't be told, and the client has to read its
              *     cards again. There are no changes here then.

@@ -101,25 +101,31 @@ LearningCardPage:
         unchanged as the cursor query parameter to fetch the next page. Clients
         must not parse, construct, or rely on the token's format.
 LearningCardChanges:
+  description: |
+    The cards created, updated or deleted after a change. Each is here once, in
+    changed or in deleted, never in both.
   type: object
   additionalProperties: false
-  required: [reload, cards, deleted_ids]
+  required: [reload, changed, deleted]
   properties:
     reload:
       type: boolean
       description: |
         Whether the changes can't be told, and the client has to read its
         cards again. There are no changes here then.
-    cards:
-      type: array
-      maxItems: 100
-      description: The cards created or updated, as they are now.
-      items:
-        $ref: '#/LearningCard'
-    deleted_ids:
+    changed:
       type: array
       maxItems: 100
       description: |
-        The IDs of the cards deleted, one the client never heard of included.
+        The cards created or updated, as they are now, in the order of their
+        change numbers. One that was deleted since is only in deleted.
       items:
-        $ref: '#/CardId'
+        $ref: '#/LearningCard'
+    deleted:
+      type: array
+      maxItems: 100
+      description: |
+        The cards deleted, each with its ID and the number of its deletion, in
+        the order of those numbers. One the client never heard of is here too.
+      items:
+        $ref: '#/DeletedLearningCard'

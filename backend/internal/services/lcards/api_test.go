@@ -982,13 +982,11 @@ const changesPath = "/api/library/cards/changes?since="
 
 // changes is an answer to asking for the changes: its body, and its number.
 type changes struct {
-	Reload bool `json:"reload"`
-	Cards  []struct {
-		ID           string `json:"id"`
-		ChangeNumber int64  `json:"change_number"`
-	} `json:"cards"`
-	DeletedIDs []string `json:"deleted_ids"`
-	number     int64
+	Reload  bool `json:"reload"`
+	Changed []struct {
+		ChangeNumber int64 `json:"change_number"`
+	} `json:"changed"`
+	number int64
 }
 
 // changesSince asks for u's changes after since.
@@ -1009,8 +1007,8 @@ func changesSince(t *testing.T, srv *httptest.Server, u apitest.User, since int6
 }
 
 // A client that knows a change is told the later ones: a card as its GET
-// returns it, and a deleted card's ID alone. Another user is told nothing of
-// them, and a HEAD answers without a body (ADR 0080).
+// returns it, and a deleted card as its DELETE answered. Another user is told
+// nothing of them, and a HEAD answers without a body (ADR 0080).
 func TestChanges(t *testing.T) {
 	t.Parallel()
 	srv, db, u := newServer(t)
@@ -1024,22 +1022,22 @@ func TestChanges(t *testing.T) {
 	insertCard(t, db, u.ID, known, "Known", "Description")
 	insertCard(t, db, u.ID, deleted, "Deleted", "Description")
 	insertCard(t, db, u.ID, created, "Created", "Description")
-	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/library/cards/" + deleted})
-	testkit.AssertStatus(t, resp, http.StatusOK)
+	deletion := do(t, srv, u, testkit.DoOpts{Method: http.MethodDelete, Path: "/api/library/cards/" + deleted})
+	testkit.AssertStatus(t, deletion, http.StatusOK)
 
-	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "2"})
+	resp := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "2"})
 	testkit.AssertStatus(t, resp, http.StatusOK)
 	card := do(t, srv, u, testkit.DoOpts{Method: http.MethodGet, Path: "/api/library/cards/" + created})
 	testkit.AssertStatus(t, card, http.StatusOK)
 	testkit.AssertJSON(t, resp.Body,
-		`{"reload":false,"cards":[`+string(card.Body)+`],"deleted_ids":["`+deleted+`"]}`)
+		`{"reload":false,"changed":[`+string(card.Body)+`],"deleted":[`+string(deletion.Body)+`]}`)
 	if got := resp.Header.Get("X-Latest-Change"); got != "4" {
 		t.Errorf("X-Latest-Change: got %q, want %q", got, "4")
 	}
 
 	resp = do(t, srv, other, testkit.DoOpts{Method: http.MethodGet, Path: changesPath + "0"})
 	testkit.AssertStatus(t, resp, http.StatusOK)
-	testkit.AssertJSON(t, resp.Body, `{"reload":false,"cards":[],"deleted_ids":[]}`)
+	testkit.AssertJSON(t, resp.Body, `{"reload":false,"changed":[],"deleted":[]}`)
 
 	resp = do(t, srv, u, testkit.DoOpts{Method: http.MethodHead, Path: changesPath + "2"})
 	testkit.AssertStatus(t, resp, http.StatusOK)
@@ -1102,7 +1100,7 @@ func TestChanges_InvalidSince(t *testing.T) {
 	}
 }
 
-// With 100 changed cards the changes are told, and with 101 the client is
+// With 100 cards created the changes are told, and with 101 the client is
 // told to reload, which is a normal answer with the latest change's number.
 func TestChanges_TooMany(t *testing.T) {
 	t.Parallel()
@@ -1112,14 +1110,14 @@ func TestChanges_TooMany(t *testing.T) {
 	}
 
 	got := changesSince(t, srv, u, 1)
-	if got.Reload || len(got.Cards) != 100 || got.number != 101 {
+	if got.Reload || len(got.Changed) != 100 || got.number != 101 {
 		t.Errorf("100 changes: got reload %v, %d cards, number %d; want 100 cards and number 101",
-			got.Reload, len(got.Cards), got.number)
+			got.Reload, len(got.Changed), got.number)
 	}
 	got = changesSince(t, srv, u, 0)
-	if !got.Reload || len(got.Cards) != 0 || got.number != 101 {
+	if !got.Reload || len(got.Changed) != 0 || got.number != 101 {
 		t.Errorf("101 changes: got reload %v, %d cards, number %d; want only to reload, and number 101",
-			got.Reload, len(got.Cards), got.number)
+			got.Reload, len(got.Changed), got.number)
 	}
 }
 
@@ -1162,10 +1160,10 @@ func TestChanges_WritesAtOnce(t *testing.T) {
 		}
 		got := changesSince(t, srv, u, since)
 		// Each change is another card, so the answer has one per number.
-		if want := got.number - since; int64(len(got.Cards)) != want {
-			t.Fatalf("since %d: got %d cards up to %d, want %d", since, len(got.Cards), got.number, want)
+		if want := got.number - since; int64(len(got.Changed)) != want {
+			t.Fatalf("since %d: got %d cards up to %d, want %d", since, len(got.Changed), got.number, want)
 		}
-		for i, c := range got.Cards {
+		for i, c := range got.Changed {
 			if want := since + int64(i) + 1; c.ChangeNumber != want {
 				t.Fatalf("since %d: card %d: got number %d, want %d", since, i, c.ChangeNumber, want)
 			}

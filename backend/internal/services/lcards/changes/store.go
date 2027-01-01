@@ -41,11 +41,17 @@ type changedCard struct {
 	ChangeNumber int64
 }
 
+type deletedCard struct {
+	ID string
+	// ChangeNumber is the number of the card's deletion.
+	ChangeNumber int64
+}
+
 type listChangesResult struct {
-	// Cards are the cards created or updated, and DeletedIDs the IDs of those
-	// deleted, in the order of their last changes.
-	Cards      []changedCard
-	DeletedIDs []string
+	// Changed are the cards created or updated, and Deleted those deleted, each
+	// in the order of their change numbers. A card is in only one of them.
+	Changed []changedCard
+	Deleted []deletedCard
 	// Reload is whether the changes can't be told, so there are none here.
 	Reload bool
 	// LatestChange is the number of the owner's latest change, read with the
@@ -53,12 +59,13 @@ type listChangesResult struct {
 	LatestChange int64
 }
 
-// ListChanges returns what changed in p.OwnerID's cards after the change
-// p.Since: each card once, as it is now, or its ID when it's deleted. It says
-// to reload instead when a card deleted after p.Since was removed for good, so
-// its deletion can't be told, or when more than p.Limit cards changed, deleted
-// ones included. The number of the owner's latest change is read from the same
-// snapshot, so the answer has every change up to it (ADR 0080).
+// ListChanges returns the changes to p.OwnerID's cards after the change
+// p.Since: each card once, as it is now, or its ID and its deletion's number
+// when it's deleted. It says to reload instead when a card deleted after
+// p.Since was removed for good, so its deletion can't be told, or when more
+// than p.Limit cards were created, updated or deleted. The number of the
+// owner's latest change is read from the same snapshot, so the answer has every
+// change up to it (ADR 0080).
 func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChangesResult, error) {
 	// Both queries see the moment of the first one. At the default level, each
 	// statement sees what was committed before it, so the two could be from
@@ -81,7 +88,7 @@ func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChang
 		return listChangesResult{Reload: true, LatestChange: latest}, nil
 	}
 
-	// Fetch one extra row to learn whether more cards changed.
+	// Fetch one extra row to learn whether there are more cards than that.
 	rows, err := tx.QueryContext(ctx, changesSinceSQL, p.OwnerID, p.Since, p.Limit+1)
 	if err != nil {
 		return listChangesResult{}, fmt.Errorf("query: %w", err)
@@ -98,16 +105,16 @@ func (s *Store) ListChanges(ctx context.Context, p listChangesParams) (listChang
 			return listChangesResult{}, fmt.Errorf("scan: %w", err)
 		}
 		if deleted {
-			data.DeletedIDs = append(data.DeletedIDs, card.ID)
+			data.Deleted = append(data.Deleted, deletedCard{ID: card.ID, ChangeNumber: card.ChangeNumber})
 			continue
 		}
-		data.Cards = append(data.Cards, card)
+		data.Changed = append(data.Changed, card)
 	}
 	if err := rows.Err(); err != nil {
 		return listChangesResult{}, fmt.Errorf("iterate: %w", err)
 	}
 
-	if len(data.Cards)+len(data.DeletedIDs) > p.Limit {
+	if len(data.Changed)+len(data.Deleted) > p.Limit {
 		return listChangesResult{Reload: true, LatestChange: latest}, nil
 	}
 	return data, nil

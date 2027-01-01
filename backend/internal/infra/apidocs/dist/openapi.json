@@ -1325,19 +1325,20 @@
       },
       "LearningCardChanges": {
         "additionalProperties": false,
+        "description": "The cards created, updated or deleted after a change. Each is here once, in\nchanged or in deleted, never in both.\n",
         "properties": {
-          "cards": {
-            "description": "The cards created or updated, as they are now.",
+          "changed": {
+            "description": "The cards created or updated, as they are now, in the order of their\nchange numbers. One that was deleted since is only in deleted.\n",
             "items": {
               "$ref": "#/components/schemas/LearningCard"
             },
             "maxItems": 100,
             "type": "array"
           },
-          "deleted_ids": {
-            "description": "The IDs of the cards deleted, one the client never heard of included.\n",
+          "deleted": {
+            "description": "The cards deleted, each with its ID and the number of its deletion, in\nthe order of those numbers. One the client never heard of is here too.\n",
             "items": {
-              "$ref": "#/components/schemas/CardId"
+              "$ref": "#/components/schemas/DeletedLearningCard"
             },
             "maxItems": 100,
             "type": "array"
@@ -1349,8 +1350,8 @@
         },
         "required": [
           "reload",
-          "cards",
-          "deleted_ids"
+          "changed",
+          "deleted"
         ],
         "type": "object"
       },
@@ -1913,7 +1914,7 @@
     },
     "/api/library/cards/changes": {
       "get": {
-        "description": "Returns what changed in the current user's cards after the change\nnumbered since: each card created or updated, once, as it is now, and the\nID of each card deleted, both in the order of the cards' last changes.\nAnother user's changes are never told.\n\nA deleted card's ID is kept for at least 30 days after its deletion, and\nthen removed. When one deleted after since was removed, or more than 100\ncards changed, deleted ones included, reload is true and there are no\nchanges: the client reads its cards again instead.\n\nRequires a session, but doesn't extend it: a client asks on its own, once\nit finds that it missed a change, and that isn't use of the app.\n",
+        "description": "Returns the changes to the current user's cards after the change numbered\nsince: the cards created or updated, as they are now, in changed, and the\ncards deleted, each with its ID and the number of its deletion, in deleted.\nEach list is in the order of the numbers, and a card is in only one of\nthem, once. Another user's changes are never told.\n\nA deleted card's ID and number are kept for at least 30 days after its\ndeletion, and then removed. When one deleted after since was removed, or\nmore than 100 cards were created, updated or deleted, reload is true and\nboth lists are empty: the client reads its cards again instead.\n\nRequires a session, but doesn't extend it: a client asks on its own, once\nit finds that it missed a change, and that isn't use of the app.\n",
         "operationId": "listLearningCardChanges",
         "parameters": [
           {
@@ -1927,7 +1928,7 @@
                 "examples": {
                   "changes": {
                     "value": {
-                      "cards": [
+                      "changed": [
                         {
                           "change_number": 42,
                           "created_at": "2026-11-18T09:30:00.123456Z",
@@ -1937,16 +1938,19 @@
                           "updated_at": "2026-11-18T09:42:10.654321Z"
                         }
                       ],
-                      "deleted_ids": [
-                        "019a0000-0000-7000-8000-000000000002"
+                      "deleted": [
+                        {
+                          "change_number": 41,
+                          "id": "019a0000-0000-7000-8000-000000000002"
+                        }
                       ],
                       "reload": false
                     }
                   },
                   "reload": {
                     "value": {
-                      "cards": [],
-                      "deleted_ids": [],
+                      "changed": [],
+                      "deleted": [],
                       "reload": true
                     }
                   }
@@ -2618,7 +2622,7 @@
       "name": "Identity"
     },
     {
-      "description": "Create, read, replace, and delete the current user's learning cards,\nand ask what changed in them.\n",
+      "description": "Create, read, replace, and delete the current user's learning cards,\nand ask for the changes to them.\n",
       "name": "Learning cards"
     },
     {

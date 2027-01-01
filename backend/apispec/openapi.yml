@@ -74,7 +74,7 @@ tags:
   - name: Learning cards
     description: |
       Create, read, replace, and delete the current user's learning cards,
-      and ask what changed in them.
+      and ask for the changes to them.
   - name: Telemetry
     description: Report the client app's failures to the server's log.
   - name: Events
