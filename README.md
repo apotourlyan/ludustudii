@@ -779,14 +779,14 @@ one, and ask for what it missed
   `lcards.remove_deleted_cards` (`cleanup.Handler`, see
   [Background jobs](#background-jobs)) removes the cards deleted more than 30
   days ago (`domain.DeletedCardRetention`), at most 1000 per run, and records
-  the highest number it removed in the owner's counter row (`last_removed`).
+  in the owner's counter row (`latest_removed_change`) the number of the latest
+  change whose card it removed.
 - **`GET /api/library/cards/changes?since=N`** has the cards created or updated
   after change N, as they are now, in `cards`, and the IDs of those deleted
-  after it in `deleted_ids`. When N is below the highest number removed, or
-  when more than 100 cards changed, deleted ones included
-  (`domain.ChangesLimit`), it answers `"reload": true` with neither, still
-  `200`: the client loads its cards again. `since` is required, an integer of 0
-  or more.
+  after it in `deleted_ids`. When N is below `latest_removed_change`, or when
+  more than 100 cards changed, deleted ones included (`domain.ChangesLimit`), it
+  answers `"reload": true` with neither, still `200`: the client loads its cards
+  again. `since` is required, an integer of 0 or more.
 - The client app doesn't use the numbers yet: it loads its cards again each time
   the event stream opens (see [The event stream](#the-event-stream)).
 
