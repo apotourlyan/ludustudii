@@ -14,7 +14,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
@@ -26,7 +26,7 @@ type broker interface {
 type Handler struct {
 	broker          broker
 	cfg             sse.Config
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	isSessionActive func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error)
 	latestChange    func(ctx context.Context, q lcards.LatestChange) (lcards.LatestChangeAnswer, error)
 	endSession      func(userID, sessionID string)
 	log             *slog.Logger
@@ -42,7 +42,7 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	b broker,
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error),
+	isSessionActive func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error),
 	latestChange func(ctx context.Context, q lcards.LatestChange) (lcards.LatestChangeAnswer, error),
 	endSession func(userID, sessionID string),
 	cfg sse.Config,
@@ -76,7 +76,7 @@ func NewHandler(
 // allows (a HEAD holds a place while it runs), and the error otherwise.
 //
 // Once it has subscribed, it asks identity whether the session is active
-// (contract.IsSessionActive, ADR 0065). When it isn't, it returns 401
+// (identity.IsSessionActive, ADR 0065). When it isn't, it returns 401
 // unauthenticated, and when asking fails, the error: wrapping context.Canceled
 // when the client leaves while it asks, which the error handler takes for the
 // client leaving (ADR 0050). Then it asks lcards for the number of the latest
@@ -121,7 +121,7 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) error {
 	defer sub.Close()
 
 	answer, err := h.isSessionActive(r.Context(),
-		contract.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
+		identity.IsSessionActive{UserID: session.UserID, SessionID: session.ID})
 	if err != nil {
 		return fmt.Errorf("ask whether the session is active: %w", err)
 	}

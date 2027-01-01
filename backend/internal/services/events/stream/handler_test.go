@@ -18,7 +18,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/httpkit"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
@@ -74,13 +74,13 @@ func (b *recordingBroker) tries() int {
 // newHandler returns a Handler on b, with testConfig, that asks
 // whether a stream's session is active with isSessionActive. Its streams'
 // sessions expire later than any of these tests runs, so it never ends one.
-func newHandler(b broker, isSessionActive func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)) *Handler {
+func newHandler(b broker, isSessionActive func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error)) *Handler {
 	return NewHandler(slog.New(slog.DiscardHandler), b, isSessionActive, noChange, func(string, string) {}, testConfig)
 }
 
 // active answers that every session is active, expiring in an hour.
-func active(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-	return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+func active(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
+	return identity.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
 // noChange answers that no user's cards ever changed.
@@ -89,11 +89,11 @@ func noChange(context.Context, lcards.LatestChange) (lcards.LatestChangeAnswer, 
 }
 
 // notAsked returns a question that fails the test when it's asked.
-func notAsked(t *testing.T) func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+func notAsked(t *testing.T) func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 	t.Helper()
-	return func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	return func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		t.Error("asked whether the session is active")
-		return contract.IsSessionActiveAnswer{}, nil
+		return identity.IsSessionActiveAnswer{}, nil
 	}
 }
 
@@ -282,13 +282,13 @@ func assertClosed(t *testing.T, b *recordingBroker) {
 func TestHandler_Handle_ActiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	asked := make(chan contract.IsSessionActive, 1)
-	h := newHandler(b, func(_ context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	asked := make(chan identity.IsSessionActive, 1)
+	h := newHandler(b, func(_ context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
 		asked <- q
-		return contract.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
+		return identity.IsSessionActiveAnswer{IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, leave := get(t, srv)
@@ -297,7 +297,7 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 	if got := res.Header.Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("Content-Type: got %q, want text/event-stream", got)
 	}
-	if got, want := <-asked, (contract.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
+	if got, want := <-asked, (identity.IsSessionActive{UserID: userID, SessionID: sessionID}); got != want {
 		t.Errorf("asked: got %+v, want %+v", got, want)
 	}
 	leave()
@@ -311,11 +311,11 @@ func TestHandler_Handle_ActiveSession(t *testing.T) {
 func TestHandler_Handle_InactiveSession(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		if b.tries() != 1 {
 			t.Error("asked before subscribing")
 		}
-		return contract.IsSessionActiveAnswer{IsActive: false}, nil
+		return identity.IsSessionActiveAnswer{IsActive: false}, nil
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -332,8 +332,8 @@ func TestHandler_Handle_InactiveSession(t *testing.T) {
 func TestHandler_Handle_AskFails(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
-	h := newHandler(b, func(context.Context, contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
-		return contract.IsSessionActiveAnswer{IsActive: true}, errBroken
+	h := newHandler(b, func(context.Context, identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
+		return identity.IsSessionActiveAnswer{IsActive: true}, errBroken
 	})
 	srv, errs := server(t, h, false)
 	res, _ := get(t, srv)
@@ -354,7 +354,7 @@ func TestHandler_Handle_LatestChange(t *testing.T) {
 	b := newBroker(t, 4, 1)
 	const change = "id: 1\nevent: card.created\ndata: {}\n\n"
 	sessionChecked := false
-	h := newHandler(b, func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		sessionChecked = true
 		return active(ctx, q)
 	})
@@ -421,10 +421,10 @@ func TestHandler_Handle_LeavesWhileAsking(t *testing.T) {
 	t.Parallel()
 	b := newBroker(t, 4, 1)
 	asking := make(chan struct{})
-	h := newHandler(b, func(ctx context.Context, _ contract.IsSessionActive) (contract.IsSessionActiveAnswer, error) {
+	h := newHandler(b, func(ctx context.Context, _ identity.IsSessionActive) (identity.IsSessionActiveAnswer, error) {
 		close(asking)
 		<-ctx.Done()
-		return contract.IsSessionActiveAnswer{}, ctx.Err()
+		return identity.IsSessionActiveAnswer{}, ctx.Err()
 	})
 	ctx, leave := context.WithCancel(authn.WithSession(t.Context(), authn.Session{ID: sessionID, UserID: userID}))
 	defer leave()

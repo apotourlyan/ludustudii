@@ -2,7 +2,7 @@ package events
 
 import (
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
@@ -13,7 +13,7 @@ import (
 //	lcards    LatestChange     the number a stream opens with (stream)
 func (s *Service) Asks() []dispatch.Question {
 	return []dispatch.Question{
-		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer](),
+		dispatch.QuestionOf[identity.IsSessionActive, identity.IsSessionActiveAnswer](),
 		dispatch.QuestionOf[lcards.LatestChange, lcards.LatestChangeAnswer](),
 	}
 }

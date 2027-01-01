@@ -23,7 +23,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
 	"github.com/apotourlyan/ludustudii/internal/kit/sse"
 	"github.com/apotourlyan/ludustudii/internal/services/events/domain"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
@@ -43,7 +43,7 @@ type Service struct {
 	// endSession ends a session's streams with session.ended as their last
 	// event, as a deletion and an expiry do.
 	endSession      func(userID, sessionID string)
-	isSessionActive func(ctx context.Context, q contract.IsSessionActive) (contract.IsSessionActiveAnswer, error)
+	isSessionActive func(ctx context.Context, q identity.IsSessionActive) (identity.IsSessionActiveAnswer, error)
 	latestChange    func(ctx context.Context, q lcards.LatestChange) (lcards.LatestChangeAnswer, error)
 }
 
@@ -83,7 +83,7 @@ func New(log *slog.Logger, asker *dispatch.Asker, cfg Config) (*Service, error) 
 		endSession: func(userID, sessionID string) {
 			broker.EndGroup(userID, sessionID, sessionEndedEncoded)
 		},
-		isSessionActive: asker.Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer],
+		isSessionActive: asker.Ask[identity.IsSessionActive, identity.IsSessionActiveAnswer],
 		latestChange:    asker.Ask[lcards.LatestChange, lcards.LatestChangeAnswer],
 	}, nil
 }

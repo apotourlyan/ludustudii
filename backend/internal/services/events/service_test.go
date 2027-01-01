@@ -11,7 +11,7 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
 	"github.com/apotourlyan/ludustudii/internal/kit/pubsub"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identity "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	lcards "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 )
 
@@ -101,7 +101,7 @@ func TestNew_NilAsker(t *testing.T) {
 func TestService_Asks(t *testing.T) {
 	t.Parallel()
 	want := []dispatch.Question{
-		dispatch.QuestionOf[contract.IsSessionActive, contract.IsSessionActiveAnswer](),
+		dispatch.QuestionOf[identity.IsSessionActive, identity.IsSessionActiveAnswer](),
 		dispatch.QuestionOf[lcards.LatestChange, lcards.LatestChangeAnswer](),
 	}
 	if got := newService(t).Asks(); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -174,7 +174,7 @@ type publishers struct{}
 
 func (publishers) Publishes() []dispatch.Event {
 	return []dispatch.Event{
-		dispatch.EventOf[contract.SessionDeleted](),
+		dispatch.EventOf[identity.SessionDeleted](),
 		dispatch.EventOf[lcards.CardCreated](),
 		dispatch.EventOf[lcards.CardUpdated](),
 		dispatch.EventOf[lcards.CardDeleted](),
@@ -203,7 +203,7 @@ func TestService_Subscribes_SessionDeleted(t *testing.T) {
 	d := checkedDispatcher(t, s)
 	deleted, other := subscribe(t, s, "user", "deleted"), subscribe(t, s, "user", "other")
 
-	d.Publish(t.Context(), contract.SessionDeleted{UserID: "user", SessionID: "deleted"})
+	d.Publish(t.Context(), identity.SessionDeleted{UserID: "user", SessionID: "deleted"})
 
 	select {
 	case e := <-deleted.Events():

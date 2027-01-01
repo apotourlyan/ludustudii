@@ -16,7 +16,7 @@ import (
 	"github.com/apotourlyan/ludustudii/internal/app/pipeline"
 	"github.com/apotourlyan/ludustudii/internal/jobs"
 	"github.com/apotourlyan/ludustudii/internal/kit/dispatch"
-	"github.com/apotourlyan/ludustudii/internal/services/identity/contract"
+	identitycontract "github.com/apotourlyan/ludustudii/internal/services/identity/contract"
 	"github.com/apotourlyan/ludustudii/internal/services/lcards"
 	lcardscontract "github.com/apotourlyan/ludustudii/internal/services/lcards/contract"
 	"github.com/apotourlyan/ludustudii/internal/testkit"
@@ -199,8 +199,8 @@ func TestDatabaseSilent_EventStream(t *testing.T) {
 
 	for name, ask := range map[string]func() error{
 		"identity's question": func() error {
-			_, err := dispatcher.Asker().Ask[contract.IsSessionActive, contract.IsSessionActiveAnswer](
-				t.Context(), contract.IsSessionActive{UserID: u.ID, SessionID: u.ID})
+			_, err := dispatcher.Asker().Ask[identitycontract.IsSessionActive, identitycontract.IsSessionActiveAnswer](
+				t.Context(), identitycontract.IsSessionActive{UserID: u.ID, SessionID: u.ID})
 			return err
 		},
 		"lcards' question": func() error {
