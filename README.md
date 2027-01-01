@@ -2740,7 +2740,7 @@ under its heading, in the order of the table.
 | `Makefile` | | `SHELL`, the variables more than one area uses, among them the golangci-lint pin, and the `include` lines |
 | `make/be.mk` | `be-` | The Go server: `be-api-bundle` (the OpenAPI spec's bundle), the embedded placeholders, its tests and coverage, `be-build`, lint and formatting, `be-test-tags-check`, `be-test-main-check`, `be-tidy-check`, `be-generate-check`, `be-static-check`, which runs its checks before the tests, and `be-tools-vuln` |
 | `make/fe.mk` | `fe-` | The client app: `fe-deps`, `fe-packages`, `fe-api-types`, its checks, which `fe-static-check` runs, and tests, `fe-build` and `fe-vuln` |
-| `make/db.mk` | `db-` | Migrations and `db-shell` |
+| `make/db.mk` | `db-` | Migrations, `db-recreate` and `db-shell` |
 | `make/logs.mk` | `logs-` | The queries on the backend's log |
 | `make/ci.mk` | `ci-` | What only CI runs: `ci-jobs` and `ci-gate`, with their test, `ci-jobs-test`, `ci-lint-install` (the devcontainer runs it too) and `ci-test-summary` |
 | `make/proj.mk` | none | What spans the areas: `help`, `check`, `check-static`, `check-commit`, `check-branch`, `build`, `clean`, `dev`, `dev-mock`, `vuln`, `test-e2e` and `versions-check` |
@@ -2999,7 +2999,18 @@ set:
 | `make db-migrate-up` | Apply all pending migrations |
 | `make db-migrate-down` | Roll back the latest migration |
 | `make db-migrate-status` | Show the status of all migrations |
+| `make db-recreate` | Delete everything in the development database and apply all migrations again |
 | `make db-shell` | Open a `psql` session on `DB_CONNECTION` |
+
+Run `make db-recreate` after an existing migration was edited or combined with
+another ([ADR 0017](docs/adr/0017-migration-policy.md)): a database that applied
+the old version doesn't get the change from `make db-migrate-up`.
+**Everything in the development database is lost**, accounts and cards
+included, and the command doesn't ask first. It drops the `public` schema
+rather than rolling back, since the `Down` steps may no longer fit the
+database. `make dev` can keep running meanwhile; register again afterwards.
+The command refuses to run unless `DB_CONNECTION`'s host is `db`, the
+devcontainer's database.
 
 See `backend/migrations/goose.md` for the full goose command reference.
 
