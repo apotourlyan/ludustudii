@@ -3,6 +3,8 @@
 package commands
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -29,5 +31,21 @@ func TestStatus(t *testing.T) {
 		if want := i == len(sources)-1; pending != want {
 			t.Errorf("line %q: got pending %t, want %t", lines[i], pending, want)
 		}
+	}
+}
+
+// Connecting takes no context, so the cancelled one fails the read after it.
+func TestStatus_FailedRead(t *testing.T) {
+	t.Parallel()
+	_, conn := newMigratedDB(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	text, err := Status(ctx, []string{"-connection", conn.String()})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error: got %v, want context.Canceled", err)
+	}
+	assertContains(t, "error", err.Error(), "read the migrations' status")
+	if text != "" {
+		t.Errorf("text: got %q, want none", text)
 	}
 }
