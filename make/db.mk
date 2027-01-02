@@ -25,8 +25,7 @@ db-migrate-up:
 
 ## db-migrate-down: Rolls back the most recently applied database migration (down by one)
 db-migrate-down:
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) postgres "$(DB_CONNECTION)" down
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) postgres "$(DB_CONNECTION)" version
+	@$(MIGRATEDB) down "$(DB_CONNECTION)"
 
 ## db-migrate-status: Shows the status of all database migrations
 db-migrate-status:

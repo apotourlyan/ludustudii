@@ -1,10 +1,11 @@
 // Command migratedb applies the migrations embedded in it to the PostgreSQL
-// database a connection string names. Its errors never print the connection
-// string, which can hold a password.
+// database a connection string names, and rolls them back. Its errors never
+// print the connection string, which can hold a password.
 //
 // Usage, from the backend folder:
 //
 //	go run ./cmd/tools/migratedb up <connection string>
+//	go run ./cmd/tools/migratedb down <connection string>
 package main
 
 import (
@@ -23,12 +24,14 @@ import (
 // errUsage is the error of arguments that aren't a subcommand and its value.
 // It quotes none of them: one can be a connection string in the wrong place.
 var errUsage = errors.New(`usage:
-  migratedb up <connection string>    apply all pending migrations`)
+  migratedb up <connection string>    apply all pending migrations
+  migratedb down <connection string>  roll back the latest migration`)
 
 // databaseSubcommands holds the subcommands that take a connection string, by
 // name. Each reports what it did to out.
 var databaseSubcommands = map[string]func(ctx context.Context, out io.Writer, p *goose.Provider) error{
-	"up": up,
+	"up":   up,
+	"down": down,
 }
 
 func main() {
@@ -97,6 +100,26 @@ func up(ctx context.Context, out io.Writer, p *goose.Provider) error {
 	if len(applied) == 0 {
 		fmt.Fprintln(out, "no migrations to apply")
 	}
+	return printDBVersion(ctx, out, p)
+}
+
+// down rolls back the latest migration and prints it, then the version the
+// database ends at. With none applied it says so, and doesn't fail.
+func down(ctx context.Context, out io.Writer, p *goose.Provider) error {
+	version, err := p.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("read the database's version: %w", err)
+	}
+	if version == 0 {
+		fmt.Fprintln(out, "no migrations to roll back")
+		return printDBVersion(ctx, out, p)
+	}
+	migration, err := p.Down(ctx)
+	if err != nil {
+		// goose doesn't say which version has no file.
+		return fmt.Errorf("roll back migration %d: %w", version, err)
+	}
+	fmt.Fprintln(out, migration)
 	return printDBVersion(ctx, out, p)
 }
 
