@@ -66,7 +66,14 @@ func TestRun_WrongArguments(t *testing.T) {
 // A command without -connection, such as create, refuses it as any other flag
 // it doesn't know.
 func TestRun_WrongConnectionString(t *testing.T) {
-	for _, tt := range wrongConnectionStrings {
+	for _, tt := range []struct {
+		name       string
+		connection string
+	}{
+		{name: "can't be parsed", connection: "postgres://dbuser:hunter12@localhost:notaport/db"},
+		// Port 1 of the host 127.0.0.1, and a database named after the rest.
+		{name: "slash in password", connection: "postgres://127.0.0.1:1/hunter12@localhost/db?sslmode=disable"},
+	} {
 		for name := range commands {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
 				text, err := Run(t.Context(), []string{name, "-connection", tt.connection})

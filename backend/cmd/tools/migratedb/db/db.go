@@ -1,4 +1,5 @@
-package commands
+// Package db connects migratedb's commands to the database they work on.
+package db
 
 import (
 	"errors"
@@ -10,12 +11,10 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// connect connects to the database connection names, and returns goose's
+// Connect connects to the database connection names, and returns goose's
 // provider for it and the embedded migrations. The caller must close it, which
-// closes the database.
-//
-//nolint:contextcheck,nolintlint // rdb.Connect takes no context and gives up after 5 seconds; nolintlint misses that contextcheck reads this.
-func connect(connection string) (*goose.Provider, error) {
+// closes the database. Its error repeats none of the connection string.
+func Connect(connection string) (*goose.Provider, error) {
 	if err := rdb.CheckConnectionString(connection); err != nil {
 		return nil, err
 	}

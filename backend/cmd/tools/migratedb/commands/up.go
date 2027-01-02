@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/db"
 	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 	"github.com/pressly/goose/v3"
 )
@@ -18,7 +19,7 @@ func up(ctx context.Context, args []string) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	p, err := connect(connection)
+	p, err := db.Connect(connection)
 	if err != nil {
 		return "", err
 	}

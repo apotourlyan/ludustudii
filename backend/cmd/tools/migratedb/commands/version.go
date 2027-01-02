@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/db"
 	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 )
 
@@ -15,7 +16,7 @@ func version(ctx context.Context, args []string) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	p, err := connect(connection)
+	p, err := db.Connect(connection)
 	if err != nil {
 		return "", err
 	}

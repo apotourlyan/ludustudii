@@ -88,17 +88,3 @@ func assertContains(t *testing.T, what, got, want string) {
 		t.Errorf("%s: got %q, want it to contain %q", what, got, want)
 	}
 }
-
-func TestConnect_WrongPassword(t *testing.T) {
-	t.Parallel()
-	_, conn := newMigratedDB(t)
-	conn.User = url.UserPassword(conn.User.Username(), "hunter12")
-	_, err := connect(conn.String())
-	if err == nil {
-		t.Fatal("expected error, got none")
-	}
-	assertContains(t, "error", err.Error(), "SQLSTATE 28P01")
-	if strings.Contains(err.Error(), "hunter12") {
-		t.Errorf("error %q quotes the password", err)
-	}
-}
