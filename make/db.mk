@@ -29,7 +29,7 @@ db-migrate-down:
 
 ## db-migrate-status: Shows the status of all database migrations
 db-migrate-status:
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) postgres "$(DB_CONNECTION)" status
+	@$(MIGRATEDB) status "$(DB_CONNECTION)"
 
 .PHONY: db-recreate
 

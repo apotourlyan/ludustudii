@@ -1,11 +1,12 @@
 // Command migratedb applies the migrations embedded in it to the PostgreSQL
-// database a connection string names, and rolls them back. Its errors never
-// print the connection string, which can hold a password.
+// database a connection string names, rolls them back and lists them. Its
+// errors never print the connection string, which can hold a password.
 //
 // Usage, from the backend folder:
 //
 //	go run ./cmd/tools/migratedb up <connection string>
 //	go run ./cmd/tools/migratedb down <connection string>
+//	go run ./cmd/tools/migratedb status <connection string>
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/migrations"
@@ -24,14 +26,16 @@ import (
 // errUsage is the error of arguments that aren't a subcommand and its value.
 // It quotes none of them: one can be a connection string in the wrong place.
 var errUsage = errors.New(`usage:
-  migratedb up <connection string>    apply all pending migrations
-  migratedb down <connection string>  roll back the latest migration`)
+  migratedb up <connection string>      apply all pending migrations
+  migratedb down <connection string>    roll back the latest migration
+  migratedb status <connection string>  list each migration, applied or pending`)
 
 // databaseSubcommands holds the subcommands that take a connection string, by
-// name. Each reports what it did to out.
+// name. Each prints its result to out.
 var databaseSubcommands = map[string]func(ctx context.Context, out io.Writer, p *goose.Provider) error{
-	"up":   up,
-	"down": down,
+	"up":     up,
+	"down":   down,
+	"status": status,
 }
 
 func main() {
@@ -121,6 +125,25 @@ func down(ctx context.Context, out io.Writer, p *goose.Provider) error {
 	}
 	fmt.Fprintln(out, migration)
 	return printDBVersion(ctx, out, p)
+}
+
+// status lists the embedded migrations, each with the time it was applied or
+// as pending.
+func status(ctx context.Context, out io.Writer, p *goose.Provider) error {
+	statuses, err := p.Status(ctx)
+	if err != nil {
+		return fmt.Errorf("read the migrations' status: %w", err)
+	}
+	const rowFormat = "%-24s  %s\n"
+	fmt.Fprintf(out, rowFormat, "Applied at", "Migration")
+	for _, migration := range statuses {
+		appliedAt := "pending"
+		if migration.State == goose.StateApplied {
+			appliedAt = migration.AppliedAt.Format(time.ANSIC)
+		}
+		fmt.Fprintf(out, rowFormat, appliedAt, migration.Source.Path)
+	}
+	return nil
 }
 
 // printDBVersion prints the database's version, that of its latest migration,
