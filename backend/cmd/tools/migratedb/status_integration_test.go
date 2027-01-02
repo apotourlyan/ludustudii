@@ -1,0 +1,33 @@
+//go:build integration
+
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestStatus(t *testing.T) {
+	t.Parallel()
+	db, conn := newMigratedDB(t)
+	if _, err := provider(t, db).Down(t.Context()); err != nil {
+		t.Fatalf("roll back the latest migration: %v", err)
+	}
+	out, err := runOn(t, "status", conn)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	// The first line is the header; each migration has one after it, in order.
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")[1:]
+	sources := provider(t, db).ListSources()
+	if len(lines) != len(sources) {
+		t.Fatalf("output: got %d migrations, want %d:\n%s", len(lines), len(sources), out)
+	}
+	for i, source := range sources {
+		assertContains(t, "line", lines[i], source.Path)
+		pending := strings.HasPrefix(lines[i], "pending ")
+		if want := i == len(sources)-1; pending != want {
+			t.Errorf("line %q: got pending %t, want %t", lines[i], pending, want)
+		}
+	}
+}
