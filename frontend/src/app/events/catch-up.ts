@@ -4,13 +4,17 @@ import {
   applyChanges,
   applyReload,
   getProgress,
+  isBehind,
   provideCatchUp,
   type ChangesAnswer,
   type StreamBinding,
 } from "@/api/events";
 import { ApiError } from "@/api/http";
 import { invalidateKey } from "@/api/invalidate";
+import { takeTurn } from "@/kit/turns";
 import { sessionClient } from "@/session";
+
+import type { EventRelay } from "./relay";
 
 // How long a tab waits for the changes it asked for. Longer, and the server
 // isn't going to answer: the tab loads its data again instead.
@@ -22,15 +26,26 @@ const ASK_TIME_LIMIT_MS = 15_000;
 // again while it has heard of a higher one meanwhile. It does so once at a
 // time for each service.
 //
+// The browser's tabs usually miss the same changes, so they take turns: the one
+// whose turn it is asks, unless it isn't behind any more, and passes the answer
+// on to the others through the relay, which leaves them nothing to ask for
+// (follow.ts). The name they take turns by has the user's ID, so tabs of
+// different users never wait for each other.
+//
 // When asking fails, or the answer doesn't reach the number the tab had heard
 // of when it asked, the tab loads the service's data again and gives up: its
 // number stays, and the next change, or the stream's next opening, makes it
 // ask again. When the server can't tell the changes, the tab loads the data
-// again too.
+// again too. It tells the other tabs of neither.
 //
 // It stops when the user who was logged in as it started logs out or changes,
-// or the process stops: the request is cancelled, and nothing is written.
-export function startCatchUps(queryClient: QueryClient): () => void {
+// or the process stops: the wait or the request ends, the next tab gets its
+// turn, and nothing is written.
+export function startCatchUps(
+  relay: EventRelay,
+  queryClient: QueryClient,
+  userId: string,
+): () => void {
   // Each service's catch-up, while one is under way, and what stops it.
   const underWay = new Map<
     StreamBinding<never>,
@@ -45,13 +60,12 @@ export function startCatchUps(queryClient: QueryClient): () => void {
       }
     });
     try {
-      let asking = true;
-      while (asking) {
-        const { appliedChange, latestKnownChange } = getProgress(queryClient, binding);
-        asking =
-          appliedChange !== undefined &&
-          appliedChange < latestKnownChange &&
-          (await ask(queryClient, binding, appliedChange, latestKnownChange, controller.signal));
+      const { signal } = controller;
+      let goesOn: boolean | undefined = true;
+      while (goesOn && isBehind(queryClient, binding)) {
+        goesOn = await takeTurn(`ludustudii:changes:${binding.service}:${userId}`, signal, () =>
+          askIfBehind(relay, queryClient, binding, signal),
+        );
       }
     } catch (error) {
       // A bug: the changes couldn't be written. What waits goes on.
@@ -82,15 +96,19 @@ export function startCatchUps(queryClient: QueryClient): () => void {
   };
 }
 
-// Asks for the changes since the tab's number, and applies the answer. Returns
-// whether that reached the latest change the tab had heard of when it asked.
-async function ask(
+// Asks for the changes since the tab's number, unless it got them while it
+// waited for its turn, applies the answer and passes it on. Returns whether the
+// tab got as far as it had heard of when it asked.
+async function askIfBehind(
+  relay: EventRelay,
   queryClient: QueryClient,
   binding: StreamBinding<never>,
-  since: number,
-  latestKnownChange: number,
   signal: AbortSignal,
 ): Promise<boolean> {
+  const { appliedChange: since, latestKnownChange } = getProgress(queryClient, binding);
+  if (since === undefined || latestKnownChange <= since) {
+    return true;
+  }
   const answer = await requestChanges(queryClient, binding, since, signal);
   // The user may have changed during the request, and with them the cache.
   if (signal.aborted) {
@@ -102,9 +120,11 @@ async function ask(
   }
   if (answer.reload) {
     applyReload(queryClient, binding, answer.latestChange);
-  } else {
-    applyChanges(queryClient, binding, since, answer);
+    return true;
   }
+  const { latestChange, changes } = answer;
+  applyChanges(queryClient, binding, since, { latestChange, changes });
+  relay.send({ kind: "changes", service: binding.service, since, latestChange, changes });
   return true;
 }
 

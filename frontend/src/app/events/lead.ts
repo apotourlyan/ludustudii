@@ -76,6 +76,9 @@ function handleRelayMessage(message: EventRelayMessage, sendStatus: () => void):
       // tab does (follow.ts): no other tab holds the stream while it does,
       // so none of them is another's.
       return;
+    case "changes":
+      // Any tab sends these, and every tab follows them.
+      return;
     default:
       // Compile time only: the relay drops any other message.
       message satisfies never;

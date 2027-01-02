@@ -28,6 +28,7 @@ type ThingEvent =
   | { name: "thing.latest_change"; data: { change_number: number } };
 
 const thingsStream = defineStreamBinding<ThingEvent>({
+  service: "things",
   queryKey: ["things"],
   names: { "thing.changed": true, "thing.latest_change": true },
   latestChangeName: "thing.latest_change",

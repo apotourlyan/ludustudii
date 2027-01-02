@@ -51,6 +51,8 @@ import { recordApiRequests } from "../support/requests";
 import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
 import { toasts } from "../support/toasts";
 
+const CHANGES_PATH = /^\/api\/library\/cards\/changes$/;
+
 const LIST_URL = "/library/cards?scenario=empty";
 
 // A page of the context showing the overview at `url`, the empty one by
@@ -181,6 +183,41 @@ test("closing the page that holds the stream hands it to the other, which then r
   await expect.poll(() => openStreams(follower)).toBe(1);
   await createCardElsewhere(follower, "Krebs cycle");
   await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
+});
+
+// The stream says nothing of the change, as its page closes, and the page that
+// takes the stream over learns of it at the opening. The changes asked for are
+// held, so the other page's turn can't come before the test looks.
+test("a card created while another page takes the stream over appears in every page left, which take turns asking", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  const third = await openOverview(context);
+  const pages = [follower, third];
+  const listRequests = await Promise.all(pages.map(listRequestCount));
+  for (const page of pages) {
+    await holdRequests(page, "GET", CHANGES_PATH);
+  }
+  const held = async () => {
+    const counts = await Promise.all(pages.map(heldRequests));
+    return counts.reduce((sum, count) => sum + count);
+  };
+  await silenceStreams(leader);
+  await createCardElsewhere(third, "Krebs cycle");
+
+  await leader.close();
+
+  await expect.poll(held).toBe(1);
+  for (const page of pages) {
+    await expect.poll(() => streamOpenings(page)).toBe(1);
+    await expect(cardItems(page)).toHaveCount(0);
+  }
+  expect(await held()).toBe(1);
+  await Promise.all(pages.map(releaseRequests));
+  for (const page of pages) {
+    await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+  }
+  expect(await Promise.all(pages.map(listRequestCount))).toEqual(listRequests);
 });
 
 // Creates a card in the page that holds the stream, and waits until the

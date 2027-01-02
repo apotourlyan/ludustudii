@@ -42,7 +42,7 @@ export function useEventStream(userId: string | undefined): void {
       return;
     }
     const relay = createEventRelay(userId);
-    const stopCatchUps = startCatchUps(queryClient);
+    const stopCatchUps = startCatchUps(relay, queryClient, userId);
     const stopFollowing = followEventStream(relay, queryClient);
     const stopLeading = leadEventStream(relay, userId);
     return () => {

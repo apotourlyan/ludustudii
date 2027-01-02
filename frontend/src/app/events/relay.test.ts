@@ -26,6 +26,16 @@ test.each([
       latestChanges: [{ name: "card.latest_change", data: { change_number: 3 } }],
     },
   ],
+  [
+    "the changes a tab asked for",
+    {
+      kind: "changes",
+      service: "lcards",
+      since: 3,
+      latestChange: 4,
+      changes: [{ name: "card.created", data: makeCard({ change_number: 4 }) }],
+    },
+  ],
 ])("%s is a message", (_, message) => {
   expect(isEventRelayMessage(message, NAMES)).toBe(true);
 });
@@ -60,6 +70,25 @@ test.each([
   [
     "an event without a change's number",
     { kind: "event", event: { name: "card.created", data: { id: makeCard().id } } },
+  ],
+  ["changes of no service", { kind: "changes", since: 3, latestChange: 4, changes: [] }],
+  [
+    "changes without the number they were asked since",
+    { kind: "changes", service: "lcards", latestChange: 4, changes: [] },
+  ],
+  [
+    "changes without the latest one's number",
+    { kind: "changes", service: "lcards", since: 3, changes: [] },
+  ],
+  [
+    "changes with one of an unknown name",
+    {
+      kind: "changes",
+      service: "lcards",
+      since: 3,
+      latestChange: 4,
+      changes: [{ name: "deck.created", data: makeCard() }],
+    },
   ],
 ])("%s isn't a message", (_, data) => {
   expect(isEventRelayMessage(data, NAMES)).toBe(false);

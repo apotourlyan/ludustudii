@@ -22,6 +22,9 @@ export interface ChangesAnswer {
 // A service's events, bound to the stream: E is the service's own union of
 // its events, each a name and the data of its schema in schema.gen.ts.
 export interface StreamBinding<E extends StreamEvent> {
+  // The service's name, by which the browser's tabs tell whose changes they
+  // ask for, and share.
+  readonly service: string;
   // The root key of the service's queries, which the stream keeps current:
   // they're invalidated when the tab missed changes that it can't get, and
   // while the stream is connected, they follow the stream's stale time.
@@ -47,17 +50,19 @@ export interface StreamBinding<E extends StreamEvent> {
 // a thing is now, and never counts or adds to what the cache has. Nothing
 // checks this but the service's tests.
 export function defineStreamBinding<E extends StreamEvent>({
+  service,
   queryKey,
   names,
   latestChangeName,
   handle,
   getChanges,
 }: {
+  service: string;
   queryKey: QueryKey;
   names: Record<E["name"], true>;
   latestChangeName: E["name"];
   handle: (queryClient: QueryClient, event: E) => void;
   getChanges: (since: number, signal: AbortSignal) => Promise<ChangesAnswer>;
 }): StreamBinding<E> {
-  return { queryKey, names: Object.keys(names), latestChangeName, handle, getChanges };
+  return { service, queryKey, names: Object.keys(names), latestChangeName, handle, getChanges };
 }

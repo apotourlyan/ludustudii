@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
+  applyChanges,
   receiveEvent,
   receiveEventIfUnknown,
   type StreamBinding,
@@ -8,7 +9,7 @@ import {
 } from "@/api/events";
 import { sessionClient } from "@/session";
 
-import { findEventBinding } from "./bindings";
+import { findEventBinding, findServiceBinding } from "./bindings";
 import type { EventRelay, EventRelayMessage } from "./relay";
 import { setStreamConnected } from "./status";
 
@@ -48,6 +49,9 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
     case "status":
       handleStatus(queryClient, message);
       return;
+    case "changes":
+      handleChanges(queryClient, message);
+      return;
     case "status-requested":
       // A request is the holder's to answer (lead.ts), which hears it on a
       // listener of its own; following it changes nothing, since the tab
@@ -83,6 +87,18 @@ function handleStatus(
   setStreamConnected(connected);
   for (const event of latestChanges) {
     passToBinding(event, (binding, own) => receiveEventIfUnknown(queryClient, binding, own));
+  }
+}
+
+// Applies what the server answered a tab that asked for the changes it missed:
+// this tab may have missed the same ones.
+function handleChanges(
+  queryClient: QueryClient,
+  { service, since, ...answer }: Extract<EventRelayMessage, { kind: "changes" }>,
+): void {
+  const binding = findServiceBinding(service);
+  if (binding !== undefined) {
+    applyChanges(queryClient, binding, since, answer);
   }
 }
 

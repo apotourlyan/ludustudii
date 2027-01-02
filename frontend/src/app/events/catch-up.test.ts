@@ -1,13 +1,15 @@
 // How a tab catches up with the changes it missed (ADR 0081): what it asks the
 // server, when it asks again, and when it gives up and loads the service's data
-// again, as when it isn't answered in time. It stops when the user logs out or
-// changes. The service is made up, a log of the changes applied, so nothing
-// here is the cards' own, and it answers when the test says.
+// again, as when it isn't answered in time. How the browser's tabs take turns,
+// and share what one is answered. It stops when the user logs out or changes.
+// The service is made up, a log of the changes applied, so nothing here is the
+// cards' own, and it answers when the test says.
 
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import {
+  applyChanges,
   applyOwnChange,
   defineStreamBinding,
   getProgress,
@@ -16,9 +18,11 @@ import {
   type ChangesAnswer,
 } from "@/api/events";
 import { ApiError } from "@/api/http";
+import { createListeners, type Listeners } from "@/kit/listeners";
 import { sessionClient } from "@/session";
 
 import { startCatchUps } from "./catch-up";
+import type { EventRelay, EventRelayMessage } from "./relay";
 
 const LOG_KEY = ["things", "log"] as const;
 
@@ -43,14 +47,19 @@ interface Ask {
   fail: (error: Error) => void;
 }
 
-const USER = "019a0000-0000-7000-8000-0000000000a1";
-const OTHER_USER = "019a0000-0000-7000-8000-0000000000a2";
+// The logged-in user, another for each test: the turns' names have the ID.
+let user: string;
 
-// A tab of the logged-in user's at change 4, which catches up until the test
-// finishes, and what it has asked.
-async function openTab() {
+// What the tabs of a browser hear of each other: each message reaches every
+// tab at once.
+let messages: Listeners<EventRelayMessage>;
+
+// A tab of the user's at change 4, which catches up, and applies what the other
+// tabs pass on, until the test finishes, and what it has asked.
+async function openTab({ userId = user } = {}) {
   const asks: Ask[] = [];
   const thingsStream = defineStreamBinding<ThingEvent>({
+    service: "things",
     queryKey: ["things"],
     names: { "thing.changed": true, "thing.latest_change": true },
     latestChangeName: "thing.latest_change",
@@ -71,8 +80,22 @@ async function openTab() {
   });
   const queryClient = new QueryClient();
   queryClient.setQueryData(LOG_KEY, []);
-  const stop = startCatchUps(queryClient);
-  onTestFinished(stop);
+  const relay: EventRelay = {
+    on: (listener) => messages.on(listener),
+    send: (message) => messages.emit(message),
+    close: () => undefined,
+  };
+  const stop = startCatchUps(relay, queryClient, userId);
+  // As every tab does (follow.ts).
+  const stopListening = relay.on((message) => {
+    if (message.kind === "changes" && message.service === thingsStream.service) {
+      applyChanges(queryClient, thingsStream, message.since, message);
+    }
+  });
+  onTestFinished(() => {
+    stop();
+    stopListening();
+  });
   const neverAborted = new AbortController().signal;
   await trackRead(queryClient, thingsStream, neverAborted, async () => ({ latestChange: 4 }));
   return {
@@ -100,14 +123,23 @@ async function openTab() {
   };
 }
 
-// Lets what follows an answer run.
-function settle(): Promise<void> {
-  return vi.advanceTimersByTimeAsync(0).then(() => undefined);
+// The platform's, which no test fakes.
+const realSetTimeout = globalThis.setTimeout;
+
+// Lets what follows an answer run: the locks are the platform's own, and take a
+// few turns of its loop.
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await vi.advanceTimersByTimeAsync(0);
+    await new Promise((resolve) => realSetTimeout(resolve));
+  }
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  sessionClient.loggedIn(USER);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  messages = createListeners();
+  user = crypto.randomUUID();
+  sessionClient.loggedIn(user);
 });
 
 afterEach(() => {
@@ -260,7 +292,7 @@ test("the answer to a save that leaves a gap finishes when asking fails", async 
 
 const STOPS: { when: string; stopAsking: (tab: { stop: () => void }) => void }[] = [
   { when: "the user logs out", stopAsking: () => sessionClient.loggedOut() },
-  { when: "another user logs in", stopAsking: () => sessionClient.loggedIn(OTHER_USER) },
+  { when: "another user logs in", stopAsking: () => sessionClient.loggedIn(crypto.randomUUID()) },
   { when: "the process stops", stopAsking: ({ stop }) => stop() },
 ];
 
@@ -290,9 +322,143 @@ test("the same user's login during a request leaves it under way", async () => {
   tab.receive(changed(7));
   await settle();
 
-  sessionClient.loggedIn(USER);
+  sessionClient.loggedIn(user);
   tab.asks[0]!.answer({ latestChange: 7, changes: [changed(6), changed(7)] });
   await settle();
 
   expect(tab.outcome()).toEqual({ appliedChange: 7, applied: [5, 6, 7], reloads: false });
+});
+
+// Two tabs that missed the same changes.
+async function openTabsBehind() {
+  const tabs = [await openTab(), await openTab()] as const;
+  for (const tab of tabs) {
+    tab.receive(changed(7));
+  }
+  await settle();
+  return tabs;
+}
+
+test("one of several tabs that missed changes asks, and its answer reaches them all", async () => {
+  const [asker, other] = await openTabsBehind();
+  expect([asker.asks.length, other.asks.length]).toEqual([1, 0]);
+
+  asker.asks[0]!.answer({ latestChange: 7, changes: [changed(5), changed(6), changed(7)] });
+  await settle();
+
+  for (const tab of [asker, other]) {
+    expect(tab.outcome()).toEqual({ appliedChange: 7, applied: [5, 6, 7], reloads: false });
+  }
+  expect([asker.asks.length, other.asks.length]).toEqual([1, 0]);
+});
+
+test("a tab further behind than the one that asked asks on its own turn", async () => {
+  const behind = await openTab();
+  const asker = await openTab();
+  asker.receive(changed(5));
+  asker.receive(changed(7));
+  await settle();
+  behind.receive(changed(7));
+  await settle();
+  expect(behind.asks).toHaveLength(0);
+
+  asker.asks[0]!.answer({ latestChange: 7, changes: [changed(6), changed(7)] });
+  await settle();
+
+  expect(behind.outcome().applied).toEqual([]);
+  expect(behind.asks.map(({ since }) => since)).toEqual([4]);
+});
+
+test("a tab that gave up applies another's answer, and asks for the later change it heard of", async () => {
+  const [failing, other] = await openTabsBehind();
+  failing.receive(changed(8));
+  failing.asks[0]!.fail(new ApiError({ kind: "network" }));
+  await settle();
+  expect(other.asks).toHaveLength(1);
+
+  other.asks[0]!.answer({ latestChange: 7, changes: [changed(5), changed(6), changed(7)] });
+  await settle();
+
+  expect(failing.outcome().applied).toEqual([5, 6, 7]);
+  expect(failing.asks.map(({ since }) => since)).toEqual([4, 7]);
+});
+
+test.each<[string, (ask: Ask) => void]>([
+  ["told to reload", ({ answer }) => answer({ latestChange: 7, reload: true })],
+  ["whose request failed", ({ fail }) => fail(new ApiError({ kind: "network" }))],
+])("a tab %s loads its own data again, and the next one asks", async (_, settleAsk) => {
+  const [asker, other] = await openTabsBehind();
+
+  settleAsk(asker.asks[0]!);
+  await settle();
+
+  expect(asker.outcome().reloads).toBe(true);
+  expect(other.outcome()).toEqual({ appliedChange: 4, applied: [], reloads: false });
+  expect([asker.asks.length, other.asks.length]).toEqual([1, 1]);
+});
+
+test("a request that's never answered keeps the next tab waiting for 15 seconds only", async () => {
+  const [asker, other] = await openTabsBehind();
+
+  await vi.advanceTimersByTimeAsync(14_999);
+  await settle();
+  expect(other.asks).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await settle();
+
+  expect(asker.outcome().reloads).toBe(true);
+  expect(other.asks).toHaveLength(1);
+});
+
+// The save's own event isn't the stream's to bring here: events close the gap
+// before it, and nothing else.
+test("a save that waits for the tab's turn finishes once events close the gap, and sends no request", async () => {
+  const [asker, other] = await openTabsBehind();
+  const own = other.applyOwn(changed(8));
+  await settle();
+  expect(own.finished).toBe(false);
+
+  other.receive(changed(5));
+  other.receive(changed(6));
+  other.receive(changed(7));
+  await settle();
+  expect(own.finished).toBe(true);
+  expect(other.outcome()).toEqual({ appliedChange: 8, applied: [5, 6, 7, 8], reloads: false });
+  asker.asks[0]!.answer({ latestChange: 7, changes: [changed(5), changed(6), changed(7)] });
+  await settle();
+
+  expect(other.asks).toHaveLength(0);
+});
+
+test.each(STOPS)(
+  "when $when while a tab waits for its turn, a save that waits finishes, and nothing is asked or written",
+  async ({ stopAsking }) => {
+    const holder = Promise.withResolvers<void>();
+    onTestFinished(() => holder.resolve());
+    // A tab of another browser window, whose request isn't this test's.
+    void navigator.locks.request(`ludustudii:changes:things:${user}`, () => holder.promise);
+    const tab = await openTab();
+    const own = tab.applyOwn(changed(7));
+    await settle();
+    expect(own.finished).toBe(false);
+
+    stopAsking(tab);
+    await settle();
+    expect(own.finished).toBe(true);
+    holder.resolve();
+    await settle();
+
+    expect(tab.asks).toHaveLength(0);
+    expect(tab.outcome()).toEqual({ appliedChange: 4, applied: [], reloads: false });
+  },
+);
+
+test("another user's tab doesn't wait for this user's", async () => {
+  const tab = await openTab();
+  const otherUsers = await openTab({ userId: crypto.randomUUID() });
+  tab.receive(changed(7));
+  otherUsers.receive(changed(7));
+  await settle();
+
+  expect([tab.asks.length, otherUsers.asks.length]).toEqual([1, 1]);
 });

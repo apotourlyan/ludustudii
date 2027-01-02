@@ -13,7 +13,7 @@ export {
   receiveEventIfUnknown,
   trackRead,
 } from "./changes";
-export { getProgress } from "./progress";
+export { getProgress, isBehind } from "./progress";
 export type { ChangesAnswer, StreamBinding } from "./binding";
 export { defineStreamBinding } from "./binding";
 export type { StreamEvent } from "./stream";

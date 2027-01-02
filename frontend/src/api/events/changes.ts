@@ -160,7 +160,8 @@ export async function trackRead<T extends { latestChange: number }>(
 // Applies the changes that the server answered a tab which asked since this
 // number, and puts the tab at the answer's latest change. They say nothing to a
 // tab that has them all already, nor to one further behind than the tab that
-// asked, which would miss those before.
+// asked, which would miss those before. A tab that has heard of a later change
+// still is behind, and catches up.
 export function applyChanges(
   queryClient: QueryClient,
   binding: StreamBinding<never>,
@@ -178,6 +179,7 @@ export function applyChanges(
     }
   }
   setAppliedChange(queryClient, binding, latestChange);
+  void catchUpIfBehind(queryClient, binding);
 }
 
 // Loads the service's data again, for a tab that asked for changes which the

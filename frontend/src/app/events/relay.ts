@@ -2,7 +2,8 @@
 // (src/kit/tab-relay.ts), the sender included (ADR 0065). The tab that
 // holds the stream tells what happens to it, and answers a tab that
 // requests its status; every tab does the same with what it's told
-// (follow.ts), so the tab that holds the stream behaves as the others do.
+// (follow.ts), so the tab that holds the stream behaves as the others do. Any
+// tab passes on the changes it asked the server for.
 
 import { isStreamEventData, type StreamEvent } from "@/api/events";
 import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
@@ -25,7 +26,16 @@ export type EventRelayMessage =
   // ... and the tab that holds the stream answers, and passes on each
   // binding's latest change that it has heard of, as the event that tells only
   // its number.
-  | { kind: "status"; connected: boolean; latestChanges: StreamEvent[] };
+  | { kind: "status"; connected: boolean; latestChanges: StreamEvent[] }
+  // A tab that missed changes of this service's asked for those since this
+  // number, and passes on what the server answered (catch-up.ts).
+  | {
+      kind: "changes";
+      service: string;
+      since: number;
+      latestChange: number;
+      changes: readonly StreamEvent[];
+    };
 
 export type EventRelay = TabRelay<EventRelayMessage>;
 
@@ -59,14 +69,21 @@ export function isEventRelayMessage(
     case "status-requested":
       return true;
     case "status":
+      return typeof data.connected === "boolean" && areStreamEvents(data.latestChanges, names);
+    case "changes":
       return (
-        typeof data.connected === "boolean" &&
-        Array.isArray(data.latestChanges) &&
-        data.latestChanges.every((event) => isStreamEvent(event, names))
+        typeof data.service === "string" &&
+        Number.isSafeInteger(data.since) &&
+        Number.isSafeInteger(data.latestChange) &&
+        areStreamEvents(data.changes, names)
       );
     default:
       return false;
   }
+}
+
+function areStreamEvents(events: unknown, names: readonly string[]): boolean {
+  return Array.isArray(events) && events.every((event) => isStreamEvent(event, names));
 }
 
 function isStreamEvent(event: unknown, names: readonly string[]): event is StreamEvent {

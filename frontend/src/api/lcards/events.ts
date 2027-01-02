@@ -24,6 +24,7 @@ type CardListData = InfiniteData<LearningCardPage, string | null>;
 // the card queries current, and each card event is applied to the cache
 // by handleCardEvent.
 export const lcardsStream = defineStreamBinding<CardEvent>({
+  service: "lcards",
   queryKey: lcardKeys.all,
   names: {
     "card.created": true,

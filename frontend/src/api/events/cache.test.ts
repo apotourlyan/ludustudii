@@ -23,6 +23,7 @@ type ThingEvent =
   | { name: "thing.latest_change"; data: { change_number: number } };
 
 const thingsStream = defineStreamBinding<ThingEvent>({
+  service: "things",
   queryKey: ["things"],
   names: { "thing.created": true, "thing.deleted": true, "thing.latest_change": true },
   latestChangeName: "thing.latest_change",
@@ -178,6 +179,7 @@ test("an event during several fetches is applied once after each", async () => {
   const queryClient = new QueryClient();
   let applied = 0;
   const countingStream = defineStreamBinding<ThingEvent>({
+    service: "things",
     queryKey: ["things"],
     names: { "thing.created": true, "thing.deleted": true, "thing.latest_change": true },
     latestChangeName: "thing.latest_change",

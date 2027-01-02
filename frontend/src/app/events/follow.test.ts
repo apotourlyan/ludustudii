@@ -8,7 +8,8 @@
 // under way ends (ADR 0072). And what it does with the end of the stream's
 // session: it reports it to the session client, on that message alone (ADR
 // 0075). The tab also knows whether the stream is connected from what the
-// holder relays.
+// holder relays, and applies the changes that another tab asked for (ADR
+// 0081).
 
 import {
   focusManager,
@@ -427,6 +428,27 @@ test("the holder's answer about a change the tab has heard of changes nothing", 
   // Lets a fetch that would follow start.
   await new Promise((resolve) => setTimeout(resolve));
 
+  expect(server.count()).toBe(1);
+});
+
+test("what another tab was answered shows in this one's list, without a fetch", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { relay, observer } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+  const { card: created } = server.create();
+  const answer = {
+    kind: "changes" as const,
+    since: older!.change_number,
+    latestChange: created.change_number,
+    changes: [{ name: "card.created", data: created }],
+  };
+
+  relay.send({ ...answer, service: "decks" });
+  expect(listedIds(observer)).toEqual([older!.id]);
+  relay.send({ ...answer, service: "lcards" });
+
+  expect(listedIds(observer)).toEqual([created.id, older!.id]);
   expect(server.count()).toBe(1);
 });
 

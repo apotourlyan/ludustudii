@@ -16,6 +16,11 @@ const bindingsByName = new Map(
   streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
 );
 
+// The binding of this service, if it has one.
+export function findServiceBinding(service: string): StreamBinding<never> | undefined {
+  return streamBindings.find((binding) => binding.service === service);
+}
+
 // The binding whose service the event of this name is, if any's.
 export function findEventBinding(name: string): StreamBinding<never> | undefined {
   return bindingsByName.get(name);
