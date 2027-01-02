@@ -4,7 +4,6 @@ package main
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,25 +13,15 @@ import (
 
 const timestampFormat = "20060102150405"
 
-// useTempMigrationsDir changes to a temporary folder with an empty migrations
-// folder in it, so that create writes there.
-func useTempMigrationsDir(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	if err := os.Mkdir(migrationsDir, 0o700); err != nil {
-		t.Fatalf("make migrations folder: %v", err)
-	}
-}
-
 func TestCreate(t *testing.T) {
-	useTempMigrationsDir(t)
+	dir := t.TempDir()
 	before := time.Now().UTC().Truncate(time.Second)
-	if err := create(t.Context(), io.Discard, "add_users"); err != nil {
+	if err := create(dir, "add_users"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	after := time.Now().UTC()
 
-	files, err := os.ReadDir(migrationsDir)
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read folder: %v", err)
 	}
@@ -51,7 +40,7 @@ func TestCreate(t *testing.T) {
 	if created.Before(before) || created.After(after) {
 		t.Errorf("timestamp: got %v, want between %v and %v", created, before, after)
 	}
-	content, err := os.ReadFile(filepath.Join(migrationsDir, name))
+	content, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
 	}
@@ -61,15 +50,15 @@ func TestCreate(t *testing.T) {
 }
 
 func TestCreate_EmptyName(t *testing.T) {
-	useTempMigrationsDir(t)
-	err := create(t.Context(), io.Discard, "")
+	dir := t.TempDir()
+	err := create(dir, "")
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}
 	if want := "the name is empty"; !strings.Contains(err.Error(), want) {
 		t.Errorf("error: got %q, want it to contain %q", err, want)
 	}
-	files, err := os.ReadDir(migrationsDir)
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read folder: %v", err)
 	}
@@ -79,7 +68,7 @@ func TestCreate_EmptyName(t *testing.T) {
 }
 
 func TestCreate_ExistingFile(t *testing.T) {
-	useTempMigrationsDir(t)
+	dir := t.TempDir()
 	// The file's name has the second it's created in, so each of the next ones
 	// is taken.
 	now := time.Now().UTC()
@@ -87,13 +76,13 @@ func TestCreate_ExistingFile(t *testing.T) {
 	var paths []string
 	for i := range 30 {
 		timestamp := now.Add(time.Duration(i) * time.Second).Format(timestampFormat)
-		path := filepath.Join(migrationsDir, timestamp+"_add_users.sql")
+		path := filepath.Join(dir, timestamp+"_add_users.sql")
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatalf("write file: %v", err)
 		}
 		paths = append(paths, path)
 	}
-	if err := create(t.Context(), io.Discard, "add_users"); !errors.Is(err, os.ErrExist) {
+	if err := create(dir, "add_users"); !errors.Is(err, os.ErrExist) {
 		t.Errorf("error: got %v, want os.ErrExist", err)
 	}
 	for _, path := range paths {

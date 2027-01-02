@@ -31,7 +31,7 @@ var subcommands = map[string]subcommand{
 	"down":    withDatabase(down),
 	"status":  withDatabase(status),
 	"version": withDatabase(version),
-	"create":  create,
+	"create":  withDir(migrationsDir, create),
 }
 
 // errUsage is the error of arguments that aren't a subcommand and its value.
