@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"text/template"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 	"github.com/pressly/goose/v3"
 )
 
@@ -20,13 +20,11 @@ var migrationTemplate = template.Must(template.New("migration").Parse("-- +goose
 // It refuses only an empty name: goose turns anything but letters and digits
 // into underscores. goose never overwrites a file.
 func create(_ context.Context, args []string) (string, error) {
-	flags := flag.NewFlagSet("create", flag.ContinueOnError)
-	dir := flags.String("dir", "", "the folder to write the file to")
-	name := flags.String("name", "", "the migration's name, such as add_users")
-	if err := parseFlags(flags, args); err != nil {
+	dir, name, err := flags.ParseDirAndName("create", args)
+	if err != nil {
 		return "", err
 	}
-	err := goose.CreateWithTemplate(nil, *dir, migrationTemplate, *name, "sql")
+	err = goose.CreateWithTemplate(nil, dir, migrationTemplate, name, "sql")
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
 		// The error without the path, which repeats both arguments.
 		err = pathErr.Err

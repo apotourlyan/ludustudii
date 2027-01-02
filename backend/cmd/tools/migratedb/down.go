@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 	"github.com/pressly/goose/v3"
 )
 
 // down rolls back the latest migration and returns a line for it. With none
 // applied it says so, and doesn't fail.
 func down(ctx context.Context, args []string) (text string, err error) {
-	connection, err := parseConnectionFlag("down", args)
+	connection, err := flags.ParseConnection("down", args)
 	if err != nil {
 		return "", err
 	}

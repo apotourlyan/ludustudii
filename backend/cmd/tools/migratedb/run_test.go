@@ -4,9 +4,10 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"strings"
 	"testing"
+
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 )
 
 func TestRun_NoSuchCommand(t *testing.T) {
@@ -78,44 +79,12 @@ func TestRun_WrongConnectionString(t *testing.T) {
 	}
 }
 
-func TestParseFlags(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		args []string
-		want string // in the error; none when empty
-	}{
-		{name: "every flag", args: []string{"-first", "1", "-second=2"}},
-		{name: "one missing", args: []string{"-first", "1"}, want: "missing -second\n"},
-		{name: "two missing", want: "missing -first, -second\n"},
-		{name: "empty", args: []string{"-first", "", "-second", "2"}, want: "missing -first\n"},
-		{name: "no value", args: []string{"-first", "1", "-second"}, want: "has no value\n"},
-		{name: "stray argument last", args: []string{"-first", "1", "-second", "2", "3"}, want: "an argument isn't a flag\n"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			flags := flag.NewFlagSet("test", flag.ContinueOnError)
-			first := flags.String("first", "", "the first")
-			second := flags.String("second", "", "the second")
-			err := parseFlags(flags, tt.args)
-			if tt.want != "" {
-				assertUsageError(t, err, tt.want)
-				return
-			}
-			if err != nil {
-				t.Fatalf("parse flags: %v", err)
-			}
-			if *first != "1" || *second != "2" {
-				t.Errorf("flags: got %q and %q, want 1 and 2", *first, *second)
-			}
-		})
-	}
-}
-
-// assertUsageError fails the test unless err is a usageError that contains
+// assertUsageError fails the test unless err is a UsageError that contains
 // want, and returns its message.
 func assertUsageError(t *testing.T, err error, want string) string {
 	t.Helper()
-	if _, ok := errors.AsType[*usageError](err); !ok {
-		t.Fatalf("error: got %v, want a usageError", err)
+	if _, ok := errors.AsType[*flags.UsageError](err); !ok {
+		t.Fatalf("error: got %v, want a UsageError", err)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error: got %q, want it to contain %q", err, want)

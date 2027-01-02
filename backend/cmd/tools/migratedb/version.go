@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 )
 
 // version returns the database's version, that of its latest migration, or 0
 // when it has none.
 func version(ctx context.Context, args []string) (text string, err error) {
-	connection, err := parseConnectionFlag("version", args)
+	connection, err := flags.ParseConnection("version", args)
 	if err != nil {
 		return "", err
 	}

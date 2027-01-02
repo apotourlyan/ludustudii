@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
@@ -10,17 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
 )
-
-// parseConnectionFlag returns the connection string in args, the arguments of
-// the command name, whose only flag is -connection.
-func parseConnectionFlag(name string, args []string) (string, error) {
-	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	connection := flags.String("connection", "", "the database's connection string")
-	if err := parseFlags(flags, args); err != nil {
-		return "", err
-	}
-	return *connection, nil
-}
 
 // connect connects to the database connection names, and returns goose's
 // provider for it and the embedded migrations. The caller must close it, which

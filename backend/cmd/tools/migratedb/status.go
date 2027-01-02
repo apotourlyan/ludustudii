@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
 	"github.com/pressly/goose/v3"
 )
 
 // status returns a table of the embedded migrations, each with the time it was
 // applied or as pending.
 func status(ctx context.Context, args []string) (text string, err error) {
-	connection, err := parseConnectionFlag("status", args)
+	connection, err := flags.ParseConnection("status", args)
 	if err != nil {
 		return "", err
 	}

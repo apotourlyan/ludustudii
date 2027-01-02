@@ -42,14 +42,3 @@ func TestConnect_WrongConnectionString(t *testing.T) {
 		})
 	}
 }
-
-func TestParseConnectionFlag(t *testing.T) {
-	const want = "postgres://dbuser@localhost/db"
-	got, err := parseConnectionFlag("up", []string{"-connection", want})
-	if err != nil {
-		t.Fatalf("parse connection flag: %v", err)
-	}
-	if got != want {
-		t.Errorf("connection: got %q, want %q", got, want)
-	}
-}
