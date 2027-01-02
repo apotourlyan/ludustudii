@@ -2,16 +2,16 @@
 # Migrations, recreating the development database and a psql session on it
 # (DB_CONNECTION).
 
-# Runs, rolls back, lists and creates migrations, from the backend folder,
+# Runs the command that applies and creates migrations, from the backend folder,
 # where create finds migrations/.
 MIGRATEDB := go -C $(BACKEND_DIR) run ./cmd/tools/migratedb
 
-.PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status
+.PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status db-migrate-version
 
 require-db:
 	@[ -n "$(DB_CONNECTION)" ] || { echo "Error: DB_CONNECTION is not set"; exit 1; }
 
-db-migrate-up db-migrate-down db-migrate-status db-recreate db-shell: require-db
+db-migrate-up db-migrate-down db-migrate-status db-migrate-version db-recreate db-shell: require-db
 
 ## db-migration-new: Creates a new database migration file with the given NAME
 ## ---- Usage: make db-migration-new NAME=migration_name
@@ -30,6 +30,10 @@ db-migrate-down:
 ## db-migrate-status: Shows the status of all database migrations
 db-migrate-status:
 	@$(MIGRATEDB) status "$(DB_CONNECTION)"
+
+## db-migrate-version: Shows the database's version, that of its latest migration, or 0 when it has none
+db-migrate-version:
+	@$(MIGRATEDB) version "$(DB_CONNECTION)"
 
 .PHONY: db-recreate
 

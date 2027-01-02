@@ -20,7 +20,6 @@ func TestDown(t *testing.T) {
 		t.Errorf("db version: got %d, want %d", got, previous.Version)
 	}
 	assertContains(t, "output", out, latest.Path)
-	assertContains(t, "output", out, fmt.Sprintf("database version: %d\n", previous.Version))
 }
 
 func TestDown_NothingApplied(t *testing.T) {
@@ -30,7 +29,7 @@ func TestDown_NothingApplied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	if want := "no migrations to roll back\ndatabase version: 0\n"; out != want {
+	if want := "no migrations to roll back\n"; out != want {
 		t.Errorf("output: got %q, want %q", out, want)
 	}
 }

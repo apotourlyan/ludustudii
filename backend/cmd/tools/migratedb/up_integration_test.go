@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -23,17 +22,16 @@ func TestUp(t *testing.T) {
 	if got := dbVersion(t, db); got != latest {
 		t.Errorf("db version: got %d, want %d", got, latest)
 	}
-	assertContains(t, "output", out, fmt.Sprintf("database version: %d\n", latest))
 }
 
 func TestUp_NothingPending(t *testing.T) {
 	t.Parallel()
-	db, conn := newMigratedDB(t)
+	_, conn := newMigratedDB(t)
 	out, err := runOn(t, "up", conn)
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if want := fmt.Sprintf("no migrations to apply\ndatabase version: %d\n", dbVersion(t, db)); out != want {
+	if want := "no migrations to apply\n"; out != want {
 		t.Errorf("output: got %q, want %q", out, want)
 	}
 }

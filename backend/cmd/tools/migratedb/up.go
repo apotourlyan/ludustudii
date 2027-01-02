@@ -9,8 +9,8 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// up applies all pending migrations and prints each, then the version the
-// database ends at. When one fails, it prints those applied before it.
+// up applies all pending migrations and prints each, or says that none was
+// pending. When one fails, it prints those applied before it.
 func up(ctx context.Context, out io.Writer, p *goose.Provider) error {
 	applied, err := p.Up(ctx)
 	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
@@ -25,5 +25,5 @@ func up(ctx context.Context, out io.Writer, p *goose.Provider) error {
 	if len(applied) == 0 {
 		fmt.Fprintln(out, "no migrations to apply")
 	}
-	return printDBVersion(ctx, out, p)
+	return nil
 }

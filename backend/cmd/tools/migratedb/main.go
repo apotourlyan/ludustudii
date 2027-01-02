@@ -1,13 +1,15 @@
 // Command migratedb applies the migrations embedded in it to the PostgreSQL
-// database a connection string names, rolls them back and lists them. Its
-// errors never print the connection string, which can hold a password. It also
-// creates migration files, which needs no database.
+// database a connection string names, rolls them back and lists them, and
+// prints the database's version. Its errors never print the connection string,
+// which can hold a password. It also creates migration files, which needs no
+// database.
 //
 // Usage, from the backend folder:
 //
 //	go run ./cmd/tools/migratedb up <connection string>
 //	go run ./cmd/tools/migratedb down <connection string>
 //	go run ./cmd/tools/migratedb status <connection string>
+//	go run ./cmd/tools/migratedb version <connection string>
 //	go run ./cmd/tools/migratedb create <migration name>
 package main
 
@@ -25,19 +27,21 @@ type subcommand func(ctx context.Context, out io.Writer, arg string) error
 
 // subcommands holds every subcommand by its name.
 var subcommands = map[string]subcommand{
-	"up":     onDatabase(up),
-	"down":   onDatabase(down),
-	"status": onDatabase(status),
-	"create": create,
+	"up":      onDatabase(up),
+	"down":    onDatabase(down),
+	"status":  onDatabase(status),
+	"version": onDatabase(version),
+	"create":  create,
 }
 
 // errUsage is the error of arguments that aren't a subcommand and its value.
 // It quotes none of them: one can be a connection string in the wrong place.
 var errUsage = errors.New(`usage:
-  migratedb up <connection string>      apply all pending migrations
-  migratedb down <connection string>    roll back the latest migration
-  migratedb status <connection string>  list each migration, applied or pending
-  migratedb create <migration name>     create an empty migration file`)
+  migratedb up <connection string>       apply all pending migrations
+  migratedb down <connection string>     roll back the latest migration
+  migratedb status <connection string>   list each migration, applied or pending
+  migratedb version <connection string>  print the version of the latest migration applied
+  migratedb create <migration name>      create an empty migration file`)
 
 func main() {
 	err := run(context.Background(), os.Stdout, os.Args[1:])
