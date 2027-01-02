@@ -130,22 +130,27 @@ test("an updated card that no page has leaves the list as it was, as fresh as it
   expect(queryClient.getQueryState(listKey)).toBe(before);
 });
 
-// The card's time as the cache has it, and an event's: the server trims a
-// time's trailing zeros, so the later one can sort first as text.
-const CACHED_AT = "2026-11-18T09:30:00.123Z";
-const EARLIER = "2026-11-18T09:30:00.12Z";
-const LATER = "2026-11-18T09:30:00.1241Z";
+// The number of the card's last change as the cache has it. Each event's
+// version was written before it by its updated_at, which doesn't count: of two
+// saves that overlap, the later one can have started first.
+const CACHED = 42;
+const WRITTEN_BEFORE = "2026-11-18T09:30:00Z";
 
 test.each([
-  { version: "a later version", updatedAt: LATER, replaces: true },
-  { version: "the same version", updatedAt: CACHED_AT, replaces: true },
-  { version: "an earlier version", updatedAt: EARLIER, replaces: false },
-])("$version of a card replaces the cached one: $replaces", ({ updatedAt, replaces }) => {
-  const cached = makeCard({ updated_at: CACHED_AT });
+  { version: "a later version", changeNumber: CACHED + 1, replaces: true },
+  { version: "the same version", changeNumber: CACHED, replaces: true },
+  { version: "an earlier version", changeNumber: CACHED - 1, replaces: false },
+])("$version of a card replaces the cached one: $replaces", ({ changeNumber, replaces }) => {
+  const cached = makeCard({ change_number: CACHED });
   const queryClient = withList([cached]);
   const detailKey = lcardQueries.detail(cached.id).queryKey;
   queryClient.setQueryData(detailKey, cached);
-  const incoming = { ...cached, title: "Incoming", updated_at: updatedAt };
+  const incoming = {
+    ...cached,
+    title: "Incoming",
+    updated_at: WRITTEN_BEFORE,
+    change_number: changeNumber,
+  };
 
   lcardsStream.handle(queryClient, { name: "card.updated", data: incoming });
 
@@ -166,18 +171,18 @@ test("the server's answer makes a detail that isn't loaded", () => {
 // The detail is stale before the answer, so its state shows whether the
 // answer made it fresh.
 test.each([
-  { version: "a later version", updatedAt: LATER, replaces: true },
-  { version: "the version the cache has", updatedAt: CACHED_AT, replaces: true },
-  { version: "an earlier version", updatedAt: EARLIER, replaces: false },
+  { version: "a later version", changeNumber: CACHED + 1, replaces: true },
+  { version: "the version the cache has", changeNumber: CACHED, replaces: true },
+  { version: "an earlier version", changeNumber: CACHED - 1, replaces: false },
 ])(
   "the server's answer with $version sets the detail, which is then fresh: $replaces",
-  ({ updatedAt, replaces }) => {
+  ({ changeNumber, replaces }) => {
     const queryClient = new QueryClient();
-    const cached = makeCard({ updated_at: CACHED_AT });
+    const cached = makeCard({ change_number: CACHED });
     const detailKey = lcardKeys.detail(cached.id);
     queryClient.setQueryData(detailKey, cached);
     queryClient.getQueryCache().find({ queryKey: detailKey })!.invalidate();
-    const answer = { ...cached, title: "Answered", updated_at: updatedAt };
+    const answer = { ...cached, title: "Answered", change_number: changeNumber };
 
     setDetail(queryClient, answer);
 
@@ -274,12 +279,12 @@ test.each<[string, (queryClient: QueryClient, card: LearningCard) => void]>([
     (queryClient, card) => lcardsStream.handle(queryClient, { name: "card.updated", data: card }),
   ],
 ])("%s doesn't put a deleted card back into its detail", (_, write) => {
-  const card = makeCard({ updated_at: CACHED_AT });
+  const card = makeCard({ change_number: CACHED });
   const queryClient = new QueryClient();
   queryClient.setQueryData(lcardKeys.detail(card.id), card);
   lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(card) });
 
-  write(queryClient, { ...card, title: "Later", updated_at: LATER });
+  write(queryClient, { ...card, title: "Later", change_number: CACHED + 1 });
 
   expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toBe(DELETED_CARD);
 });

@@ -1,7 +1,5 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
-import { parseTimestamp } from "@/kit/timestamp";
-
 import { defineStreamBinding } from "../events";
 import type { components } from "../schema.gen";
 import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./queries";
@@ -180,14 +178,10 @@ export function setDetail(queryClient: QueryClient, card: LearningCard): void {
 
 // Whether the incoming card replaces the cached one: it's the same card, and
 // not an earlier version of it. A fetch and an event can bring two versions
-// in either order, and the later updated_at tells which is newer (ADR 0072).
-// They're compared as times, to the millisecond: as text, .12Z would come
-// after .123Z.
+// in either order, and the number of the card's last change tells which is
+// newer, as the server numbers them (ADR 0081).
 function isReplacedBy(cached: LearningCard, incoming: LearningCard): boolean {
-  return (
-    cached.id === incoming.id &&
-    parseTimestamp(incoming.updated_at) >= parseTimestamp(cached.updated_at)
-  );
+  return cached.id === incoming.id && incoming.change_number >= cached.change_number;
 }
 
 function hasCard(page: LearningCardPage, id: string): boolean {

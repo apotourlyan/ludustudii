@@ -231,7 +231,7 @@ const EVENTS = [
   {
     ...CHANGES[1]!,
     outcome: ({ older, newer }: RenderedMutations) => {
-      const card = { ...older, ...INPUT, updated_at: new Date().toISOString() };
+      const card = { ...older, ...INPUT, change_number: newer.change_number + 1 };
       const event: CardEvent = { name: "card.updated", data: card };
       return { event, answer: HttpResponse.json(card), cards: [newer, card] };
     },
