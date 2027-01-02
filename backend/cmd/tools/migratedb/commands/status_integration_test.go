@@ -12,7 +12,7 @@ import (
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
-	if _, err := provider(t, db).Down(t.Context()); err != nil {
+	if _, err := newProvider(t, db).Down(t.Context()); err != nil {
 		t.Fatalf("roll back the latest migration: %v", err)
 	}
 	text, err := runOn(t, Status, conn)
@@ -21,7 +21,7 @@ func TestStatus(t *testing.T) {
 	}
 	// The first line is the header; each migration has one after it, in order.
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")[1:]
-	sources := provider(t, db).ListSources()
+	sources := newProvider(t, db).ListSources()
 	if len(lines) != len(sources) {
 		t.Fatalf("text: got %d migrations, want %d:\n%s", len(lines), len(sources), text)
 	}

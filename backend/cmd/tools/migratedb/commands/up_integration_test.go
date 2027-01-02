@@ -14,7 +14,7 @@ func TestUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	sources := provider(t, db).ListSources()
+	sources := newProvider(t, db).ListSources()
 	for _, source := range sources {
 		assertContains(t, "text", text, source.Path)
 	}
@@ -48,7 +48,7 @@ func TestUp_FailedMigration(t *testing.T) {
 		t.Fatal("expected error, got none")
 	}
 	assertContains(t, "error", err.Error(), "apply migrations")
-	sources := provider(t, db).ListSources()
+	sources := newProvider(t, db).ListSources()
 	assertContains(t, "text", text, sources[0].Path)
 	if strings.Contains(text, sources[1].Path) {
 		t.Errorf("text %q names the migration that failed", text)

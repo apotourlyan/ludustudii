@@ -11,7 +11,7 @@ func TestDown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	sources := provider(t, db).ListSources()
+	sources := newProvider(t, db).ListSources()
 	latest, previous := sources[len(sources)-1], sources[len(sources)-2]
 	if got := dbVersion(t, db); got != previous.Version {
 		t.Errorf("db version: got %d, want %d", got, previous.Version)

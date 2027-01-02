@@ -22,9 +22,9 @@ func Version(ctx context.Context, args []string) (text string, err error) {
 	}
 	defer func() { err = errors.Join(err, p.Close()) }()
 
-	latest, err := p.GetDBVersion(ctx)
+	dbVersion, err := p.GetDBVersion(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the database's version: %w", err)
 	}
-	return fmt.Sprintln("database version:", latest), nil
+	return fmt.Sprintln("database version:", dbVersion), nil
 }

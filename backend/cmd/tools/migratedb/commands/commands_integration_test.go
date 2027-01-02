@@ -35,13 +35,13 @@ func newMigratedDB(t *testing.T) (*sql.DB, *url.URL) {
 func newEmptyDB(t *testing.T) (*sql.DB, *url.URL) {
 	t.Helper()
 	db, conn := newMigratedDB(t)
-	if _, err := provider(t, db).DownTo(t.Context(), 0); err != nil {
+	if _, err := newProvider(t, db).DownTo(t.Context(), 0); err != nil {
 		t.Fatalf("roll back migrations: %v", err)
 	}
 	return db, conn
 }
 
-func provider(t *testing.T, db *sql.DB) *goose.Provider {
+func newProvider(t *testing.T, db *sql.DB) *goose.Provider {
 	t.Helper()
 	p, err := migrations.NewProvider(db)
 	if err != nil {
@@ -53,7 +53,7 @@ func provider(t *testing.T, db *sql.DB) *goose.Provider {
 // dbVersion returns the version of db's latest migration.
 func dbVersion(t *testing.T, db *sql.DB) int64 {
 	t.Helper()
-	version, err := provider(t, db).GetDBVersion(t.Context())
+	version, err := newProvider(t, db).GetDBVersion(t.Context())
 	if err != nil {
 		t.Fatalf("get db version: %v", err)
 	}
