@@ -27,12 +27,14 @@ export type EventRelayMessage =
 
 export type EventRelay = TabRelay<EventRelayMessage>;
 
-const RELAY_NAME = "ludustudii:events";
-
-// The tab's relay, which hears every tab's messages, its own included, and
-// carries the events of the bindings' names (bindings.ts).
-export function createEventRelay(): EventRelay {
-  return createTabRelay(RELAY_NAME, (data) => isEventRelayMessage(data, streamEventNames));
+// The relay of a tab of this user's, which hears every tab's messages, its
+// own included, and carries the events of the bindings' names (bindings.ts).
+// The channel's name has the user's ID, so tabs of different users, as right
+// after a login in one of them, never hear each other (ADR 0081).
+export function createEventRelay(userId: string): EventRelay {
+  return createTabRelay(`ludustudii:events:${userId}`, (data) =>
+    isEventRelayMessage(data, streamEventNames),
+  );
 }
 
 // Whether a message from another tab is one the relay carries: anything

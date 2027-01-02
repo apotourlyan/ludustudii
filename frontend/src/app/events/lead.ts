@@ -3,11 +3,11 @@ import { lead } from "@/kit/leadership";
 import { connect } from "./connection";
 import type { EventRelay, EventRelayMessage } from "./relay";
 
-// The Web Lock the tabs ask for: its holder holds the stream.
-const LOCK_NAME = "ludustudii:events";
-
-// Asks to hold the event stream for the browser's tabs, until the returned
-// function gives it up (ADR 0065). One tab at a time holds it
+// Asks to hold the user's event stream for the browser's tabs, until the
+// returned function gives it up (ADR 0065). The stream's holder holds a Web
+// Lock, whose name has the user's ID, so tabs of different users, as right
+// after a login in one of them, never wait for each other (ADR 0081). One tab
+// at a time holds it
 // (src/kit/leadership.ts); when that tab gives it up, closes or crashes,
 // the next tab waiting takes over. The holder opens the stream, which
 // reopens after a backoff when the server refuses it (connection.ts), and
@@ -19,8 +19,8 @@ const LOCK_NAME = "ludustudii:events";
 // When the server says the stream's session ended, the holder closes its
 // stream for good and relays session-ended, which every tab, itself
 // included, follows by leaving the session (follow.ts).
-export function leadEventStream(relay: EventRelay): () => void {
-  return lead(LOCK_NAME, () => holdStream(relay));
+export function leadEventStream(relay: EventRelay, userId: string): () => void {
+  return lead(`ludustudii:events:${userId}`, () => holdStream(relay));
 }
 
 // Holds the stream until the returned function closes it.

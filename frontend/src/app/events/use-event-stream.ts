@@ -23,7 +23,9 @@ import { setStreamConnected } from "./status";
 // starts again for the new user, and the others reload (ADR 0075). A tab
 // that reloads keeps its part until its document is gone: if that takes
 // longer than EventSource's delay, its stream opens again with the new
-// user's session, and the hidden page shows none of it.
+// user's session, and the hidden page shows none of it. The channel and the
+// lock the tabs share are the user's own, so the two users' tabs don't hear
+// each other or wait for each other meanwhile (ADR 0081).
 //
 // The root layout runs it, the one component inside the query client that
 // stays mounted for the whole app, as it runs the session's listener. The
@@ -38,9 +40,9 @@ export function useEventStream(userId: string | undefined): void {
     if (userId === undefined) {
       return;
     }
-    const relay = createEventRelay();
+    const relay = createEventRelay(userId);
     const stopFollowing = followEventStream(relay, queryClient);
-    const stopLeading = leadEventStream(relay);
+    const stopLeading = leadEventStream(relay, userId);
     return () => {
       stopLeading();
       stopFollowing();

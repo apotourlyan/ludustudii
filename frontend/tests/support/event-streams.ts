@@ -37,20 +37,34 @@ export async function watchEventStreams(page: Page): Promise<void> {
   });
 }
 
-// The channel's name, as the app's event relay opens it
-// (src/app/events/relay.ts).
-const RELAY_NAME = "ludustudii:events";
+// What the name of the channel of the app's event relay starts with
+// (src/app/events/relay.ts). The user's ID follows.
+const RELAY_NAME_PREFIX = "ludustudii:events:";
 
 // Records what the tabs tell each other of the stream, the page's own
 // messages included, so a test can wait until the page has been told
-// something that shows nothing. The page's listener is added before the
-// app's, which hears each message right after it. Call it before page.goto.
+// something that shows nothing. The page's BroadcastChannel is wrapped in an
+// init script, and each name the app opens a relay by, whoever's its user,
+// gets one listener of the page's, added before the app's, which hears each
+// message right after it. Call it before page.goto.
 export async function watchEventRelay(page: Page): Promise<void> {
-  await page.addInitScript((name) => {
+  await page.addInitScript((prefix) => {
     const heard: { kind: string }[] = [];
     window.eventRelayMessages = heard;
-    new BroadcastChannel(name).addEventListener("message", (event) => heard.push(event.data));
-  }, RELAY_NAME);
+    const watched = new Set<string>();
+    const NativeBroadcastChannel = window.BroadcastChannel;
+    window.BroadcastChannel = class extends NativeBroadcastChannel {
+      constructor(name: string) {
+        if (name.startsWith(prefix) && !watched.has(name)) {
+          watched.add(name);
+          new NativeBroadcastChannel(name).addEventListener("message", (event) =>
+            heard.push(event.data),
+          );
+        }
+        super(name);
+      }
+    };
+  }, RELAY_NAME_PREFIX);
 }
 
 // How many times the page has been told that the stream opened.

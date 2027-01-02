@@ -1,12 +1,12 @@
 // The messages the event relay carries between tabs: what it accepts from
 // another tab, and what it ignores, such as a message of another version of
-// the app.
+// the app. And whose tabs hear them: only the same user's (ADR 0081).
 
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { makeCard } from "@/api/lcards/fake/factories";
 
-import { isEventRelayMessage } from "./relay";
+import { createEventRelay, type EventRelayMessage, isEventRelayMessage } from "./relay";
 
 // The names of the bindings' events, as the relay is given them.
 const NAMES = ["card.created", "card.updated", "card.deleted"];
@@ -40,4 +40,30 @@ test.each([
   ],
 ])("%s isn't a message", (_, data) => {
   expect(isEventRelayMessage(data, NAMES)).toBe(false);
+});
+
+// The user's tab, which records the messages it hears until the test
+// finishes.
+function openTab(userId: string) {
+  const relay = createEventRelay(userId);
+  const heard: EventRelayMessage[] = [];
+  relay.on((message) => heard.push(message));
+  onTestFinished(() => relay.close());
+  return { relay, heard };
+}
+
+test("a user's tabs hear each other, and not another user's", async () => {
+  const userId = crypto.randomUUID();
+  const tab = openTab(userId);
+  const sameUsers = openTab(userId);
+  const otherUsers = openTab(crypto.randomUUID());
+
+  otherUsers.relay.send({ kind: "disconnected" });
+  tab.relay.send({ kind: "connected" });
+
+  await expect.poll(() => sameUsers.heard).toEqual([{ kind: "connected" }]);
+  // Each has heard its own message, so a message of the other's had time to
+  // arrive too: they're delivered in the order they were sent.
+  expect(tab.heard).toEqual([{ kind: "connected" }]);
+  expect(otherUsers.heard).toEqual([{ kind: "disconnected" }]);
 });
