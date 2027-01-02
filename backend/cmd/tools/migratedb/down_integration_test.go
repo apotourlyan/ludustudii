@@ -2,10 +2,7 @@
 
 package main
 
-import (
-	"fmt"
-	"testing"
-)
+import "testing"
 
 func TestDown(t *testing.T) {
 	t.Parallel()
@@ -44,7 +41,7 @@ func TestDown_MigrationWithoutFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}
-	assertContains(t, "error", err.Error(), fmt.Sprintf("roll back migration %d: version not found", int64(versionWithoutFile)))
+	assertContains(t, "error", err.Error(), "roll back the latest migration: version not found")
 	if got := dbVersion(t, db); got != versionWithoutFile {
 		t.Errorf("db version: got %d, want %d", got, int64(versionWithoutFile))
 	}
