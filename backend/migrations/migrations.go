@@ -1,5 +1,5 @@
 // Package migrations embeds the goose SQL migrations for the database schema.
-// See goose.md for the command-line workflow.
+// cmd/tools/migratedb creates, applies, rolls back and lists them.
 package migrations
 
 import (

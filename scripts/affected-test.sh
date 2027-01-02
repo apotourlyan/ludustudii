@@ -82,7 +82,7 @@ save start
 cases=(
 	'text|README.md'
 	'text|docs/adr/0001-a.md .claude/skills/a/SKILL.md'
-	'text|backend/migrations/goose.md frontend/README.md'
+	'text|backend/README.md frontend/README.md'
 	'fe|frontend/src/a.ts'
 	'fe|frontend/src/a.ts README.md'
 	'fe|frontend/tests/e2e/a.spec.ts'
