@@ -7,7 +7,7 @@ import "testing"
 func TestDown(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
-	text, err := runOn(t, "down", conn)
+	text, err := runOn(t, Down, conn)
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
@@ -22,7 +22,7 @@ func TestDown(t *testing.T) {
 func TestDown_NothingApplied(t *testing.T) {
 	t.Parallel()
 	_, conn := newEmptyDB(t)
-	text, err := runOn(t, "down", conn)
+	text, err := runOn(t, Down, conn)
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestDown_MigrationWithoutFile(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
 	addMigrationWithoutFile(t, db)
-	_, err := runOn(t, "down", conn)
+	_, err := runOn(t, Down, conn)
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}

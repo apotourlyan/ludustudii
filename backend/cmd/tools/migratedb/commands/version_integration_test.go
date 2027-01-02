@@ -11,7 +11,7 @@ func TestVersion(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
 	sources := provider(t, db).ListSources()
-	text, err := runOn(t, "version", conn)
+	text, err := runOn(t, Version, conn)
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}
@@ -23,7 +23,7 @@ func TestVersion(t *testing.T) {
 func TestVersion_NothingApplied(t *testing.T) {
 	t.Parallel()
 	_, conn := newEmptyDB(t)
-	text, err := runOn(t, "version", conn)
+	text, err := runOn(t, Version, conn)
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestVersion_MigrationWithoutFile(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
 	addMigrationWithoutFile(t, db)
-	text, err := runOn(t, "version", conn)
+	text, err := runOn(t, Version, conn)
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}

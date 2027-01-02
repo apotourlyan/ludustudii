@@ -12,9 +12,9 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// status returns a table of the embedded migrations, each with the time it was
+// Status returns a table of the embedded migrations, each with the time it was
 // applied or as pending.
-func status(ctx context.Context, args []string) (text string, err error) {
+func Status(ctx context.Context, args []string) (text string, err error) {
 	connection, err := flags.ParseConnection("status", args)
 	if err != nil {
 		return "", err

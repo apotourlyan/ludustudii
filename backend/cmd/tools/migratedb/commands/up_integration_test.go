@@ -10,7 +10,7 @@ import (
 func TestUp(t *testing.T) {
 	t.Parallel()
 	db, conn := newEmptyDB(t)
-	text, err := runOn(t, "up", conn)
+	text, err := runOn(t, Up, conn)
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestUp(t *testing.T) {
 func TestUp_NothingPending(t *testing.T) {
 	t.Parallel()
 	_, conn := newMigratedDB(t)
-	text, err := runOn(t, "up", conn)
+	text, err := runOn(t, Up, conn)
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestUp_FailedMigration(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "CREATE TABLE users ()"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	text, err := runOn(t, "up", conn)
+	text, err := runOn(t, Up, conn)
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}
@@ -64,7 +64,7 @@ func TestUp_MigrationWithoutFile(t *testing.T) {
 		t.Parallel()
 		db, conn := newMigratedDB(t)
 		addMigrationWithoutFile(t, db)
-		text, err := runOn(t, "up", conn)
+		text, err := runOn(t, Up, conn)
 		if err != nil {
 			t.Fatalf("up: %v", err)
 		}
@@ -75,7 +75,7 @@ func TestUp_MigrationWithoutFile(t *testing.T) {
 		t.Parallel()
 		db, conn := newEmptyDB(t)
 		addMigrationWithoutFile(t, db)
-		text, err := runOn(t, "up", conn)
+		text, err := runOn(t, Up, conn)
 		if err == nil {
 			t.Fatal("expected error, got none")
 		}

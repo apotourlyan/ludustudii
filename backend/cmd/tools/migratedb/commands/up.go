@@ -11,10 +11,10 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// up applies all pending migrations and returns a line for each, or says that
+// Up applies all pending migrations and returns a line for each, or says that
 // none was pending. When one fails, it returns both the lines of those applied
 // before it and the error.
-func up(ctx context.Context, args []string) (text string, err error) {
+func Up(ctx context.Context, args []string) (text string, err error) {
 	connection, err := flags.ParseConnection("up", args)
 	if err != nil {
 		return "", err

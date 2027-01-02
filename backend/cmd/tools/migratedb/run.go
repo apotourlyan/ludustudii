@@ -1,6 +1,4 @@
-// Package commands has migratedb's commands, a file for each, and runs them.
-// Nothing in it prints or exits: a command returns its text and its error.
-package commands
+package main
 
 import (
 	"context"
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/commands"
 	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
@@ -16,27 +15,26 @@ import (
 // and returns the text to print, which can come with an error.
 type command func(ctx context.Context, args []string) (string, error)
 
-// commands holds every command by its name, with what the usage text says it
-// does.
-var commands = map[string]struct {
+// commandsByName holds every command, with what the usage text says it does.
+var commandsByName = map[string]struct {
 	run         command
 	description string
 }{
-	"up":      {up, "apply all pending migrations"},
-	"down":    {down, "roll back the latest migration"},
-	"status":  {status, "list each migration, applied or pending"},
-	"version": {version, "print the version of the latest migration applied"},
-	"create":  {create, "create an empty migration file"},
+	"up":      {commands.Up, "apply all pending migrations"},
+	"down":    {commands.Down, "roll back the latest migration"},
+	"status":  {commands.Status, "list each migration, applied or pending"},
+	"version": {commands.Version, "print the version of the latest migration applied"},
+	"create":  {commands.Create, "create an empty migration file"},
 }
 
-// Run runs the command args start with, with the rest of them, and returns the
+// run runs the command args start with, with the rest of them, and returns the
 // text to print, which can come with an error. Arguments that can't be used are
 // a usage.Error.
-func Run(ctx context.Context, args []string) (string, error) {
+func run(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 {
 		return "", &usage.Error{Problem: "no command", Usage: commandsUsage()}
 	}
-	cmd, ok := commands[args[0]]
+	cmd, ok := commandsByName[args[0]]
 	if !ok {
 		return "", &usage.Error{Problem: "unknown command", Usage: commandsUsage()}
 	}
@@ -47,8 +45,8 @@ func Run(ctx context.Context, args []string) (string, error) {
 func commandsUsage() string {
 	var text strings.Builder
 	text.WriteString("usage: migratedb <command> <flags>")
-	for _, name := range slices.Sorted(maps.Keys(commands)) {
-		fmt.Fprintf(&text, "\n  %-8s %s", name, commands[name].description)
+	for _, name := range slices.Sorted(maps.Keys(commandsByName)) {
+		fmt.Fprintf(&text, "\n  %-8s %s", name, commandsByName[name].description)
 	}
 	return text.String()
 }

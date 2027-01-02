@@ -1,6 +1,6 @@
 //go:build unit
 
-package commands
+package main
 
 import (
 	"errors"
@@ -23,9 +23,9 @@ func TestRun_NoSuchCommand(t *testing.T) {
 		{name: "flag first", args: []string{"-connection", conn, "up"}, want: "unknown command"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			text, err := Run(t.Context(), tt.args)
+			text, err := run(t.Context(), tt.args)
 			msg := assertUsageError(t, err, tt.want)
-			for name, command := range commands {
+			for name, command := range commandsByName {
 				if !strings.Contains(msg, "\n  "+name+" ") || !strings.Contains(msg, command.description) {
 					t.Errorf("error: got %q, want it to list %s with its description", msg, name)
 				}
@@ -50,9 +50,9 @@ func TestRun_WrongArguments(t *testing.T) {
 		{name: "connection string as a flag", args: []string{"-" + conn}, want: "a flag is unknown"},
 		{name: "malformed flag", args: []string{"---" + conn}, want: "a flag is unknown"},
 	} {
-		for name := range commands {
+		for name := range commandsByName {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				text, err := Run(t.Context(), append([]string{name}, tt.args...))
+				text, err := run(t.Context(), append([]string{name}, tt.args...))
 				msg := assertUsageError(t, err, tt.want)
 				if want := "usage: migratedb " + name + " <flags>\n  -"; !strings.Contains(msg, want) {
 					t.Errorf("error: got %q, want it to contain %q", msg, want)
@@ -74,9 +74,9 @@ func TestRun_WrongConnectionString(t *testing.T) {
 		// Port 1 of the host 127.0.0.1, and a database named after the rest.
 		{name: "slash in password", connection: "postgres://127.0.0.1:1/hunter12@localhost/db?sslmode=disable"},
 	} {
-		for name := range commands {
+		for name := range commandsByName {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				text, err := Run(t.Context(), []string{name, "-connection", tt.connection})
+				text, err := run(t.Context(), []string{name, "-connection", tt.connection})
 				if err == nil {
 					t.Fatal("expected error, got none")
 				}

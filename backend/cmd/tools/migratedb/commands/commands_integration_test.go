@@ -3,6 +3,7 @@
 package commands
 
 import (
+	"context"
 	"database/sql"
 	"net/url"
 	"strings"
@@ -75,11 +76,10 @@ func addMigrationWithoutFile(t *testing.T, db *sql.DB) {
 	}
 }
 
-// runOn runs the command name on the database conn names, and returns its
-// text.
-func runOn(t *testing.T, name string, conn *url.URL) (string, error) {
+// runOn runs command on the database conn names.
+func runOn(t *testing.T, command func(context.Context, []string) (string, error), conn *url.URL) (string, error) {
 	t.Helper()
-	return Run(t.Context(), []string{name, "-connection", conn.String()})
+	return command(t.Context(), []string{"-connection", conn.String()})
 }
 
 func assertContains(t *testing.T, what, got, want string) {

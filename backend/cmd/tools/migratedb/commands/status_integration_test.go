@@ -13,7 +13,7 @@ func TestStatus(t *testing.T) {
 	if _, err := provider(t, db).Down(t.Context()); err != nil {
 		t.Fatalf("roll back the latest migration: %v", err)
 	}
-	text, err := runOn(t, "status", conn)
+	text, err := runOn(t, Status, conn)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}

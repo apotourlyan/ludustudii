@@ -16,12 +16,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/commands"
 	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
 func main() {
-	text, err := commands.Run(context.Background(), os.Args[1:])
+	text, err := run(context.Background(), os.Args[1:])
 	fmt.Fprint(os.Stdout, text)
 	if err == nil {
 		return
