@@ -1,10 +1,9 @@
 package main
 
 import (
-	"context"
 	"errors"
+	"flag"
 	"fmt"
-	"io"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/migrations"
@@ -12,24 +11,35 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// withDatabase makes a subcommand whose argument is a connection string from
-// execute, which gets goose's provider for that database and the embedded
-// migrations. The database is closed once execute returns.
-func withDatabase(execute func(ctx context.Context, out io.Writer, p *goose.Provider) error) subcommand {
-	return func(ctx context.Context, out io.Writer, connection string) error {
-		if err := rdb.CheckConnectionString(connection); err != nil {
-			return err
-		}
-		db, err := rdb.Connect(rdb.Config{ConnectionString: connection}) //nolint:contextcheck // Connect takes no context; it gives up after 5 seconds.
-		if err != nil {
-			return connectError(err)
-		}
-		p, err := migrations.NewProvider(db)
-		if err != nil {
-			return errors.Join(fmt.Errorf("read migrations: %w", err), db.Close())
-		}
-		return errors.Join(execute(ctx, out, p), db.Close())
+// parseConnectionFlag returns the connection string in args, the arguments of
+// the command name, whose only flag is -connection.
+func parseConnectionFlag(name string, args []string) (string, error) {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	connection := flags.String("connection", "", "the database's connection string")
+	if err := parseFlags(flags, args); err != nil {
+		return "", err
 	}
+	return *connection, nil
+}
+
+// connect connects to the database connection names, and returns goose's
+// provider for it and the embedded migrations. The caller must close it, which
+// closes the database.
+//
+//nolint:contextcheck,nolintlint // rdb.Connect takes no context and gives up after 5 seconds; nolintlint misses that contextcheck reads this.
+func connect(connection string) (*goose.Provider, error) {
+	if err := rdb.CheckConnectionString(connection); err != nil {
+		return nil, err
+	}
+	db, err := rdb.Connect(rdb.Config{ConnectionString: connection})
+	if err != nil {
+		return nil, connectError(err)
+	}
+	p, err := migrations.NewProvider(db)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("read migrations: %w", err), db.Close())
+	}
+	return p, nil
 }
 
 // connectError replaces err, from a connection that failed, with an error

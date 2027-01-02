@@ -11,7 +11,17 @@ import (
 
 // up applies all pending migrations and prints each, or says that none was
 // pending. When one fails, it prints those applied before it.
-func up(ctx context.Context, out io.Writer, p *goose.Provider) error {
+func up(ctx context.Context, out io.Writer, args []string) (err error) {
+	connection, err := parseConnectionFlag("up", args)
+	if err != nil {
+		return err
+	}
+	p, err := connect(connection)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, p.Close()) }()
+
 	applied, err := p.Up(ctx)
 	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
 		applied = partial.Applied

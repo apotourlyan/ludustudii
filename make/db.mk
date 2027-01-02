@@ -2,8 +2,7 @@
 # Migrations, recreating the development database and a psql session on it
 # (DB_CONNECTION).
 
-# Runs the command that applies and creates migrations, from the backend folder,
-# where create finds migrations/.
+# Runs the command that applies and creates migrations, from the backend folder.
 MIGRATEDB := go -C $(BACKEND_DIR) run ./cmd/tools/migratedb
 
 .PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status db-migrate-version
@@ -17,23 +16,23 @@ db-migrate-up db-migrate-down db-migrate-status db-migrate-version db-recreate d
 ## ---- Usage: make db-migration-new NAME=migration_name
 db-migration-new:
 	@if [ -z '$(NAME)' ]; then echo "Error: NAME is required (e.g., make db-migration-new NAME=add_users)"; exit 1; fi
-	@$(MIGRATEDB) create '$(NAME)'
+	@$(MIGRATEDB) create -dir migrations -name '$(NAME)'
 
 ## db-migrate-up: Applies all pending database migrations
 db-migrate-up:
-	@$(MIGRATEDB) up "$(DB_CONNECTION)"
+	@$(MIGRATEDB) up -connection "$(DB_CONNECTION)"
 
 ## db-migrate-down: Rolls back the most recently applied database migration (down by one)
 db-migrate-down:
-	@$(MIGRATEDB) down "$(DB_CONNECTION)"
+	@$(MIGRATEDB) down -connection "$(DB_CONNECTION)"
 
 ## db-migrate-status: Shows the status of all database migrations
 db-migrate-status:
-	@$(MIGRATEDB) status "$(DB_CONNECTION)"
+	@$(MIGRATEDB) status -connection "$(DB_CONNECTION)"
 
 ## db-migrate-version: Shows the database's version, that of its latest migration, or 0 when it has none
 db-migrate-version:
-	@$(MIGRATEDB) version "$(DB_CONNECTION)"
+	@$(MIGRATEDB) version -connection "$(DB_CONNECTION)"
 
 .PHONY: db-recreate
 

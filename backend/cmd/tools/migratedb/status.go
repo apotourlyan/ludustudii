@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -11,7 +12,17 @@ import (
 
 // status lists the embedded migrations, each with the time it was applied or
 // as pending.
-func status(ctx context.Context, out io.Writer, p *goose.Provider) error {
+func status(ctx context.Context, out io.Writer, args []string) (err error) {
+	connection, err := parseConnectionFlag("status", args)
+	if err != nil {
+		return err
+	}
+	p, err := connect(connection)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, p.Close()) }()
+
 	statuses, err := p.Status(ctx)
 	if err != nil {
 		return fmt.Errorf("read the migrations' status: %w", err)

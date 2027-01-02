@@ -1,16 +1,13 @@
-// Command migratedb applies the migrations embedded in it to the PostgreSQL
-// database a connection string names, rolls them back and lists them, and
-// prints the database's version. Its errors never print the connection string,
-// which can hold a password. It also creates migration files, which needs no
-// database.
+// Command migratedb applies the migrations embedded in it to a PostgreSQL
+// database, rolls them back and lists them, and prints the database's version.
+// It also creates migration files, which needs no database. Its errors never
+// repeat an argument, which can be a connection string with a password.
 //
 // Usage, from the backend folder:
 //
-//	go run ./cmd/tools/migratedb up <connection string>
-//	go run ./cmd/tools/migratedb down <connection string>
-//	go run ./cmd/tools/migratedb status <connection string>
-//	go run ./cmd/tools/migratedb version <connection string>
-//	go run ./cmd/tools/migratedb create <migration name>
+//	go run ./cmd/tools/migratedb <command> <flags>
+//
+// Without a command it lists them, and a command without flags shows its own.
 package main
 
 import (
@@ -22,12 +19,12 @@ import (
 
 func main() {
 	err := run(context.Background(), os.Stdout, os.Args[1:])
-	if errors.Is(err, errUsage) {
-		fmt.Fprintln(os.Stderr, err)
+	if err == nil {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "migratedb:", err)
+	if _, ok := errors.AsType[*usageError](err); ok {
 		os.Exit(2)
 	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migratedb:", err)
-		os.Exit(1)
-	}
+	os.Exit(1)
 }

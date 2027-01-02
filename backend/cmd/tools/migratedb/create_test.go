@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ const timestampFormat = "20060102150405"
 func TestCreate(t *testing.T) {
 	dir := t.TempDir()
 	before := time.Now().UTC().Truncate(time.Second)
-	if err := create(dir, "add_users"); err != nil {
+	if err := create(t.Context(), io.Discard, []string{"-dir", dir, "-name", "add_users"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	after := time.Now().UTC()
@@ -49,22 +50,14 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-func TestCreate_EmptyName(t *testing.T) {
-	dir := t.TempDir()
-	err := create(dir, "")
-	if err == nil {
-		t.Fatal("expected error, got none")
+// The folder and the name are left out of the error, as any argument is.
+func TestCreate_WrongFolder(t *testing.T) {
+	const conn = "postgres://dbuser:hunter12@localhost/db"
+	err := create(t.Context(), io.Discard, []string{"-dir", filepath.Join(t.TempDir(), conn), "-name", conn})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("error: got %v, want os.ErrNotExist", err)
 	}
-	if want := "the name is empty"; !strings.Contains(err.Error(), want) {
-		t.Errorf("error: got %q, want it to contain %q", err, want)
-	}
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read folder: %v", err)
-	}
-	if len(files) != 0 {
-		t.Errorf("files: got %v, want none", files)
-	}
+	assertQuotesNoPassword(t, "", err)
 }
 
 func TestCreate_ExistingFile(t *testing.T) {
@@ -82,7 +75,7 @@ func TestCreate_ExistingFile(t *testing.T) {
 		}
 		paths = append(paths, path)
 	}
-	if err := create(dir, "add_users"); !errors.Is(err, os.ErrExist) {
+	if err := create(t.Context(), io.Discard, []string{"-dir", dir, "-name", "add_users"}); !errors.Is(err, os.ErrExist) {
 		t.Errorf("error: got %v, want os.ErrExist", err)
 	}
 	for _, path := range paths {

@@ -76,12 +76,12 @@ func addMigrationWithoutFile(t *testing.T, db *sql.DB) {
 	}
 }
 
-// runOn runs the subcommand name on the database conn names, and returns what
-// it printed.
+// runOn runs the command name on the database conn names, and returns what it
+// printed.
 func runOn(t *testing.T, name string, conn *url.URL) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := run(t.Context(), &out, []string{name, conn.String()})
+	err := run(t.Context(), &out, []string{name, "-connection", conn.String()})
 	return out.String(), err
 }
 
@@ -92,25 +92,16 @@ func assertContains(t *testing.T, what, got, want string) {
 	}
 }
 
-func TestRun_WrongPassword(t *testing.T) {
+func TestConnect_WrongPassword(t *testing.T) {
 	t.Parallel()
 	_, conn := newMigratedDB(t)
 	conn.User = url.UserPassword(conn.User.Username(), "hunter12")
-	for name := range subcommands {
-		if name == "create" { // the only one that takes no connection string
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			out, err := runOn(t, name, conn)
-			if err == nil {
-				t.Fatal("expected error, got none")
-			}
-			msg := err.Error()
-			assertContains(t, "error", msg, "SQLSTATE 28P01")
-			if strings.Contains(msg+out, "hunter12") {
-				t.Errorf("error %q or output %q quotes the password", msg, out)
-			}
-		})
+	_, err := connect(conn.String())
+	if err == nil {
+		t.Fatal("expected error, got none")
+	}
+	assertContains(t, "error", err.Error(), "SQLSTATE 28P01")
+	if strings.Contains(err.Error(), "hunter12") {
+		t.Errorf("error %q quotes the password", err)
 	}
 }
