@@ -6,8 +6,13 @@ type Schemas = components["schemas"];
 
 export type LearningCard = Schemas["LearningCard"];
 // A page of cards, with the number of the user's latest change when the server
-// read it: the page has every change up to it (ADR 0080).
-export type LearningCardPage = Schemas["LearningCardPage"] & { latestChange: number };
+// read it: the page has every change up to it (ADR 0080). lastCardId is the ID
+// of the card the page ended with then, which the next page starts after, even
+// once that card is deleted; a page without cards has none.
+export type LearningCardPage = Schemas["LearningCardPage"] & {
+  latestChange: number;
+  lastCardId: string | undefined;
+};
 export type DeletedLearningCard = Schemas["DeletedLearningCard"];
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
 // The card to replace, and its new title and description.
@@ -56,7 +61,11 @@ export async function getLearningCards(
       signal,
     }),
   );
-  return { ...data, latestChange: parseLatestChange(headers) };
+  return {
+    ...data,
+    latestChange: parseLatestChange(headers),
+    lastCardId: data.items.at(-1)?.id,
+  };
 }
 
 const LATEST_CHANGE_HEADER = "X-Latest-Change";

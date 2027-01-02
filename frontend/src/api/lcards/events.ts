@@ -1,6 +1,7 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
 import { defineStreamBinding } from "../events";
+import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
 import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./queries";
 import type { LearningCard, LearningCardPage } from "./requests";
@@ -62,11 +63,8 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   }
 }
 
-// Puts the card at the top of the first page of every loaded list, unless a
-// page already has it. The list is newest first, and a new card is the
-// newest. The first page grows by one, and every page keeps its cursor: the
-// next page starts after the last card of the one before, which hasn't
-// changed.
+// Puts the card where its ID goes in every loaded list, unless a page already
+// has it.
 function handleCreated(queryClient: QueryClient, card: LearningCard): void {
   updateLists(queryClient, card.change_number, (data) => withCreated(data, card));
 }
@@ -83,13 +81,15 @@ function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
 }
 
 // Removes the card from every loaded list, which keeps the cursors as a
-// removal on the server does, and marks its detail query deleted when the
+// removal on the server does, fetching again a list it leaves with none of its
+// loaded cards (refetchEmptied), and marks its detail query deleted when the
 // cache has one, so a page that shows the card, or is loading it for the
 // first time, shows that it was deleted. The mark is final: a card's ID is
 // never used again. A card.deleted does it, and so does a 404 to a save or a
 // delete of the card, which has no number, so it isn't an event (ADR 0081).
 export function markDeleted(queryClient: QueryClient, id: string, changeNumber?: number): void {
   updateLists(queryClient, changeNumber, (data) => withDeleted(data, id));
+  refetchEmptied(queryClient);
   const detailKey = lcardKeys.detail(id);
   if (queryClient.getQueryState(detailKey) !== undefined) {
     queryClient.setQueryData<LearningCardDetail>(detailKey, DELETED_CARD);
@@ -132,14 +132,55 @@ function wasFetchedWith({ pages }: CardListData, changeNumber: number | undefine
   );
 }
 
-// The list with the card at the top of its first page, or undefined when a
-// page already has the card.
+// Invalidates each loaded list that has no card left while the server has more
+// pages of it: it would show that there are no cards (ADR 0081).
+function refetchEmptied(queryClient: QueryClient): void {
+  for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: lcardKeys.lists() })) {
+    const data = queryClient.getQueryData<CardListData>(queryKey);
+    if (
+      data !== undefined &&
+      hasMorePages(data) &&
+      data.pages.every(({ items }) => !items.length)
+    ) {
+      invalidateKey(queryClient, queryKey);
+    }
+  }
+}
+
+// The list with the card before the first one that is older, or undefined when
+// a page already has the card. The list is newest first, and a later ID is a
+// newer card's. A card older than every loaded one goes last, unless a page
+// that isn't loaded brings it: then it's left out. Every page keeps its cursor,
+// so the next page starts after the card that the last one ended with when it
+// was fetched, whether that card is still there or not.
 function withCreated(data: CardListData, card: LearningCard): CardListData | undefined {
-  const [first, ...rest] = data.pages;
-  if (first === undefined || data.pages.some((page) => hasCard(page, card.id))) {
+  if (data.pages.some((page) => hasCard(page, card.id))) {
     return undefined;
   }
-  return { ...data, pages: [{ ...first, items: [card, ...first.items] }, ...rest] };
+  const isOlder = (item: LearningCard) => item.id < card.id;
+  const pageIndex = data.pages.findIndex((page) => page.items.some(isOlder));
+  if (pageIndex === -1 && isPastLastPage(data, card)) {
+    return undefined;
+  }
+  // at(-1) and with(-1) are the last page's.
+  const page = data.pages.at(pageIndex);
+  if (page === undefined) {
+    return undefined;
+  }
+  const itemIndex = page.items.findIndex(isOlder);
+  const items = page.items.toSpliced(itemIndex === -1 ? page.items.length : itemIndex, 0, card);
+  return { ...data, pages: data.pages.with(pageIndex, { ...page, items }) };
+}
+
+// Whether the card, which no loaded page has, is on one that isn't loaded.
+function isPastLastPage(data: CardListData, card: LearningCard): boolean {
+  const lastCardId = data.pages.at(-1)?.lastCardId;
+  return hasMorePages(data) && (lastCardId === undefined || card.id < lastCardId);
+}
+
+// Whether the server has more cards than the list's loaded pages.
+function hasMorePages({ pages }: CardListData): boolean {
+  return pages.at(-1)?.next_cursor !== null;
 }
 
 // The list with the card replaced where a page has it, or undefined when

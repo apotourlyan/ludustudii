@@ -12,7 +12,7 @@ import { makeCard } from "./fake/factories";
 import { cardStore } from "./fake/store";
 import { getLearningCards } from "./requests";
 
-test("a page of cards has the number of the user's latest change", async () => {
+test("a page of cards has the number of the user's latest change, and the ID of its last card", async () => {
   const card = makeCard({ change_number: 42 });
   cardStore.seed(logInSampleUser(), [card]);
 
@@ -20,6 +20,7 @@ test("a page of cards has the number of the user's latest change", async () => {
     items: [card],
     next_cursor: null,
     latestChange: 42,
+    lastCardId: card.id,
   });
 });
 

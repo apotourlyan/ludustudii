@@ -35,15 +35,17 @@ function withList(...pages: LearningCard[][]): QueryClient {
 }
 
 // Has the card list hold these pages, newest first, each fetched at the
-// number of its latest change.
+// number of its latest change. With more, the server has more pages.
 function seedList(
   queryClient: QueryClient,
   pages: Pick<LearningCardPage, "items" | "latestChange">[],
+  { more = false } = {},
 ): void {
   queryClient.setQueryData<CardListData>(listKey, {
     pages: pages.map((page, index) => ({
       ...page,
-      next_cursor: index < pages.length - 1 ? `cursor-${index + 1}` : null,
+      lastCardId: page.items.at(-1)?.id,
+      next_cursor: more || index < pages.length - 1 ? `cursor-${index + 1}` : null,
     })),
     pageParams: pages.map((_, index) => (index === 0 ? null : `cursor-${index}`)),
   });
@@ -67,8 +69,13 @@ test("a created card goes at the top of the first page, and the cursors stay", (
 
   expect(cachedList(queryClient)).toEqual({
     pages: [
-      { items: [created, newer, older], next_cursor: "cursor-1", latestChange: 0 },
-      { items: [oldest], next_cursor: null, latestChange: 0 },
+      {
+        items: [created, newer, older],
+        lastCardId: older!.id,
+        next_cursor: "cursor-1",
+        latestChange: 0,
+      },
+      { items: [oldest], lastCardId: oldest!.id, next_cursor: null, latestChange: 0 },
     ],
     pageParams: [null, "cursor-1"],
   });
@@ -95,6 +102,96 @@ test("a created card goes into a list with no cards", () => {
   ]);
 });
 
+// The cards' places, oldest first, of the created card among the loaded ones,
+// two pages of two, and where it goes.
+test.each([
+  {
+    place: 2,
+    goes: "between two pages",
+    more: false,
+    items: [
+      [4, 3],
+      [2, 1, 0],
+    ],
+  },
+  {
+    place: 1,
+    goes: "inside a page",
+    more: false,
+    items: [
+      [4, 3],
+      [2, 1, 0],
+    ],
+  },
+  {
+    place: 0,
+    goes: "at the end of the last page",
+    more: false,
+    items: [
+      [4, 3],
+      [2, 1, 0],
+    ],
+  },
+  {
+    place: 0,
+    goes: "nowhere, as its own page isn't loaded",
+    more: true,
+    items: [
+      [4, 3],
+      [2, 1],
+    ],
+  },
+])("a created card whose ID is number $place goes $goes", ({ place, more, items }) => {
+  const cards = makeCards(5);
+  const created = cards[place]!;
+  const [fourth, third, second, first] = cards.filter((card) => card !== created);
+  const queryClient = new QueryClient();
+  seedList(
+    queryClient,
+    [
+      { items: [first!, second!], latestChange: 0 },
+      { items: [third!, fourth!], latestChange: 0 },
+    ],
+    { more },
+  );
+
+  lcardsStream.handle(queryClient, { name: "card.created", data: created });
+
+  expect(cachedList(queryClient)?.pages.map((page) => page.items)).toEqual(
+    items.map((page) => page.map((index) => cards[index])),
+  );
+});
+
+test.each([
+  { more: true, invalidated: true },
+  { more: false, invalidated: false },
+])(
+  "a list whose loaded cards are all deleted, and whose server has more: $more, is fetched again: $invalidated",
+  ({ more, invalidated }) => {
+    const [older, newer] = makeCards(2);
+    const queryClient = new QueryClient();
+    seedList(queryClient, [{ items: [newer!, older!], latestChange: 0 }], { more });
+
+    lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(older!) });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+    lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(newer!) });
+
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(invalidated);
+  },
+);
+
+// The next page starts after the deleted card, so it wouldn't bring this one.
+test("a created card goes last when it's newer than the deleted card the list was loaded up to", () => {
+  const [loadedUpTo, created, newest] = makeCards(3);
+  const queryClient = new QueryClient();
+  seedList(queryClient, [{ items: [newest!, loadedUpTo!], latestChange: 0 }], { more: true });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(loadedUpTo!) });
+
+  lcardsStream.handle(queryClient, { name: "card.created", data: created! });
+
+  expect(cachedList(queryClient)?.pages.map((page) => page.items)).toEqual([[newest, created]]);
+});
+
 test("a created card loads no list that isn't loaded", () => {
   const queryClient = new QueryClient();
 
@@ -112,8 +209,8 @@ test("an updated card replaces the card where a page has it, and the cursors sta
 
   expect(cachedList(queryClient)).toEqual({
     pages: [
-      { items: [newer, updated], next_cursor: "cursor-1", latestChange: 0 },
-      { items: [oldest], next_cursor: null, latestChange: 0 },
+      { items: [newer, updated], lastCardId: older!.id, next_cursor: "cursor-1", latestChange: 0 },
+      { items: [oldest], lastCardId: oldest!.id, next_cursor: null, latestChange: 0 },
     ],
     pageParams: [null, "cursor-1"],
   });
@@ -144,6 +241,39 @@ test("an updated card that no page has leaves the list as it was, as fresh as it
   lcardsStream.handle(queryClient, { name: "card.updated", data: { ...other!, title: "Updated" } });
 
   expect(queryClient.getQueryState(listKey)).toBe(before);
+});
+
+// The update came before the deletion, and the tab hears of it after the card
+// is gone. The list's other page was fetched before both, so the list doesn't
+// ignore the update for its number (ADR 0081).
+test.each<[string, (queryClient: QueryClient, gone: LearningCard, kept: LearningCard) => void]>([
+  [
+    "a 404 said that it was deleted",
+    (queryClient, gone, kept) => {
+      seedList(queryClient, [
+        { items: [gone], latestChange: 0 },
+        { items: [kept], latestChange: 0 },
+      ]);
+      markDeleted(queryClient, gone.id);
+    },
+  ],
+  [
+    "its page was fetched after its deletion",
+    (queryClient, gone, kept) =>
+      seedList(queryClient, [
+        { items: [], latestChange: deletionOf(gone).change_number },
+        { items: [kept], latestChange: 0 },
+      ]),
+  ],
+])("an updated card doesn't come back into the list once %s", (_, remove) => {
+  const [kept, gone] = makeCards(2);
+  const updated = { ...gone!, title: "Updated", change_number: makeCard().change_number };
+  const queryClient = new QueryClient();
+  remove(queryClient, gone!, kept!);
+
+  lcardsStream.handle(queryClient, { name: "card.updated", data: updated });
+
+  expect(cachedList(queryClient)?.pages.flatMap((page) => page.items)).toEqual([kept]);
 });
 
 // The number of the card's last change as the cache has it. Each event's
@@ -254,8 +384,8 @@ test("a deleted card leaves every page, and the cursors stay", () => {
 
   expect(cachedList(queryClient)).toEqual({
     pages: [
-      { items: [newer], next_cursor: "cursor-1", latestChange: 0 },
-      { items: [oldest], next_cursor: null, latestChange: 0 },
+      { items: [newer], lastCardId: older!.id, next_cursor: "cursor-1", latestChange: 0 },
+      { items: [oldest], lastCardId: oldest!.id, next_cursor: null, latestChange: 0 },
     ],
     pageParams: [null, "cursor-1"],
   });
