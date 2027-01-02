@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/internal/testkit"
+	"github.com/apotourlyan/ludustudii/internal/testkit/leakcheck"
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(testkit.Run(m))
+	os.Exit(leakcheck.Run(m))
 }

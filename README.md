@@ -35,9 +35,9 @@ backend/
 │   ├── server/api/        # main: the HTTP server
 │   └── tools/
 │       ├── bundlespec/    # bundles the OpenAPI spec into one JSON file
-│       └── migratedb/     # migrates the end-to-end tests' database
+│       └── migratedb/     # applies, rolls back, lists and creates migrations
 ├── apispec/               # OpenAPI spec (openapi.yml, paths/, components/), embedded
-├── migrations/            # goose SQL migrations, embedded (see goose.md)
+├── migrations/            # goose SQL migrations, embedded
 ├── tools/                 # separate module for pinned development tools
 └── internal/
     ├── app/               # composition root: config, logger, DB; composes the surfaces (handler.go)
@@ -2560,7 +2560,7 @@ Architecture decisions and their rationale are recorded in
 ### Getting started
 
 The repository ships a devcontainer (`.devcontainer/`) with Go, Node, the Go
-tooling (Air, Delve, goose, golangci-lint) and two PostgreSQL 18 instances:
+tooling (Air, Delve, golangci-lint) and two PostgreSQL 18 instances:
 
 | Service | Host port | Purpose |
 | --- | --- | --- |
@@ -2592,13 +2592,13 @@ port 5173 for the client app. To serve a real embedded client build on port
 
 Run `make` or `make help` to list every target.
 
-Air, Delve, goose, stringer and govulncheck are tracked as tools in the separate
+Air, Delve, stringer and govulncheck are tracked as tools in the separate
 `backend/tools/go.mod` module, with checksums in `backend/tools/go.sum`. This
 keeps tool dependencies separate from the app's dependency graph. The
 devcontainer installs those pinned versions for editor and PATH access. Make
 targets use `go -C backend tool -modfile=tools/go.mod` to select them while
 running from `backend`. From that directory, run
-`go tool -modfile=tools/go.mod <tool>`, where `<tool>` is `air`, `dlv`, `goose`,
+`go tool -modfile=tools/go.mod <tool>`, where `<tool>` is `air`, `dlv`,
 `stringer` or `govulncheck`. The module also pins gotestsum, which the backend
 test targets run on CI only ([Test summaries](#test-summaries)), and ShellCheck,
 which `make scripts-lint` runs ([Makefile and scripts](#makefile-and-scripts)).
@@ -2607,11 +2607,7 @@ whose version matches ShellCheck's), so `go tool` runs it without a system
 package. The devcontainer installs neither.
 
 To update a tool, run `go -C backend/tools get -tool <package>@<version>`, then
-`go -C backend/tools mod tidy`, and commit both tool module files. Keep the
-goose CLI in `backend/tools/go.mod` and library in `backend/go.mod` on the same
-version; when updating goose, also run
-`go -C backend get github.com/pressly/goose/v3@<version>` and
-`go -C backend mod tidy`, and commit both app module files.
+`go -C backend/tools mod tidy`, and commit both tool module files.
 
 Each tool version has one source, which the devcontainer and CI both read:
 
@@ -2988,17 +2984,20 @@ docker volume rm <project>_claude-config
 
 ### Database migrations
 
-Migrations live in `backend/migrations` as goose SQL files. Only tests use
-embedded migrations, applying them through `migrations.Up`; `make test-e2e` does
-so with the `migratedb` command. From the repository root, with `DB_CONNECTION`
-set:
+Migrations live in `backend/migrations` as goose SQL files. The `migratedb`
+tool (`backend/cmd/tools/migratedb`) embeds them and runs them with goose's
+library, for the `db-` targets below and `make test-e2e`; the other tests apply
+them through `migrations.Up`. `go -C backend run ./cmd/tools/migratedb` lists
+its commands, and a command run without its flags shows them. From the
+repository root, with `DB_CONNECTION` set (`db-migration-new` doesn't need it):
 
 | Command | Purpose |
 | --- | --- |
-| `make db-migration-new NAME=add_users` | Create a new SQL migration |
+| `make db-migration-new NAME=add_users` | Create a new SQL migration, with empty `Up` and `Down` parts |
 | `make db-migrate-up` | Apply all pending migrations |
 | `make db-migrate-down` | Roll back the latest migration |
 | `make db-migrate-status` | Show the status of all migrations |
+| `make db-migrate-version` | Show the database's version, that of its latest migration, or 0 when it has none; `db-migrate-up` and `db-migrate-down` don't print it |
 | `make db-recreate` | Delete everything in the development database and apply all migrations again |
 | `make db-shell` | Open a `psql` session on `DB_CONNECTION` |
 
@@ -3012,7 +3011,14 @@ database. `make dev` can keep running meanwhile; register again afterwards.
 The command refuses to run unless `DB_CONNECTION`'s host is `db`, the
 devcontainer's database.
 
-See `backend/migrations/goose.md` for the full goose command reference.
+For a goose command these targets don't cover, such as `up-to`, `down-to` or
+`redo`, run the goose CLI once, without installing it, in the library's version:
+
+```sh
+goose_version=$(go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
+go run "github.com/pressly/goose/v3/cmd/goose@$goose_version" \
+  -dir backend/migrations postgres "$DB_CONNECTION" up-to 20261128102128
+```
 
 A table of a resource a user creates has `owner_id UUID NOT NULL`, the ID
 of the user who created it, and an index on `(owner_id, id)`, which serves
@@ -3295,11 +3301,10 @@ down a layer or makes the slow tests faster.
 a unique name (`ludustudii_e2e_<time>_<random>`) on the server in
 `DB_TEST_CONNECTION` with `psql` (the devcontainer installs it; GitHub's
 Ubuntu runners have it), migrates it and runs the tests. The migrations run
-through `backend/cmd/tools/migratedb` rather than the goose CLI, which takes
-much longer to compile. The binary gets that database's URL from
-`E2E_DB_CONNECTION`, so running the end-to-end config without the target fails
-with a hint. The database is dropped afterwards, also when a migration or a test
-fails or the run is interrupted with Ctrl+C.
+through `backend/cmd/tools/migratedb`, as `make db-migrate-up` does. The binary
+gets that database's URL from `E2E_DB_CONNECTION`, so running the end-to-end
+config without the target fails with a hint. The database is dropped afterwards,
+also when a migration or a test fails or the run is interrupted with Ctrl+C.
 
 Each kind has its own config, `frontend/playwright.integration.config.ts` and
 `frontend/playwright.e2e.config.ts`, with the shared settings in

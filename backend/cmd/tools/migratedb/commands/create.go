@@ -1,0 +1,36 @@
+package commands
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"text/template"
+
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
+	"github.com/pressly/goose/v3"
+)
+
+// migrationTemplate is the content of a file Create writes: an empty Up and an
+// empty Down part.
+var migrationTemplate = template.Must(template.New("migration").Parse("-- +goose Up\n\n-- +goose Down\n"))
+
+// Create writes an empty migration file to the folder -dir, named with the time
+// in UTC and -name. It returns no text: goose prints the file's path itself.
+// It refuses only an empty name: goose turns anything but letters and digits
+// into underscores. goose never overwrites a file.
+func Create(_ context.Context, args []string) (string, error) {
+	dir, name, err := flags.ParseDirAndName("create", args)
+	if err != nil {
+		return "", err
+	}
+	err = goose.CreateWithTemplate(nil, dir, migrationTemplate, name, "sql")
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		// The error without the path, which repeats both arguments.
+		err = pathErr.Err
+	}
+	if err != nil {
+		return "", fmt.Errorf("create the migration file: %w", err)
+	}
+	return "", nil
+}

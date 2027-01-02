@@ -1,5 +1,5 @@
 // Package migrations embeds the goose SQL migrations for the database schema.
-// See goose.md for the command-line workflow.
+// cmd/tools/migratedb creates, applies, rolls back and lists them.
 package migrations
 
 import (
@@ -15,9 +15,15 @@ import (
 //go:embed *.sql
 var FS embed.FS
 
+// NewProvider returns goose's provider for the migrations in FS and the
+// database db.
+func NewProvider(db *sql.DB) (*goose.Provider, error) {
+	return goose.NewProvider(goose.DialectPostgres, db, FS)
+}
+
 // Up applies all pending migrations in FS to db.
 func Up(ctx context.Context, db *sql.DB) error {
-	p, err := goose.NewProvider(goose.DialectPostgres, db, FS)
+	p, err := NewProvider(db)
 	if err != nil {
 		return err
 	}

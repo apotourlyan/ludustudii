@@ -8,8 +8,7 @@ go -C backend/tools install \
   github.com/air-verse/air \
   github.com/go-delve/delve/cmd/dlv \
   golang.org/x/tools/cmd/stringer \
-  golang.org/x/vuln/cmd/govulncheck \
-  github.com/pressly/goose/v3/cmd/goose
+  golang.org/x/vuln/cmd/govulncheck
 # The root Makefile holds the golangci-lint pin; CI installs it the same way.
 make ci-lint-install
 echo "Go tools installed successfully!"
