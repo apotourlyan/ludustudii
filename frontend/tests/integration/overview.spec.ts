@@ -220,8 +220,7 @@ for (const view of VIEWS) {
 // A later page that fails is tried again when the window scrolls back to
 // the end, not over and over while it stays there. A failed request is
 // tried three times, with the two retries of src/app/query-client.ts. The
-// event stream's opening refetches the list once (ADR 0065); the count
-// starts after it.
+// count starts once the page's own request has settled.
 test("a later page that fails to load stays silent, and is tried again on scrolling", async ({
   page,
 }) => {

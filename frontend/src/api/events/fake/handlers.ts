@@ -1,14 +1,14 @@
 // The fake events service's HTTP layer (ADR 0032): the event stream, GET
-// /api/events, served with MSW's support for server-sent events and fed by
-// the other fakes through the store. Like the backend's, it needs a
-// logged-in user, whom it reads from the identity fake's store, and answers
-// 401 unauthenticated without one; the 401 is typed with openapi-msw
-// against the spec, and the stream's events by the names it lists. It
-// implements only what the client app's flows depend on: the reconnection
-// delay, the heartbeat, each event with an ID, its name and its data, and
-// the 503 server_busy that refuses the request after a drop
-// (EventStreamStore's drop). A test that needs any other response
-// overrides a handler.
+// /api/events, served with MSW's support for server-sent events and fed by the
+// other fakes through the store. Like the backend's, it needs a logged-in user,
+// whom it reads from the identity fake's store, and answers 401 unauthenticated
+// without one; the 401 is typed with openapi-msw against the spec, and the
+// stream's events by the names it lists. It implements only what the client
+// app's flows depend on: the reconnection delay, the heartbeat, the number of
+// the user's latest card change at each opening, which it asks the card fake's
+// store for, each event with an ID, its name and its data, and the 503
+// server_busy that refuses the request after a drop (EventStreamStore's drop).
+// A test that needs any other response overrides a handler.
 //
 // MSW's stream needs EventSource, which only browsers have: in Node, which
 // has none, the fake serves no stream.
@@ -20,6 +20,8 @@ import { createOpenApiHttp } from "openapi-msw";
 
 import { requestIdHeader } from "../../fake/http";
 import { identityStore, type IdentityStore } from "../../identity/fake/store";
+import type { CardEvent } from "../../lcards/events";
+import { cardStore, type CardStore } from "../../lcards/fake/store";
 import type { paths } from "../../schema.gen";
 import { eventStreamStore, type EventStreamStore, type FakeEventMap } from "./store";
 
@@ -35,6 +37,7 @@ export function eventsHandlers(
   baseUrl: string,
   store: EventStreamStore = eventStreamStore,
   identity: IdentityStore = identityStore,
+  cards: CardStore = cardStore,
 ) {
   if (typeof EventSource === "undefined") {
     return [];
@@ -62,7 +65,12 @@ export function eventsHandlers(
         return;
       }
       client.send({ retry: RECONNECTION_DELAY_MS });
-      store.open(user.id, client);
+      store.open(user.id, client, [
+        {
+          name: "card.latest_change",
+          data: { change_number: cards.latestChange(user.id) },
+        } satisfies CardEvent,
+      ]);
     }),
   ];
 }

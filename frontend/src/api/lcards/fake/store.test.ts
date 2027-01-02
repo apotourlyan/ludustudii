@@ -118,3 +118,38 @@ test("each change takes its owner's next number, and one that finds no card take
   });
   expect(store.remove(OWNER, owned[0]!.id)).toMatchObject({ changeNumber: last + 3 });
 });
+
+// The number the owner's next change takes.
+function nextChange(): number {
+  return store.create(OWNER, { title: "New", description: "Created." }).change_number;
+}
+
+// A change that another page's fake counted, or one the store no longer knows.
+describe("a change made elsewhere", () => {
+  let latest: number;
+
+  beforeEach(() => {
+    latest = store.latestChange(OWNER);
+  });
+
+  test("of a deletion removes the owner's card, and the next change comes after it", () => {
+    store.takeDeletion(OWNER, { id: owned[0]!.id, change_number: latest + 1 });
+    store.takeDeletion(OWNER, { id: others[0]!.id, change_number: latest + 2 });
+
+    expect(store.get(OWNER, owned[0]!.id)).toBeUndefined();
+    expect(store.get(OTHER, others[0]!.id)).toEqual(others[0]);
+    expect(nextChange()).toBe(latest + 3);
+  });
+
+  test("with a lower number than the owner's latest leaves that as it is", () => {
+    store.takeLatestChange(OWNER, latest - 1);
+
+    expect(nextChange()).toBe(latest + 1);
+  });
+
+  test("that is forgotten still takes a number", () => {
+    store.countForgottenChange(OWNER);
+
+    expect(nextChange()).toBe(latest + 2);
+  });
+});

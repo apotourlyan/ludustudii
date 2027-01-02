@@ -11,30 +11,36 @@ import type { StreamEvent } from "./stream";
 // its events, each a name and the data of its schema in schema.gen.ts.
 export interface StreamBinding<E extends StreamEvent> {
   // The root key of the service's queries, which the stream keeps current:
-  // each opening of the stream invalidates it, and while the stream is
-  // connected, the queries under it follow the stream's stale time.
+  // they're invalidated when the tab missed a change, and while the stream is
+  // connected, they follow the stream's stale time.
   readonly queryKey: QueryKey;
   // The names of the service's events.
   readonly names: readonly string[];
-  // Applies one of the service's events to the cache. It has to be safe to
-  // run twice with the same event: one that comes during a fetch is applied
-  // again to the fetch's result (applyEvent).
+  // The name of the one that changes nothing, and only tells the number of the
+  // user's latest change, as each opening of the stream does.
+  readonly latestChangeName: string;
+  // Applies one of the service's changes to the cache. They come in the order
+  // of their numbers (changes.ts), but it has to be safe to run twice with the
+  // same event: one that comes during a fetch is applied again to the fetch's
+  // result (applyEvent).
   readonly handle: (queryClient: QueryClient, event: E) => void;
 }
 
-// The binding of a service's events. names lists every name of E, and
-// only those, which the type checks. handle must be safe to run twice with
-// the same event (ADR 0072): it sets by ID what a thing is now, and never
-// counts or adds to what the cache has. Nothing checks this but the
-// service's tests.
+// The binding of a service's events. names lists every name of E, and only
+// those, which the type checks, and latestChangeName is one of them. handle
+// must be safe to run twice with the same event (ADR 0072): it sets by ID what
+// a thing is now, and never counts or adds to what the cache has. Nothing
+// checks this but the service's tests.
 export function defineStreamBinding<E extends StreamEvent>({
   queryKey,
   names,
+  latestChangeName,
   handle,
 }: {
   queryKey: QueryKey;
   names: Record<E["name"], true>;
+  latestChangeName: E["name"];
   handle: (queryClient: QueryClient, event: E) => void;
 }): StreamBinding<E> {
-  return { queryKey, names: Object.keys(names), handle };
+  return { queryKey, names: Object.keys(names), latestChangeName, handle };
 }

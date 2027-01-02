@@ -42,8 +42,16 @@ export function deleteLearningCard({ id }: Pick<LearningCard, "id">): Promise<De
   return unwrap(client.DELETE("/api/library/cards/{id}", { params: { path: { id } } }));
 }
 
-export function getLearningCard(id: string, signal?: AbortSignal): Promise<LearningCard> {
-  return unwrap(client.GET("/api/library/cards/{id}", { params: { path: { id } }, signal }));
+// The card, with the number of the user's latest change when the server read
+// it.
+export async function getLearningCard(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ card: LearningCard; latestChange: number }> {
+  const { data, headers } = await unwrapWithHeaders(
+    client.GET("/api/library/cards/{id}", { params: { path: { id } }, signal }),
+  );
+  return { card: data, latestChange: parseLatestChange(headers) };
 }
 
 // The largest page the API serves (its limit's maximum).

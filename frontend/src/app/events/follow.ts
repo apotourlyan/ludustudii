@@ -1,7 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { applyEvent, type StreamEvent } from "@/api/events";
-import { invalidateKey } from "@/api/invalidate";
+import { receiveEvent, type StreamEvent } from "@/api/events";
 import { sessionClient } from "@/session";
 
 import { streamBindings } from "./bindings";
@@ -30,7 +29,7 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
       handleStreamEvent(queryClient, message.event);
       return;
     case "connected":
-      handleConnected(queryClient);
+      handleConnected();
       return;
     case "disconnected":
       handleDisconnected();
@@ -60,14 +59,12 @@ const bindingsByName = new Map(
   streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
 );
 
-// Each opening of the stream makes the tab connected, and invalidates every
-// binding's key, once: a change made before it opened never arrives as an
-// event.
-function handleConnected(queryClient: QueryClient): void {
+// Each opening of the stream makes the tab connected, and no more: a change
+// made before it opened never arrives as an event, but the stream then tells
+// each binding's latest change, as an event, by which the tab knows whether it
+// missed one (ADR 0081).
+function handleConnected(): void {
   setStreamConnected(true);
-  for (const binding of streamBindings) {
-    invalidateKey(queryClient, binding.queryKey);
-  }
 }
 
 // A failure makes the tab disconnected.
@@ -75,24 +72,21 @@ function handleDisconnected(): void {
   setStreamConnected(false);
 }
 
-// The holder's answer to a request tells the tab whether it's connected,
-// without invalidating: the tab that requested it has just loaded what it
-// shows.
+// The holder's answer to a request tells the tab whether it's connected.
 function handleStatus(connected: boolean): void {
   setStreamConnected(connected);
 }
 
-// Applies the event to the cache through the binding of its name. The
-// relay carries only events of a binding's names, with the data the server
-// sent (relay.ts), so the event is one of its binding's service's: the
-// binding's type, which the list holds as never (bindings.ts).
-// How it's applied, so a fetch under way doesn't undo it, is applyEvent's
-// (src/api/events/cache.ts).
+// Applies the event to the cache in its turn, through the binding of its name
+// (src/api/events/changes.ts). The relay carries only events of a binding's
+// names, with the data the server sent (relay.ts), so the event is one of its
+// binding's service's: the binding's type, which the list holds as never
+// (bindings.ts).
 function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
   const binding = bindingsByName.get(event.name);
   if (binding === undefined) {
     return;
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
-  applyEvent(queryClient, binding, event as never);
+  receiveEvent(queryClient, binding, event as never);
 }

@@ -3,7 +3,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { defineStreamBinding } from "../events";
 import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
-import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./queries";
+import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./keys";
 import type { LearningCard, LearningCardPage } from "./requests";
 
 type Schemas = components["schemas"];
@@ -31,15 +31,17 @@ export const lcardsStream = defineStreamBinding<CardEvent>({
     "card.deleted": true,
     "card.latest_change": true,
   },
+  latestChangeName: "card.latest_change",
   handle: handleCardEvent,
 });
 
 // Applies a card event to the cache, next to the mutations whose changes
 // it reports (ADR 0030), in every tab, the one that made the change
-// included. It works by the card's ID and is idempotent, so an event that
-// arrives twice, or after a refetch that already shows its change, changes
+// included. Each comes in its turn (ADR 0081), and again after a fetch that
+// was under way (ADR 0072). It works by the card's ID and is idempotent, so an
+// event applied twice, or after a fetch that already has its change, changes
 // nothing, and one about an earlier version of a card than the cache has
-// doesn't replace it (ADR 0072).
+// doesn't replace it: a fetch can be ahead of the tab.
 function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   switch (event.name) {
     case "card.created":
@@ -52,10 +54,8 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
       markDeleted(queryClient, event.data.id, event.data.change_number);
       return;
     case "card.latest_change":
-      // It changes no card, and each opening of the stream still invalidates
-      // the cards (ADR 0080). The binding names it so that the stream hears
-      // it: the server's heartbeat follows a silence, which this event ends,
-      // so a stream that didn't hear it could be taken for dead.
+      // It changes no card: its number says whether the tab missed a change,
+      // which is read before this (ADR 0081).
       return;
     default:
       // Compile time only: the stream dispatches only the binding's names.
@@ -237,7 +237,7 @@ export function setDetail(queryClient: QueryClient, card: LearningCard): void {
 // not an earlier version of it. A fetch and an event can bring two versions
 // in either order, and the number of the card's last change tells which is
 // newer, as the server numbers them (ADR 0081).
-function isReplacedBy(cached: LearningCard, incoming: LearningCard): boolean {
+export function isReplacedBy(cached: LearningCard, incoming: LearningCard): boolean {
   return cached.id === incoming.id && incoming.change_number >= cached.change_number;
 }
 

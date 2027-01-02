@@ -13,10 +13,11 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import { applyEvent } from "../events";
+import { applyEvent } from "../events/cache";
 import { lcardsStream, markDeleted, setDetail, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
-import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
+import { DELETED_CARD, lcardKeys } from "./keys";
+import { lcardQueries } from "./queries";
 import type { DeletedLearningCard, LearningCard, LearningCardPage } from "./requests";
 
 type CardListData = InfiniteData<LearningCardPage, string | null>;

@@ -1,12 +1,11 @@
 import type { StreamBinding } from "@/api/events";
 import { lcardsStream } from "@/api/lcards";
 
-// The services whose events the stream carries, each by the binding its
-// client declares (ADR 0065): the stream listens to their names, the relay
-// carries their events, every tab applies each to its cache through its
-// binding (follow.ts), and each opening of the stream invalidates their
-// keys. A service whose events the stream carries adds its binding here,
-// and nothing else in the process changes.
+// The services whose events the stream carries, each by the binding its client
+// declares (ADR 0065): the stream listens to their names, the relay carries
+// their events, and every tab applies each to its cache, in the order of their
+// numbers, through its binding (follow.ts). A service whose events the stream
+// carries adds its binding here, and nothing else in the process changes.
 //
 // Each binding takes its own service's events, a type the list can't
 // name: it holds them as bindings of never, which follow.ts casts to.

@@ -28,7 +28,9 @@ import {
   hidePage,
   openStreams,
   silenceStreams,
+  streamOpenings,
   unclosedStreams,
+  watchEventRelay,
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
@@ -48,11 +50,12 @@ import { toasts } from "../support/toasts";
 const LIST_URL = "/library/cards?scenario=empty";
 
 // A page of the context showing the overview at `url`, the empty one by
-// default, whose event streams, list requests and session channel are
-// watched.
+// default, whose event streams and relay, list requests and session channel
+// are watched.
 async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Page> {
   const page = await context.newPage();
   await watchEventStreams(page);
+  await watchEventRelay(page);
   await watchListRequests(page);
   await watchSessionChannel(page);
   await page.goto(url);
@@ -102,6 +105,22 @@ test("a card created in the other page reaches the page that holds the stream", 
   await createCardThroughUi(follower, "Krebs cycle");
 
   await expect(cardItem(leader, "Krebs cycle")).toBeVisible();
+  expect(await listRequestCount(leader)).toBe(listRequests);
+});
+
+// Each page's fake counts the user's changes, as the one server does.
+test("a card created in a page opened after another's changes appears in the other's list, without a request", async ({
+  context,
+}) => {
+  const { leader } = await openTwoOverviews(context);
+  await createCardThroughUi(leader, "Krebs cycle");
+  const later = await openOverview(context);
+  const listRequests = await listRequestCount(leader);
+
+  await createCardThroughUi(later, "Glycolysis");
+
+  await expect(cardItem(leader, "Glycolysis")).toBeVisible();
+  await expect(cardItems(leader)).toHaveCount(2);
   expect(await listRequestCount(leader)).toBe(listRequests);
 });
 
@@ -328,8 +347,9 @@ test("a stream that fails after it opened leaves the other page disconnected", a
 // The server refuses the first stream with 503 (the stream-busy-once
 // scenario), and EventSource gives it up. The pages work as disconnected
 // until the page that holds the stream opens it again, 30 seconds later,
-// on the page's clock: the opening refetches the list, and from then on,
-// the list doesn't refetch when the window regains focus.
+// on the page's clock: the opening tells them that they missed nothing, so
+// they make no request (ADR 0081), and from then on, the list doesn't refetch
+// when the window regains focus.
 test("a stream the server refused opens again after the backoff", async ({ context }) => {
   await context.clock.install();
   const leader = await openOverview(context, "/library/cards?scenario=stream-busy-once");
@@ -337,14 +357,11 @@ test("a stream the server refused opens again after the backoff", async ({ conte
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   const follower = await openOverview(context, "/library/cards?scenario=stream-busy-once");
   await waitForListRequests(follower);
-  let listRequests = await listRequestCount(follower);
+  const listRequests = await listRequestCount(follower);
 
   await context.clock.fastForward("00:30");
   await expect.poll(() => openStreams(leader)).toBe(1);
-  // The opening refetches the follower's list once.
-  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
-  await waitForListRequests(follower);
-  listRequests = await listRequestCount(follower);
+  await expect.poll(() => streamOpenings(follower)).toBe(1);
   await context.clock.fastForward("00:31");
   await refocusWindow(follower);
   expect(await listRequestCount(follower)).toBe(listRequests);

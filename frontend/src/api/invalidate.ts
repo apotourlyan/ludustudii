@@ -8,8 +8,7 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 // Marks every query under the key stale, refetching those on screen and
 // the others when they're next read, after changes that the cache can't be
-// told: at each opening of the event stream, whatever changed before it and
-// never arrives as an event (ADR 0065).
+// told: those a tab missed and can't learn (ADR 0081).
 //
 // A fetch already under way finishes. It may have read the data before the
 // change, and what it stores would then pass for fresh, so its query is

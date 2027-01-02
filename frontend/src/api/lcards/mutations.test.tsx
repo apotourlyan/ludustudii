@@ -14,14 +14,15 @@ import { identityStore, type FakeUser } from "@/api/identity/fake/store";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
-import { applyEvent } from "../events";
+import { receiveEvent } from "../events";
 import { ApiError } from "../http";
 import { identityQueries, useLogIn, useLogOut } from "../identity";
 import { lcardsStream, type CardEvent } from "./events";
 import { makeCard, makeCards, sampleCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
+import { DELETED_CARD, lcardKeys } from "./keys";
 import { useCreateLearningCard, useDeleteLearningCard, useUpdateLearningCard } from "./mutations";
-import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
+import { lcardQueries } from "./queries";
 import type { LearningCard } from "./requests";
 
 // The sample cards' titles, newest first.
@@ -261,7 +262,7 @@ test.each(
     fakeBackend.use(
       handler(path, () => {
         if (order === "before") {
-          applyEvent(queryClient, lcardsStream, event);
+          receiveEvent(queryClient, lcardsStream, event);
           expect(cachedCards(queryClient)).toEqual(cards);
         }
         return answer;
@@ -273,13 +274,36 @@ test.each(
     });
     expect(cachedCards(queryClient)).toEqual(cards);
     if (order === "after") {
-      applyEvent(queryClient, lcardsStream, event);
+      receiveEvent(queryClient, lcardsStream, event);
     }
 
     expect(cachedCards(queryClient)).toEqual(cards);
     expect(reads()).toBe(0);
   },
 );
+
+// The list refetched since the deletion doesn't have the card, and its page
+// shows that it was deleted: the answer is older than both.
+test("an update answered after its card's deletion and a refetch doesn't bring the card back", async () => {
+  const rendered = await renderMutations();
+  const { act, queryClient, older, newer } = rendered;
+  const updated = { ...older, ...INPUT, change_number: newer.change_number + 1 };
+  const deleted = { id: older.id, change_number: newer.change_number + 2 };
+  await queryClient.query(lcardQueries.detail(older.id));
+  const { held, release } = holdAnswer(CHANGES[1]!, () => HttpResponse.json(updated));
+  const settled = CHANGES[1]!.send(rendered);
+  await expect.poll(held).toBe(true);
+
+  receiveEvent(queryClient, lcardsStream, { name: "card.updated", data: updated });
+  cardStore.takeDeletion(owner, deleted);
+  receiveEvent(queryClient, lcardsStream, { name: "card.deleted", data: deleted });
+  await queryClient.infiniteQuery({ ...lcardQueries.list(), staleTime: 0 });
+  release();
+  await act(() => settled);
+
+  expect(cachedCards(queryClient)).toEqual([newer]);
+  expect(queryClient.getQueryData(lcardKeys.detail(older.id))).toBe(DELETED_CARD);
+});
 
 test.each([
   ...CHANGES.map((change) => ({

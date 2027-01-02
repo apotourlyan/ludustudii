@@ -14,6 +14,7 @@ import { uuidv7 } from "../../fake/uuidv7";
 import type { components } from "../../schema.gen";
 
 export type LearningCard = components["schemas"]["LearningCard"];
+export type DeletedLearningCard = components["schemas"]["DeletedLearningCard"];
 export type CardContent = Pick<LearningCard, "title" | "description">;
 
 export interface CardPage {
@@ -56,8 +57,29 @@ export class CardStore {
   seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
       this.#cards.set(card.id, { ownerId, card: { ...card } });
-      this.#latestChanges.set(ownerId, Math.max(this.latestChange(ownerId), card.change_number));
+      this.takeLatestChange(ownerId, card.change_number);
     }
+  }
+
+  // Removes ownerId's card, as another page's fake did, whose number this one
+  // takes as it is.
+  takeDeletion(ownerId: string, { id, change_number }: DeletedLearningCard): void {
+    if (this.#find(ownerId, id)) {
+      this.#cards.delete(id);
+    }
+    this.takeLatestChange(ownerId, change_number);
+  }
+
+  // Has ownerId's next change come after the one of this number, which another
+  // page's fake counted.
+  takeLatestChange(ownerId: string, number: number): void {
+    this.#latestChanges.set(ownerId, Math.max(this.latestChange(ownerId), number));
+  }
+
+  // Counts a change of ownerId's that this store knows only the number of, as
+  // the backend does of one whose deleted card is gone for good.
+  countForgottenChange(ownerId: string): void {
+    this.#nextChange(ownerId);
   }
 
   // The number of ownerId's latest change, 0 when there was none.

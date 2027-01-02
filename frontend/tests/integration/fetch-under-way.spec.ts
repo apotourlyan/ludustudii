@@ -1,9 +1,10 @@
 // An invalidation while a page's load waits for a slow request (ADR 0072),
 // against the fake backend: it lets the request finish, rather than cancel
-// it and fail the load. The card on screen is being refetched, since the
-// event stream opened again, and the request is held. The page that opens
-// next waits for the same request, while the page on screen stays, and then
-// the stream opens once more, which invalidates the card. A list invalidated
+// it and fail the load. The card on screen is being refetched, since the page
+// missed a change that the server no longer knows (ADR 0081), and the request
+// is held. The page that opens next waits for the same request, while the page
+// on screen stays, and then the page misses another change, which invalidates
+// the card. A list invalidated
 // during a request that leaving it cancels stays stale.
 //
 // A card deleted during such a request, here or elsewhere, or found gone by
@@ -30,7 +31,7 @@ import {
   openCardFromList,
 } from "../support/cards";
 import {
-  reopenStream,
+  reopenStreamAfterMissedChange,
   silenceStreams,
   watchEventRelay,
   watchEventStreams,
@@ -74,7 +75,7 @@ async function openCardPage(page: Page): Promise<string> {
 // waits for that request, and records the headings from then on.
 async function followLinkDuringRefetch(page: Page, id: string, link: string): Promise<void> {
   await holdRequests(page, "GET", new RegExp(`^/api/library/cards/${id}$`));
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await expect.poll(() => heldRequests(page)).toBe(1);
   await page.getByRole("main").getByRole("link", { name: link }).click();
   await expect(page.locator("[data-slot=navigation-progress]")).toBeVisible();
@@ -89,11 +90,11 @@ async function expectCardDeleted(page: Page, ...headingsBefore: string[]): Promi
   expect(await shownHeadings(page)).toEqual([...headingsBefore, DELETED_HEADING]);
 }
 
-test("the stream opening again during a page's load shows no error page", async ({ page }) => {
+test("a change missed during a page's load shows no error page", async ({ page }) => {
   const id = await openCardPage(page);
   await followLinkDuringRefetch(page, id, "Edit");
 
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await releaseRequests(page);
 
   await expect(page.getByLabel("Title")).toHaveValue("Krebs cycle");
@@ -118,23 +119,20 @@ test("a card deleted elsewhere during a page's load shows as deleted, and isn't 
   expect(reads()).toBe(1);
 });
 
-test("a deleted card's page stays, without a request, when the stream opens again", async ({
-  page,
-}) => {
+test("a deleted card's page stays, without a request, after a missed change", async ({ page }) => {
   const id = await openCardPage(page);
   await recordHeadings(page);
   await deleteCardElsewhere(page, id);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
   const requests = recordApiRequests(page);
 
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await listLink(page).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Learning cards");
   await page.goBack();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(DELETED_HEADING);
-  // The opening refetches what the stream may have missed: the list, but not
-  // the card.
+  // The list is loaded again, but not the card.
   expect(requests).toContain("GET /api/library/cards");
   expect(requests).not.toContain(`GET /api/library/cards/${id}`);
 });
@@ -173,8 +171,9 @@ test("deleting a card that is gone during a page's load shows it as deleted, and
   expect(await answeredNotFound()).toEqual(["DELETE"]);
 });
 
-// The stream carries nothing of the first card created elsewhere, so only a
-// refetch shows it. The opening starts one, and the second card's event is
+// The stream carries nothing of the first card created elsewhere, and the page
+// missed a change that the server no longer knows, so a refetch shows the card
+// once the stream opens again. The second card's event is
 // written into the list meanwhile. Leaving the list cancels the refetch.
 test("a list left during its refetch, after an event, is asked for again when it's next opened", async ({
   page,
@@ -183,7 +182,7 @@ test("a list left during its refetch, after an event, is asked for again when it
   await silenceStreams(page);
   await createCardElsewhere(page, "Glycolysis");
   await holdRequests(page, "GET", /^\/api\/library\/cards$/);
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await expect.poll(() => heldRequests(page)).toBe(1);
   await createCardElsewhere(page, "Fermentation");
   await expect(cardItem(page, "Fermentation")).toBeVisible();
@@ -199,17 +198,17 @@ test("a list left during its refetch, after an event, is asked for again when it
   await expect(cardItems(page)).toHaveCount(3);
 });
 
-// The first refetch reads the list before "Glycolysis" is created, of which
-// the stream carries nothing. The stream opens again during it, so a second
-// refetch follows it, which leaving the list cancels. The event of
-// "Fermentation" is applied to the first one's answer meanwhile.
-test("a list left during the refetch that follows the stream's opening, after an event, is asked for again when it's next opened", async ({
+// The first refetch reads the list before "Glycolysis" is created, of which the
+// stream carries nothing. The page finds out during it that it missed another
+// change, so a second refetch follows it, which leaving the list cancels. The
+// event of "Fermentation" is applied to the first one's answer meanwhile.
+test("a list left during the refetch that follows another, after an event, is asked for again when it's next opened", async ({
   page,
 }) => {
   await openOverview(page);
   await refetchWithHeldAnswer(page, "/api/library/cards");
   await createCardElsewhere(page, "Glycolysis");
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await createCardElsewhere(page, "Fermentation");
   await expect(cardItem(page, "Fermentation")).toBeVisible();
   await holdRequests(page, "GET", /^\/api\/library\/cards$/);
@@ -233,7 +232,7 @@ test("a list left during the refetch that follows the stream's opening, after an
 // nothing of what comes after.
 async function refetchWithHeldAnswer(page: Page, path: string): Promise<void> {
   await holdNextAnswer(page, path);
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await silenceStreams(page);
   await expect.poll(() => answerHeld(page)).toBe(true);
 }
@@ -257,7 +256,7 @@ function listLink(page: Page): Locator {
 async function loadListWithHeldAnswer(page: Page): Promise<void> {
   await silenceStreams(page);
   await createCardElsewhere(page, "Glycolysis");
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await silenceStreams(page);
   await holdNextAnswer(page, "/api/library/cards");
   await listLink(page).click();

@@ -5,7 +5,12 @@
 import { network } from "virtual:msw";
 
 import { eventStreamStore } from "@/api/events/fake/store";
-import { expireFakeSession, fakeHandlers, shareFakeChangesWithOtherPages } from "@/api/fake";
+import {
+  expireFakeSession,
+  fakeHandlers,
+  missFakeChange,
+  shareFakeChangesWithOtherPages,
+} from "@/api/fake";
 import { clientErrorStore, type ClientErrorReport } from "@/api/telemetry/fake/store";
 
 import {
@@ -30,6 +35,10 @@ declare global {
     // sends session.ended on its event streams, for the integration tests
     // of a session that expires while the app is open.
     fakeExpireSession?: () => void;
+    // Set in the mock mode: counts a card change that the page's fake no
+    // longer knows, and that its event streams say nothing of, for the
+    // integration tests of a page that loads its cards again.
+    fakeMissChange?: () => void;
     // Set in the mock mode: has the page's fake's open event streams send
     // nothing more, heartbeats included, while they stay open, for the
     // integration tests of a stream that died without an error.
@@ -79,6 +88,7 @@ export async function startFakeBackend(): Promise<void> {
   window.fakeClientErrorReports = () => clientErrorStore.reports();
   window.fakeDropEventStreams = () => eventStreamStore.drop();
   window.fakeExpireSession = expireFakeSession;
+  window.fakeMissChange = missFakeChange;
   window.fakeSilenceEventStreams = () => eventStreamStore.silence();
 
   console.info(

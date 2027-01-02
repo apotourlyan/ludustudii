@@ -55,9 +55,9 @@ async function expectSentToLogIn(page: Page, redirect: string): Promise<void> {
 }
 
 // The overview, loaded, and the ID of its newest card, once the event
-// stream has opened and its opening's refetch of the list has settled
-// (ADR 0065): a refetch still to come when the session ends would answer
-// the 401 first, from the overview, before the test's own request.
+// stream has opened and the requests for the list have settled: one still
+// under way when the session ends would answer the 401 first, from the
+// overview, before the test's own request.
 async function openOverview(page: Page): Promise<string> {
   await watchEventStreams(page);
   await watchListRequests(page);

@@ -4,7 +4,7 @@
 // requests its status; every tab does the same with what it's told
 // (follow.ts), so the tab that holds the stream behaves as the others do.
 
-import type { StreamEvent } from "@/api/events";
+import { isStreamEventData, type StreamEvent } from "@/api/events";
 import { createTabRelay, type TabRelay } from "@/kit/tab-relay";
 
 import { streamEventNames } from "./bindings";
@@ -39,8 +39,8 @@ export function createEventRelay(userId: string): EventRelay {
 
 // Whether a message from another tab is one the relay carries: anything
 // else, such as a message of an older or newer version of the app in
-// another tab, is ignored. An event must have one of these names, and
-// data; the stream's code parsed it, and its data is the server's.
+// another tab, is ignored. An event must have one of these names, and data
+// with a change's number; the rest of its data is the server's.
 export function isEventRelayMessage(
   data: unknown,
   names: readonly string[],
@@ -54,7 +54,7 @@ export function isEventRelayMessage(
         isObject(data.event) &&
         typeof data.event.name === "string" &&
         names.includes(data.event.name) &&
-        isObject(data.event.data)
+        isStreamEventData(data.event.data)
       );
     case "connected":
     case "disconnected":

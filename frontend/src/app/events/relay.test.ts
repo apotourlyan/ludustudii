@@ -31,12 +31,19 @@ test.each([
   ["an event without the event", { kind: "event" }],
   ["an answer without its status", { kind: "status" }],
   ["an answer whose status isn't a boolean", { kind: "status", connected: "yes" }],
-  ["an event of an unknown name", { kind: "event", event: { name: "deck.created", data: {} } }],
-  ["an event whose name isn't a string", { kind: "event", event: { name: 1, data: {} } }],
+  [
+    "an event of an unknown name",
+    { kind: "event", event: { name: "deck.created", data: makeCard() } },
+  ],
+  ["an event whose name isn't a string", { kind: "event", event: { name: 1, data: makeCard() } }],
   ["an event without data", { kind: "event", event: { name: "card.created" } }],
   [
     "an event with data that isn't an object",
     { kind: "event", event: { name: "card.created", data: "x" } },
+  ],
+  [
+    "an event without a change's number",
+    { kind: "event", event: { name: "card.created", data: { id: makeCard().id } } },
   ],
 ])("%s isn't a message", (_, data) => {
   expect(isEventRelayMessage(data, NAMES)).toBe(false);

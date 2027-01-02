@@ -3,8 +3,8 @@
 // browser's pages holds the stream, and that none does once the user has
 // logged out. The page's EventSource is wrapped in an init script, before
 // the app opens one. A test can also have the page's fake backend drop
-// its streams or silence them, and expire its session (src/mock/start.ts),
-// and hide a page from the app.
+// its streams or silence them, miss a change, and expire its session
+// (src/mock/start.ts), and hide a page from the app.
 
 import { expect, type Page } from "@playwright/test";
 
@@ -18,6 +18,7 @@ declare global {
     eventRelayMessages?: { kind: string }[];
     fakeDropEventStreams?: () => void;
     fakeExpireSession?: () => void;
+    fakeMissChange?: () => void;
     fakeSilenceEventStreams?: () => void;
   }
 }
@@ -98,12 +99,10 @@ export function unclosedStreams(page: Page): Promise<number> {
   );
 }
 
-// Waits until the page holds the event stream, open, and the refetch of the
-// card list that each opening starts has settled (ADR 0065), for a test of
-// one page that counts the list's requests from then on. Call
-// watchEventStreams and watchListRequests before page.goto. The page that
-// holds the stream hears its own opening at once, so the refetch has
-// started by the time the stream shows as open.
+// Waits until the page holds the event stream, open, and its requests for
+// the card list have settled, for a test of one page that counts the list's
+// requests from then on. The opening starts none itself (ADR 0081). Call
+// watchEventStreams and watchListRequests before page.goto.
 export async function waitForStreamOpening(page: Page): Promise<void> {
   await expect.poll(() => openStreams(page), { message: "open event streams" }).toBe(1);
   await waitForListRequests(page);
@@ -117,6 +116,15 @@ export async function reopenStream(page: Page): Promise<void> {
   const openings = await streamOpenings(page);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => streamOpenings(page)).toBe(openings + 1);
+}
+
+// Has the page, which holds the event stream, miss a card change that the
+// server no longer knows, and open the stream again, which tells it so: it
+// then loads its cards again, those on screen at once and the others when
+// they're next shown (ADR 0081). Needs what reopenStream does.
+export async function reopenStreamAfterMissedChange(page: Page): Promise<void> {
+  await page.evaluate(() => window.fakeMissChange!());
+  await reopenStream(page);
 }
 
 // Has the page's fake backend close its event streams, as a server that
