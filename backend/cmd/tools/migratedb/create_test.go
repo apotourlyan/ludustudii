@@ -4,7 +4,6 @@ package main
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +16,12 @@ const timestampFormat = "20060102150405"
 func TestCreate(t *testing.T) {
 	dir := t.TempDir()
 	before := time.Now().UTC().Truncate(time.Second)
-	if err := create(t.Context(), io.Discard, []string{"-dir", dir, "-name", "add_users"}); err != nil {
+	text, err := create(t.Context(), []string{"-dir", dir, "-name", "add_users"})
+	if err != nil {
 		t.Fatalf("create: %v", err)
+	}
+	if text != "" {
+		t.Errorf("text: got %q, want none", text)
 	}
 	after := time.Now().UTC()
 
@@ -53,11 +56,11 @@ func TestCreate(t *testing.T) {
 // The folder and the name are left out of the error, as any argument is.
 func TestCreate_WrongFolder(t *testing.T) {
 	const conn = "postgres://dbuser:hunter12@localhost/db"
-	err := create(t.Context(), io.Discard, []string{"-dir", filepath.Join(t.TempDir(), conn), "-name", conn})
+	text, err := create(t.Context(), []string{"-dir", filepath.Join(t.TempDir(), conn), "-name", conn})
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("error: got %v, want os.ErrNotExist", err)
 	}
-	assertQuotesNoPassword(t, "", err)
+	assertQuotesNoPassword(t, text, err)
 }
 
 func TestCreate_ExistingFile(t *testing.T) {
@@ -75,7 +78,7 @@ func TestCreate_ExistingFile(t *testing.T) {
 		}
 		paths = append(paths, path)
 	}
-	if err := create(t.Context(), io.Discard, []string{"-dir", dir, "-name", "add_users"}); !errors.Is(err, os.ErrExist) {
+	if _, err := create(t.Context(), []string{"-dir", dir, "-name", "add_users"}); !errors.Is(err, os.ErrExist) {
 		t.Errorf("error: got %v, want os.ErrExist", err)
 	}
 	for _, path := range paths {

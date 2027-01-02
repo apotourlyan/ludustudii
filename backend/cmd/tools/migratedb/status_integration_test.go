@@ -13,15 +13,15 @@ func TestStatus(t *testing.T) {
 	if _, err := provider(t, db).Down(t.Context()); err != nil {
 		t.Fatalf("roll back the latest migration: %v", err)
 	}
-	out, err := runOn(t, "status", conn)
+	text, err := runOn(t, "status", conn)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	// The first line is the header; each migration has one after it, in order.
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")[1:]
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")[1:]
 	sources := provider(t, db).ListSources()
 	if len(lines) != len(sources) {
-		t.Fatalf("output: got %d migrations, want %d:\n%s", len(lines), len(sources), out)
+		t.Fatalf("text: got %d migrations, want %d:\n%s", len(lines), len(sources), text)
 	}
 	for i, source := range sources {
 		assertContains(t, "line", lines[i], source.Path)

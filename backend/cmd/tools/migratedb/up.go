@@ -4,21 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"strings"
 
 	"github.com/pressly/goose/v3"
 )
 
-// up applies all pending migrations and prints each, or says that none was
-// pending. When one fails, it prints those applied before it.
-func up(ctx context.Context, out io.Writer, args []string) (err error) {
+// up applies all pending migrations and returns a line for each, or says that
+// none was pending. When one fails, it returns both the lines of those applied
+// before it and the error.
+func up(ctx context.Context, args []string) (text string, err error) {
 	connection, err := parseConnectionFlag("up", args)
 	if err != nil {
-		return err
+		return "", err
 	}
 	p, err := connect(connection)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, p.Close()) }()
 
@@ -26,14 +27,15 @@ func up(ctx context.Context, out io.Writer, args []string) (err error) {
 	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
 		applied = partial.Applied
 	}
+	var lines strings.Builder
 	for _, migration := range applied {
-		fmt.Fprintln(out, migration)
+		fmt.Fprintln(&lines, migration)
 	}
 	if err != nil {
-		return fmt.Errorf("apply migrations: %w", err)
+		return lines.String(), fmt.Errorf("apply migrations: %w", err)
 	}
 	if len(applied) == 0 {
-		fmt.Fprintln(out, "no migrations to apply")
+		return "no migrations to apply\n", nil
 	}
-	return nil
+	return lines.String(), nil
 }

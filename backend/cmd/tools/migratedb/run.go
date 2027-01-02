@@ -11,8 +11,8 @@ import (
 )
 
 // command runs one of migratedb's commands with args, what follows its name,
-// and prints its result to out.
-type command func(ctx context.Context, out io.Writer, args []string) error
+// and returns the text to print, which can come with an error.
+type command func(ctx context.Context, args []string) (string, error)
 
 // commands holds every command by its name, with what the usage text says it
 // does.
@@ -40,15 +40,15 @@ func (e *usageError) Error() string {
 }
 
 // run runs the command args start with, with the rest of them.
-func run(ctx context.Context, out io.Writer, args []string) error {
+func run(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 {
-		return &usageError{problem: "no command", usage: commandsUsage()}
+		return "", &usageError{problem: "no command", usage: commandsUsage()}
 	}
 	cmd, ok := commands[args[0]]
 	if !ok {
-		return &usageError{problem: "unknown command", usage: commandsUsage()}
+		return "", &usageError{problem: "unknown command", usage: commandsUsage()}
 	}
-	return cmd.run(ctx, out, args[1:])
+	return cmd.run(ctx, args[1:])
 }
 
 // commandsUsage returns the usage text that lists the commands.

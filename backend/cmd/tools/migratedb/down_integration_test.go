@@ -7,7 +7,7 @@ import "testing"
 func TestDown(t *testing.T) {
 	t.Parallel()
 	db, conn := newMigratedDB(t)
-	out, err := runOn(t, "down", conn)
+	text, err := runOn(t, "down", conn)
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
@@ -16,18 +16,18 @@ func TestDown(t *testing.T) {
 	if got := dbVersion(t, db); got != previous.Version {
 		t.Errorf("db version: got %d, want %d", got, previous.Version)
 	}
-	assertContains(t, "output", out, latest.Path)
+	assertContains(t, "text", text, latest.Path)
 }
 
 func TestDown_NothingApplied(t *testing.T) {
 	t.Parallel()
 	_, conn := newEmptyDB(t)
-	out, err := runOn(t, "down", conn)
+	text, err := runOn(t, "down", conn)
 	if err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	if want := "no migrations to roll back\n"; out != want {
-		t.Errorf("output: got %q, want %q", out, want)
+	if want := "no migrations to roll back\n"; text != want {
+		t.Errorf("text: got %q, want %q", text, want)
 	}
 }
 

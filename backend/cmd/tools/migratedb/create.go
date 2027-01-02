@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"text/template"
 
@@ -17,15 +16,15 @@ import (
 var migrationTemplate = template.Must(template.New("migration").Parse("-- +goose Up\n\n-- +goose Down\n"))
 
 // create writes an empty migration file to the folder -dir, named with the time
-// in UTC and -name; goose prints its path. It refuses only an empty name: goose
-// turns anything but letters and digits into underscores. goose never
-// overwrites a file.
-func create(_ context.Context, _ io.Writer, args []string) error {
+// in UTC and -name. It returns no text: goose prints the file's path itself.
+// It refuses only an empty name: goose turns anything but letters and digits
+// into underscores. goose never overwrites a file.
+func create(_ context.Context, args []string) (string, error) {
 	flags := flag.NewFlagSet("create", flag.ContinueOnError)
 	dir := flags.String("dir", "", "the folder to write the file to")
 	name := flags.String("name", "", "the migration's name, such as add_users")
 	if err := parseFlags(flags, args); err != nil {
-		return err
+		return "", err
 	}
 	err := goose.CreateWithTemplate(nil, *dir, migrationTemplate, *name, "sql")
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
@@ -33,7 +32,7 @@ func create(_ context.Context, _ io.Writer, args []string) error {
 		err = pathErr.Err
 	}
 	if err != nil {
-		return fmt.Errorf("create the migration file: %w", err)
+		return "", fmt.Errorf("create the migration file: %w", err)
 	}
-	return nil
+	return "", nil
 }

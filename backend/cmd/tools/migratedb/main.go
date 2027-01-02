@@ -18,7 +18,8 @@ import (
 )
 
 func main() {
-	err := run(context.Background(), os.Stdout, os.Args[1:])
+	text, err := run(context.Background(), os.Args[1:])
+	fmt.Fprint(os.Stdout, text)
 	if err == nil {
 		return
 	}

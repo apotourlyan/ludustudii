@@ -10,13 +10,13 @@ import (
 func TestUp(t *testing.T) {
 	t.Parallel()
 	db, conn := newEmptyDB(t)
-	out, err := runOn(t, "up", conn)
+	text, err := runOn(t, "up", conn)
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	sources := provider(t, db).ListSources()
 	for _, source := range sources {
-		assertContains(t, "output", out, source.Path)
+		assertContains(t, "text", text, source.Path)
 	}
 	latest := sources[len(sources)-1].Version
 	if got := dbVersion(t, db); got != latest {
@@ -27,12 +27,12 @@ func TestUp(t *testing.T) {
 func TestUp_NothingPending(t *testing.T) {
 	t.Parallel()
 	_, conn := newMigratedDB(t)
-	out, err := runOn(t, "up", conn)
+	text, err := runOn(t, "up", conn)
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if want := "no migrations to apply\n"; out != want {
-		t.Errorf("output: got %q, want %q", out, want)
+	if want := "no migrations to apply\n"; text != want {
+		t.Errorf("text: got %q, want %q", text, want)
 	}
 }
 
@@ -43,15 +43,15 @@ func TestUp_FailedMigration(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "CREATE TABLE users ()"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	out, err := runOn(t, "up", conn)
+	text, err := runOn(t, "up", conn)
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}
 	assertContains(t, "error", err.Error(), "apply migrations")
 	sources := provider(t, db).ListSources()
-	assertContains(t, "output", out, sources[0].Path)
-	if strings.Contains(out, sources[1].Path) {
-		t.Errorf("output %q names the migration that failed", out)
+	assertContains(t, "text", text, sources[0].Path)
+	if strings.Contains(text, sources[1].Path) {
+		t.Errorf("text %q names the migration that failed", text)
 	}
 }
 
@@ -64,24 +64,24 @@ func TestUp_MigrationWithoutFile(t *testing.T) {
 		t.Parallel()
 		db, conn := newMigratedDB(t)
 		addMigrationWithoutFile(t, db)
-		out, err := runOn(t, "up", conn)
+		text, err := runOn(t, "up", conn)
 		if err != nil {
 			t.Fatalf("up: %v", err)
 		}
-		assertContains(t, "output", out, "no migrations to apply")
+		assertContains(t, "text", text, "no migrations to apply")
 	})
 
 	t.Run("older ones pending", func(t *testing.T) {
 		t.Parallel()
 		db, conn := newEmptyDB(t)
 		addMigrationWithoutFile(t, db)
-		out, err := runOn(t, "up", conn)
+		text, err := runOn(t, "up", conn)
 		if err == nil {
 			t.Fatal("expected error, got none")
 		}
 		assertContains(t, "error", err.Error(), "missing (out-of-order)")
-		if out != "" {
-			t.Errorf("output: got %q, want none", out)
+		if text != "" {
+			t.Errorf("text: got %q, want none", text)
 		}
 	})
 }

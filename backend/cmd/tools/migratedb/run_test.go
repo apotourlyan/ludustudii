@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"flag"
 	"strings"
@@ -23,15 +22,14 @@ func TestRun_NoSuchCommand(t *testing.T) {
 		{name: "flag first", args: []string{"-connection", conn, "up"}, want: "unknown command"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var out bytes.Buffer
-			err := run(t.Context(), &out, tt.args)
+			text, err := run(t.Context(), tt.args)
 			msg := assertUsageError(t, err, tt.want)
 			for name, command := range commands {
 				if !strings.Contains(msg, "\n  "+name+" ") || !strings.Contains(msg, command.description) {
 					t.Errorf("error: got %q, want it to list %s with its description", msg, name)
 				}
 			}
-			assertQuotesNoPassword(t, out.String(), err)
+			assertQuotesNoPassword(t, text, err)
 		})
 	}
 }
@@ -53,13 +51,12 @@ func TestRun_WrongArguments(t *testing.T) {
 	} {
 		for name := range commands {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				var out bytes.Buffer
-				err := run(t.Context(), &out, append([]string{name}, tt.args...))
+				text, err := run(t.Context(), append([]string{name}, tt.args...))
 				msg := assertUsageError(t, err, tt.want)
 				if want := "usage: migratedb " + name + " <flags>\n  -"; !strings.Contains(msg, want) {
 					t.Errorf("error: got %q, want it to contain %q", msg, want)
 				}
-				assertQuotesNoPassword(t, out.String(), err)
+				assertQuotesNoPassword(t, text, err)
 			})
 		}
 	}
@@ -71,12 +68,11 @@ func TestRun_WrongConnectionString(t *testing.T) {
 	for _, tt := range wrongConnectionStrings {
 		for name := range commands {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				var out bytes.Buffer
-				err := run(t.Context(), &out, []string{name, "-connection", tt.connection})
+				text, err := run(t.Context(), []string{name, "-connection", tt.connection})
 				if err == nil {
 					t.Fatal("expected error, got none")
 				}
-				assertQuotesNoPassword(t, out.String(), err)
+				assertQuotesNoPassword(t, text, err)
 			})
 		}
 	}
@@ -127,11 +123,11 @@ func assertUsageError(t *testing.T, err error, want string) string {
 	return err.Error()
 }
 
-// assertQuotesNoPassword fails the test if what a command printed or its error
-// has the password of the tests' connection strings.
-func assertQuotesNoPassword(t *testing.T, out string, err error) {
+// assertQuotesNoPassword fails the test if the text a command returned or its
+// error has the password of the tests' connection strings.
+func assertQuotesNoPassword(t *testing.T, text string, err error) {
 	t.Helper()
-	if strings.Contains(out+err.Error(), "hunter12") {
-		t.Errorf("output %q or error %q quotes the password", out, err)
+	if strings.Contains(text+err.Error(), "hunter12") {
+		t.Errorf("text %q or error %q quotes the password", text, err)
 	}
 }
