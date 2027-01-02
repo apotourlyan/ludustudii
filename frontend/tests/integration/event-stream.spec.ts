@@ -20,13 +20,16 @@ import {
   createCardElsewhere,
   DELETED_HEADING,
   deleteCard,
+  deleteCardElsewhere,
   openCardFromList,
+  updateCardElsewhere,
 } from "../support/cards";
 import {
   dropStreams,
   expireSession,
   hidePage,
   openStreams,
+  reopenStream,
   silenceStreams,
   streamOpenings,
   unclosedStreams,
@@ -35,6 +38,7 @@ import {
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import {
+  cardAt,
   cardItem,
   cardItems,
   listRequestCount,
@@ -122,6 +126,49 @@ test("a card created in a page opened after another's changes appears in the oth
   await expect(cardItem(leader, "Glycolysis")).toBeVisible();
   await expect(cardItems(leader)).toHaveCount(2);
   expect(await listRequestCount(leader)).toBe(listRequests);
+});
+
+// The stream says nothing of the changes, as while it's down. What tells the
+// pages is the number each opening starts with.
+test("a create, an update and a deletion missed while the stream was down show in both pages once it opens again, without a list request", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await createCardInBoth(leader, follower, "Photosynthesis");
+  const updated = await cardIdOf(cardItem(leader, "Krebs cycle"));
+  const deleted = await cardIdOf(cardItem(leader, "Photosynthesis"));
+  const listRequests = [await listRequestCount(leader), await listRequestCount(follower)];
+  await silenceStreams(leader);
+
+  await createCardElsewhere(leader, "Glycolysis");
+  await updateCardElsewhere(leader, updated, "Citric acid cycle");
+  await deleteCardElsewhere(leader, deleted);
+  await expect(cardItem(leader, "Krebs cycle")).toBeVisible();
+  await expect(cardItems(leader)).toHaveCount(2);
+  await reopenStream(leader);
+
+  for (const page of [leader, follower]) {
+    await expect(cardItems(page)).toHaveCount(2);
+    await expect(cardAt(page, 1)).toContainText("Glycolysis");
+    await expect(cardAt(page, 2)).toContainText("Citric acid cycle");
+  }
+  expect([await listRequestCount(leader), await listRequestCount(follower)]).toEqual(listRequests);
+});
+
+test("a stream that opens again when nothing was missed makes no request", async ({ context }) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  const requests = [recordApiRequests(leader), recordApiRequests(follower)];
+
+  await reopenStream(leader);
+  await expect.poll(() => streamOpenings(follower)).toBeGreaterThan(0);
+  // A change after it shows that the pages went on, with nothing to ask.
+  await createCardElsewhere(leader, "Glycolysis");
+  await expect(cardItem(follower, "Glycolysis")).toBeVisible();
+
+  const reads = requests.flat().filter((request) => request.startsWith("GET /api/library/"));
+  expect(reads).toEqual([]);
 });
 
 test("closing the page that holds the stream hands it to the other, which then receives events", async ({

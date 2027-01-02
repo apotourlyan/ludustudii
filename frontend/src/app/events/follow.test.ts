@@ -18,7 +18,8 @@ import {
 } from "@tanstack/react-query";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
-import { trackRead, type StreamEvent } from "@/api/events";
+import { applyReload, trackRead, type StreamEvent } from "@/api/events";
+import { invalidateKey } from "@/api/invalidate";
 import { lcardKeys, lcardsStream, type LearningCard } from "@/api/lcards";
 import { makeCard, makeCards } from "@/api/lcards/fake/factories";
 import { createListeners } from "@/kit/listeners";
@@ -141,8 +142,7 @@ function otherCardDeleted(changeNumber: number): EventRelayMessage {
   return eventMessage({ name: "card.deleted", data });
 }
 
-// What the stream tells when it opens: the number of the latest change. When
-// the tab hasn't heard of it, it missed a change, and refetches.
+// What the stream tells when it opens: the number of the latest change.
 function latestChangeMessage(changeNumber: number): EventRelayMessage {
   return eventMessage({ name: "card.latest_change", data: { change_number: changeNumber } });
 }
@@ -254,9 +254,9 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
 });
 
-// The refetch fails that starts because the tab missed a change, a card's
-// creation while the stream was down, so the list lacks the card. An event that
-// comes afterwards is applied to the list, but says nothing about that card.
+// The tab missed a card's creation, which the server can't tell it, and the
+// refetch fails, so the list lacks the card. An event that comes afterwards is
+// applied to the list, but says nothing about that card.
 test("an event after a failed refetch leaves the list stale, without a request, and the next read asks", async () => {
   const [older] = makeCards(1);
   const server = cardServer([older!]);
@@ -264,7 +264,7 @@ test("an event after a failed refetch leaves the list stale, without a request, 
   await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
   const { card: missed } = server.create();
   server.fail(true);
-  relay.send(latestChangeMessage(missed.change_number));
+  applyReload(queryClient, lcardsStream, missed.change_number);
   await vi.waitFor(() => expect(observer.getCurrentResult().isRefetchError).toBe(true));
   server.fail(false);
   const requests = server.count();
@@ -315,7 +315,7 @@ test.each<[string, (changeNumber: number) => EventRelayMessage]>([
     const { queryClient, relay, observer, leave, read } = shownList(server);
     await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
     server.stall(true);
-    relay.send(latestChangeMessage(server.change()));
+    invalidateKey(queryClient, lcardsStream.queryKey);
     await vi.waitFor(() => expect(server.count()).toBe(2));
 
     relay.send(event(server.change()));
@@ -348,7 +348,7 @@ test("an event into an invalidated list whose paused refetch goes on and is then
   await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
   focusManager.setFocused(false);
   server.fail(true);
-  relay.send(latestChangeMessage(server.change()));
+  invalidateKey(queryClient, lcardsStream.queryKey);
   await vi.waitFor(() => expect(observer.getCurrentResult().fetchStatus).toBe("paused"));
   server.fail(false);
   server.stall(true);

@@ -1,6 +1,7 @@
 // What the client reads from an answer besides its body: the number of the
 // user's latest change, in X-Latest-Change, which every answer that reads
-// cards has (ADR 0080). Against the fake backend.
+// cards has (ADR 0080). And how it reads the changes since a number, as card
+// events (ADR 0081). Against the fake backend.
 
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -8,7 +9,8 @@ import { expect, test } from "vitest";
 import { logInSampleUser } from "@/api/identity/fake/factories";
 import { fakeBackend } from "@/test/fake-backend";
 
-import { makeCard } from "./fake/factories";
+import { lcardsStream } from "./events";
+import { makeCard, makeCards } from "./fake/factories";
 import { cardStore } from "./fake/store";
 import { getLearningCards } from "./requests";
 
@@ -37,4 +39,30 @@ test.each([
   );
 
   await expect(getLearningCards(null)).rejects.toThrow("X-Latest-Change");
+});
+
+test("the changes since a number are card events, in the order of their numbers", async () => {
+  const owner = logInSampleUser();
+  const [kept, updated, deleted] = makeCards(3);
+  cardStore.seed(owner, [kept!, updated!, deleted!]);
+  const since = cardStore.latestChange(owner);
+  cardStore.remove(owner, deleted!.id);
+  const content = { title: "Updated", description: "Saved elsewhere." };
+  cardStore.replace(owner, updated!.id, content);
+  const created = cardStore.create(owner, { title: "Created", description: "Made elsewhere." });
+
+  const answer = await lcardsStream.getChanges(since, new AbortController().signal);
+
+  expect(answer).toEqual({
+    latestChange: since + 3,
+    reload: false,
+    changes: [
+      { name: "card.deleted", data: { id: deleted!.id, change_number: since + 1 } },
+      {
+        name: "card.created",
+        data: expect.objectContaining({ ...content, id: updated!.id, change_number: since + 2 }),
+      },
+      { name: "card.created", data: created },
+    ],
+  });
 });

@@ -8,17 +8,18 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { invalidateKey } from "../invalidate";
-import type { StreamBinding } from "./binding";
+import type { ChangesAnswer, StreamBinding } from "./binding";
 import { applyEvent } from "./cache";
+import { catchUp } from "./catch-up";
 import { getProgress, isBehind, setProgress } from "./progress";
 import type { StreamEvent } from "./stream";
 
 // Applies the event if it's the change after the tab's number, N: the tab is
 // then at N+1. A change at N or below is ignored, since the tab's data has it.
 // A higher one means that the tab missed some, and so does a higher number in
-// the event that only tells the latest change: the tab loads the service's
-// data again. Until it has a number, a tab only remembers the highest it hears
-// of, since it has no data yet.
+// the event that only tells the latest change: the tab catches up, which brings
+// this change too. Until it has a number, a tab only remembers the highest it
+// hears of, since it has no data yet.
 export function receiveEvent<E extends StreamEvent>(
   queryClient: QueryClient,
   binding: StreamBinding<E>,
@@ -37,7 +38,7 @@ export function receiveEvent<E extends StreamEvent>(
     applyEvent(queryClient, binding, event);
     setProgress(queryClient, binding, { appliedChange: changeNumber });
   }
-  reloadIfBehind(queryClient, binding);
+  catchUpIfBehind(queryClient, binding);
 }
 
 // Receives the event unless the tab has heard of its change already, or of a
@@ -93,18 +94,63 @@ export async function trackRead<T extends { latestChange: number }>(
   const { appliedChange } = getProgress(queryClient, binding);
   if (!hadNumber && (appliedChange === undefined || answer.latestChange < appliedChange)) {
     setProgress(queryClient, binding, { appliedChange: answer.latestChange });
-    reloadIfBehind(queryClient, binding);
+    catchUpIfBehind(queryClient, binding);
   }
   return answer;
 }
 
-// Loads the service's data again if the tab missed changes, which puts it at
-// the latest change it knows.
-function reloadIfBehind(queryClient: QueryClient, binding: StreamBinding<never>): void {
-  if (!isBehind(queryClient, binding)) {
+// Applies the changes that the server answered a tab which asked since this
+// number, and puts the tab at the answer's latest change. They say nothing to a
+// tab that has them all already, nor to one further behind than the tab that
+// asked, which would miss those before.
+export function applyChanges(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+  since: number,
+  { latestChange, changes }: Pick<ChangesAnswer, "latestChange" | "changes">,
+): void {
+  const { appliedChange } = getProgress(queryClient, binding);
+  if (appliedChange === undefined || appliedChange < since || latestChange <= appliedChange) {
     return;
   }
+  for (const change of changes) {
+    if (change.data.change_number > appliedChange) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding's own request answered with its own events, which a binding of never can't name
+      applyEvent(queryClient, binding, change as never);
+    }
+  }
+  setAppliedChange(queryClient, binding, latestChange);
+}
+
+// Loads the service's data again, for a tab that asked for changes which the
+// server can't tell, and puts the tab at the answer's latest change: what it
+// loads has them all. Events may have brought them meanwhile.
+export function applyReload(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+  latestChange: number,
+): void {
+  const { appliedChange } = getProgress(queryClient, binding);
+  if (appliedChange !== undefined && appliedChange < latestChange) {
+    setAppliedChange(queryClient, binding, latestChange);
+    invalidateKey(queryClient, binding.queryKey);
+  }
+}
+
+function setAppliedChange(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+  changeNumber: number,
+): void {
   const { latestKnownChange } = getProgress(queryClient, binding);
-  setProgress(queryClient, binding, { appliedChange: latestKnownChange });
-  invalidateKey(queryClient, binding.queryKey);
+  setProgress(queryClient, binding, {
+    appliedChange: changeNumber,
+    latestKnownChange: Math.max(latestKnownChange, changeNumber),
+  });
+}
+
+function catchUpIfBehind(queryClient: QueryClient, binding: StreamBinding<never>): void {
+  if (isBehind(queryClient, binding)) {
+    catchUp(queryClient, binding);
+  }
 }

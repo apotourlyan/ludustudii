@@ -4,11 +4,22 @@
 // the changes applied, so nothing here is the cards' own.
 
 import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 
 import { defineStreamBinding } from "./binding";
-import { applyOwnChange, receiveEvent, trackRead } from "./changes";
+import { provideCatchUp, type StartCatchUp } from "./catch-up";
+import {
+  applyChanges,
+  applyOwnChange,
+  applyReload,
+  receiveEvent,
+  receiveEventIfUnknown,
+  trackRead,
+} from "./changes";
 import { getProgress, setProgress } from "./progress";
+
+// Nothing here asks the server.
+const getChanges = () => Promise.reject(new Error("the test asks for no changes"));
 
 const LOG_KEY = ["things", "log"] as const;
 
@@ -23,6 +34,7 @@ const thingsStream = defineStreamBinding<ThingEvent>({
   handle: (queryClient, { data }) => {
     queryClient.setQueryData<number[]>(LOG_KEY, (log) => log?.concat(data.change_number));
   },
+  getChanges,
 });
 
 const changed = (changeNumber: number): ThingEvent => ({
@@ -35,10 +47,14 @@ const latestChange = (changeNumber: number): ThingEvent => ({
 });
 
 let queryClient: QueryClient;
+// Called when the tab starts to catch up, which the stream's process does.
+let startCatchUp: Mock<StartCatchUp>;
 
 beforeEach(() => {
   queryClient = new QueryClient();
   queryClient.setQueryData(LOG_KEY, []);
+  startCatchUp = vi.fn();
+  provideCatchUp(queryClient, startCatchUp);
 });
 
 const receive = (event: ThingEvent) => receiveEvent(queryClient, thingsStream, event);
@@ -63,11 +79,20 @@ function startRead(signal = new AbortController().signal) {
   };
 }
 
-// The changes applied, in order, and whether the data is to be loaded again.
+// Applies the answer to a tab that asked since this number: its latest change,
+// and the changes it tells.
+const applyAnswer = (since: number, latestAnswered: number, ...changeNumbers: number[]) =>
+  applyChanges(queryClient, thingsStream, since, {
+    latestChange: latestAnswered,
+    changes: changeNumbers.map(changed),
+  });
+
+// The changes applied, in order, and how many times the tab started to catch
+// up.
 function outcome() {
   return {
     applied: queryClient.getQueryData(LOG_KEY),
-    reloads: queryClient.getQueryState(LOG_KEY)?.isInvalidated,
+    catchUps: startCatchUp.mock.calls.length,
   };
 }
 
@@ -78,7 +103,7 @@ describe("an event", () => {
     receive(changed(5));
     receive(changed(6));
 
-    expect(outcome()).toEqual({ applied: [5, 6], reloads: false });
+    expect(outcome()).toEqual({ applied: [5, 6], catchUps: 0 });
     expect(progress()).toEqual({ appliedChange: 6, latestKnownChange: 6 });
   });
 
@@ -87,25 +112,24 @@ describe("an event", () => {
 
     receive(changed(changeNumber));
 
-    expect(outcome()).toEqual({ applied: [], reloads: false });
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
     expect(progress().appliedChange).toBe(4);
   });
 
-  test("after a gap isn't applied, and the data is loaded again", () => {
+  test("after a gap isn't applied, and the tab catches up", () => {
     startAt(4);
 
     receive(changed(6));
 
-    expect(outcome()).toEqual({ applied: [], reloads: true });
-    // What's loaded has every change up to the one heard of.
-    expect(progress().appliedChange).toBe(6);
+    expect(outcome()).toEqual({ applied: [], catchUps: 1 });
+    expect(progress()).toEqual({ appliedChange: 4, latestKnownChange: 6 });
   });
 
   test("before the tab has a number is only remembered", () => {
     receive(changed(5));
     receive(changed(4));
 
-    expect(outcome()).toEqual({ applied: [], reloads: false });
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
     expect(progress()).toEqual({ appliedChange: undefined, latestKnownChange: 5 });
   });
 
@@ -114,7 +138,7 @@ describe("an event", () => {
 
     receive(changed(1));
 
-    expect(outcome()).toEqual({ applied: [1], reloads: false });
+    expect(outcome()).toEqual({ applied: [1], catchUps: 0 });
   });
 });
 
@@ -124,17 +148,27 @@ describe("the latest change's number", () => {
 
     receive(latestChange(4));
 
-    expect(outcome()).toEqual({ applied: [], reloads: false });
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
   });
 
   // The next change, which a change's own event would bring: this one doesn't.
-  test("above the tab's has the data loaded again", () => {
+  test("above the tab's makes it catch up, each time it's told", () => {
     startAt(4);
 
     receive(latestChange(5));
+    receive(latestChange(5));
 
-    expect(outcome()).toEqual({ applied: [], reloads: true });
-    expect(progress().appliedChange).toBe(5);
+    expect(outcome()).toEqual({ applied: [], catchUps: 2 });
+    expect(progress().appliedChange).toBe(4);
+  });
+
+  test("that the tab has heard of already, told for a tab that starts, changes nothing", () => {
+    startAt(4);
+
+    receiveEventIfUnknown(queryClient, thingsStream, latestChange(5));
+    receiveEventIfUnknown(queryClient, thingsStream, latestChange(5));
+
+    expect(outcome()).toEqual({ applied: [], catchUps: 1 });
   });
 });
 
@@ -147,7 +181,7 @@ describe("the answer to the tab's own change", () => {
     receive(changed(6));
     expect(applyOwn(6)).toBe(true);
 
-    expect(outcome()).toEqual({ applied: [5, 6], reloads: false });
+    expect(outcome()).toEqual({ applied: [5, 6], catchUps: 0 });
   });
 
   test("that comes after a newer change is ignored, and says so", () => {
@@ -155,13 +189,13 @@ describe("the answer to the tab's own change", () => {
 
     expect(applyOwn(5)).toBe(false);
 
-    expect(outcome()).toEqual({ applied: [], reloads: false });
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
   });
 
   test("gives a tab without a number its own", () => {
     expect(applyOwn(5)).toBe(true);
 
-    expect(outcome()).toEqual({ applied: [5], reloads: false });
+    expect(outcome()).toEqual({ applied: [5], catchUps: 0 });
     expect(progress().appliedChange).toBe(5);
   });
 });
@@ -171,25 +205,25 @@ describe("what the tab fetches", () => {
     await startRead().answer(4);
 
     expect(progress().appliedChange).toBe(4);
-    expect(outcome().reloads).toBe(false);
+    expect(outcome().catchUps).toBe(0);
   });
 
-  test("first, before a change the tab heard of meanwhile, is loaded again", async () => {
+  test("first, before a change the tab heard of meanwhile, makes it catch up", async () => {
     const read = startRead();
     receive(changed(5));
 
     await read.answer(4);
 
-    expect(outcome()).toEqual({ applied: [], reloads: true });
+    expect(outcome()).toEqual({ applied: [], catchUps: 1 });
   });
 
-  test("first, with every change the tab heard of meanwhile, isn't loaded again", async () => {
+  test("first, with every change the tab heard of meanwhile, is all it needs", async () => {
     const read = startRead();
     receive(changed(5));
 
     await read.answer(5);
 
-    expect(outcome()).toEqual({ applied: [], reloads: false });
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
     expect(progress().appliedChange).toBe(5);
   });
 
@@ -226,6 +260,75 @@ describe("what the tab fetches", () => {
 
     expect(progress().appliedChange).toBeUndefined();
   });
+});
+
+describe("the answer to asking", () => {
+  test("is applied, and puts the tab at its latest change", () => {
+    startAt(4);
+
+    // The change of number 6 was made to a thing that changed again since.
+    applyAnswer(4, 8, 5, 7, 8);
+
+    expect(outcome()).toEqual({ applied: [5, 7, 8], catchUps: 0 });
+    expect(progress()).toEqual({ appliedChange: 8, latestKnownChange: 8 });
+  });
+
+  test("leaves out what an event brought meanwhile", () => {
+    startAt(4);
+    receive(changed(5));
+
+    applyAnswer(4, 7, 5, 6, 7);
+
+    expect(outcome().applied).toEqual([5, 6, 7]);
+  });
+
+  test.each([
+    { tab: "has every change it tells", appliedChange: 7 },
+    { tab: "is further behind than the one that asked", appliedChange: 3 },
+  ])("changes nothing in a tab that $tab", ({ appliedChange }) => {
+    startAt(appliedChange);
+
+    applyAnswer(4, 7, 5, 6, 7);
+
+    expect(outcome().applied).toEqual([]);
+    expect(progress().appliedChange).toBe(appliedChange);
+  });
+
+  test("changes nothing in a tab without a number", () => {
+    applyAnswer(4, 7, 5, 6, 7);
+
+    expect(outcome().applied).toEqual([]);
+    expect(progress().appliedChange).toBeUndefined();
+  });
+
+  test("that says to reload has the data loaded again, and puts the tab at its latest change", () => {
+    startAt(4);
+
+    applyReload(queryClient, thingsStream, 7);
+
+    expect(queryClient.getQueryState(LOG_KEY)?.isInvalidated).toBe(true);
+    expect(progress().appliedChange).toBe(7);
+  });
+
+  test("that says to reload changes nothing in a tab whose events brought every change", () => {
+    startAt(7);
+
+    applyReload(queryClient, thingsStream, 7);
+
+    expect(queryClient.getQueryState(LOG_KEY)?.isInvalidated).toBe(false);
+  });
+});
+
+// As after the process stopped, or in a test without it.
+test("a tab that nothing has catch up loads its data again, and keeps its number", () => {
+  provideCatchUp(queryClient, startCatchUp)();
+  startAt(4);
+
+  receive(changed(6));
+
+  expect(outcome()).toEqual({ applied: [], catchUps: 0 });
+  expect(queryClient.getQueryState(LOG_KEY)?.isInvalidated).toBe(true);
+  expect(progress().appliedChange).toBe(4);
 });
 
 test("a tab's number goes with its data", () => {

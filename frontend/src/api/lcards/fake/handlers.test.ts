@@ -57,6 +57,7 @@ const CONTENT = { title: "Title", description: "Description" };
 test.each([
   ["GET", "/api/library/cards", undefined],
   ["POST", "/api/library/cards", CONTENT],
+  ["GET", "/api/library/cards/changes?since=0", undefined],
   ["GET", `/api/library/cards/${ID}`, undefined],
   ["PUT", `/api/library/cards/${ID}`, CONTENT],
   ["DELETE", `/api/library/cards/${ID}`, undefined],

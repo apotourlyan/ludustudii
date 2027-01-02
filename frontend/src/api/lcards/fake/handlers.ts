@@ -18,8 +18,8 @@
 // card.deleted with its ID and the deletion's number. A request that changes
 // no card, such as one that answers 404, publishes nothing.
 //
-// Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
-// /api/library/cards/{id}.
+// Operations: GET and POST /api/library/cards, GET /api/library/cards/changes,
+// and GET, PUT and DELETE /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -107,6 +107,21 @@ export function lcardsHandlers(
       events.publish(ownerId, { name: "card.created", data: card } satisfies CardEvent);
       return response(201).json(card, {
         headers: { ...headers, Location: `${CARDS_PATH}/${card.id}` },
+      });
+    }),
+
+    // Before the card's own path, which would take "changes" for an ID. The app
+    // always sends a valid since, so nothing checks it.
+    http.get("/api/library/cards/changes", ({ request, response }) => {
+      const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
+
+      const since = Number(new URL(request.url).searchParams.get("since"));
+      return response(200).json(store.listChanges(ownerId, since), {
+        headers: { ...headers, ...latestChangeHeader(ownerId) },
       });
     }),
 

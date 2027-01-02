@@ -7,12 +7,24 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import type { StreamEvent } from "./stream";
 
+// What the server answers a tab that asks for the changes since a number.
+export interface ChangesAnswer {
+  // The number of the user's latest change when the server read them.
+  latestChange: number;
+  // Whether the changes can't be told, so the tab has to load the service's
+  // data again: it has no changes then.
+  reload: boolean;
+  // The changes, as the service's own events, in the order of their numbers.
+  // One made to a thing that changed again since isn't there.
+  changes: readonly StreamEvent[];
+}
+
 // A service's events, bound to the stream: E is the service's own union of
 // its events, each a name and the data of its schema in schema.gen.ts.
 export interface StreamBinding<E extends StreamEvent> {
   // The root key of the service's queries, which the stream keeps current:
-  // they're invalidated when the tab missed a change, and while the stream is
-  // connected, they follow the stream's stale time.
+  // they're invalidated when the tab missed changes that it can't get, and
+  // while the stream is connected, they follow the stream's stale time.
   readonly queryKey: QueryKey;
   // The names of the service's events.
   readonly names: readonly string[];
@@ -24,6 +36,9 @@ export interface StreamBinding<E extends StreamEvent> {
   // same event: one that comes during a fetch is applied again to the fetch's
   // result (applyEvent).
   readonly handle: (queryClient: QueryClient, event: E) => void;
+  // Asks the server for the changes after the one of this number, for a tab
+  // that missed some.
+  readonly getChanges: (since: number, signal: AbortSignal) => Promise<ChangesAnswer>;
 }
 
 // The binding of a service's events. names lists every name of E, and only
@@ -36,11 +51,13 @@ export function defineStreamBinding<E extends StreamEvent>({
   names,
   latestChangeName,
   handle,
+  getChanges,
 }: {
   queryKey: QueryKey;
   names: Record<E["name"], true>;
   latestChangeName: E["name"];
   handle: (queryClient: QueryClient, event: E) => void;
+  getChanges: (since: number, signal: AbortSignal) => Promise<ChangesAnswer>;
 }): StreamBinding<E> {
-  return { queryKey, names: Object.keys(names), latestChangeName, handle };
+  return { queryKey, names: Object.keys(names), latestChangeName, handle, getChanges };
 }

@@ -85,11 +85,25 @@ test("a created card goes at the top of the first page, and the cursors stay", (
 test("a created card that a page already has leaves the list as it was, as fresh as it was", () => {
   const [oldest, newer] = makeCards(2);
   const queryClient = withList([newer!], [oldest!]);
-  const before = queryClient.getQueryState(listKey);
+  const { data, dataUpdatedAt } = queryClient.getQueryState(listKey)!;
 
   lcardsStream.handle(queryClient, { name: "card.created", data: oldest! });
 
-  expect(queryClient.getQueryState(listKey)).toBe(before);
+  expect(queryClient.getQueryState(listKey)).toMatchObject({ dataUpdatedAt });
+  expect(cachedList(queryClient)).toBe(data);
+});
+
+// A tab that missed changes is told each card as it is now, as a created one.
+test("a created card of a later version than a page has replaces it, there and in its detail", () => {
+  const [oldest, newer] = makeCards(2);
+  const queryClient = withList([newer!], [oldest!]);
+  queryClient.setQueryData(lcardKeys.detail(oldest!.id), oldest);
+  const current = { ...oldest!, title: "Current", change_number: newer!.change_number + 1 };
+
+  lcardsStream.handle(queryClient, { name: "card.created", data: current });
+
+  expect(cachedList(queryClient)?.pages.map(({ items }) => items)).toEqual([[newer], [current]]);
+  expect(queryClient.getQueryData(lcardKeys.detail(current.id))).toEqual(current);
 });
 
 test("a created card goes into a list with no cards", () => {

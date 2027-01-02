@@ -1,10 +1,10 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
-import { defineStreamBinding } from "../events";
+import { defineStreamBinding, type ChangesAnswer } from "../events";
 import { invalidateKey } from "../invalidate";
 import type { components } from "../schema.gen";
 import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./keys";
-import type { LearningCard, LearningCardPage } from "./requests";
+import { getLearningCardChanges, type LearningCard, type LearningCardPage } from "./requests";
 
 type Schemas = components["schemas"];
 
@@ -33,7 +33,25 @@ export const lcardsStream = defineStreamBinding<CardEvent>({
   },
   latestChangeName: "card.latest_change",
   handle: handleCardEvent,
+  getChanges: getCardChanges,
 });
+
+// The changes to the user's cards since this number, as card events (ADR
+// 0081). The server tells each card as it is now, whatever its changes were,
+// so each one not deleted comes as a created card: it goes where its ID puts
+// it in a list, or replaces the version there.
+async function getCardChanges(since: number, signal: AbortSignal): Promise<ChangesAnswer> {
+  const { changed, deleted, reload, latestChange } = await getLearningCardChanges(since, signal);
+  const changes: CardEvent[] = [
+    ...changed.map((data) => ({ name: "card.created" as const, data })),
+    ...deleted.map((data) => ({ name: "card.deleted" as const, data })),
+  ];
+  return {
+    latestChange,
+    reload,
+    changes: changes.toSorted((a, b) => a.data.change_number - b.data.change_number),
+  };
+}
 
 // Applies a card event to the cache, next to the mutations whose changes
 // it reports (ADR 0030), in every tab, the one that made the change
@@ -63,18 +81,28 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
   }
 }
 
-// Puts the card where its ID goes in every loaded list, unless a page already
-// has it.
+// Puts the card where its ID goes in every loaded list, and replaces it where
+// a list has it and in its detail, as an update does: a tab that missed
+// changes may have the card as it was before some of them (getCardChanges).
 function handleCreated(queryClient: QueryClient, card: LearningCard): void {
-  updateLists(queryClient, card.change_number, (data) => withCreated(data, card));
+  updateLists(
+    queryClient,
+    card.change_number,
+    (data) => withUpdated(data, card) ?? withCreated(data, card),
+  );
+  updateDetail(queryClient, card);
 }
 
-// Replaces the card wherever a loaded list has it, and in its detail query
-// when that has data, unless what they have is a later version, or the
-// detail is marked deleted. A list without the card doesn't gain it, and a
-// detail nobody read isn't made.
+// Replaces the card wherever a loaded list has it, and in its detail. A list
+// without the card doesn't gain it.
 function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
   updateLists(queryClient, card.change_number, (data) => withUpdated(data, card));
+  updateDetail(queryClient, card);
+}
+
+// Replaces the card in its detail query when that has data, unless that is a
+// later version or the mark of a deleted card. A detail nobody read isn't made.
+function updateDetail(queryClient: QueryClient, card: LearningCard): void {
   if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
     setDetail(queryClient, card);
   }

@@ -24,6 +24,19 @@ export interface CardPage {
   nextCursor: string | null;
 }
 
+// What changed in an owner's cards since a number.
+export interface CardChanges {
+  // The cards created or updated, as they are now, and those deleted, each in
+  // the order of their numbers.
+  changed: LearningCard[];
+  deleted: DeletedLearningCard[];
+  // Whether the changes can't be told: both lists are empty then.
+  reload: boolean;
+}
+
+// The most cards the changes tell of, the backend's limit.
+const CHANGES_LIMIT = 100;
+
 export type ReplaceResult = { outcome: "replaced"; card: LearningCard } | { outcome: "not_found" };
 
 export type RemoveResult = { outcome: "removed"; changeNumber: number } | { outcome: "not_found" };
@@ -43,12 +56,19 @@ export class CardStore {
   readonly #cursors = new Map<string, string>();
   // The number of each owner's latest change, by the owner's ID.
   readonly #latestChanges = new Map<string, number>();
+  // Each owner's deleted cards, by the owner's ID.
+  readonly #deletions = new Map<string, DeletedLearningCard[]>();
+  // The number of each owner's latest change that the store knows only the
+  // number of, by the owner's ID.
+  readonly #forgottenChanges = new Map<string, number>();
 
-  // Removes every card, and forgets every cursor and number.
+  // Removes every card, and forgets every cursor, number and deletion.
   reset(): void {
     this.#cards.clear();
     this.#cursors.clear();
     this.#latestChanges.clear();
+    this.#deletions.clear();
+    this.#forgottenChanges.clear();
   }
 
   // Adds the cards as they are, owned by ownerId, replacing any with the
@@ -57,29 +77,54 @@ export class CardStore {
   seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
       this.#cards.set(card.id, { ownerId, card: { ...card } });
-      this.takeLatestChange(ownerId, card.change_number);
+      this.#raiseLatestChange(ownerId, card.change_number);
     }
   }
 
   // Removes ownerId's card, as another page's fake did, whose number this one
   // takes as it is.
-  takeDeletion(ownerId: string, { id, change_number }: DeletedLearningCard): void {
-    if (this.#find(ownerId, id)) {
-      this.#cards.delete(id);
+  takeDeletion(ownerId: string, deleted: DeletedLearningCard): void {
+    if (this.#find(ownerId, deleted.id)) {
+      this.#cards.delete(deleted.id);
     }
-    this.takeLatestChange(ownerId, change_number);
+    this.#addDeletion(ownerId, deleted);
+    this.#raiseLatestChange(ownerId, deleted.change_number);
   }
 
   // Has ownerId's next change come after the one of this number, which another
-  // page's fake counted.
+  // page's fake counted. If it's later than this store's, it says nothing more
+  // of the changes up to it.
   takeLatestChange(ownerId: string, number: number): void {
-    this.#latestChanges.set(ownerId, Math.max(this.latestChange(ownerId), number));
+    if (number > this.latestChange(ownerId)) {
+      this.#forgottenChanges.set(ownerId, number);
+      this.#raiseLatestChange(ownerId, number);
+    }
   }
 
   // Counts a change of ownerId's that this store knows only the number of, as
   // the backend does of one whose deleted card is gone for good.
   countForgottenChange(ownerId: string): void {
-    this.#nextChange(ownerId);
+    this.takeLatestChange(ownerId, this.latestChange(ownerId) + 1);
+  }
+
+  // What changed in ownerId's cards after the change of this number, or that
+  // it can't be told: when one of the changes is forgotten, as the backend's
+  // deletions of long ago are, or more than CHANGES_LIMIT cards changed.
+  listChanges(ownerId: string, since: number): CardChanges {
+    const after = <T extends { change_number: number }>(items: T[]) =>
+      items
+        .filter((item) => item.change_number > since)
+        .toSorted((a, b) => a.change_number - b.change_number)
+        .map((item) => ({ ...item }));
+    const changed = after(this.#owned(ownerId));
+    const deleted = after(this.#deletions.get(ownerId) ?? []);
+    if (
+      (this.#forgottenChanges.get(ownerId) ?? 0) > since ||
+      changed.length + deleted.length > CHANGES_LIMIT
+    ) {
+      return { changed: [], deleted: [], reload: true };
+    }
+    return { changed, deleted, reload: false };
   }
 
   // The number of ownerId's latest change, 0 when there was none.
@@ -157,7 +202,18 @@ export class CardStore {
       return { outcome: "not_found" };
     }
     this.#cards.delete(id);
-    return { outcome: "removed", changeNumber: this.#nextChange(ownerId) };
+    const changeNumber = this.#nextChange(ownerId);
+    this.#addDeletion(ownerId, { id, change_number: changeNumber });
+    return { outcome: "removed", changeNumber };
+  }
+
+  #addDeletion(ownerId: string, { id, change_number }: DeletedLearningCard): void {
+    const deletions = this.#deletions.get(ownerId) ?? [];
+    this.#deletions.set(ownerId, [...deletions, { id, change_number }]);
+  }
+
+  #raiseLatestChange(ownerId: string, number: number): void {
+    this.#latestChanges.set(ownerId, Math.max(this.latestChange(ownerId), number));
   }
 
   #nextChange(ownerId: string): number {

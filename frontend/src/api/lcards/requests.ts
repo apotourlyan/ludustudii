@@ -14,6 +14,8 @@ export type LearningCardPage = Schemas["LearningCardPage"] & {
   lastCardId: string | undefined;
 };
 export type DeletedLearningCard = Schemas["DeletedLearningCard"];
+// What changed in the user's cards since a number, up to the latest change.
+export type LearningCardChanges = Schemas["LearningCardChanges"] & { latestChange: number };
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
 // The card to replace, and its new title and description.
 export type UpdateLearningCardRequest = Pick<LearningCard, "id"> & Schemas["LearningCardInput"];
@@ -74,6 +76,20 @@ export async function getLearningCards(
     latestChange: parseLatestChange(headers),
     lastCardId: data.items.at(-1)?.id,
   };
+}
+
+// What changed in the user's cards after the change of this number.
+export async function getLearningCardChanges(
+  since: number,
+  signal?: AbortSignal,
+): Promise<LearningCardChanges> {
+  const { data, headers } = await unwrapWithHeaders(
+    client.GET("/api/library/cards/changes", {
+      params: { query: { since } },
+      signal,
+    }),
+  );
+  return { ...data, latestChange: parseLatestChange(headers) };
 }
 
 const LATEST_CHANGE_HEADER = "X-Latest-Change";

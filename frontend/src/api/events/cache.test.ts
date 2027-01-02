@@ -11,6 +11,9 @@ import { invalidateKey } from "../invalidate";
 import { defineStreamBinding } from "./binding";
 import { applyEvent } from "./cache";
 
+// Nothing here asks the server.
+const getChanges = () => Promise.reject(new Error("the test asks for no changes"));
+
 const LIST_KEY = ["things", "list"] as const;
 const COUNT_KEY = ["things", "count"] as const;
 
@@ -32,6 +35,7 @@ const thingsStream = defineStreamBinding<ThingEvent>({
       return name === "thing.created" ? others?.concat(data.name) : others;
     });
   },
+  getChanges,
 });
 
 // The order of the events' numbers is changes.ts's (changes.test.ts), so these
@@ -180,6 +184,7 @@ test("an event during several fetches is applied once after each", async () => {
     handle: () => {
       applied += 1;
     },
+    getChanges,
   });
   const queries = ["1", "2", "3", "4"].map((id) => heldQuery(queryClient, ["things", id], id));
   const loads = queries.map(({ options }) => queryClient.query(options));
