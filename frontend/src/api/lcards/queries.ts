@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/
 
 import { trackRead } from "../events";
 import { isUnauthenticated } from "../http";
+import { keepStaleAfterNextPage } from "../invalidate";
 import { isReplacedBy, lcardsStream } from "./events";
 import { DELETED_CARD, lcardKeys, type LearningCardDetail } from "./keys";
 import { getLearningCard, getLearningCards, type LearningCard } from "./requests";
@@ -16,13 +17,16 @@ import { getLearningCard, getLearningCards, type LearningCard } from "./requests
 export const lcardQueries = {
   // The cards, newest first, a page at a time: the cache keeps the pages
   // fetched so far, and a refetch fetches as many again from the first, each
-  // after the cursor of the page just fetched. Readers get the cards of every
-  // page fetched, in one list.
+  // after the cursor of the page just fetched. A stale list that loads its next
+  // page is refetched after it. Readers get the cards of every page fetched, in
+  // one list.
   list: () =>
     infiniteQueryOptions({
       queryKey: lcardKeys.lists(),
-      queryFn: ({ client, pageParam, signal }) =>
-        trackRead(client, lcardsStream, signal, () => getLearningCards(pageParam, signal)),
+      queryFn: ({ client, pageParam, queryKey, signal }) => {
+        keepStaleAfterNextPage(client, queryKey);
+        return trackRead(client, lcardsStream, signal, () => getLearningCards(pageParam, signal));
+      },
       initialPageParam: null as string | null,
       getNextPageParam: (page) => page.next_cursor,
       select: (data) => data.pages.flatMap((page) => page.items),

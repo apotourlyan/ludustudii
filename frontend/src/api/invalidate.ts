@@ -24,6 +24,21 @@ export function invalidateKey(queryClient: QueryClient, queryKey: QueryKey): voi
   void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
 }
 
+// Keeps an infinite query that is stale that way while its next page loads,
+// called by its query function: when the fetch is for the next page alone, the
+// query is marked stale again after it, as invalidateKey does during a fetch.
+// That fetch leaves the other pages as they were, but TanStack Query takes the
+// whole query for fresh once it succeeds.
+export function keepStaleAfterNextPage(queryClient: QueryClient, queryKey: QueryKey): void {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (query?.state.isInvalidated === true && query.state.fetchMeta?.fetchMore !== undefined) {
+    // TanStack Query's own handler of the fetch's promise, which stores the
+    // result, is added once the query function has returned, and has to run
+    // first.
+    queueMicrotask(() => invalidateAfterFetch(queryClient, query));
+  }
+}
+
 // Whether a fetch of the query is under way. A paused one is too: a retry
 // waits while the tab is hidden, and goes on once it shows again.
 export function isFetchUnderWay(query: Query): boolean {
