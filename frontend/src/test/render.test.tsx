@@ -129,7 +129,10 @@ test("a hook's router runs its check, with the query client, on every load", asy
 test("a test changes what the fake answers", async () => {
   fakeBackend.use(
     http.get("/api/library/cards", () =>
-      HttpResponse.json({ items: [], next_cursor: null }, { status: 200 }),
+      HttpResponse.json(
+        { items: [], next_cursor: null },
+        { status: 200, headers: { "X-Latest-Change": "0" } },
+      ),
     ),
   );
   cardStore.seed(owner, makeCards(1));

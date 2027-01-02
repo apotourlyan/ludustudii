@@ -56,8 +56,13 @@ export class CardStore {
   seed(ownerId: string, cards: Iterable<LearningCard>): void {
     for (const card of cards) {
       this.#cards.set(card.id, { ownerId, card: { ...card } });
-      this.#latestChanges.set(ownerId, Math.max(this.#latestChange(ownerId), card.change_number));
+      this.#latestChanges.set(ownerId, Math.max(this.latestChange(ownerId), card.change_number));
     }
+  }
+
+  // The number of ownerId's latest change, 0 when there was none.
+  latestChange(ownerId: string): number {
+    return this.#latestChanges.get(ownerId) ?? 0;
   }
 
   // Up to `limit` of ownerId's cards (at least 1) with IDs smaller than the
@@ -133,12 +138,8 @@ export class CardStore {
     return { outcome: "removed", changeNumber: this.#nextChange(ownerId) };
   }
 
-  #latestChange(ownerId: string): number {
-    return this.#latestChanges.get(ownerId) ?? 0;
-  }
-
   #nextChange(ownerId: string): number {
-    const number = this.#latestChange(ownerId) + 1;
+    const number = this.latestChange(ownerId) + 1;
     this.#latestChanges.set(ownerId, number);
     return number;
   }

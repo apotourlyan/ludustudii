@@ -383,7 +383,7 @@ test.each(ANSWERS.flatMap((answer) => SESSION_CHANGES.map((change) => ({ ...answ
     expect(cachedCards(queryClient)).toBeUndefined();
     // Both cards are in it, so an answer that's applied changes it.
     queryClient.setQueryData(lcardQueries.list().queryKey, {
-      pages: [{ items: [newer, older], next_cursor: null }],
+      pages: [{ items: [newer, older], next_cursor: null, latestChange: newer.change_number }],
       pageParams: [null],
     });
     release();

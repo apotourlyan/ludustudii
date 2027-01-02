@@ -201,13 +201,23 @@ interface FetchResult<T> {
 }
 
 // Waits for a request made with a client from createApiClient and returns its
-// data, or throws an ApiError for an HTTP error response. Network failures
-// already reject with an ApiError (see networkFailures).
+// data, as unwrapWithHeaders does, for a caller that needs no header.
+export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
+  const { data } = await unwrapWithHeaders(request);
+  return data;
+}
+
+// Waits for a request made with a client from createApiClient and returns its
+// data and the response's headers, or throws an ApiError for an HTTP error
+// response. Network failures already reject with an ApiError (see
+// networkFailures).
 //
 // It's called with the request it waits for, in the step that sends it, so
 // its watch for a login starts with the request: no login can be heard of in
 // between.
-export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
+export async function unwrapWithHeaders<T>(
+  request: Promise<FetchResult<T>>,
+): Promise<{ data: T; headers: Headers }> {
   const hasLoggedIn = sessionClient.watchForLogin();
   const { data, error, response } = await request;
   if (!response.ok) {
@@ -226,7 +236,7 @@ export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
   }
   // A response without a body, such as a 204, has no data.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- responses aren't validated at runtime (ADR 0031); a successful body is trusted to match the spec's type
-  return data as T;
+  return { data: data as T, headers: response.headers };
 }
 
 // Retry-After's delay in seconds: digits only, as RFC 9110 writes it.

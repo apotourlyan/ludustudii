@@ -151,3 +151,25 @@ test.each([
 
   expect(published).toEqual([]);
 });
+
+test("the answers that read cards have the number of the user's latest change", async () => {
+  const user = sampleUser();
+  identity.seed([user]);
+  identity.logIn(SAMPLE_EMAIL, SAMPLE_PASSWORD);
+  expect(await latestChange("/api/library/cards")).toBe("0");
+  const card = makeCard({ change_number: 7 });
+  store.seed(user.id, [card, makeCard({ change_number: 41 })]);
+  await send("PUT", `/api/library/cards/${card.id}`, CONTENT);
+
+  expect(await latestChange("/api/library/cards")).toBe("42");
+  expect(await latestChange(`/api/library/cards/${card.id}`)).toBe("42");
+});
+
+// The X-Latest-Change of the answer to a GET of path.
+async function latestChange(path: string): Promise<string | null | undefined> {
+  const response = await getResponse(
+    lcardsHandlers(BASE_URL, store, identity, events),
+    new Request(`${BASE_URL}${path}`),
+  );
+  return response?.headers.get("X-Latest-Change");
+}

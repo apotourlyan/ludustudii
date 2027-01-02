@@ -48,7 +48,7 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
       handleUpdated(queryClient, event.data);
       return;
     case "card.deleted":
-      markDeleted(queryClient, event.data.id);
+      markDeleted(queryClient, event.data.id, event.data.change_number);
       return;
     case "card.latest_change":
       // It changes no card, and each opening of the stream still invalidates
@@ -68,7 +68,7 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
 // next page starts after the last card of the one before, which hasn't
 // changed.
 function handleCreated(queryClient: QueryClient, card: LearningCard): void {
-  updateLists(queryClient, (data) => withCreated(data, card));
+  updateLists(queryClient, card.change_number, (data) => withCreated(data, card));
 }
 
 // Replaces the card wherever a loaded list has it, and in its detail query
@@ -76,7 +76,7 @@ function handleCreated(queryClient: QueryClient, card: LearningCard): void {
 // detail is marked deleted. A list without the card doesn't gain it, and a
 // detail nobody read isn't made.
 function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
-  updateLists(queryClient, (data) => withUpdated(data, card));
+  updateLists(queryClient, card.change_number, (data) => withUpdated(data, card));
   if (queryClient.getQueryData(lcardKeys.detail(card.id)) !== undefined) {
     setDetail(queryClient, card);
   }
@@ -88,21 +88,24 @@ function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
 // first time, shows that it was deleted. The mark is final: a card's ID is
 // never used again. A card.deleted does it, and so does a 404 to a save or a
 // delete of the card, which has no number, so it isn't an event (ADR 0081).
-export function markDeleted(queryClient: QueryClient, id: string): void {
-  updateLists(queryClient, (data) => withDeleted(data, id));
+export function markDeleted(queryClient: QueryClient, id: string, changeNumber?: number): void {
+  updateLists(queryClient, changeNumber, (data) => withDeleted(data, id));
   const detailKey = lcardKeys.detail(id);
   if (queryClient.getQueryState(detailKey) !== undefined) {
     queryClient.setQueryData<LearningCardDetail>(detailKey, DELETED_CARD);
   }
 }
 
-// Updates every loaded card list's data. A list that isn't loaded is left
-// alone: there's nothing to write into, and its first fetch reads the
-// change. An update that returns undefined leaves the list as it was. A
-// write says what one card is, not that the rest is current, so the list
-// keeps the time of its last fetch, which its age counts from (ADR 0072).
+// Updates every loaded card list's data with a change, whose number is
+// undefined when nothing says it. A list that isn't loaded is left alone:
+// there's nothing to write into, and its first fetch reads the change. So is
+// one fetched with the change (wasFetchedWith), and one whose update returns
+// undefined. A write says what one card is, not that the rest is current, so
+// the list keeps the time of its last fetch, which its age counts from (ADR
+// 0072).
 function updateLists(
   queryClient: QueryClient,
+  changeNumber: number | undefined,
   update: (data: CardListData) => CardListData | undefined,
 ): void {
   for (const { queryKey, state } of queryClient
@@ -110,10 +113,23 @@ function updateLists(
     .findAll({ queryKey: lcardKeys.lists() })) {
     queryClient.setQueryData<CardListData>(
       queryKey,
-      (data) => (data === undefined ? undefined : update(data)),
+      (data) =>
+        data === undefined || wasFetchedWith(data, changeNumber) ? undefined : update(data),
       { updatedAt: state.dataUpdatedAt },
     );
   }
+}
+
+// Whether the server read every page of the list after the change, so the
+// list has it, and whatever followed it. Written again, as after a slow fetch
+// of anything else, an old change could put back a card deleted since (ADR
+// 0081). The page read first decides, since the others may have been read
+// after a change it lacks.
+function wasFetchedWith({ pages }: CardListData, changeNumber: number | undefined): boolean {
+  return (
+    changeNumber !== undefined &&
+    changeNumber <= Math.min(...pages.map(({ latestChange }) => latestChange))
+  );
 }
 
 // The list with the card at the top of its first page, or undefined when a

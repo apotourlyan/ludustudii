@@ -1,11 +1,13 @@
 import { apiBaseUrls } from "../config";
-import { createApiClient, unwrap } from "../http";
+import { createApiClient, unwrap, unwrapWithHeaders } from "../http";
 import type { components, paths } from "../schema.gen";
 
 type Schemas = components["schemas"];
 
 export type LearningCard = Schemas["LearningCard"];
-export type LearningCardPage = Schemas["LearningCardPage"];
+// A page of cards, with the number of the user's latest change when the server
+// read it: the page has every change up to it (ADR 0080).
+export type LearningCardPage = Schemas["LearningCardPage"] & { latestChange: number };
 export type DeletedLearningCard = Schemas["DeletedLearningCard"];
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
 // The card to replace, and its new title and description.
@@ -44,14 +46,29 @@ const LIST_PAGE_SIZE = 100;
 
 // The page of cards after `cursor`, a page's next_cursor, or the first page
 // for null: newest first, as many as the API serves at once.
-export function getLearningCards(
+export async function getLearningCards(
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<LearningCardPage> {
-  return unwrap(
+  const { data, headers } = await unwrapWithHeaders(
     client.GET("/api/library/cards", {
       params: { query: { limit: LIST_PAGE_SIZE, cursor: cursor ?? undefined } },
       signal,
     }),
   );
+  return { ...data, latestChange: parseLatestChange(headers) };
+}
+
+const LATEST_CHANGE_HEADER = "X-Latest-Change";
+
+// The number of the user's latest change, from the header of an answer that
+// reads cards. Throws without one, or when it isn't a whole number of 0 or
+// more: the server and the client disagree, and a tab that went on without
+// the number would miss changes without a sign.
+function parseLatestChange(headers: Headers): number {
+  const value = headers.get(LATEST_CHANGE_HEADER);
+  if (value === null || !/^[0-9]+$/.test(value)) {
+    throw new Error(`learning cards: an answer has no valid ${LATEST_CHANGE_HEADER} header`);
+  }
+  return Number(value);
 }
