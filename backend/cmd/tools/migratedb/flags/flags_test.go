@@ -7,6 +7,8 @@ import (
 	"flag"
 	"strings"
 	"testing"
+
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
 func TestParseConnection(t *testing.T) {
@@ -72,12 +74,12 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// assertUsageError fails the test unless err is a UsageError that contains
+// assertUsageError fails the test unless err is a usage.Error that contains
 // want.
 func assertUsageError(t *testing.T, err error, want string) {
 	t.Helper()
-	if _, ok := errors.AsType[*UsageError](err); !ok {
-		t.Fatalf("error: got %v, want a UsageError", err)
+	if _, ok := errors.AsType[*usage.Error](err); !ok {
+		t.Fatalf("error: got %v, want a usage.Error", err)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error: got %q, want it to contain %q", err, want)

@@ -17,7 +17,7 @@ import (
 	"os"
 
 	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/commands"
-	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
 func main() {
@@ -27,7 +27,7 @@ func main() {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "migratedb:", err)
-	if _, ok := errors.AsType[*flags.UsageError](err); ok {
+	if _, ok := errors.AsType[*usage.Error](err); ok {
 		os.Exit(2)
 	}
 	os.Exit(1)

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
 // command runs one of migratedb's commands with args, what follows its name,
@@ -31,24 +31,24 @@ var commands = map[string]struct {
 
 // Run runs the command args start with, with the rest of them, and returns the
 // text to print, which can come with an error. Arguments that can't be used are
-// a flags.UsageError.
+// a usage.Error.
 func Run(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 {
-		return "", &flags.UsageError{Problem: "no command", Usage: commandsUsage()}
+		return "", &usage.Error{Problem: "no command", Usage: commandsUsage()}
 	}
 	cmd, ok := commands[args[0]]
 	if !ok {
-		return "", &flags.UsageError{Problem: "unknown command", Usage: commandsUsage()}
+		return "", &usage.Error{Problem: "unknown command", Usage: commandsUsage()}
 	}
 	return cmd.run(ctx, args[1:])
 }
 
 // commandsUsage returns the usage text that lists the commands.
 func commandsUsage() string {
-	var usage strings.Builder
-	usage.WriteString("usage: migratedb <command> <flags>")
+	var text strings.Builder
+	text.WriteString("usage: migratedb <command> <flags>")
 	for _, name := range slices.Sorted(maps.Keys(commands)) {
-		fmt.Fprintf(&usage, "\n  %-8s %s", name, commands[name].description)
+		fmt.Fprintf(&text, "\n  %-8s %s", name, commands[name].description)
 	}
-	return usage.String()
+	return text.String()
 }

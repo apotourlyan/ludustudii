@@ -8,19 +8,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
-
-// UsageError is the error of arguments that can't be used: what is wrong with
-// them, and the usage text that says what to give. Neither may repeat an
-// argument.
-type UsageError struct {
-	Problem string
-	Usage   string
-}
-
-func (e *UsageError) Error() string {
-	return e.Problem + "\n" + e.Usage
-}
 
 // ParseConnection returns the connection string in args, the arguments of a
 // command whose only flag is -connection.
@@ -46,15 +36,15 @@ func ParseDirAndName(command string, args []string) (dir, name string, err error
 }
 
 // parse parses args into set, which has the command's name. Its error is a
-// UsageError that shows the flags, and never one of flag's own, which repeat
+// usage.Error that shows the flags, and never one of flag's own, which repeat
 // an argument and which flag would also print.
 func parse(set *flag.FlagSet, args []string) error {
 	set.SetOutput(io.Discard)
 	if err := set.Parse(args); err != nil {
-		return &UsageError{Problem: "a flag is unknown or has no value", Usage: usage(set)}
+		return &usage.Error{Problem: "a flag is unknown or has no value", Usage: flagsUsage(set)}
 	}
 	if set.NArg() > 0 {
-		return &UsageError{Problem: "an argument isn't a flag", Usage: usage(set)}
+		return &usage.Error{Problem: "an argument isn't a flag", Usage: flagsUsage(set)}
 	}
 	var missing []string
 	set.VisitAll(func(f *flag.Flag) {
@@ -63,13 +53,13 @@ func parse(set *flag.FlagSet, args []string) error {
 		}
 	})
 	if len(missing) > 0 {
-		return &UsageError{Problem: "missing " + strings.Join(missing, ", "), Usage: usage(set)}
+		return &usage.Error{Problem: "missing " + strings.Join(missing, ", "), Usage: flagsUsage(set)}
 	}
 	return nil
 }
 
-// usage returns the usage text that lists a command's flags.
-func usage(set *flag.FlagSet) string {
+// flagsUsage returns the usage text that lists a command's flags.
+func flagsUsage(set *flag.FlagSet) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "usage: migratedb %s <flags>\n", set.Name())
 	set.SetOutput(&text)

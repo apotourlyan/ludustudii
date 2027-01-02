@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/flags"
+	"github.com/apotourlyan/ludustudii/cmd/tools/migratedb/usage"
 )
 
 func TestRun_NoSuchCommand(t *testing.T) {
@@ -79,12 +79,12 @@ func TestRun_WrongConnectionString(t *testing.T) {
 	}
 }
 
-// assertUsageError fails the test unless err is a UsageError that contains
+// assertUsageError fails the test unless err is a usage.Error that contains
 // want, and returns its message.
 func assertUsageError(t *testing.T, err error, want string) string {
 	t.Helper()
-	if _, ok := errors.AsType[*flags.UsageError](err); !ok {
-		t.Fatalf("error: got %v, want a UsageError", err)
+	if _, ok := errors.AsType[*usage.Error](err); !ok {
+		t.Fatalf("error: got %v, want a usage.Error", err)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error: got %q, want it to contain %q", err, want)
