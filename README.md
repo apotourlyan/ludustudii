@@ -2993,9 +2993,10 @@ them through `migrations.Up`. From the repository root, with `DB_CONNECTION` set
 | Command | Purpose |
 | --- | --- |
 | `make db-migration-new NAME=add_users` | Create a new SQL migration, with empty `Up` and `Down` parts |
-| `make db-migrate-up` | Apply all pending migrations, and print the database's version |
-| `make db-migrate-down` | Roll back the latest migration, and print the database's version |
+| `make db-migrate-up` | Apply all pending migrations |
+| `make db-migrate-down` | Roll back the latest migration |
 | `make db-migrate-status` | Show the status of all migrations |
+| `make db-migrate-version` | Show the database's version, that of its latest migration, or 0 when it has none; `db-migrate-up` and `db-migrate-down` don't print it |
 | `make db-recreate` | Delete everything in the development database and apply all migrations again |
 | `make db-shell` | Open a `psql` session on `DB_CONNECTION` |
 
