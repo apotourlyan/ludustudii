@@ -11,7 +11,6 @@ import (
 
 	"github.com/apotourlyan/ludustudii/internal/testkit"
 	"github.com/apotourlyan/ludustudii/migrations"
-	"github.com/pressly/goose/v3"
 )
 
 // schemaObjects lists everything in the public schema other than goose's own
@@ -174,7 +173,7 @@ func TestMigrations_UpDownUp(t *testing.T) {
 	t.Parallel()
 
 	db := testkit.NewDB(t)
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	p, err := migrations.NewProvider(db)
 	if err != nil {
 		t.Fatalf("new provider: %v", err)
 	}

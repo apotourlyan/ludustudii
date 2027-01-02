@@ -3,7 +3,9 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,14 +15,11 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// newEmptyDB returns a database with every migration rolled back, and its
+// newMigratedDB returns a database with every migration applied, and its
 // connection string.
-func newEmptyDB(t *testing.T) (*sql.DB, *url.URL) {
+func newMigratedDB(t *testing.T) (*sql.DB, *url.URL) {
 	t.Helper()
 	db := testkit.NewDB(t)
-	if _, err := provider(t, db).DownTo(t.Context(), 0); err != nil {
-		t.Fatalf("roll back migrations: %v", err)
-	}
 	var name string
 	if err := db.QueryRowContext(t.Context(), "SELECT current_database()").Scan(&name); err != nil {
 		t.Fatalf("select database name: %v", err)
@@ -33,67 +32,163 @@ func newEmptyDB(t *testing.T) (*sql.DB, *url.URL) {
 	return db, conn
 }
 
+// newEmptyDB is newMigratedDB with every migration rolled back.
+func newEmptyDB(t *testing.T) (*sql.DB, *url.URL) {
+	t.Helper()
+	db, conn := newMigratedDB(t)
+	if _, err := provider(t, db).DownTo(t.Context(), 0); err != nil {
+		t.Fatalf("roll back migrations: %v", err)
+	}
+	return db, conn
+}
+
 func provider(t *testing.T, db *sql.DB) *goose.Provider {
 	t.Helper()
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	p, err := migrations.NewProvider(db)
 	if err != nil {
 		t.Fatalf("new provider: %v", err)
 	}
 	return p
 }
 
-func hasPending(t *testing.T, db *sql.DB) bool {
+// dbVersion returns the version of db's latest migration.
+func dbVersion(t *testing.T, db *sql.DB) int64 {
 	t.Helper()
-	pending, err := provider(t, db).HasPending(t.Context())
+	version, err := provider(t, db).GetDBVersion(t.Context())
 	if err != nil {
-		t.Fatalf("check pending migrations: %v", err)
+		t.Fatalf("get db version: %v", err)
 	}
-	return pending
+	return version
 }
 
-func TestMigrate(t *testing.T) {
-	t.Parallel()
-	db, conn := newEmptyDB(t)
-	if !hasPending(t, db) {
-		t.Fatal("no migrations are pending before migrate")
-	}
-	if err := migrate(conn.String()); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	if hasPending(t, db) {
-		t.Error("migrations are pending after migrate")
+// versionWithoutFile is the version of a migration no file has, later than
+// those of all the files.
+const versionWithoutFile = 99990101000000
+
+// addMigrationWithoutFile records versionWithoutFile in db as applied, as a
+// database has it when its migration's file was deleted or combined with
+// another.
+func addMigrationWithoutFile(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(),
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES ($1, true)", int64(versionWithoutFile),
+	); err != nil {
+		t.Fatalf("insert version: %v", err)
 	}
 }
 
-func TestMigrate_FailedMigration(t *testing.T) {
+// runOn runs a subcommand on the database conn names, and returns what it
+// printed.
+func runOn(t *testing.T, subcommand string, conn *url.URL) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := run(&out, []string{subcommand, conn.String()})
+	return out.String(), err
+}
+
+func assertContains(t *testing.T, what, got, want string) {
+	t.Helper()
+	if !strings.Contains(got, want) {
+		t.Errorf("%s: got %q, want it to contain %q", what, got, want)
+	}
+}
+
+func TestUp(t *testing.T) {
 	t.Parallel()
 	db, conn := newEmptyDB(t)
-	// The first migration creates this table, so it fails.
-	if _, err := db.ExecContext(t.Context(), "CREATE TABLE learning_cards ()"); err != nil {
+	out, err := runOn(t, "up", conn)
+	if err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	sources := provider(t, db).ListSources()
+	for _, source := range sources {
+		assertContains(t, "output", out, source.Path)
+	}
+	latest := sources[len(sources)-1].Version
+	if got := dbVersion(t, db); got != latest {
+		t.Errorf("db version: got %d, want %d", got, latest)
+	}
+	assertContains(t, "output", out, fmt.Sprintf("database version: %d\n", latest))
+}
+
+func TestUp_NothingPending(t *testing.T) {
+	t.Parallel()
+	db, conn := newMigratedDB(t)
+	out, err := runOn(t, "up", conn)
+	if err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if want := fmt.Sprintf("no migrations to apply\ndatabase version: %d\n", dbVersion(t, db)); out != want {
+		t.Errorf("output: got %q, want %q", out, want)
+	}
+}
+
+func TestUp_FailedMigration(t *testing.T) {
+	t.Parallel()
+	db, conn := newEmptyDB(t)
+	// The second migration creates this table, so it fails.
+	if _, err := db.ExecContext(t.Context(), "CREATE TABLE users ()"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	err := migrate(conn.String())
+	out, err := runOn(t, "up", conn)
 	if err == nil {
 		t.Fatal("expected error, got none")
 	}
-	if want := "apply migrations"; !strings.Contains(err.Error(), want) {
-		t.Errorf("error: got %q, want it to contain %q", err, want)
+	assertContains(t, "error", err.Error(), "apply migrations")
+	sources := provider(t, db).ListSources()
+	assertContains(t, "output", out, sources[0].Path)
+	if strings.Contains(out, sources[1].Path) {
+		t.Errorf("output %q names the migration that failed", out)
 	}
 }
 
-func TestMigrate_WrongPassword(t *testing.T) {
+// A migration the database has and we don't is ignored, as long as none of
+// ours is pending before it.
+func TestUp_MigrationWithoutFile(t *testing.T) {
 	t.Parallel()
-	_, conn := newEmptyDB(t)
+
+	t.Run("nothing pending", func(t *testing.T) {
+		t.Parallel()
+		db, conn := newMigratedDB(t)
+		addMigrationWithoutFile(t, db)
+		out, err := runOn(t, "up", conn)
+		if err != nil {
+			t.Fatalf("up: %v", err)
+		}
+		assertContains(t, "output", out, "no migrations to apply")
+	})
+
+	t.Run("older ones pending", func(t *testing.T) {
+		t.Parallel()
+		db, conn := newEmptyDB(t)
+		addMigrationWithoutFile(t, db)
+		out, err := runOn(t, "up", conn)
+		if err == nil {
+			t.Fatal("expected error, got none")
+		}
+		assertContains(t, "error", err.Error(), "missing (out-of-order)")
+		if out != "" {
+			t.Errorf("output: got %q, want none", out)
+		}
+	})
+}
+
+func TestRun_WrongPassword(t *testing.T) {
+	t.Parallel()
+	_, conn := newMigratedDB(t)
 	conn.User = url.UserPassword(conn.User.Username(), "hunter12")
-	err := migrate(conn.String())
-	if err == nil {
-		t.Fatal("expected error, got none")
-	}
-	msg := err.Error()
-	if want := "SQLSTATE 28P01"; !strings.Contains(msg, want) {
-		t.Errorf("error: got %q, want it to contain %q", msg, want)
-	}
-	if strings.Contains(msg, "hunter12") {
-		t.Errorf("error %q quotes the password", msg)
+	for subcommand := range databaseSubcommands {
+		t.Run(subcommand, func(t *testing.T) {
+			t.Parallel()
+			out, err := runOn(t, subcommand, conn)
+			if err == nil {
+				t.Fatal("expected error, got none")
+			}
+			msg := err.Error()
+			assertContains(t, "error", msg, "SQLSTATE 28P01")
+			if strings.Contains(msg+out, "hunter12") {
+				t.Errorf("error %q or output %q quotes the password", msg, out)
+			}
+		})
 	}
 }

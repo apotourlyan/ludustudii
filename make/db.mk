@@ -4,6 +4,7 @@
 
 # go -C runs migration commands from the backend module.
 MIGRATIONS_DIR := migrations
+MIGRATEDB := go -C $(BACKEND_DIR) run ./cmd/tools/migratedb
 
 .PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status
 
@@ -20,8 +21,7 @@ db-migration-new:
 
 ## db-migrate-up: Applies all pending database migrations
 db-migrate-up:
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) postgres "$(DB_CONNECTION)" up
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) postgres "$(DB_CONNECTION)" version
+	@$(MIGRATEDB) up "$(DB_CONNECTION)"
 
 ## db-migrate-down: Rolls back the most recently applied database migration (down by one)
 db-migrate-down:

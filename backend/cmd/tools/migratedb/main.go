@@ -1,34 +1,58 @@
-// Command migratedb applies all pending migrations to the PostgreSQL database
-// its argument, a connection string, names. Its errors never print the
-// connection string, which can hold a password.
+// Command migratedb applies the migrations embedded in it to the PostgreSQL
+// database a connection string names. Its errors never print the connection
+// string, which can hold a password.
 //
-// Usage: go run ./cmd/tools/migratedb <connection string>
+// Usage, from the backend folder:
+//
+//	go run ./cmd/tools/migratedb up <connection string>
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
 	"github.com/apotourlyan/ludustudii/migrations"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pressly/goose/v3"
 )
 
+// errUsage is the error of arguments that aren't a subcommand and its value.
+// It quotes none of them: one can be a connection string in the wrong place.
+var errUsage = errors.New(`usage:
+  migratedb up <connection string>    apply all pending migrations`)
+
+// databaseSubcommands holds the subcommands that take a connection string, by
+// name. Each reports what it did to out.
+var databaseSubcommands = map[string]func(ctx context.Context, out io.Writer, p *goose.Provider) error{
+	"up": up,
+}
+
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: migratedb <connection string>")
+	err := run(os.Stdout, os.Args[1:])
+	if errors.Is(err, errUsage) {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if err := migrate(os.Args[1]); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "migratedb:", err)
 		os.Exit(1)
 	}
 }
 
-// migrate applies all pending migrations to the database connection names.
-func migrate(connection string) error {
+// run runs the subcommand args names, with the value that follows it.
+func run(out io.Writer, args []string) error {
+	if len(args) != 2 {
+		return errUsage
+	}
+	runSubcommand, ok := databaseSubcommands[args[0]]
+	if !ok {
+		return errUsage
+	}
+	connection := args[1]
 	if err := rdb.CheckConnectionString(connection); err != nil {
 		return err
 	}
@@ -36,10 +60,11 @@ func migrate(connection string) error {
 	if err != nil {
 		return connectError(err)
 	}
-	if err := migrations.Up(context.Background(), db); err != nil {
-		return errors.Join(fmt.Errorf("apply migrations: %w", err), db.Close())
+	p, err := migrations.NewProvider(db)
+	if err != nil {
+		return errors.Join(fmt.Errorf("read migrations: %w", err), db.Close())
 	}
-	return db.Close()
+	return errors.Join(runSubcommand(context.Background(), out, p), db.Close())
 }
 
 // connectError replaces err, from a connection that failed, with an error
@@ -54,4 +79,34 @@ func connectError(err error) error {
 		return fmt.Errorf("%s (SQLSTATE %s)", msg, pgErr.Code)
 	}
 	return errors.New(msg)
+}
+
+// up applies all pending migrations and prints each, then the version the
+// database ends at. When one fails, it prints those applied before it.
+func up(ctx context.Context, out io.Writer, p *goose.Provider) error {
+	applied, err := p.Up(ctx)
+	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
+		applied = partial.Applied
+	}
+	for _, migration := range applied {
+		fmt.Fprintln(out, migration)
+	}
+	if err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
+	}
+	if len(applied) == 0 {
+		fmt.Fprintln(out, "no migrations to apply")
+	}
+	return printDBVersion(ctx, out, p)
+}
+
+// printDBVersion prints the database's version, that of its latest migration,
+// or 0 when it has none.
+func printDBVersion(ctx context.Context, out io.Writer, p *goose.Provider) error {
+	version, err := p.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("read the database's version: %w", err)
+	}
+	fmt.Fprintln(out, "database version:", version)
+	return nil
 }

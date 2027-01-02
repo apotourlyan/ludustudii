@@ -42,7 +42,7 @@ echo "==> Creating database $name..."
 admin "CREATE DATABASE $name"
 # CGO_ENABLED=0, as in be-build: with another value, Go would compile again the
 # packages the command shares with the binary.
-CGO_ENABLED=0 go -C "$BACKEND_DIR" run ./cmd/tools/migratedb "$url"
+CGO_ENABLED=0 go -C "$BACKEND_DIR" run ./cmd/tools/migratedb up "$url"
 echo "==> Running end-to-end tests..."
 cd "$FRONTEND_DIR"
 E2E_DB_CONNECTION="$url" npm run --silent test:e2e -- --forbid-only "$@"
