@@ -1,12 +1,14 @@
 // Command migratedb applies the migrations embedded in it to the PostgreSQL
 // database a connection string names, rolls them back and lists them. Its
-// errors never print the connection string, which can hold a password.
+// errors never print the connection string, which can hold a password. It also
+// creates migration files, which needs no database.
 //
 // Usage, from the backend folder:
 //
 //	go run ./cmd/tools/migratedb up <connection string>
 //	go run ./cmd/tools/migratedb down <connection string>
 //	go run ./cmd/tools/migratedb status <connection string>
+//	go run ./cmd/tools/migratedb create <migration name>
 package main
 
 import (
@@ -15,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"text/template"
 	"time"
 
 	"github.com/apotourlyan/ludustudii/internal/infra/rdb"
@@ -28,7 +31,15 @@ import (
 var errUsage = errors.New(`usage:
   migratedb up <connection string>      apply all pending migrations
   migratedb down <connection string>    roll back the latest migration
-  migratedb status <connection string>  list each migration, applied or pending`)
+  migratedb status <connection string>  list each migration, applied or pending
+  migratedb create <migration name>     create an empty migration file`)
+
+// migrationsDir is the folder create writes to, from the backend folder.
+const migrationsDir = "migrations"
+
+// migrationTemplate is the content of a file create writes: an empty Up and an
+// empty Down part.
+var migrationTemplate = template.Must(template.New("migration").Parse("-- +goose Up\n\n-- +goose Down\n"))
 
 // databaseSubcommands holds the subcommands that take a connection string, by
 // name. Each prints its result to out.
@@ -55,6 +66,9 @@ func run(out io.Writer, args []string) error {
 	if len(args) != 2 {
 		return errUsage
 	}
+	if args[0] == "create" {
+		return create(migrationsDir, args[1])
+	}
 	runSubcommand, ok := databaseSubcommands[args[0]]
 	if !ok {
 		return errUsage
@@ -72,6 +86,16 @@ func run(out io.Writer, args []string) error {
 		return errors.Join(fmt.Errorf("read migrations: %w", err), db.Close())
 	}
 	return errors.Join(runSubcommand(context.Background(), out, p), db.Close())
+}
+
+// create writes an empty migration file to dir, named with the time in UTC and
+// name, and logs its path. It refuses only an empty name: goose turns anything
+// but letters and digits into underscores. goose never overwrites a file.
+func create(dir, name string) error {
+	if name == "" {
+		return errors.New("create migration: the name is empty")
+	}
+	return goose.CreateWithTemplate(nil, dir, migrationTemplate, name, "sql")
 }
 
 // connectError replaces err, from a connection that failed, with an error

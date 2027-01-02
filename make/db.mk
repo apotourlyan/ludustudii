@@ -2,8 +2,8 @@
 # Migrations, recreating the development database and a psql session on it
 # (DB_CONNECTION).
 
-# go -C runs migration commands from the backend module.
-MIGRATIONS_DIR := migrations
+# Runs, rolls back, lists and creates migrations, from the backend folder,
+# where create finds migrations/.
 MIGRATEDB := go -C $(BACKEND_DIR) run ./cmd/tools/migratedb
 
 .PHONY: require-db db-migration-new db-migrate-up db-migrate-down db-migrate-status
@@ -16,8 +16,8 @@ db-migrate-up db-migrate-down db-migrate-status db-recreate db-shell: require-db
 ## db-migration-new: Creates a new database migration file with the given NAME
 ## ---- Usage: make db-migration-new NAME=migration_name
 db-migration-new:
-	@if [ -z "$(NAME)" ]; then echo "Error: NAME is required (e.g., make db-migration-new NAME=add_users)"; exit 1; fi
-	@$(GO_TOOL) goose -dir $(MIGRATIONS_DIR) create $(NAME) sql
+	@if [ -z '$(NAME)' ]; then echo "Error: NAME is required (e.g., make db-migration-new NAME=add_users)"; exit 1; fi
+	@$(MIGRATEDB) create '$(NAME)'
 
 ## db-migrate-up: Applies all pending database migrations
 db-migrate-up:
