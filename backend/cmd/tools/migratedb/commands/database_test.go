@@ -1,6 +1,6 @@
 //go:build unit
 
-package main
+package commands
 
 import (
 	"strings"

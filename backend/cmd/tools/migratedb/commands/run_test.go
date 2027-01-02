@@ -1,6 +1,6 @@
 //go:build unit
 
-package main
+package commands
 
 import (
 	"errors"
@@ -23,7 +23,7 @@ func TestRun_NoSuchCommand(t *testing.T) {
 		{name: "flag first", args: []string{"-connection", conn, "up"}, want: "unknown command"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			text, err := run(t.Context(), tt.args)
+			text, err := Run(t.Context(), tt.args)
 			msg := assertUsageError(t, err, tt.want)
 			for name, command := range commands {
 				if !strings.Contains(msg, "\n  "+name+" ") || !strings.Contains(msg, command.description) {
@@ -52,7 +52,7 @@ func TestRun_WrongArguments(t *testing.T) {
 	} {
 		for name := range commands {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				text, err := run(t.Context(), append([]string{name}, tt.args...))
+				text, err := Run(t.Context(), append([]string{name}, tt.args...))
 				msg := assertUsageError(t, err, tt.want)
 				if want := "usage: migratedb " + name + " <flags>\n  -"; !strings.Contains(msg, want) {
 					t.Errorf("error: got %q, want it to contain %q", msg, want)
@@ -69,7 +69,7 @@ func TestRun_WrongConnectionString(t *testing.T) {
 	for _, tt := range wrongConnectionStrings {
 		for name := range commands {
 			t.Run(name+" "+tt.name, func(t *testing.T) {
-				text, err := run(t.Context(), []string{name, "-connection", tt.connection})
+				text, err := Run(t.Context(), []string{name, "-connection", tt.connection})
 				if err == nil {
 					t.Fatal("expected error, got none")
 				}

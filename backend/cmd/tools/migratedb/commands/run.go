@@ -1,4 +1,6 @@
-package main
+// Package commands has migratedb's commands, a file for each, and runs them.
+// Nothing in it prints or exits: a command returns its text and its error.
+package commands
 
 import (
 	"context"
@@ -27,8 +29,10 @@ var commands = map[string]struct {
 	"create":  {create, "create an empty migration file"},
 }
 
-// run runs the command args start with, with the rest of them.
-func run(ctx context.Context, args []string) (string, error) {
+// Run runs the command args start with, with the rest of them, and returns the
+// text to print, which can come with an error. Arguments that can't be used are
+// a flags.UsageError.
+func Run(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 {
 		return "", &flags.UsageError{Problem: "no command", Usage: commandsUsage()}
 	}
