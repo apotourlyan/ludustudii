@@ -790,8 +790,8 @@ one, and ask for what it missed
   updated or deleted (`domain.ChangesLimit`), it answers `"reload": true` with
   both empty, still `200`: the client loads its cards again. `since` is
   required, an integer of 0 or more.
-- The client app doesn't use the numbers yet: it loads its cards again each time
-  the event stream opens (see [The event stream](#the-event-stream)).
+- The client app applies the changes in the order of their numbers, and asks for
+  those it missed (see [The event stream](#the-event-stream)).
 
 #### Event stream
 
@@ -1585,8 +1585,9 @@ the app does about each change in one listener.
       page, what's typed in it, the cache and the stream stay as they are.
       Only the current session is asked for again, for the session-ending
       alert, in place of a request for it under way. The server closes the
-      last session's stream, and it opens again after 3 seconds, which brings
-      the changes missed meanwhile ([The event stream](#the-event-stream)).
+      last session's stream, and it opens again after 3 seconds, which tells
+      each tab whether it missed changes meanwhile ([The event
+      stream](#the-event-stream)).
     - **`other-tab-changed-user`**, anyone else, or any login in a tab that
       has no user: `reload` (`src/app/session/reload.ts`) hides the whole
       document, dialogs and toasts included, and reloads it. The new document
@@ -1746,40 +1747,55 @@ reload.
   itself in `src/api/events/`, which knows no service: `openEventStream`
   opens `GET /api/events` with an `EventSource` at
   `apiBaseUrls.events` and parses the events of the names
-  it's given, ignoring any other, and `defineStreamBinding` (`binding.ts`)
-  is how a service binds its events to it: its queries' root key, its
-  events' names, and the handler that applies them to the cache. The cards'
-  binding, `lcardsStream`, and what a card event does to the cache, in
-  `src/api/lcards/` (`events.ts`). The process in `src/app/events/`,
+  it's given, ignoring any other, `defineStreamBinding` (`binding.ts`)
+  is how a service binds its events to it, and `changes.ts` decides which
+  changes a tab applies, by the numbers it keeps in the cache
+  (`progress.ts`). The cards' binding, `lcardsStream`, and what a card event
+  does to the cache, in `src/api/lcards/` (`events.ts`). The process in
+  `src/app/events/`,
   one file per step: `use-event-stream.ts` starts it from the root layout,
   `bindings.ts` lists the bindings, `relay.ts` names the tabs' messages,
   `lead.ts` holds the stream, `connection.ts` opens it and opens it again,
   `backoff.ts` says how long to wait, `watchdog.ts` watches the stream for
   silence, `follow.ts` is what every tab does with each message,
-  dispatching each event to the binding of its name, and `status.ts` holds
+  dispatching each event to the binding of its name, `catch-up.ts` asks for
+  the changes the tab missed, and `status.ts` holds
   whether the tab is connected, which only two readers outside the process
   have: the query defaults it gives `src/app/query-client.ts` for each
   binding's key, and the error reporter, whose reports say it (see [Error
   reports](#error-reports)).
 - **The tabs share one stream**: every tab with a user logged in asks for
-  the `ludustudii:events` lock, and only its holder opens the stream, so a
-  browser holds one, well within the server's limit per user. The holder
-  relays each event, `connected` at each opening, `disconnected` at each
-  failure and `session-ended` when the stream's session ended on the
-  `ludustudii:events` channel, to every tab, itself included, and answers
-  a tab that starts and requests its status.
+  the `ludustudii:events:<user ID>` lock, and only its holder opens the
+  stream, so a browser holds one, well within the server's limit per user. The
+  holder relays each event, `connected` at each opening, `disconnected` at
+  each failure and `session-ended` when the stream's session ended on the
+  channel of the same name, to every tab, itself included, and answers
+  a tab that starts and requests its status, with the latest change it has
+  heard of. The names have the user's ID, so tabs of different users, as
+  while the others reload after a login, never hear or wait for each other.
   When the holder closes, crashes or logs out, the next tab waiting takes
   over: it tells the tabs they're disconnected, since the last holder may
   have gone without a word, then opens a stream of its own. A logged-out
   tab takes no part. A change of user starts the part of the tab that logs
   in again, and reloads the other tabs (ADR 0075).
-- **Connected or not**: each `connected` invalidates every binding's key once
-  in every tab, since a change made before the stream opened never arrives as
-  an event. The server's numbers can say whether there was one (see [Card
-  changes](#card-changes)), but the client app doesn't read them. The cards'
-  binding takes `card.latest_change` and leaves the cache as it is, so that the
-  watchdog hears it (see "Opening again" below): it delays the server's next
-  heartbeat, like any event. While the tab is connected, the queries under a
+- **Changes in order** ([ADR
+  0081](docs/adr/0081-a-tab-applies-card-changes-in-order.md)): a tab keeps the
+  number of the last change it applied, N, which its first answers give it
+  (`X-Latest-Change`, see [Card changes](#card-changes)). It ignores a change
+  numbered N or lower, applies N+1, and takes a higher number to mean that it
+  missed something. An opening of the stream invalidates nothing: its
+  `card.latest_change` says whether the tab is behind, so one that missed
+  nothing sends no request.
+- **Missed changes**: a tab that's behind asks
+  `GET /api/library/cards/changes?since=N` and applies the answer. The tabs take
+  turns with the `ludustudii:changes:<service>:<user ID>` Web Lock
+  (`src/kit/turns.ts`), and each passes its answer on to the others over the
+  relay, so one request usually serves them all. A tab invalidates its cards
+  instead when the server says to reload, when asking fails or takes more than
+  15 seconds, and when the answer doesn't reach the number the tab had heard of.
+  After a failure it asks again only at the next change or opening. A logout or
+  a change of user ends the wait and the request, and nothing is written.
+- **Connected or not**: while the tab is connected, the queries under a
   binding's key go stale only after 5 minutes, and don't refetch on focus: one
   that goes stale refetches only when it's read again, mounted or navigated
   back to, not while it stays on screen. Otherwise, before the first opening,
@@ -1789,12 +1805,16 @@ reload.
   that read the status, so a service's queries carry no rule of the stream's.
 - **This tab's own changes** are applied from the server's answer, connected
   or not, and no request follows. The create, the edit and the delete each
-  apply what their event would (`src/api/lcards/mutations.ts`), through the
-  same function. A create and an edit also make the card's detail if it isn't
-  loaded, so the card's page opens at once. The change's event reaches the
-  tab too, before the answer or after it, and whichever comes second changes
-  nothing. A `404 not_found` to an edit or a delete says that the card was
-  deleted elsewhere, and is applied as that deletion; its error still shows.
+  apply what their event would (`src/api/lcards/mutations.ts`), by the same
+  rule of numbers (`applyOwnChange`). A create and an edit also make the card's
+  detail if it isn't loaded, so the card's page opens at once, unless the tab
+  knows of a newer change. The change's event reaches the tab too, before the
+  answer or after it, and whichever comes second changes nothing. When the
+  answer shows that the tab missed changes, the mutation stays pending until
+  the tab has caught up or given up, and succeeds either way. A `404
+  not_found` to an edit or a delete says that the card was deleted elsewhere,
+  but not the deletion's number: the card is marked deleted at once, with no
+  event (`markDeleted`), and the error still shows.
   Any other 404, such as a proxy's, changes nothing, like any other failure. An
   answer that comes after a logout, or once another user has logged in, isn't
   applied, unless the user who sent the request has logged in again.
@@ -1805,45 +1825,53 @@ reload.
   change, and `fetchNextPage` builds its pages from the data it started
   with. A fetch that starts later, such as the one that follows an
   invalidation, has the change already. A query whose fetch fails or is
-  cancelled is left invalidated.
+  cancelled is left invalidated. A fetch of a card that brings an older
+  version than the cached one leaves the cached one.
 - **A deleted card** stays deleted: its detail, if it's loaded or being
   fetched, its first load included, holds the mark `DELETED_CARD` instead of
   the card (`src/api/lcards/queries.ts`), which every reader has to check for,
   and no answer or event puts the card back. A fetch of it that was under way
   ends with the mark, unless a `401` ends the session, and a later one, such
-  as after the stream's opening, sends no request. The exception is an opening
+  as after an invalidation, sends no request. The exception is an invalidation
   and then the deletion during one fetch of the card: it's asked for once
   more, and still shows as deleted. The mark goes with the cache, so after a
   reload the same address shows `LearningCardNotFoundPage`.
-- **An invalidation and a fetch under way**: the stream's opening invalidates
-  through `invalidateKey` (`src/api/invalidate.ts`), which lets the fetch
-  finish, and invalidates the query again once it has, since that fetch may have
-  read the server before the change. The query stays invalidated, without a
-  request, through a fetch that fails or is cancelled, as when the page that
-  shows it leaves: its next read asks. So after a fetch that fails, a page on
-  screen can stay outdated until it's read again. A paused fetch, a retry
-  waiting while the tab is hidden, counts as under way. TanStack Query's own
+- **An invalidation and a fetch under way**: a tab that can't get the changes
+  it missed invalidates through `invalidateKey` (`src/api/invalidate.ts`), which
+  lets the fetch finish, and invalidates the query again once it has, since that
+  fetch may have read the server before the change. The query stays invalidated,
+  without a request, through a fetch that fails or is cancelled, as when the
+  page that shows it leaves: its next read asks. So after a fetch that fails, a
+  page on screen can stay outdated until it's read again. A paused fetch, a
+  retry waiting while the tab is hidden, counts as under way. Loading the next
+  page of a list that is invalidated doesn't make it fresh: the whole list is
+  refetched after it (`keepStaleAfterNextPage`). TanStack Query's own
   `invalidateQueries` cancels the fetch, and a page's load that waits for it
   would show the error page, so lint forbids it elsewhere ([ADR
   0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
-- **A service's events** take its binding in `src/api/<service>/`, its
-  queries' root key, its events' names and their handler, one entry in
-  `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
+- **A service's events** take its binding in `src/api/<service>/`, one entry
+  in `streamBindings` (`src/app/events/bindings.ts`), and the handler's unit
   tests; nothing else changes (AGENTS.md, "Binding a service's events to the
   stream").
 - **Events are applied by the card's ID**, so each is safe to apply twice:
-  `card.created` puts the card at the top of the first page of each list
-  loaded that lacks it, `card.updated` replaces it wherever a list has it
-  and sets its detail if one is loaded, and `card.deleted` removes it from
-  every list and marks its detail deleted if one is loaded or being fetched,
-  so its page, open or still loading, shows `LearningCardDeletedPage`. A card
-  with an earlier `updated_at` than the cached one replaces nothing. An event
-  that changes nothing leaves the query's state alone, and a list that isn't
-  loaded stays unloaded. An event says what one card is now, not that the
-  rest is current: a list keeps the time of its last fetch, which its age
-  counts from, and a query that was invalidated before an event, such as one
-  whose refetch failed, stays invalidated after it, without a request, so the
-  next read still asks the server ([ADR
+  `card.created` puts the card where its ID goes in each list loaded that lacks
+  it, newest first, or leaves it out when it's on a page that isn't loaded.
+  `card.updated` replaces it wherever a list has it and sets its detail if one
+  is loaded, and adds it to no list. `card.deleted` removes it from every list
+  and marks its detail deleted if one is loaded or being fetched, so its page,
+  open or still loading, shows `LearningCardDeletedPage`. The changed cards in
+  an answer about missed changes are applied as `card.created`, which also
+  replaces a card. A card with a lower `change_number` than the cached one
+  replaces nothing, and a list ignores a change at or below the number it was
+  fetched at, the lowest of its pages', so an old change can't put a deleted
+  card back. A list whose loaded cards are all deleted while the server has more
+  is invalidated. `card.latest_change` changes no card. An event that changes
+  nothing leaves the query's state alone, and a list that isn't loaded stays
+  unloaded. An event says what one card is now, not that the rest is current: a
+  list keeps the time of its last fetch, which its age counts from, and a query
+  that was invalidated before an event, such as one whose refetch failed, stays
+  invalidated after it, without a request, so the next read still asks the
+  server ([ADR
   0072](docs/adr/0072-changes-are-written-into-the-cache-and-a-fetch-under-way-finishes.md)).
   An event whose data isn't JSON is a bug, which `reportError` reports naming
   the event, never its data.
@@ -1897,28 +1925,34 @@ reload.
   an expiry does, for a test of a session that expires. In the mock mode,
   `window.fakeDropEventStreams` closes them too, and has the fake refuse
   the next request with `503 server_busy`, for a test of a stream that
-  fails after it opened. Each stream sends the heartbeat as the server's
-  does, at the server's 25 seconds, or at the interval of the `heartbeat`
-  URL parameter, and `window.fakeSilenceEventStreams` has the open streams
-  send nothing more while they stay open, for a test of a stream that died
-  without an error. Node has no `EventSource`, so the fake
-  serves no stream in Node tests. In the mock mode, the pages' fakes share
-  their changes ([Running without the backend](#running-without-the-backend)).
+  fails after it opened. The fake numbers the changes as the server does, so
+  each of its streams starts with `card.latest_change`, and
+  `window.fakeMissChange` counts a change that the fake no longer knows, for a
+  test of a page that has to reload its cards. Each stream sends the heartbeat
+  as the server's does, at the server's 25 seconds, or at the interval of the
+  `heartbeat` URL parameter, and `window.fakeSilenceEventStreams` has the open
+  streams send nothing more while they stay open, for a test of a stream that
+  died without an error. Node has no `EventSource`, so the fake serves no stream
+  in Node tests. In the mock mode, the pages' fakes share their changes
+  ([Running without the backend](#running-without-the-backend)).
 - **Tests**: unit tests beside the steps that have them, `relay.ts`,
-  `connection.ts`, `backoff.ts`, `watchdog.ts` and `follow.ts`, beside each
-  binding's handler (`src/api/lcards/events.ts`), and beside
-  `src/api/events/cache.ts`, `src/api/invalidate.ts` and `src/kit/`'s
-  `leadership.ts` and `tab-relay.ts`. Holding the stream and
-  handing it over between tabs (`lead.ts`) are covered by integration
-  tests with two pages of one context, as two tabs
-  (`tests/integration/event-stream.spec.ts`), which also has the fake
-  silence a stream, with the holder's page in front or hidden behind the
-  other, and checks that it's reopened, and what being connected
-  changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios
-  for a stream the server refuses. An invalidation while a page's load waits
-  for a slow request, and a create, a save or a delete during one, are covered
-  by `fetch-under-way.spec.ts`, and the real stream by an end-to-end test with
-  two browser contexts as one user (`tests/e2e/event-stream.spec.ts`).
+  `connection.ts`, `backoff.ts`, `watchdog.ts`, `follow.ts`, `lead.ts` and
+  `catch-up.ts`, beside each binding's handler (`src/api/lcards/events.ts`), and
+  beside `src/api/events/`'s `cache.ts` and `changes.ts`,
+  `src/api/invalidate.ts` and `src/kit/`'s `leadership.ts`, `tab-relay.ts` and
+  `turns.ts`. `random-changes.test.ts` runs several tabs against a server in
+  memory, with changes, answers and failures in random orders, and checks that
+  every tab ends with the server's cards. It uses the same seeds each time; to
+  search further, raise its `RUNS`. Holding the stream and handing it over
+  between tabs (`lead.ts`) are covered by integration tests with two pages of
+  one context, as two tabs (`tests/integration/event-stream.spec.ts`), which
+  also has the fake silence a stream, with the holder's page in front or hidden
+  behind the other, and checks that it's reopened, and what being connected
+  changes by `stream-connected.spec.ts`, with the `stream-busy` scenarios for a
+  stream the server refuses. An invalidation while a page's load waits for a
+  slow request, and a create, a save or a delete during one, are covered by
+  `fetch-under-way.spec.ts`, and the real stream by an end-to-end test with two
+  browser contexts as one user (`tests/e2e/event-stream.spec.ts`).
 
 #### Error reports
 
@@ -2837,7 +2871,7 @@ URL, such as its editor, shows "doesn't exist" after a reload. Each tab
 runs its own fake, and the fakes share the changes to cards, as one
 server's would: each page's fake sends the events of the changes it makes
 to the other pages' fakes, over a `BroadcastChannel`, and each applies them
-to its own cards and sends them on its own streams
+to its own cards, with their numbers, and sends them on its own streams
 (`shareFakeChangesWithOtherPages` in `src/api/fake.ts`, which
 `src/mock/start.ts` turns on). A card created in one tab shows in the
 others and opens, changes and deletes there; a card a page's scenario
