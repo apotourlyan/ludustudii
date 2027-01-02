@@ -2985,10 +2985,11 @@ docker volume rm <project>_claude-config
 ### Database migrations
 
 Migrations live in `backend/migrations` as goose SQL files. The `migratedb`
-command (`backend/cmd/tools/migratedb`) embeds them and runs them with goose's
+tool (`backend/cmd/tools/migratedb`) embeds them and runs them with goose's
 library, for the `db-` targets below and `make test-e2e`; the other tests apply
-them through `migrations.Up`. From the repository root, with `DB_CONNECTION` set
-(`db-migration-new` doesn't need it):
+them through `migrations.Up`. `go -C backend run ./cmd/tools/migratedb` lists
+its commands, and a command run without its flags shows them. From the
+repository root, with `DB_CONNECTION` set (`db-migration-new` doesn't need it):
 
 | Command | Purpose |
 | --- | --- |
