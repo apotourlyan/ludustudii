@@ -27,10 +27,10 @@ type subcommand func(ctx context.Context, out io.Writer, arg string) error
 
 // subcommands holds every subcommand by its name.
 var subcommands = map[string]subcommand{
-	"up":      onDatabase(up),
-	"down":    onDatabase(down),
-	"status":  onDatabase(status),
-	"version": onDatabase(version),
+	"up":      withDatabase(up),
+	"down":    withDatabase(down),
+	"status":  withDatabase(status),
+	"version": withDatabase(version),
 	"create":  create,
 }
 

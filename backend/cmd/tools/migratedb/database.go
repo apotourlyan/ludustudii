@@ -12,10 +12,10 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// onDatabase makes a subcommand whose argument is a connection string from
+// withDatabase makes a subcommand whose argument is a connection string from
 // execute, which gets goose's provider for that database and the embedded
 // migrations. The database is closed once execute returns.
-func onDatabase(execute func(ctx context.Context, out io.Writer, p *goose.Provider) error) subcommand {
+func withDatabase(execute func(ctx context.Context, out io.Writer, p *goose.Provider) error) subcommand {
 	return func(ctx context.Context, out io.Writer, connection string) error {
 		if err := rdb.CheckConnectionString(connection); err != nil {
 			return err
