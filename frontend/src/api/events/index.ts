@@ -4,7 +4,7 @@
 // into the cache (ADR 0072). Code outside src/api/ imports from
 // '@/api/events' only, never from a file in this folder.
 export { applyWrite } from "./cache";
-export { applyOwnChange, receiveEvent, trackRead } from "./changes";
+export { applyOwnChange, receiveEvent, receiveEventIfUnknown, trackRead } from "./changes";
 export type { StreamBinding } from "./binding";
 export { defineStreamBinding } from "./binding";
 export type { StreamEvent } from "./stream";

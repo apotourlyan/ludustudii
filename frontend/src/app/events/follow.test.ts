@@ -384,6 +384,52 @@ test("the stream's opening alone refetches nothing", async () => {
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
 });
 
+// The holder's answer to a tab that starts, with the latest change it heard of.
+function statusWith(changeNumber: number): EventRelayMessage {
+  const data = { change_number: changeNumber };
+  return {
+    kind: "status",
+    connected: true,
+    latestChanges: [{ name: "card.latest_change", data }],
+  };
+}
+
+test.each([
+  { order: "before", fetchedFirst: false },
+  { order: "after", fetchedFirst: true },
+])(
+  "a tab whose first fetch read before a change, told of it $order the fetch ends, refetches",
+  async ({ fetchedFirst }) => {
+    const [older] = makeCards(1);
+    const server = cardServer([older!]);
+    // The first page is read as the fetch starts.
+    const { relay, observer } = shownList(server);
+    if (fetchedFirst) {
+      await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+    }
+    const { card: created } = server.create();
+
+    relay.send(statusWith(created.change_number));
+
+    await vi.waitFor(() => expect(listedIds(observer)).toEqual([created.id]));
+    expect(server.count()).toBe(2);
+  },
+);
+
+test("the holder's answer about a change the tab has heard of changes nothing", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { relay, observer } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+
+  relay.send(statusWith(older!.change_number));
+  relay.send(statusWith(older!.change_number));
+  // Lets a fetch that would follow start.
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(server.count()).toBe(1);
+});
+
 // The reports the session client hears, until the test finishes.
 function watchSessionEnds() {
   const ended = vi.spyOn(sessionClient, "ended").mockImplementation(() => {});
@@ -394,8 +440,16 @@ function watchSessionEnds() {
 test.each<[string, boolean, EventRelayMessage]>([
   ["the stream's opening", true, { kind: "connected" }],
   ["the stream's failure", false, { kind: "disconnected" }],
-  ["the holder's answer that it's connected", true, { kind: "status", connected: true }],
-  ["the holder's answer that it isn't", false, { kind: "status", connected: false }],
+  [
+    "the holder's answer that it's connected",
+    true,
+    { kind: "status", connected: true, latestChanges: [] },
+  ],
+  [
+    "the holder's answer that it isn't",
+    false,
+    { kind: "status", connected: false, latestChanges: [] },
+  ],
 ])("after %s, the tab knows the stream's status: connected is %s", (_name, connected, message) => {
   setStreamConnected(!connected);
   const relay = tabRelay();
@@ -421,7 +475,7 @@ test.each<[string, EventRelayMessage]>([
   ["an opening", { kind: "connected" }],
   ["a failure", { kind: "disconnected" }],
   ["a status request", { kind: "status-requested" }],
-  ["an answer", { kind: "status", connected: false }],
+  ["an answer", { kind: "status", connected: false, latestChanges: [] }],
 ])("%s reports no end to the session client", (_, message) => {
   const relay = tabRelay();
   const ended = watchSessionEnds();

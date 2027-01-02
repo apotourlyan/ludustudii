@@ -40,6 +40,19 @@ export function receiveEvent<E extends StreamEvent>(
   reloadIfBehind(queryClient, binding);
 }
 
+// Receives the event unless the tab has heard of its change already, or of a
+// later one: what the tab that holds the stream tells one that starts reaches
+// every tab, and says nothing new to most.
+export function receiveEventIfUnknown<E extends StreamEvent>(
+  queryClient: QueryClient,
+  binding: StreamBinding<E>,
+  event: E,
+): void {
+  if (event.data.change_number > getProgress(queryClient, binding).latestKnownChange) {
+    receiveEvent(queryClient, binding, event);
+  }
+}
+
 // Applies the server's answer to a change of this tab's own, given as the
 // event the change causes, by the same rule as the event, which reaches the
 // tab as well, before the answer or after it. In a tab without a number, which

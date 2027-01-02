@@ -1,5 +1,7 @@
+import type { StreamEvent } from "@/api/events";
 import { lead } from "@/kit/leadership";
 
+import { findEventBinding } from "./bindings";
 import { connect } from "./connection";
 import type { EventRelay, EventRelayMessage } from "./relay";
 
@@ -7,14 +9,14 @@ import type { EventRelay, EventRelayMessage } from "./relay";
 // returned function gives it up (ADR 0065). The stream's holder holds a Web
 // Lock, whose name has the user's ID, so tabs of different users, as right
 // after a login in one of them, never wait for each other (ADR 0081). One tab
-// at a time holds it
-// (src/kit/leadership.ts); when that tab gives it up, closes or crashes,
-// the next tab waiting takes over. The holder opens the stream, which
-// reopens after a backoff when the server refuses it (connection.ts), and
+// at a time holds it (src/kit/leadership.ts); when that tab gives it up, closes
+// or crashes, the next tab waiting takes over. The holder opens the stream,
+// which reopens after a backoff when the server refuses it (connection.ts), and
 // relays each event, each opening and each failure to every tab, itself
-// included, and answers a tab that requests its status. Giving up
-// closes the stream and tells every tab it's disconnected before the
-// function returns, so the relay can be closed right after.
+// included, and answers a tab that requests its status, with the latest change
+// of each service that the stream has told of (ADR 0081). Giving up closes the
+// stream and tells every tab it's disconnected before the function returns, so
+// the relay can be closed right after.
 //
 // When the server says the stream's session ended, the holder closes its
 // stream for good and relays session-ended, which every tab, itself
@@ -26,16 +28,24 @@ export function leadEventStream(relay: EventRelay, userId: string): () => void {
 // Holds the stream until the returned function closes it.
 function holdStream(relay: EventRelay): () => void {
   let connected = false;
+  const latestChanges = new Map<string, StreamEvent>();
   // A tab that held the stream may have closed while it was connected, and
   // told nobody: until this one opens it, the tabs work as disconnected.
   relay.send({ kind: "disconnected" });
-  const stopListening = relay.on((message) => handleRelayMessage(relay, connected, message));
+  const stopListening = relay.on((message) =>
+    handleRelayMessage(message, () =>
+      relay.send({ kind: "status", connected, latestChanges: [...latestChanges.values()] }),
+    ),
+  );
   const close = connect({
     connected: () => {
       connected = true;
       relay.send({ kind: "connected" });
     },
-    received: (event) => relay.send({ kind: "event", event }),
+    received: (event) => {
+      noteLatestChange(latestChanges, event);
+      relay.send({ kind: "event", event });
+    },
     disconnected: () => {
       connected = false;
       relay.send({ kind: "disconnected" });
@@ -50,16 +60,12 @@ function holdStream(relay: EventRelay): () => void {
 }
 
 // What the tab that holds the stream does with each message the relay
-// carries, besides what every tab does (follow.ts). connected is whether
-// its stream is connected, as the connection says.
-function handleRelayMessage(
-  relay: EventRelay,
-  connected: boolean,
-  message: EventRelayMessage,
-): void {
+// carries, besides what every tab does (follow.ts). A tab that starts
+// requests the status, which only the holder knows, and sendStatus answers.
+function handleRelayMessage(message: EventRelayMessage, sendStatus: () => void): void {
   switch (message.kind) {
     case "status-requested":
-      handleStatusRequested(relay, connected);
+      sendStatus();
       return;
     case "event":
     case "connected":
@@ -76,8 +82,15 @@ function handleRelayMessage(
   }
 }
 
-// A tab that starts requests the status, which only the holder knows: it
-// answers whether its stream is connected.
-function handleStatusRequested(relay: EventRelay, connected: boolean): void {
-  relay.send({ kind: "status", connected });
+// Notes the event's number as its service's latest change, under the name of
+// the service's event that tells only that, unless a higher one is noted.
+function noteLatestChange(latestChanges: Map<string, StreamEvent>, event: StreamEvent): void {
+  const name = findEventBinding(event.name)?.latestChangeName;
+  if (name === undefined) {
+    return;
+  }
+  const { change_number: changeNumber } = event.data;
+  if (changeNumber > (latestChanges.get(name)?.data.change_number ?? -1)) {
+    latestChanges.set(name, { name, data: { change_number: changeNumber } });
+  }
 }

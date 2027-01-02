@@ -22,8 +22,10 @@ export type EventRelayMessage =
   | { kind: "session-ended" }
   // A tab that starts requests whether the stream is connected ...
   | { kind: "status-requested" }
-  // ... and the tab that holds the stream answers.
-  | { kind: "status"; connected: boolean };
+  // ... and the tab that holds the stream answers, and passes on each
+  // binding's latest change that it has heard of, as the event that tells only
+  // its number.
+  | { kind: "status"; connected: boolean; latestChanges: StreamEvent[] };
 
 export type EventRelay = TabRelay<EventRelayMessage>;
 
@@ -50,22 +52,30 @@ export function isEventRelayMessage(
   }
   switch (data.kind) {
     case "event":
-      return (
-        isObject(data.event) &&
-        typeof data.event.name === "string" &&
-        names.includes(data.event.name) &&
-        isStreamEventData(data.event.data)
-      );
+      return isStreamEvent(data.event, names);
     case "connected":
     case "disconnected":
     case "session-ended":
     case "status-requested":
       return true;
     case "status":
-      return typeof data.connected === "boolean";
+      return (
+        typeof data.connected === "boolean" &&
+        Array.isArray(data.latestChanges) &&
+        data.latestChanges.every((event) => isStreamEvent(event, names))
+      );
     default:
       return false;
   }
+}
+
+function isStreamEvent(event: unknown, names: readonly string[]): event is StreamEvent {
+  return (
+    isObject(event) &&
+    typeof event.name === "string" &&
+    names.includes(event.name) &&
+    isStreamEventData(event.data)
+  );
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

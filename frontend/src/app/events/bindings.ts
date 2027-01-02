@@ -11,6 +11,16 @@ import { lcardsStream } from "@/api/lcards";
 // name: it holds them as bindings of never, which follow.ts casts to.
 export const streamBindings: readonly StreamBinding<never>[] = [lcardsStream];
 
+// Each binding, by the names of its events.
+const bindingsByName = new Map(
+  streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
+);
+
+// The binding whose service the event of this name is, if any's.
+export function findEventBinding(name: string): StreamBinding<never> | undefined {
+  return bindingsByName.get(name);
+}
+
 // The names of every binding's events.
 export const streamEventNames: readonly string[] = streamBindings.flatMap(
   (binding) => binding.names,

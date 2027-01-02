@@ -9,7 +9,7 @@ import { makeCard } from "@/api/lcards/fake/factories";
 import { createEventRelay, type EventRelayMessage, isEventRelayMessage } from "./relay";
 
 // The names of the bindings' events, as the relay is given them.
-const NAMES = ["card.created", "card.updated", "card.deleted"];
+const NAMES = ["card.created", "card.updated", "card.deleted", "card.latest_change"];
 
 test.each([
   ["an event", { kind: "event", event: { name: "card.created", data: makeCard() } }],
@@ -17,7 +17,15 @@ test.each([
   ["a failure", { kind: "disconnected" }],
   ["a session's end", { kind: "session-ended" }],
   ["a status request", { kind: "status-requested" }],
-  ["an answer", { kind: "status", connected: true }],
+  ["an answer", { kind: "status", connected: true, latestChanges: [] }],
+  [
+    "an answer with a latest change",
+    {
+      kind: "status",
+      connected: true,
+      latestChanges: [{ name: "card.latest_change", data: { change_number: 3 } }],
+    },
+  ],
 ])("%s is a message", (_, message) => {
   expect(isEventRelayMessage(message, NAMES)).toBe(true);
 });
@@ -29,8 +37,16 @@ test.each([
   ["no kind", {}],
   ["an unknown kind", { kind: "reconnected" }],
   ["an event without the event", { kind: "event" }],
-  ["an answer without its status", { kind: "status" }],
-  ["an answer whose status isn't a boolean", { kind: "status", connected: "yes" }],
+  ["an answer without its status", { kind: "status", latestChanges: [] }],
+  [
+    "an answer whose status isn't a boolean",
+    { kind: "status", connected: "yes", latestChanges: [] },
+  ],
+  ["an answer without the latest changes", { kind: "status", connected: true }],
+  [
+    "an answer whose latest change has no number",
+    { kind: "status", connected: true, latestChanges: [{ name: "card.latest_change", data: {} }] },
+  ],
   [
     "an event of an unknown name",
     { kind: "event", event: { name: "deck.created", data: makeCard() } },
