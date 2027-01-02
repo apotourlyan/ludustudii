@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import {
+  applyOwnChange,
   defineStreamBinding,
   getProgress,
   receiveEvent,
@@ -79,6 +80,16 @@ async function openTab() {
     asks,
     stop,
     receive: (event: ThingEvent) => receiveEvent(queryClient, thingsStream, event),
+    // The answer to a change of the tab's own, and whether it has been dealt
+    // with.
+    applyOwn: (event: ThingEvent) => {
+      const own = { finished: false };
+      const hasUserChanged = sessionClient.watchForUserChange();
+      void applyOwnChange(queryClient, thingsStream, event, hasUserChanged).then(() => {
+        own.finished = true;
+      });
+      return own;
+    },
     // The tab's number, the changes applied, in order, and whether the data is
     // to be loaded again.
     outcome: () => ({
@@ -220,6 +231,33 @@ test("a request that isn't answered is given up after 15 seconds", async () => {
   expect(tab.outcome()).toEqual({ appliedChange: 4, applied: [], reloads: true });
 });
 
+test("the answer to a save that leaves a gap waits until the tab has caught up", async () => {
+  const tab = await openTab();
+  // Another change of the tab's own shares the request.
+  const own = [tab.applyOwn(changed(7)), tab.applyOwn(changed(6))];
+  await settle();
+  expect(own.map(({ finished }) => finished)).toEqual([false, false]);
+
+  tab.asks[0]!.answer({ latestChange: 7, changes: [changed(5), changed(6), changed(7)] });
+  await settle();
+
+  expect(own.map(({ finished }) => finished)).toEqual([true, true]);
+  expect(tab.outcome()).toEqual({ appliedChange: 7, applied: [5, 6, 7], reloads: false });
+  expect(tab.asks).toHaveLength(1);
+});
+
+test("the answer to a save that leaves a gap finishes when asking fails", async () => {
+  const tab = await openTab();
+  const own = tab.applyOwn(changed(7));
+  await settle();
+
+  tab.asks[0]!.fail(new ApiError({ kind: "network" }));
+  await settle();
+
+  expect(own.finished).toBe(true);
+  expect(tab.outcome()).toEqual({ appliedChange: 4, applied: [], reloads: true });
+});
+
 const STOPS: { when: string; stopAsking: (tab: { stop: () => void }) => void }[] = [
   { when: "the user logs out", stopAsking: () => sessionClient.loggedOut() },
   { when: "another user logs in", stopAsking: () => sessionClient.loggedIn(OTHER_USER) },
@@ -229,16 +267,17 @@ const STOPS: { when: string; stopAsking: (tab: { stop: () => void }) => void }[]
 // The cache is left as it was, to show that nothing is written into it: the app
 // clears it for a change of user.
 test.each(STOPS)(
-  "when $when during a request, it's cancelled, and nothing is written",
+  "when $when during a request, it's cancelled, a save that waits for it finishes, and nothing is written",
   async ({ stopAsking }) => {
     const tab = await openTab();
-    tab.receive(changed(7));
+    const own = tab.applyOwn(changed(7));
     await settle();
 
     stopAsking(tab);
     tab.asks[0]!.answer({ latestChange: 7, changes: [changed(5), changed(6), changed(7)] });
     await settle();
 
+    expect(own.finished).toBe(true);
     expect(tab.asks[0]!.signal.aborted).toBe(true);
     expect(tab.outcome()).toEqual({ appliedChange: 4, applied: [], reloads: false });
     expect(tab.asks).toHaveLength(1);

@@ -47,19 +47,36 @@ const latestChange = (changeNumber: number): ThingEvent => ({
 });
 
 let queryClient: QueryClient;
-// Called when the tab starts to catch up, which the stream's process does.
+// Called when the tab starts to catch up, which the stream's process does, and
+// ended by the test.
 let startCatchUp: Mock<StartCatchUp>;
+let endCatchUp: () => void;
+// Whether the user who made the tab's own changes has changed.
+let userChanged: boolean;
 
 beforeEach(() => {
   queryClient = new QueryClient();
   queryClient.setQueryData(LOG_KEY, []);
-  startCatchUp = vi.fn();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  startCatchUp = vi.fn(() => promise);
+  endCatchUp = resolve;
+  userChanged = false;
   provideCatchUp(queryClient, startCatchUp);
 });
 
 const receive = (event: ThingEvent) => receiveEvent(queryClient, thingsStream, event);
-const applyOwn = (changeNumber: number) =>
-  applyOwnChange(queryClient, thingsStream, changed(changeNumber));
+// Resolves to whether the tab was at this very change by then.
+async function applyOwn(changeNumber: number): Promise<boolean> {
+  const alsoWrite = vi.fn<() => void>();
+  await applyOwnChange(
+    queryClient,
+    thingsStream,
+    changed(changeNumber),
+    () => userChanged,
+    alsoWrite,
+  );
+  return alsoWrite.mock.calls.length === 1;
+}
 const progress = () => getProgress(queryClient, thingsStream);
 
 // Puts the tab at this number, as its first answer does.
@@ -86,6 +103,11 @@ const applyAnswer = (since: number, latestAnswered: number, ...changeNumbers: nu
     latestChange: latestAnswered,
     changes: changeNumbers.map(changed),
   });
+
+// Lets what follows a change run.
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
+}
 
 // The changes applied, in order, and how many times the tab started to catch
 // up.
@@ -173,30 +195,131 @@ describe("the latest change's number", () => {
 });
 
 describe("the answer to the tab's own change", () => {
-  test("is applied once, whichever comes first, it or its event", () => {
+  test("is applied once, whichever comes first, it or its event", async () => {
     startAt(4);
 
-    expect(applyOwn(5)).toBe(true);
+    expect(await applyOwn(5)).toBe(true);
     receive(changed(5));
     receive(changed(6));
-    expect(applyOwn(6)).toBe(true);
+    expect(await applyOwn(6)).toBe(true);
 
     expect(outcome()).toEqual({ applied: [5, 6], catchUps: 0 });
   });
 
-  test("that comes after a newer change is ignored, and says so", () => {
+  test("that comes after a newer change is ignored, and says so", async () => {
     startAt(6);
 
-    expect(applyOwn(5)).toBe(false);
+    expect(await applyOwn(5)).toBe(false);
 
     expect(outcome()).toEqual({ applied: [], catchUps: 0 });
   });
 
-  test("gives a tab without a number its own", () => {
-    expect(applyOwn(5)).toBe(true);
+  test("gives a tab without a number its own", async () => {
+    expect(await applyOwn(5)).toBe(true);
 
     expect(outcome()).toEqual({ applied: [5], catchUps: 0 });
     expect(progress().appliedChange).toBe(5);
+  });
+
+  test("changes nothing once the user has changed", async () => {
+    userChanged = true;
+
+    expect(await applyOwn(5)).toBe(false);
+
+    expect(outcome()).toEqual({ applied: [], catchUps: 0 });
+    expect(progress()).toEqual({ appliedChange: undefined, latestKnownChange: 0 });
+  });
+});
+
+// The answer, of change 7, which leaves a gap in a tab at change 4, and waits
+// for it to close.
+describe("the answer to the tab's own change, after a gap", () => {
+  let finished: boolean;
+  let isLatestChange: Promise<boolean>;
+
+  beforeEach(async () => {
+    startAt(4);
+    finished = false;
+    isLatestChange = applyOwn(7).finally(() => {
+      finished = true;
+    });
+    await settle();
+    expect(finished).toBe(false);
+    expect(outcome()).toEqual({ applied: [], catchUps: 1 });
+  });
+
+  test("finishes once the tab has caught up, with the change applied once", async () => {
+    applyAnswer(4, 7, 5, 6, 7);
+    endCatchUp();
+
+    expect(await isLatestChange).toBe(true);
+    expect(outcome().applied).toEqual([5, 6, 7]);
+  });
+
+  test("finishes once the tab has caught up further, and says so", async () => {
+    applyAnswer(4, 8, 5, 6, 7, 8);
+    endCatchUp();
+
+    expect(await isLatestChange).toBe(false);
+  });
+
+  test("writes what only it may before the tab's next change is applied", async () => {
+    const writtenAt: (number | undefined)[] = [];
+    const first = applyOwnChange(
+      queryClient,
+      thingsStream,
+      changed(7),
+      () => false,
+      () => writtenAt.push(progress().appliedChange),
+    );
+    const next = applyOwn(8);
+
+    applyAnswer(4, 7, 5, 6, 7);
+    endCatchUp();
+    await Promise.all([first, next]);
+
+    expect(writtenAt).toEqual([7]);
+    expect(outcome().applied).toEqual([5, 6, 7, 8]);
+  });
+
+  test("finishes when the tab couldn't catch up, with nothing applied", async () => {
+    endCatchUp();
+
+    expect(await isLatestChange).toBe(false);
+    expect(outcome()).toEqual({ applied: [], catchUps: 1 });
+    expect(progress()).toEqual({ appliedChange: 4, latestKnownChange: 7 });
+  });
+
+  test("finishes as soon as events close the gap, with the change applied", async () => {
+    receive(changed(5));
+    await settle();
+    expect(finished).toBe(false);
+
+    receive(changed(6));
+
+    expect(await isLatestChange).toBe(true);
+    expect(outcome().applied).toEqual([5, 6, 7]);
+  });
+
+  test("finishes when the cache is cleared, with nothing written", async () => {
+    userChanged = true;
+    queryClient.clear();
+
+    expect(await isLatestChange).toBe(false);
+    expect(progress()).toEqual({ appliedChange: undefined, latestKnownChange: 0 });
+  });
+
+  // The next user's own number could be the one before this change's.
+  test("changes nothing for the next user, whatever their number", async () => {
+    userChanged = true;
+    queryClient.clear();
+    queryClient.setQueryData(LOG_KEY, []);
+    startAt(6);
+    endCatchUp();
+
+    expect(await isLatestChange).toBe(false);
+    expect(outcome().applied).toEqual([]);
+    expect(progress().appliedChange).toBe(6);
   });
 });
 

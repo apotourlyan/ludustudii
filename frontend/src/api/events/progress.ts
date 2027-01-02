@@ -1,7 +1,7 @@
 // How far this tab has come with the changes of a service's resources, which
 // the server numbers per user, without gaps (ADR 0081).
 
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
 import type { StreamBinding } from "./binding";
 
@@ -47,6 +47,21 @@ export function setProgress(
 export function isBehind(queryClient: QueryClient, binding: StreamBinding<never>): boolean {
   const { appliedChange, latestKnownChange } = getProgress(queryClient, binding);
   return appliedChange !== undefined && appliedChange < latestKnownChange;
+}
+
+// Calls the listener each time the tab's progress with the service's changes
+// moves, or goes with the cache, until the returned function is called.
+export function watchProgress(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+  listener: () => void,
+): () => void {
+  const queryHash = hashKey(progressKey(binding));
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.query.queryHash === queryHash) {
+      listener();
+    }
+  });
 }
 
 // The entry's key, outside the service's own, whose queries are invalidated,

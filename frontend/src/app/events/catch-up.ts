@@ -31,12 +31,13 @@ const ASK_TIME_LIMIT_MS = 15_000;
 // It stops when the user who was logged in as it started logs out or changes,
 // or the process stops: the request is cancelled, and nothing is written.
 export function startCatchUps(queryClient: QueryClient): () => void {
-  // What stops each service's catch-up, while one is under way.
-  const underWay = new Map<StreamBinding<never>, AbortController>();
+  // Each service's catch-up, while one is under way, and what stops it.
+  const underWay = new Map<
+    StreamBinding<never>,
+    { caughtUp: Promise<void>; controller: AbortController }
+  >();
 
-  async function run(binding: StreamBinding<never>): Promise<void> {
-    const controller = new AbortController();
-    underWay.set(binding, controller);
+  async function run(binding: StreamBinding<never>, controller: AbortController): Promise<void> {
     const hasUserChanged = sessionClient.watchForUserChange();
     const stopWatching = sessionClient.changes.on(() => {
       if (hasUserChanged()) {
@@ -44,40 +45,41 @@ export function startCatchUps(queryClient: QueryClient): () => void {
       }
     });
     try {
-      await catchUp(queryClient, binding, controller.signal);
+      let asking = true;
+      while (asking) {
+        const { appliedChange, latestKnownChange } = getProgress(queryClient, binding);
+        asking =
+          appliedChange !== undefined &&
+          appliedChange < latestKnownChange &&
+          (await ask(queryClient, binding, appliedChange, latestKnownChange, controller.signal));
+      }
+    } catch (error) {
+      // A bug: the changes couldn't be written. What waits goes on.
+      reportError(error);
     } finally {
       stopWatching();
+      // Right after the last look at how far the tab is: a change heard of from
+      // here on starts another.
       underWay.delete(binding);
     }
   }
 
   const stopProviding = provideCatchUp(queryClient, (binding) => {
-    if (!underWay.has(binding)) {
-      void run(binding);
+    const current = underWay.get(binding);
+    if (current !== undefined) {
+      return current.caughtUp;
     }
+    const controller = new AbortController();
+    const caughtUp = run(binding, controller);
+    underWay.set(binding, { caughtUp, controller });
+    return caughtUp;
   });
   return () => {
     stopProviding();
-    for (const controller of underWay.values()) {
+    for (const { controller } of underWay.values()) {
       controller.abort();
     }
   };
-}
-
-// Asks until the tab isn't behind, asking fails, or the signal aborts.
-async function catchUp(
-  queryClient: QueryClient,
-  binding: StreamBinding<never>,
-  signal: AbortSignal,
-): Promise<void> {
-  let asking = true;
-  while (asking) {
-    const { appliedChange, latestKnownChange } = getProgress(queryClient, binding);
-    asking =
-      appliedChange !== undefined &&
-      appliedChange < latestKnownChange &&
-      (await ask(queryClient, binding, appliedChange, latestKnownChange, signal));
-  }
 }
 
 // Asks for the changes since the tab's number, and applies the answer. Returns

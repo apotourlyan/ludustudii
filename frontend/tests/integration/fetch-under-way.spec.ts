@@ -374,6 +374,34 @@ test("Cancel during a save that succeeds opens the card's page, without the erro
   expect(await requestsSinceHold(page)).toBe(1);
 });
 
+// The save's answer shows that the page missed a card's creation, of which the
+// stream said nothing, so the page asks for the changes before it goes on.
+test("a save after a change that the page missed finishes once the page has it", async ({
+  page,
+}) => {
+  await openCardPage(page);
+  await page.getByRole("main").getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("Citric acid cycle");
+  await silenceStreams(page);
+  await createCardElsewhere(page, "Glycolysis");
+  const requests = recordApiRequests(page);
+  await holdRequests(page, "GET", /^\/api\/library\/cards\/changes$/);
+
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect.poll(() => heldRequests(page)).toBe(1);
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Edit card");
+  await releaseRequests(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Citric acid cycle");
+  await listLink(page).click();
+  await expect(cardItem(page, "Citric acid cycle")).toBeVisible();
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+  expect(requests.filter((request) => request.startsWith("GET /api/library/"))).toEqual([
+    "GET /api/library/cards/changes",
+  ]);
+});
+
 // "Glycolysis" shows once the older answer has been stored.
 test("a card deleted from the list during an older request never comes back", async ({ page }) => {
   await openOverview(page);

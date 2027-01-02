@@ -14,7 +14,7 @@ import { identityStore, type FakeUser } from "@/api/identity/fake/store";
 import { fakeBackend } from "@/test/fake-backend";
 import { renderHookWithProviders } from "@/test/render";
 
-import { receiveEvent } from "../events";
+import { applyChanges, provideCatchUp, receiveEvent } from "../events";
 import { ApiError } from "../http";
 import { identityQueries, useLogIn, useLogOut } from "../identity";
 import { lcardsStream, type CardEvent } from "./events";
@@ -279,6 +279,73 @@ test.each(
 
     expect(cachedCards(queryClient)).toEqual(cards);
     expect(reads()).toBe(0);
+  },
+);
+
+// Sends the change after one that the tab missed, another card's creation, and
+// has the tab catch up when the test says.
+async function sendAfterMissed({ send, outcome, handler, path }: (typeof EVENTS)[number]) {
+  const rendered = await renderMutations();
+  const { act, queryClient, newer } = rendered;
+  const missed = makeCard({ title: "Missed", change_number: newer.change_number + 1 });
+  const { event } = outcome(rendered);
+  const answer = { ...event.data, change_number: newer.change_number + 2 };
+  const { promise: caughtUp, resolve: endCatchUp } = Promise.withResolvers<void>();
+  let catchingUp = false;
+  provideCatchUp(queryClient, () => {
+    catchingUp = true;
+    return caughtUp;
+  });
+  fakeBackend.use(handler(path, () => HttpResponse.json(answer)));
+  let pending = true;
+  const settled = send(rendered).finally(() => {
+    pending = false;
+  });
+  await expect.poll(() => catchingUp).toBe(true);
+  return {
+    ...rendered,
+    missed,
+    own: { name: event.name, data: answer },
+    isPending: () => pending,
+    finish: async (catchUp: () => void) => {
+      await act(async () => {
+        catchUp();
+        endCatchUp();
+        await settled;
+      });
+    },
+  };
+}
+
+test.each(EVENTS)(
+  "a $change after a change that the tab missed stays pending until it has both",
+  async (change) => {
+    const { queryClient, missed, own, isPending, finish, newer } = await sendAfterMissed(change);
+    expect(isPending()).toBe(true);
+    expect(cachedCards(queryClient)).not.toContainEqual(missed);
+
+    await finish(() =>
+      applyChanges(queryClient, lcardsStream, newer.change_number, {
+        latestChange: own.data.change_number,
+        changes: [{ name: "card.created", data: missed }, own],
+      }),
+    );
+
+    expect(cachedCards(queryClient)).toContainEqual(missed);
+    expect(queryClient.getQueryData(lcardKeys.detail(own.data.id))).toEqual(
+      change.change === "delete" ? undefined : own.data,
+    );
+  },
+);
+
+test.each(EVENTS)(
+  "a $change after a change that the tab can't get succeeds, and writes nothing",
+  async (change) => {
+    const { queryClient, older, newer, finish } = await sendAfterMissed(change);
+
+    await finish(() => undefined);
+
+    expect(cachedCards(queryClient)).toEqual([newer, older]);
   },
 );
 

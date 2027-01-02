@@ -11,7 +11,7 @@ import { invalidateKey } from "../invalidate";
 import type { ChangesAnswer, StreamBinding } from "./binding";
 import { applyEvent } from "./cache";
 import { catchUp } from "./catch-up";
-import { getProgress, isBehind, setProgress } from "./progress";
+import { getProgress, isBehind, setProgress, watchProgress } from "./progress";
 import type { StreamEvent } from "./stream";
 
 // Applies the event if it's the change after the tab's number, N: the tab is
@@ -25,6 +25,16 @@ export function receiveEvent<E extends StreamEvent>(
   binding: StreamBinding<E>,
   event: E,
 ): void {
+  void receive(queryClient, binding, event);
+}
+
+// Receives the event as receiveEvent does, and resolves once the tab has caught
+// up, or given up, if it's behind.
+async function receive<E extends StreamEvent>(
+  queryClient: QueryClient,
+  binding: StreamBinding<E>,
+  event: E,
+): Promise<void> {
   const { change_number: changeNumber } = event.data;
   const { appliedChange, latestKnownChange } = getProgress(queryClient, binding);
   const isChange = event.name !== binding.latestChangeName;
@@ -38,7 +48,7 @@ export function receiveEvent<E extends StreamEvent>(
     applyEvent(queryClient, binding, event);
     setProgress(queryClient, binding, { appliedChange: changeNumber });
   }
-  catchUpIfBehind(queryClient, binding);
+  await catchUpIfBehind(queryClient, binding);
 }
 
 // Receives the event unless the tab has heard of its change already, or of a
@@ -57,19 +67,67 @@ export function receiveEventIfUnknown<E extends StreamEvent>(
 // Applies the server's answer to a change of this tab's own, given as the
 // event the change causes, by the same rule as the event, which reaches the
 // tab as well, before the answer or after it. In a tab without a number, which
-// has no data yet, the answer gives it one. Returns whether the tab is at this
-// very change, so nothing newer is known.
-export function applyOwnChange<E extends StreamEvent>(
+// has no data yet, the answer gives it one.
+//
+// When the answer leaves a gap, it resolves once the tab has caught up, or
+// given up, or once events have closed the gap, and then applies the change if
+// it's the next one. It never rejects, since the change itself succeeded.
+// hasUserChanged says whether the user who made the change has changed: nothing
+// is written then (ADR 0072).
+//
+// alsoWrite writes what only the answer may, and runs if the tab is then at
+// this very change, so nothing newer is known. It runs here, since another
+// change could be applied before a caller that waits for this goes on.
+export async function applyOwnChange<E extends StreamEvent>(
   queryClient: QueryClient,
   binding: StreamBinding<E>,
   event: E,
-): boolean {
+  hasUserChanged: () => boolean,
+  alsoWrite?: () => void,
+): Promise<void> {
+  if (hasUserChanged()) {
+    return;
+  }
   const { change_number: changeNumber } = event.data;
   if (getProgress(queryClient, binding).appliedChange === undefined) {
     setProgress(queryClient, binding, { appliedChange: changeNumber - 1 });
   }
-  receiveEvent(queryClient, binding, event);
-  return getProgress(queryClient, binding).appliedChange === changeNumber;
+  const caughtUp = receive(queryClient, binding, event);
+  await waitForGapToClose(queryClient, binding, changeNumber, caughtUp);
+  if (hasUserChanged()) {
+    return;
+  }
+  if (getProgress(queryClient, binding).appliedChange === changeNumber - 1) {
+    receiveEvent(queryClient, binding, event);
+  }
+  if (getProgress(queryClient, binding).appliedChange === changeNumber) {
+    alsoWrite?.();
+  }
+}
+
+// Waits until the tab has every change before this one, its number has gone
+// with the cache, as when the user logs out, or caughtUp resolves.
+async function waitForGapToClose(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+  changeNumber: number,
+  caughtUp: Promise<void>,
+): Promise<void> {
+  const isClosed = () => {
+    const { appliedChange } = getProgress(queryClient, binding);
+    return appliedChange === undefined || appliedChange >= changeNumber - 1;
+  };
+  if (isClosed()) {
+    return;
+  }
+  const { promise: closed, resolve } = Promise.withResolvers<void>();
+  const stopWatching = watchProgress(queryClient, binding, () => {
+    if (isClosed()) {
+      resolve();
+    }
+  });
+  await Promise.race([caughtUp, closed]);
+  stopWatching();
 }
 
 // Runs the request, which reads some of the service's data, for a query
@@ -94,7 +152,7 @@ export async function trackRead<T extends { latestChange: number }>(
   const { appliedChange } = getProgress(queryClient, binding);
   if (!hadNumber && (appliedChange === undefined || answer.latestChange < appliedChange)) {
     setProgress(queryClient, binding, { appliedChange: answer.latestChange });
-    catchUpIfBehind(queryClient, binding);
+    void catchUpIfBehind(queryClient, binding);
   }
   return answer;
 }
@@ -149,8 +207,11 @@ function setAppliedChange(
   });
 }
 
-function catchUpIfBehind(queryClient: QueryClient, binding: StreamBinding<never>): void {
+async function catchUpIfBehind(
+  queryClient: QueryClient,
+  binding: StreamBinding<never>,
+): Promise<void> {
   if (isBehind(queryClient, binding)) {
-    catchUp(queryClient, binding);
+    await catchUp(queryClient, binding);
   }
 }
