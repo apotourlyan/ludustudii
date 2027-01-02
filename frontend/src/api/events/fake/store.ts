@@ -53,6 +53,11 @@ interface Published {
 
 const OTHER_PAGES_CHANNEL_NAME = "ludustudii:fake-events";
 
+// What a page's fake tells the others as it starts sharing.
+const PAGE_STARTED = "page-started";
+
+type FromOtherPage = Published | typeof PAGE_STARTED;
+
 export class EventStreamStore {
   // Each open stream.
   readonly #streams = new Map<FakeStreamClient, OpenStream>();
@@ -105,11 +110,11 @@ export class EventStreamStore {
     return refuses;
   }
 
-  // Adds the user's stream, until it closes, and sends its first
-  // heartbeat. MSW closes a stream's client when the page's EventSource
-  // leaves, which this store hears through the client's close, as it does
-  // when it closes one itself.
-  open(userId: string, client: FakeStreamClient): void {
+  // Adds the user's stream, until it closes, and sends its first heartbeat,
+  // then these events, which an opening sends. MSW closes a stream's client
+  // when the page's EventSource leaves, which this store hears through the
+  // client's close, as it does when it closes one itself.
+  open(userId: string, client: FakeStreamClient, events: readonly StreamEvent[] = []): void {
     const stream: OpenStream = { userId, heartbeatIntervalMs: this.#heartbeatIntervalMs };
     this.#streams.set(client, stream);
     const close = client.close.bind(client);
@@ -119,6 +124,9 @@ export class EventStreamStore {
       close();
     };
     this.#sendHeartbeat(client, stream);
+    for (const { name, data } of events) {
+      this.#sendTo(client, stream, { id: String(this.#nextEventId++), event: name, data });
+    }
   }
 
   // Ends the user's open streams, as the backend ends those of a session
@@ -154,13 +162,23 @@ export class EventStreamStore {
   // browser's other pages, and sends what theirs publish to its own
   // streams, then tells `elsewhere`, so the other fakes can apply the
   // change to their stores. The pages' fakes know a user by the same ID
-  // only when they seed the same user, as the scenarios do.
-  shareWithOtherPages(elsewhere: (userId: string, event: StreamEvent) => void): void {
+  // only when they seed the same user, as the scenarios do. Tells the other
+  // pages' fakes that this page started, and calls `started` when another
+  // did, so what it missed can be published again.
+  shareWithOtherPages(
+    elsewhere: (userId: string, event: StreamEvent) => void,
+    started: () => void,
+  ): void {
     this.#otherPages ??= new BroadcastChannel(OTHER_PAGES_CHANNEL_NAME);
-    this.#otherPages.addEventListener("message", ({ data }: MessageEvent<Published>) => {
+    this.#otherPages.addEventListener("message", ({ data }: MessageEvent<FromOtherPage>) => {
+      if (data === PAGE_STARTED) {
+        started();
+        return;
+      }
       this.#send(data.userId, data.event);
       elsewhere(data.userId, data.event);
     });
+    this.#otherPages?.postMessage(PAGE_STARTED satisfies FromOtherPage);
   }
 
   #closeAll(): void {

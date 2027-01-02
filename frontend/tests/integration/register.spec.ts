@@ -53,6 +53,7 @@ const CARD = {
   description: "The card a registration returns to.",
   created_at: "2026-12-01T09:00:00Z",
   updated_at: "2026-12-01T09:00:00Z",
+  change_number: 1,
 };
 
 async function answerCard(page: Page): Promise<void> {
@@ -62,7 +63,9 @@ async function answerCard(page: Page): Promise<void> {
       if (method !== "GET" || url.pathname !== `/api/library/cards/${card.id}`) {
         return undefined;
       }
-      return Promise.resolve(Response.json(card));
+      return Promise.resolve(
+        Response.json(card, { headers: { "X-Latest-Change": String(card.change_number) } }),
+      );
     });
   }, CARD);
 }

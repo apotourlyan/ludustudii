@@ -341,30 +341,47 @@ events to it in one place
 ([ADR 0065](docs/adr/0065-card-changes-pushed-over-server-sent-events.md)),
 as `lcards` does. A service's events take:
 
+- **numbered changes**, from its server: each event, and each answer that
+  reads or changes the service's data, carries a change's number ([ADR
+  0080](docs/adr/0080-card-changes-are-numbered-per-owner.md));
 - **its binding**, in `frontend/src/api/<svc>/`, exported from its index:
   `defineStreamBinding<E>` over the service's own union of its events,
-  each a name and its data schema from `schema.gen.ts`, with its queries'
-  root key, every name of `E`, and the handler that applies each event to
-  the cache, by ID, next to its mutations (`lcardsStream` in `events.ts`).
-  The handler runs again with the same event after a fetch that was under
-  way, so it must be safe to run twice;
+  each a name and its data schema from `schema.gen.ts` (`lcardsStream` in
+  `events.ts`), with:
+  - `service`, its name, and `queryKey`, its queries' root key, which is in
+    `keys.ts`;
+  - `names`, every name of `E`, and `latestChangeName`, the one that only
+    tells the latest change's number;
+  - `handle`, which applies each event to the cache, by ID. It runs again with
+    the same event after a fetch that was under way, so it must be safe to run
+    twice;
+  - `getChanges`, which asks the server for the changes since a number, and
+    gives them as the service's own events;
+- **its queries' requests in `trackRead`**, which reads the number of each
+  answer (`queries.ts`);
 - **one entry** in the list of bindings, `streamBindings` in
   `frontend/src/app/events/bindings.ts`;
 - **the handler's unit tests**, beside it, through the binding
   (`events.test.ts`).
 
 Nothing else changes: the stream listens to the bindings' names, the relay
-carries their events, every tab dispatches each event to its binding, each
-opening invalidates every binding's key, and the query client sets each
-key's stale time and refetch on focus while the stream is connected.
+carries their events, every tab applies each binding's changes in the order of
+their numbers and asks for those it missed ([ADR
+0081](docs/adr/0081-a-tab-applies-card-changes-in-order.md)), and the query
+client sets each key's stale time and refetch on focus while the stream is
+connected. An opening invalidates nothing.
 
 A mutation that succeeds applies the server's answer as the event its change
-causes, through `applyEvent` (`frontend/src/api/events/cache.ts`), and only if
-the user is still the one who sent the request, which the session client says
+causes, with its number, through `applyOwnChange`
+(`frontend/src/api/events/changes.ts`), and only if the user is still the one
+who sent the request, which the session client says
 (`sessionClient.watchForUserChange()` in `onMutate`), as `lcards`'
-`mutations.ts` does. A 404 that says the resource was deleted is applied the
-same way, as its deletion. A deletion is a mark in the resource's detail,
-`DELETED_CARD` for a card, never the detail's removal or invalidation.
+`mutations.ts` does. Its `onSuccess` awaits it, so the mutation stays pending
+while the tab catches up. A 404 that says the resource was deleted has no
+number, so it isn't an event: it's written at once through `applyWrite`
+(`frontend/src/api/events/cache.ts`), as `markDeleted` does for a card. A
+deletion is a mark in the resource's detail, `DELETED_CARD` for a card, never
+the detail's removal or invalidation.
 Anything that does invalidate goes through `invalidateKey`
 (`frontend/src/api/invalidate.ts`), which lets a fetch under way finish; lint
 checks it ([ADR
@@ -425,8 +442,8 @@ own, such as the error reporter in `src/app/telemetry/` and the event
 stream in `src/app/events/`, groups its code by the steps of its work
 instead: one file per step, which reads as a unit, with its unit tests
 beside it (`model/failure.ts`, `fit.ts`, `batch.ts` and `trail.ts`;
-`relay.ts`, `connection.ts`, `backoff.ts` and `follow.ts`), rather
-than one small file per helper. A step that a unit test can't run alone
+`relay.ts`, `connection.ts`, `backoff.ts`, `follow.ts` and `catch-up.ts`),
+rather than one small file per helper. A step that a unit test can't run alone
 is covered by an integration test instead: holding the event stream and
 handing it over between tabs by `tests/integration/event-stream.spec.ts`.
 

@@ -9,14 +9,17 @@
 // middleware resolved. Without one, they answer 401 unauthenticated before
 // anything else; with one, they see only that user's cards (ADR 0055).
 //
+// The answers that read cards have the number of the user's latest change in
+// X-Latest-Change, as the backend's (ADR 0080).
+//
 // Each change to a card publishes its event to the events fake's store once
 // it's stored, as the backend's cards publish theirs to the events service
 // (ADR 0065): card.created and card.updated with the card as GET returns it,
 // card.deleted with its ID and the deletion's number. A request that changes
 // no card, such as one that answers 404, publishes nothing.
 //
-// Operations: GET and POST /api/library/cards, and GET, PUT and DELETE
-// /api/library/cards/{id}.
+// Operations: GET and POST /api/library/cards, GET /api/library/cards/changes,
+// and GET, PUT and DELETE /api/library/cards/{id}.
 
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -51,6 +54,12 @@ export function lcardsHandlers(
   // The logged-in user's ID, or undefined when nobody is.
   const currentUserId = () => identity.currentUser()?.id;
 
+  // The header of an answer that reads cards: the number of the owner's latest
+  // change.
+  const latestChangeHeader = (ownerId: string) => ({
+    "X-Latest-Change": String(store.latestChange(ownerId)),
+  });
+
   return [
     http.get("/api/library/cards", ({ request, response }) => {
       const headers = requestIdHeader();
@@ -75,7 +84,10 @@ export function lcardsHandlers(
       }
 
       const page = store.list(ownerId, { limit, cursor });
-      return response(200).json({ items: page.items, next_cursor: page.nextCursor }, { headers });
+      return response(200).json(
+        { items: page.items, next_cursor: page.nextCursor },
+        { headers: { ...headers, ...latestChangeHeader(ownerId) } },
+      );
     }),
 
     http.post("/api/library/cards", async ({ request, response }) => {
@@ -98,6 +110,21 @@ export function lcardsHandlers(
       });
     }),
 
+    // Before the card's own path, which would take "changes" for an ID. The app
+    // always sends a valid since, so nothing checks it.
+    http.get("/api/library/cards/changes", ({ request, response }) => {
+      const headers = requestIdHeader();
+      const ownerId = currentUserId();
+      if (ownerId === undefined) {
+        return response(401).json(unauthenticated, { headers });
+      }
+
+      const since = Number(new URL(request.url).searchParams.get("since"));
+      return response(200).json(store.listChanges(ownerId, since), {
+        headers: { ...headers, ...latestChangeHeader(ownerId) },
+      });
+    }),
+
     http.get("/api/library/cards/{id}", ({ params, response }) => {
       const headers = requestIdHeader();
       const ownerId = currentUserId();
@@ -114,7 +141,9 @@ export function lcardsHandlers(
       if (!card) {
         return response(404).json({ code: "not_found" }, { headers });
       }
-      return response(200).json(card, { headers });
+      return response(200).json(card, {
+        headers: { ...headers, ...latestChangeHeader(ownerId) },
+      });
     }),
 
     http.put("/api/library/cards/{id}", async ({ params, request, response }) => {

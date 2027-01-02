@@ -11,26 +11,44 @@ import { invalidateKey } from "../invalidate";
 import { defineStreamBinding } from "./binding";
 import { applyEvent } from "./cache";
 
+// Nothing here asks the server.
+const getChanges = () => Promise.reject(new Error("the test asks for no changes"));
+
 const LIST_KEY = ["things", "list"] as const;
 const COUNT_KEY = ["things", "count"] as const;
 
 type ThingEvent =
-  | { name: "thing.created"; data: { name: string } }
-  | { name: "thing.deleted"; data: { name: string } };
+  | { name: "thing.created"; data: { name: string; change_number: number } }
+  | { name: "thing.deleted"; data: { name: string; change_number: number } }
+  | { name: "thing.latest_change"; data: { change_number: number } };
 
 const thingsStream = defineStreamBinding<ThingEvent>({
+  service: "things",
   queryKey: ["things"],
-  names: { "thing.created": true, "thing.deleted": true },
+  names: { "thing.created": true, "thing.deleted": true, "thing.latest_change": true },
+  latestChangeName: "thing.latest_change",
   handle: (queryClient, { name, data }) => {
+    if (name === "thing.latest_change") {
+      return;
+    }
     queryClient.setQueryData<string[]>(LIST_KEY, (names) => {
       const others = names?.filter((other) => other !== data.name);
       return name === "thing.created" ? others?.concat(data.name) : others;
     });
   },
+  getChanges,
 });
 
-const created = (name: string): ThingEvent => ({ name: "thing.created", data: { name } });
-const deleted = (name: string): ThingEvent => ({ name: "thing.deleted", data: { name } });
+// The order of the events' numbers is changes.ts's (changes.test.ts), so these
+// all have the same one.
+const created = (name: string): ThingEvent => ({
+  name: "thing.created",
+  data: { name, change_number: 1 },
+});
+const deleted = (name: string): ThingEvent => ({
+  name: "thing.deleted",
+  data: { name, change_number: 1 },
+});
 
 // A query of the service's with this key and data, whose fetches wait until
 // the test answers or fails the last one. They use their abort signal, as
@@ -161,11 +179,14 @@ test("an event during several fetches is applied once after each", async () => {
   const queryClient = new QueryClient();
   let applied = 0;
   const countingStream = defineStreamBinding<ThingEvent>({
+    service: "things",
     queryKey: ["things"],
-    names: { "thing.created": true, "thing.deleted": true },
+    names: { "thing.created": true, "thing.deleted": true, "thing.latest_change": true },
+    latestChangeName: "thing.latest_change",
     handle: () => {
       applied += 1;
     },
+    getChanges,
   });
   const queries = ["1", "2", "3", "4"].map((id) => heldQuery(queryClient, ["things", id], id));
   const loads = queries.map(({ options }) => queryClient.query(options));
@@ -229,7 +250,7 @@ test("a query whose fetch is cancelled after an event is stale, and keeps the ev
   expect(list.count()).toBe(1);
 });
 
-// The invalidation, as the stream's opening makes it, starts the second fetch
+// The invalidation starts the second fetch
 // as soon as the first ends, before the event is applied to its result.
 test("a query whose fetch after an invalidation is cancelled is still stale, after an event during the first", async () => {
   const queryClient = new QueryClient();

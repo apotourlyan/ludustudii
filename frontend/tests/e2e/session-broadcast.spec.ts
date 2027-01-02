@@ -253,7 +253,8 @@ test("after another user's login, nothing of another tab's page shows while it r
 
 // The server closes the last session's stream, and EventSource opens the
 // new one after its delay, 3 seconds. The card is created between the two,
-// so no stream carries it: the opening's refetch brings it. The login's
+// so no stream carries it: the opening tells the tab that it missed a change,
+// which brings it (ADR 0081). The login's
 // response sets the new session's cookie, which the card's request needs, and
 // the stream may close before it. Nothing else is waited for until the card
 // is created.

@@ -1,13 +1,19 @@
 // An invalidation marks the queries under a key stale (invalidateKey), and
 // lets a fetch under way finish (ADR 0072), after which the query is marked
-// again, however the fetch ended. Those tests fetch through a query function
+// again, however the fetch ended. So is a stale list once its next page has
+// loaded (keepStaleAfterNextPage). Those tests fetch through a query function
 // they finish themselves. The queries are a service's, as any key the app
 // invalidates is.
 
-import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+  focusManager,
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { expect, onTestFinished, test } from "vitest";
 
-import { invalidateKey } from "./invalidate";
+import { invalidateKey, keepStaleAfterNextPage } from "./invalidate";
 
 const SERVICE_KEY = ["things"] as const;
 const DETAIL_KEY = [...SERVICE_KEY, "detail", "1"] as const;
@@ -212,4 +218,44 @@ test("a query invalidated during a paused fetch that goes on and is then cancell
 
   expect(fetches.count()).toBe(2);
   await expectNextReadAsks(shown);
+});
+
+// Each page is named for its place and for what the server had when it was
+// asked.
+test.each([
+  {
+    list: "a stale",
+    stale: true,
+    pages: ["1 changed", "2 changed"],
+  },
+  {
+    list: "a fresh",
+    stale: false,
+    pages: ["1", "2 changed"],
+  },
+])("$list list on screen that loads its next page shows $pages", async ({ stale, pages }) => {
+  const queryClient = new QueryClient();
+  let suffix = "";
+  const list = new InfiniteQueryObserver(queryClient, {
+    queryKey: [...SERVICE_KEY, "list"],
+    queryFn: ({ client, pageParam, queryKey }) => {
+      keepStaleAfterNextPage(client, queryKey);
+      return Promise.resolve(`${pageParam}${suffix}`);
+    },
+    initialPageParam: 1,
+    getNextPageParam: (_page, loaded) => loaded.length + 1,
+    staleTime: Infinity,
+  });
+  onTestFinished(list.subscribe(() => undefined));
+  await settle();
+  if (stale) {
+    queryClient.getQueryCache().find({ queryKey: list.options.queryKey })!.invalidate();
+  }
+  suffix = " changed";
+
+  await list.fetchNextPage();
+  await settle();
+
+  expect(list.getCurrentResult().data?.pages).toEqual(pages);
+  expect(list.getCurrentQuery().state.isInvalidated).toBe(false);
 });

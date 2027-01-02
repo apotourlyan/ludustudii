@@ -118,3 +118,99 @@ test("each change takes its owner's next number, and one that finds no card take
   });
   expect(store.remove(OWNER, owned[0]!.id)).toMatchObject({ changeNumber: last + 3 });
 });
+
+// The number the owner's next change takes.
+function nextChange(): number {
+  return store.create(OWNER, { title: "New", description: "Created." }).change_number;
+}
+
+// A change that another page's fake counted, or one the store no longer knows.
+describe("a change made elsewhere", () => {
+  let latest: number;
+
+  beforeEach(() => {
+    latest = store.latestChange(OWNER);
+  });
+
+  test("of a deletion removes the owner's card, and the next change comes after it", () => {
+    store.takeDeletion(OWNER, { id: owned[0]!.id, change_number: latest + 1 });
+    store.takeDeletion(OWNER, { id: others[0]!.id, change_number: latest + 2 });
+
+    expect(store.get(OWNER, owned[0]!.id)).toBeUndefined();
+    expect(store.get(OTHER, others[0]!.id)).toEqual(others[0]);
+    expect(nextChange()).toBe(latest + 3);
+  });
+
+  test("with a lower number than the owner's latest leaves that as it is", () => {
+    store.takeLatestChange(OWNER, latest - 1);
+
+    expect(nextChange()).toBe(latest + 1);
+  });
+
+  test("that is forgotten still takes a number", () => {
+    store.countForgottenChange(OWNER);
+
+    expect(nextChange()).toBe(latest + 2);
+  });
+});
+
+describe("listChanges", () => {
+  const CONTENT = { title: "Changed", description: "New." };
+  let since: number;
+
+  beforeEach(() => {
+    since = store.latestChange(OWNER);
+  });
+
+  test("tells the owner's cards changed after the number, as they are now, and those deleted", () => {
+    const created = store.create(OWNER, CONTENT);
+    store.replace(OWNER, owned[0]!.id, CONTENT);
+    store.replace(OWNER, owned[1]!.id, CONTENT);
+    store.remove(OWNER, owned[1]!.id);
+    store.create(OTHER, CONTENT);
+
+    expect(store.listChanges(OWNER, since)).toEqual({
+      changed: [created, store.get(OWNER, owned[0]!.id)],
+      deleted: [{ id: owned[1]!.id, change_number: since + 4 }],
+      reload: false,
+    });
+  });
+
+  test("tells nothing after the latest change", () => {
+    expect(store.listChanges(OWNER, since)).toEqual({ changed: [], deleted: [], reload: false });
+  });
+
+  test("tells the changes that another page's fake counted", () => {
+    const card = makeCard({ change_number: since + 1 });
+    store.seed(OWNER, [card]);
+    store.takeDeletion(OWNER, { id: owned[0]!.id, change_number: since + 2 });
+
+    expect(store.listChanges(OWNER, since)).toEqual({
+      changed: [card],
+      deleted: [{ id: owned[0]!.id, change_number: since + 2 }],
+      reload: false,
+    });
+  });
+
+  test("says to reload when one of them is forgotten, and not after it", () => {
+    store.countForgottenChange(OWNER);
+    const created = store.create(OWNER, CONTENT);
+
+    expect(store.listChanges(OWNER, since)).toEqual({ changed: [], deleted: [], reload: true });
+    expect(store.listChanges(OWNER, since + 1)).toMatchObject({
+      changed: [created],
+      reload: false,
+    });
+  });
+
+  test("says to reload when more than 100 cards changed", () => {
+    for (let count = 0; count < 100; count += 1) {
+      store.create(OWNER, CONTENT);
+    }
+    expect(store.listChanges(OWNER, since)).toMatchObject({ reload: false });
+
+    store.create(OWNER, CONTENT);
+
+    expect(store.listChanges(OWNER, since)).toEqual({ changed: [], deleted: [], reload: true });
+  });
+});

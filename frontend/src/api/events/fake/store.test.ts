@@ -177,6 +177,20 @@ test("a stream sends the heartbeat, without an ID, once it opens, and after each
   expect(stream.heartbeats).toEqual([heartbeat(25_000), heartbeat(25_000)]);
 });
 
+test("what an opening sends goes to the stream that opens alone, with an ID", () => {
+  const store = new EventStreamStore();
+  const before = recordingClient();
+  store.open(USER, before.client);
+  const stream = recordingClient();
+
+  store.open(USER, stream.client, [{ name: "card.latest_change", data: { change_number: 3 } }]);
+
+  expect(stream.sent).toEqual([
+    { id: expect.any(String), event: "card.latest_change", data: { change_number: 3 } },
+  ]);
+  expect(before.sent).toEqual([]);
+});
+
 test("an event restarts the silence before the next heartbeat", () => {
   const store = new EventStreamStore();
   const stream = recordingClient();

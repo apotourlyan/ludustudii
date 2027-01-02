@@ -8,8 +8,7 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 // Marks every query under the key stale, refetching those on screen and
 // the others when they're next read, after changes that the cache can't be
-// told: at each opening of the event stream, whatever changed before it and
-// never arrives as an event (ADR 0065).
+// told: those a tab missed and can't learn (ADR 0081).
 //
 // A fetch already under way finishes. It may have read the data before the
 // change, and what it stores would then pass for fresh, so its query is
@@ -23,6 +22,21 @@ export function invalidateKey(queryClient: QueryClient, queryKey: QueryKey): voi
     invalidateAfterFetch(queryClient, query);
   }
   void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
+
+// Keeps an infinite query that is stale that way while its next page loads,
+// called by its query function: when the fetch is for the next page alone, the
+// query is marked stale again after it, as invalidateKey does during a fetch.
+// That fetch leaves the other pages as they were, but TanStack Query takes the
+// whole query for fresh once it succeeds.
+export function keepStaleAfterNextPage(queryClient: QueryClient, queryKey: QueryKey): void {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (query?.state.isInvalidated === true && query.state.fetchMeta?.fetchMore !== undefined) {
+    // TanStack Query's own handler of the fetch's promise, which stores the
+    // result, is added once the query function has returned, and has to run
+    // first.
+    queueMicrotask(() => invalidateAfterFetch(queryClient, query));
+  }
 }
 
 // Whether a fetch of the query is under way. A paused one is too: a retry

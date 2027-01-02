@@ -55,7 +55,7 @@ class FakeEventSource extends EventTarget {
     if (name === undefined) {
       throw new Error("no binding names an event");
     }
-    this.dispatchEvent(new MessageEvent(name, { data: "{}" }));
+    this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify({ change_number: 1 }) }));
   }
 
   // Sends session.ended: the stream's session ended, and the server ends

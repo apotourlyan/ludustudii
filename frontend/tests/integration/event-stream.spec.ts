@@ -20,19 +20,25 @@ import {
   createCardElsewhere,
   DELETED_HEADING,
   deleteCard,
+  deleteCardElsewhere,
   openCardFromList,
+  updateCardElsewhere,
 } from "../support/cards";
 import {
   dropStreams,
   expireSession,
   hidePage,
   openStreams,
+  reopenStream,
   silenceStreams,
+  streamOpenings,
   unclosedStreams,
+  watchEventRelay,
   watchEventStreams,
 } from "../support/event-streams";
 import { heldRequests, holdRequests, releaseRequests } from "../support/fetch";
 import {
+  cardAt,
   cardItem,
   cardItems,
   listRequestCount,
@@ -45,14 +51,17 @@ import { recordApiRequests } from "../support/requests";
 import { sessionChannelMessages, watchSessionChannel } from "../support/session-channel";
 import { toasts } from "../support/toasts";
 
+const CHANGES_PATH = /^\/api\/library\/cards\/changes$/;
+
 const LIST_URL = "/library/cards?scenario=empty";
 
 // A page of the context showing the overview at `url`, the empty one by
-// default, whose event streams, list requests and session channel are
-// watched.
+// default, whose event streams and relay, list requests and session channel
+// are watched.
 async function openOverview(context: BrowserContext, url = LIST_URL): Promise<Page> {
   const page = await context.newPage();
   await watchEventStreams(page);
+  await watchEventRelay(page);
   await watchListRequests(page);
   await watchSessionChannel(page);
   await page.goto(url);
@@ -105,6 +114,65 @@ test("a card created in the other page reaches the page that holds the stream", 
   expect(await listRequestCount(leader)).toBe(listRequests);
 });
 
+// Each page's fake counts the user's changes, as the one server does.
+test("a card created in a page opened after another's changes appears in the other's list, without a request", async ({
+  context,
+}) => {
+  const { leader } = await openTwoOverviews(context);
+  await createCardThroughUi(leader, "Krebs cycle");
+  const later = await openOverview(context);
+  const listRequests = await listRequestCount(leader);
+
+  await createCardThroughUi(later, "Glycolysis");
+
+  await expect(cardItem(leader, "Glycolysis")).toBeVisible();
+  await expect(cardItems(leader)).toHaveCount(2);
+  expect(await listRequestCount(leader)).toBe(listRequests);
+});
+
+// The stream says nothing of the changes, as while it's down. What tells the
+// pages is the number each opening starts with.
+test("a create, an update and a deletion missed while the stream was down show in both pages once it opens again, without a list request", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  await createCardInBoth(leader, follower, "Photosynthesis");
+  const updated = await cardIdOf(cardItem(leader, "Krebs cycle"));
+  const deleted = await cardIdOf(cardItem(leader, "Photosynthesis"));
+  const listRequests = [await listRequestCount(leader), await listRequestCount(follower)];
+  await silenceStreams(leader);
+
+  await createCardElsewhere(leader, "Glycolysis");
+  await updateCardElsewhere(leader, updated, "Citric acid cycle");
+  await deleteCardElsewhere(leader, deleted);
+  await expect(cardItem(leader, "Krebs cycle")).toBeVisible();
+  await expect(cardItems(leader)).toHaveCount(2);
+  await reopenStream(leader);
+
+  for (const page of [leader, follower]) {
+    await expect(cardItems(page)).toHaveCount(2);
+    await expect(cardAt(page, 1)).toContainText("Glycolysis");
+    await expect(cardAt(page, 2)).toContainText("Citric acid cycle");
+  }
+  expect([await listRequestCount(leader), await listRequestCount(follower)]).toEqual(listRequests);
+});
+
+test("a stream that opens again when nothing was missed makes no request", async ({ context }) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  await createCardInBoth(leader, follower, "Krebs cycle");
+  const requests = [recordApiRequests(leader), recordApiRequests(follower)];
+
+  await reopenStream(leader);
+  await expect.poll(() => streamOpenings(follower)).toBeGreaterThan(0);
+  // A change after it shows that the pages went on, with nothing to ask.
+  await createCardElsewhere(leader, "Glycolysis");
+  await expect(cardItem(follower, "Glycolysis")).toBeVisible();
+
+  const reads = requests.flat().filter((request) => request.startsWith("GET /api/library/"));
+  expect(reads).toEqual([]);
+});
+
 test("closing the page that holds the stream hands it to the other, which then receives events", async ({
   context,
 }) => {
@@ -115,6 +183,41 @@ test("closing the page that holds the stream hands it to the other, which then r
   await expect.poll(() => openStreams(follower)).toBe(1);
   await createCardElsewhere(follower, "Krebs cycle");
   await expect(cardItem(follower, "Krebs cycle")).toBeVisible();
+});
+
+// The stream says nothing of the change, as its page closes, and the page that
+// takes the stream over learns of it at the opening. The changes asked for are
+// held, so the other page's turn can't come before the test looks.
+test("a card created while another page takes the stream over appears in every page left, which take turns asking", async ({
+  context,
+}) => {
+  const { leader, follower } = await openTwoOverviews(context);
+  const third = await openOverview(context);
+  const pages = [follower, third];
+  const listRequests = await Promise.all(pages.map(listRequestCount));
+  for (const page of pages) {
+    await holdRequests(page, "GET", CHANGES_PATH);
+  }
+  const held = async () => {
+    const counts = await Promise.all(pages.map(heldRequests));
+    return counts.reduce((sum, count) => sum + count);
+  };
+  await silenceStreams(leader);
+  await createCardElsewhere(third, "Krebs cycle");
+
+  await leader.close();
+
+  await expect.poll(held).toBe(1);
+  for (const page of pages) {
+    await expect.poll(() => streamOpenings(page)).toBe(1);
+    await expect(cardItems(page)).toHaveCount(0);
+  }
+  expect(await held()).toBe(1);
+  await Promise.all(pages.map(releaseRequests));
+  for (const page of pages) {
+    await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+  }
+  expect(await Promise.all(pages.map(listRequestCount))).toEqual(listRequests);
 });
 
 // Creates a card in the page that holds the stream, and waits until the
@@ -328,8 +431,9 @@ test("a stream that fails after it opened leaves the other page disconnected", a
 // The server refuses the first stream with 503 (the stream-busy-once
 // scenario), and EventSource gives it up. The pages work as disconnected
 // until the page that holds the stream opens it again, 30 seconds later,
-// on the page's clock: the opening refetches the list, and from then on,
-// the list doesn't refetch when the window regains focus.
+// on the page's clock: the opening tells them that they missed nothing, so
+// they make no request (ADR 0081), and from then on, the list doesn't refetch
+// when the window regains focus.
 test("a stream the server refused opens again after the backoff", async ({ context }) => {
   await context.clock.install();
   const leader = await openOverview(context, "/library/cards?scenario=stream-busy-once");
@@ -337,14 +441,11 @@ test("a stream the server refused opens again after the backoff", async ({ conte
   await expect.poll(() => unclosedStreams(leader)).toBe(0);
   const follower = await openOverview(context, "/library/cards?scenario=stream-busy-once");
   await waitForListRequests(follower);
-  let listRequests = await listRequestCount(follower);
+  const listRequests = await listRequestCount(follower);
 
   await context.clock.fastForward("00:30");
   await expect.poll(() => openStreams(leader)).toBe(1);
-  // The opening refetches the follower's list once.
-  await expect.poll(() => listRequestCount(follower)).toBeGreaterThan(listRequests);
-  await waitForListRequests(follower);
-  listRequests = await listRequestCount(follower);
+  await expect.poll(() => streamOpenings(follower)).toBe(1);
   await context.clock.fastForward("00:31");
   await refocusWindow(follower);
   expect(await listRequestCount(follower)).toBe(listRequests);

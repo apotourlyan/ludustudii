@@ -1,6 +1,6 @@
 # 0081. A tab applies card changes in order
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 - Tags: front-end, architecture
 - Amends: [0065](0065-card-changes-pushed-over-server-sent-events.md) (a tab
@@ -65,6 +65,9 @@ What goes with it:
   failure its number stays, and the next change or opening makes it ask again.
 - **A tab gives up after 15 seconds**, which is a failure to ask. Otherwise a
   request that's never answered would block every other tab.
+- **An answer that falls short is a failure to ask too**: one that doesn't reach
+  the number the tab had heard of when it sent the request. Otherwise the tab
+  would still be behind, and could ask forever.
 - **The names of the relay's channel and of both locks carry the user's ID**,
   so tabs of different users never hear each other or wait for each other. An
   answer that comes after the user changed is dropped.
@@ -73,9 +76,15 @@ What goes with it:
 
 ### Writing a card
 
-- **A list that has the card replaces it. One that doesn't puts it where its ID
-  goes**, or leaves it out when that's past the last loaded card and more pages
-  exist: its page brings it.
+- **A list that has the card replaces it. One that doesn't puts a created card,
+  or one from an answer to asking, where its ID goes**, or leaves it out when
+  that's past the end of its last page and more pages exist: its own page brings
+  it. A page ends with the last card it was fetched with, even once that card is
+  deleted, since the next page starts after it.
+- **An update alone adds no card**, from an event or the answer to a save.
+  Changes are applied in order, so a list that lacks the card is right: the card
+  is past the last loaded one, or a 404 or a page fetched after its deletion
+  said that it's gone.
 - **A list ignores a change numbered at or below the number it was fetched at**,
   since it already includes it. Each page keeps its answer's latest change in
   the cache, and the lowest one counts for the list. Otherwise an old change, a
@@ -84,7 +93,9 @@ What goes with it:
 - **A card is never replaced by one with a lower number**, since a fetch can be
   ahead of the tab.
 - **A list whose loaded cards are all deleted, while more pages exist, is
-  invalidated.** It has no last loaded card to place another by.
+  invalidated.** It would show that there are no cards.
+- **A stale list that loads its next page is refetched after it.** Loading a
+  page marks the whole list fresh, though the others are as old as before.
 - **0072's rule for a fetch under way stays**: what's written during a fetch is
   written again onto its result.
 
@@ -106,6 +117,11 @@ What goes with it:
   before it, and so can a save or a delete that left a gap.
 - While asking fails, a tab applies no events beyond the gap, and shows what it
   fetches.
+- An answer to asking that the server read just before a card's deletion can
+  show that card again, until the deletion arrives. It happens when the tab
+  removed the card after a 404, or fetched the card's page after the deletion.
+  We accept it: it corrects itself, and a number per page could make a list
+  ignore a change it needs.
 - A random test covers the orders: many runs of saves, deletes, late and lost
   events, reloads and fetches, slow ones of a single card included, from a fixed
   seed, end with what the server has, and a list fetched after a card's deletion
@@ -113,5 +129,5 @@ What goes with it:
 - Tests of their own cover a save answered after its card's deletion and a
   refetch, a change written again after a reload, a list whose pages were
   fetched at different numbers, old text shown for a while, a save and a delete
-  that wait, a request that's never answered, tabs taking turns, and tabs of
-  different users.
+  that wait, a request that's never answered, an answer that falls short, an
+  update of a card that's gone, tabs taking turns, and tabs of different users.

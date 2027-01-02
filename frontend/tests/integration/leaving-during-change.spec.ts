@@ -10,7 +10,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { cardIdFromPath, deleteCard, openCardFromList } from "../support/cards";
 import { pauseClock } from "../support/clock";
-import { reopenStream, watchEventRelay, watchEventStreams } from "../support/event-streams";
+import {
+  reopenStreamAfterMissedChange,
+  watchEventRelay,
+  watchEventStreams,
+} from "../support/event-streams";
 import {
   answerHeld,
   heldRequests,
@@ -119,7 +123,7 @@ test("a card created while the chosen page still loads leaves an empty form, whi
   await page.clock.install();
   await createCardHeld(page);
   const requests = recordApiRequests(page);
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await holdNextAnswer(page, "/api/library/cards");
   await pauseClock(page);
   await listLink(page).click();
@@ -158,10 +162,10 @@ async function deleteCardHeld(page: Page, id: string): Promise<Locator> {
   return dialog;
 }
 
-// Presses "Save card" for a new title, "Mitochondrion", holds its request,
-// and chooses the list, which is still loading: the stream opening again
-// makes it ask for its cards when it opens, so it takes as long to load as
-// the test holds the answer.
+// Presses "Save card" for a new title, "Mitochondrion", holds its request, and
+// chooses the list, which is still loading: the page missed a change that the
+// server no longer knows, so the list asks for its cards when it opens, and it
+// takes as long to load as the test holds the answer.
 async function chooseListDuringEdit(page: Page): Promise<void> {
   await openOverview(page);
   const id = await openNewestCard(page);
@@ -170,7 +174,7 @@ async function chooseListDuringEdit(page: Page): Promise<void> {
   await holdRequests(page, "PUT", new RegExp(`^/api/library/cards/${id}$`));
   await page.getByRole("button", { name: "Save card" }).click();
   await expect.poll(() => heldRequests(page)).toBe(1);
-  await reopenStream(page);
+  await reopenStreamAfterMissedChange(page);
   await holdNextAnswer(page, "/api/library/cards");
   await listLink(page).click();
   await expect.poll(() => answerHeld(page)).toBe(true);

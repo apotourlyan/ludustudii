@@ -5,7 +5,11 @@
   deleted card's fetch that gets a 401 for a request sent before the last
   login ends with the mark too, since that 401 doesn't end the session; and a
   mutation asks the session client, with `watchForUserChange`, whether the
-  user changed, and nothing of identity's)
+  user changed, and nothing of identity's),
+  [0081](0081-a-tab-applies-card-changes-in-order.md) (numbers order changes,
+  not `updated_at`; the answer to a save or a delete is written in its turn, a
+  save's makes the card's detail only when nothing newer is known, and either
+  can wait for changes the tab missed)
 - Date: 2026-12-27
 - Tags: front-end, back-end, api, architecture
 - Supersedes:

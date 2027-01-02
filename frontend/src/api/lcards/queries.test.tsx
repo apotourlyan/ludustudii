@@ -12,12 +12,13 @@ import { sessionClient } from "@/session";
 import { fakeBackend } from "@/test/fake-backend";
 import { createTestQueryClient } from "@/test/render";
 
-import { applyEvent } from "../events";
+import { applyEvent } from "../events/cache";
 import { invalidateKey } from "../invalidate";
-import { lcardsStream } from "./events";
+import { lcardsStream, setDetail } from "./events";
 import { makeCard } from "./fake/factories";
 import { cardStore } from "./fake/store";
-import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
+import { DELETED_CARD, lcardKeys } from "./keys";
+import { lcardQueries } from "./queries";
 import type { LearningCard } from "./requests";
 
 const CARD_PATH = "/api/library/cards/:id";
@@ -38,8 +39,16 @@ beforeEach(async () => {
     .invalidate();
 });
 
+// The server's answer with the card as it was before its deletion.
+function cardAnswer(): HttpResponse<JsonBodyType> {
+  return HttpResponse.json(card, { headers: { "X-Latest-Change": String(card.change_number) } });
+}
+
 function applyDeletedCard(): void {
-  applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id: card.id } });
+  applyEvent(queryClient, lcardsStream, {
+    name: "card.deleted",
+    data: { id: card.id, change_number: card.change_number + 1 },
+  });
 }
 
 // Has the next request for the card answered with this, once the deletion
@@ -77,7 +86,7 @@ test("a stale detail that is marked deleted doesn't ask the server", async () =>
 
 test.each(
   [
-    { answer: "the card", answerWith: () => HttpResponse.json(card) },
+    { answer: "the card", answerWith: cardAnswer },
     {
       answer: "404",
       answerWith: () => HttpResponse.json({ code: "not_found" }, { status: 404 }),
@@ -105,9 +114,23 @@ test.each(
   },
 );
 
-// The opening's refetch starts as soon as the first request's answer is
+test("a card saved during a request that read it before keeps the saved version", async () => {
+  const saved = { ...card, title: "Saved", change_number: card.change_number + 1 };
+  fakeBackend.use(
+    http.get(CARD_PATH, () => {
+      setDetail(queryClient, saved);
+      return cardAnswer();
+    }),
+  );
+
+  expect(await queryClient.query(lcardQueries.detail(card.id))).toEqual(saved);
+
+  expect(queryClient.getQueryData(lcardKeys.detail(card.id))).toEqual(saved);
+});
+
+// The invalidation's refetch starts as soon as the first request's answer is
 // stored, over the mark, and before the mark is made again (ADR 0072).
-test("a card deleted after the stream's opening, during one request, is asked for once more, and stays marked deleted", async () => {
+test("a card deleted after an invalidation, during one request, is asked for once more, and stays marked deleted", async () => {
   const detailKey = lcardKeys.detail(card.id);
   let requests = 0;
   fakeBackend.use(
@@ -118,7 +141,7 @@ test("a card deleted after the stream's opening, during one request, is asked fo
       }
       invalidateKey(queryClient, lcardsStream.queryKey);
       applyDeletedCard();
-      return HttpResponse.json(card);
+      return cardAnswer();
     }),
   );
 

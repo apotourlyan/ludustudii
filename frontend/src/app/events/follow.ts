@@ -1,10 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { applyEvent, type StreamEvent } from "@/api/events";
-import { invalidateKey } from "@/api/invalidate";
+import {
+  applyChanges,
+  receiveEvent,
+  receiveEventIfUnknown,
+  type StreamBinding,
+  type StreamEvent,
+} from "@/api/events";
 import { sessionClient } from "@/session";
 
-import { streamBindings } from "./bindings";
+import { findEventBinding, findServiceBinding } from "./bindings";
 import type { EventRelay, EventRelayMessage } from "./relay";
 import { setStreamConnected } from "./status";
 
@@ -13,8 +18,8 @@ import { setStreamConnected } from "./status";
 // stream included (lead.ts). It handles each message the relay carries,
 // reporting to the session client when the stream's session ended (ADR
 // 0075), and requests the status from the tab that holds the stream, if
-// any, so a tab that starts knows at once whether it's connected; the
-// holder answers.
+// any, so a tab that starts knows at once whether it's connected, and whether
+// it missed a change; the holder answers.
 export function followEventStream(relay: EventRelay, queryClient: QueryClient): () => void {
   const stopFollowing = relay.on((message) => handleRelayMessage(queryClient, message));
   relay.send({ kind: "status-requested" });
@@ -30,7 +35,7 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
       handleStreamEvent(queryClient, message.event);
       return;
     case "connected":
-      handleConnected(queryClient);
+      handleConnected();
       return;
     case "disconnected":
       handleDisconnected();
@@ -42,7 +47,10 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
       sessionClient.ended("event-stream");
       return;
     case "status":
-      handleStatus(message.connected);
+      handleStatus(queryClient, message);
+      return;
+    case "changes":
+      handleChanges(queryClient, message);
       return;
     case "status-requested":
       // A request is the holder's to answer (lead.ts), which hears it on a
@@ -55,19 +63,12 @@ function handleRelayMessage(queryClient: QueryClient, message: EventRelayMessage
   }
 }
 
-// Each binding, by the names of its events.
-const bindingsByName = new Map(
-  streamBindings.flatMap((binding) => binding.names.map((name) => [name, binding] as const)),
-);
-
-// Each opening of the stream makes the tab connected, and invalidates every
-// binding's key, once: a change made before it opened never arrives as an
-// event.
-function handleConnected(queryClient: QueryClient): void {
+// Each opening of the stream makes the tab connected, and no more: a change
+// made before it opened never arrives as an event, but the stream then tells
+// each binding's latest change, as an event, by which the tab knows whether it
+// missed one (ADR 0081).
+function handleConnected(): void {
   setStreamConnected(true);
-  for (const binding of streamBindings) {
-    invalidateKey(queryClient, binding.queryKey);
-  }
 }
 
 // A failure makes the tab disconnected.
@@ -75,24 +76,49 @@ function handleDisconnected(): void {
   setStreamConnected(false);
 }
 
-// The holder's answer to a request tells the tab whether it's connected,
-// without invalidating: the tab that requested it has just loaded what it
-// shows.
-function handleStatus(connected: boolean): void {
+// The holder's answer to a request tells the tab whether it's connected, and
+// each binding's latest change that the stream has told of, which the tab may
+// have missed: what it loads first can be from before the change, whose event
+// came before the tab listened (ADR 0081).
+function handleStatus(
+  queryClient: QueryClient,
+  { connected, latestChanges }: Extract<EventRelayMessage, { kind: "status" }>,
+): void {
   setStreamConnected(connected);
+  for (const event of latestChanges) {
+    passToBinding(event, (binding, own) => receiveEventIfUnknown(queryClient, binding, own));
+  }
 }
 
-// Applies the event to the cache through the binding of its name. The
-// relay carries only events of a binding's names, with the data the server
-// sent (relay.ts), so the event is one of its binding's service's: the
-// binding's type, which the list holds as never (bindings.ts).
-// How it's applied, so a fetch under way doesn't undo it, is applyEvent's
-// (src/api/events/cache.ts).
-function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
-  const binding = bindingsByName.get(event.name);
-  if (binding === undefined) {
-    return;
+// Applies what the server answered a tab that asked for the changes it missed:
+// this tab may have missed the same ones.
+function handleChanges(
+  queryClient: QueryClient,
+  { service, since, ...answer }: Extract<EventRelayMessage, { kind: "changes" }>,
+): void {
+  const binding = findServiceBinding(service);
+  if (binding !== undefined) {
+    applyChanges(queryClient, binding, since, answer);
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
-  applyEvent(queryClient, binding, event as never);
+}
+
+// Applies the event to the cache in its turn, through the binding of its name
+// (src/api/events/changes.ts).
+function handleStreamEvent(queryClient: QueryClient, event: StreamEvent): void {
+  passToBinding(event, (binding, own) => receiveEvent(queryClient, binding, own));
+}
+
+// Calls receive with the event and the binding of its name. The relay carries
+// only events of a binding's names, with the data the server sent (relay.ts),
+// so the event is one of its binding's service's: the binding's type, which the
+// list holds as never (bindings.ts).
+function passToBinding(
+  event: StreamEvent,
+  receive: (binding: StreamBinding<never>, event: never) => void,
+): void {
+  const binding = findEventBinding(event.name);
+  if (binding !== undefined) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the binding of the event's name takes its service's events, which the list holds as never
+    receive(binding, event as never);
+  }
 }

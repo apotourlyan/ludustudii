@@ -69,6 +69,23 @@ export async function createCardElsewhere(page: Page, title: string): Promise<vo
   expect(status, "the create from inside the page").toBe(201);
 }
 
+// Gives a card another title the way another client would, with a request from
+// inside the page, as createCardElsewhere does.
+export async function updateCardElsewhere(page: Page, id: string, title: string): Promise<void> {
+  const status = await page.evaluate(
+    async ({ cardId, cardTitle }) => {
+      const response = await fetch(`/api/library/cards/${cardId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: cardTitle, description: "Updated elsewhere." }),
+      });
+      return response.status;
+    },
+    { cardId: id, cardTitle: title },
+  );
+  expect(status, "the update from inside the page").toBe(200);
+}
+
 // Deletes a card the way another client would, with a request from inside
 // the page. In the mock mode the page's fake backend answers it, so this is
 // the only way to reach its state. The page still shows the card.

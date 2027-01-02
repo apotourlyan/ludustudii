@@ -8,7 +8,8 @@
 // under way ends (ADR 0072). And what it does with the end of the stream's
 // session: it reports it to the session client, on that message alone (ADR
 // 0075). The tab also knows whether the stream is connected from what the
-// holder relays.
+// holder relays, and applies the changes that another tab asked for (ADR
+// 0081).
 
 import {
   focusManager,
@@ -18,7 +19,9 @@ import {
 } from "@tanstack/react-query";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
-import { lcardKeys, type LearningCard } from "@/api/lcards";
+import { applyReload, trackRead, type StreamEvent } from "@/api/events";
+import { invalidateKey } from "@/api/invalidate";
+import { lcardKeys, lcardsStream, type LearningCard } from "@/api/lcards";
 import { makeCard, makeCards } from "@/api/lcards/fake/factories";
 import { createListeners } from "@/kit/listeners";
 import { sessionClient } from "@/session";
@@ -30,6 +33,7 @@ import { isStreamConnected, setStreamConnected } from "./status";
 interface Page {
   items: LearningCard[];
   next_cursor: string | null;
+  latestChange: number;
 }
 
 type ListObserver = InfiniteQueryObserver<
@@ -55,38 +59,56 @@ function tabRelay(): EventRelay {
 // a later page wait until release(), fail(true) every fetch fail until
 // fail(false), and stall(true) every fetch wait to be cancelled until
 // stall(false): the server uses each fetch's abort signal, as the app's
-// requests do, so TanStack Query cancels one whose last watcher leaves.
+// requests do, so TanStack Query cancels one whose last watcher leaves. Each
+// page says the number of the latest change, as the server's does, which
+// create and change count.
 function cardServer(cards: LearningCard[]) {
   let count = 0;
   let holding = false;
   let failing = false;
   let stalling = false;
   let { promise: held, resolve: release } = Promise.withResolvers<void>();
+  let latestChange = Math.max(...cards.map((card) => card.change_number));
 
   function page(cursor: string | null): Page {
     const start = cursor === null ? 0 : cards.findIndex((card) => card.id === cursor) + 1;
     const items = cards.slice(start, start + 1);
     const more = start + 1 < cards.length;
-    return { items, next_cursor: more ? (items[0]?.id ?? null) : null };
+    return { items, next_cursor: more ? (items[0]?.id ?? null) : null, latestChange };
+  }
+
+  function nextChange(): number {
+    latestChange += 1;
+    return latestChange;
+  }
+
+  async function request(pageParam: string | null, signal: AbortSignal): Promise<Page> {
+    count += 1;
+    if (stalling) {
+      await new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    }
+    if (failing) {
+      throw new Error("the server is down");
+    }
+    if (holding && pageParam !== null) {
+      holding = false;
+      await held;
+    }
+    return page(pageParam);
   }
 
   return {
-    queryFn: async ({ pageParam, signal }: { pageParam: string | null; signal: AbortSignal }) => {
-      count += 1;
-      if (stalling) {
-        await new Promise((_, reject) => {
-          signal.addEventListener("abort", () => reject(new Error("aborted")));
-        });
-      }
-      if (failing) {
-        throw new Error("the server is down");
-      }
-      if (holding && pageParam !== null) {
-        holding = false;
-        await held;
-      }
-      return page(pageParam);
-    },
+    queryFn: ({
+      client,
+      pageParam,
+      signal,
+    }: {
+      client: QueryClient;
+      pageParam: string | null;
+      signal: AbortSignal;
+    }) => trackRead(client, lcardsStream, signal, () => request(pageParam, signal)),
     hold: () => {
       holding = true;
       ({ promise: held, resolve: release } = Promise.withResolvers<void>());
@@ -98,9 +120,32 @@ function cardServer(cards: LearningCard[]) {
     stall: (value: boolean) => {
       stalling = value;
     },
-    create: (card: LearningCard) => cards.unshift(card),
+    // A new card, and the event of its creation.
+    create: () => {
+      const card = makeCard({ change_number: nextChange() });
+      cards.unshift(card);
+      return { card, event: eventMessage({ name: "card.created", data: card }) };
+    },
+    // The number of a change of the user's that no card here shows.
+    change: nextChange,
     count: () => count,
   };
+}
+
+// The event, as the holder relays it.
+function eventMessage(event: StreamEvent): EventRelayMessage {
+  return { kind: "event", event };
+}
+
+// The deletion of a card that no test shows, as the holder relays it.
+function otherCardDeleted(changeNumber: number): EventRelayMessage {
+  const data = { id: makeCard().id, change_number: changeNumber };
+  return eventMessage({ name: "card.deleted", data });
+}
+
+// What the stream tells when it opens: the number of the latest change.
+function latestChangeMessage(changeNumber: number): EventRelayMessage {
+  return eventMessage({ name: "card.latest_change", data: { change_number: changeNumber } });
 }
 
 let stop: (() => void) | undefined;
@@ -157,9 +202,8 @@ test("a card created while the next page loads stays in the list, without anothe
 
   server.hold();
   const nextPage = observer.fetchNextPage();
-  const created = makeCard();
-  server.create(created);
-  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  const { card: created, event } = server.create();
+  relay.send(event);
   server.release();
   await nextPage;
 
@@ -181,9 +225,8 @@ test("a card created while a refetch loads its second page stays in the list, wi
   const refetched = observer.refetch();
   // The first page is read before the card is created.
   await vi.waitFor(() => expect(server.count()).toBe(4));
-  const created = makeCard();
-  server.create(created);
-  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  const { card: created, event } = server.create();
+  relay.send(event);
   server.release();
   await refetched;
 
@@ -201,7 +244,7 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
 
   server.hold();
   const nextPage = observer.fetchNextPage();
-  relay.send({ kind: "event", event: { name: "card.deleted", data: { id: makeCard().id } } });
+  relay.send(otherCardDeleted(server.change()));
   server.release();
   await nextPage;
   // Lets anything that follows the fetch run.
@@ -212,25 +255,23 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
   expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
 });
 
-// The refetch the opening starts fails, so the list lacks a card created
-// while the stream was down, whose event never arrives. An event that comes
-// afterwards is applied to the list, but says nothing about that card.
+// The tab missed a card's creation, which the server can't tell it, and the
+// refetch fails, so the list lacks the card. An event that comes afterwards is
+// applied to the list, but says nothing about that card.
 test("an event after a failed refetch leaves the list stale, without a request, and the next read asks", async () => {
   const [older] = makeCards(1);
   const server = cardServer([older!]);
   const { queryClient, relay, observer, read } = shownList(server);
   await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
-  const missed = makeCard();
-  server.create(missed);
+  const { card: missed } = server.create();
   server.fail(true);
-  relay.send({ kind: "connected" });
+  applyReload(queryClient, lcardsStream, missed.change_number);
   await vi.waitFor(() => expect(observer.getCurrentResult().isRefetchError).toBe(true));
   server.fail(false);
   const requests = server.count();
 
-  const created = makeCard();
-  server.create(created);
-  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  const { card: created, event } = server.create();
+  relay.send(event);
   // Lets a request the event caused start.
   await new Promise((resolve) => setTimeout(resolve));
 
@@ -249,8 +290,8 @@ test("an event leaves a list that wasn't invalidated fresh", async () => {
   const { relay, observer, read } = shownList(server);
   await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
 
-  const created = makeCard();
-  relay.send({ kind: "event", event: { name: "card.created", data: created } });
+  const { card: created, event } = server.create();
+  relay.send(event);
   await read();
 
   expect(listedIds(observer)).toEqual([created.id, older!.id]);
@@ -260,12 +301,13 @@ test("an event leaves a list that wasn't invalidated fresh", async () => {
 // The list is invalidated and refetching when the event lands, and leaving
 // cancels the refetch: TanStack Query then restores the state the event
 // wrote, in which the list isn't invalidated.
-test.each<[string, (held: LearningCard) => EventRelayMessage]>([
-  ["that changes it", () => ({ kind: "event", event: { name: "card.created", data: makeCard() } })],
+test.each<[string, (changeNumber: number) => EventRelayMessage]>([
   [
-    "equal to what it holds",
-    (held) => ({ kind: "event", event: { name: "card.updated", data: { ...held } } }),
+    "that changes it",
+    (changeNumber) =>
+      eventMessage({ name: "card.created", data: makeCard({ change_number: changeNumber }) }),
   ],
+  ["that leaves what it holds as it is", otherCardDeleted],
 ])(
   "an event %s, into an invalidated list whose refetch is then cancelled leaves the list stale",
   async (_, event) => {
@@ -274,10 +316,10 @@ test.each<[string, (held: LearningCard) => EventRelayMessage]>([
     const { queryClient, relay, observer, leave, read } = shownList(server);
     await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
     server.stall(true);
-    relay.send({ kind: "connected" });
+    invalidateKey(queryClient, lcardsStream.queryKey);
     await vi.waitFor(() => expect(server.count()).toBe(2));
 
-    relay.send(event(older!));
+    relay.send(event(server.change()));
     leave();
     await new Promise((resolve) => setTimeout(resolve));
 
@@ -307,12 +349,12 @@ test("an event into an invalidated list whose paused refetch goes on and is then
   await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
   focusManager.setFocused(false);
   server.fail(true);
-  relay.send({ kind: "connected" });
+  invalidateKey(queryClient, lcardsStream.queryKey);
   await vi.waitFor(() => expect(observer.getCurrentResult().fetchStatus).toBe("paused"));
   server.fail(false);
   server.stall(true);
 
-  relay.send({ kind: "event", event: { name: "card.created", data: makeCard() } });
+  relay.send(server.create().event);
   focusManager.setFocused(true);
   await vi.waitFor(() => expect(server.count()).toBe(3));
   leave();
@@ -328,6 +370,88 @@ test("an event into an invalidated list whose paused refetch goes on and is then
   expect(server.count()).toBe(4);
 });
 
+test("the stream's opening alone refetches nothing", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { queryClient, relay, observer } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+
+  relay.send({ kind: "connected" });
+  relay.send(latestChangeMessage(older!.change_number));
+  // Lets a fetch that would follow start.
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(server.count()).toBe(1);
+  expect(queryClient.getQueryState(lcardKeys.lists())?.isInvalidated).toBe(false);
+});
+
+// The holder's answer to a tab that starts, with the latest change it heard of.
+function statusWith(changeNumber: number): EventRelayMessage {
+  const data = { change_number: changeNumber };
+  return {
+    kind: "status",
+    connected: true,
+    latestChanges: [{ name: "card.latest_change", data }],
+  };
+}
+
+test.each([
+  { order: "before", fetchedFirst: false },
+  { order: "after", fetchedFirst: true },
+])(
+  "a tab whose first fetch read before a change, told of it $order the fetch ends, refetches",
+  async ({ fetchedFirst }) => {
+    const [older] = makeCards(1);
+    const server = cardServer([older!]);
+    // The first page is read as the fetch starts.
+    const { relay, observer } = shownList(server);
+    if (fetchedFirst) {
+      await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+    }
+    const { card: created } = server.create();
+
+    relay.send(statusWith(created.change_number));
+
+    await vi.waitFor(() => expect(listedIds(observer)).toEqual([created.id]));
+    expect(server.count()).toBe(2);
+  },
+);
+
+test("the holder's answer about a change the tab has heard of changes nothing", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { relay, observer } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+
+  relay.send(statusWith(older!.change_number));
+  relay.send(statusWith(older!.change_number));
+  // Lets a fetch that would follow start.
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(server.count()).toBe(1);
+});
+
+test("what another tab was answered shows in this one's list, without a fetch", async () => {
+  const [older] = makeCards(1);
+  const server = cardServer([older!]);
+  const { relay, observer } = shownList(server);
+  await vi.waitFor(() => expect(listedIds(observer)).toEqual([older!.id]));
+  const { card: created } = server.create();
+  const answer = {
+    kind: "changes" as const,
+    since: older!.change_number,
+    latestChange: created.change_number,
+    changes: [{ name: "card.created", data: created }],
+  };
+
+  relay.send({ ...answer, service: "decks" });
+  expect(listedIds(observer)).toEqual([older!.id]);
+  relay.send({ ...answer, service: "lcards" });
+
+  expect(listedIds(observer)).toEqual([created.id, older!.id]);
+  expect(server.count()).toBe(1);
+});
+
 // The reports the session client hears, until the test finishes.
 function watchSessionEnds() {
   const ended = vi.spyOn(sessionClient, "ended").mockImplementation(() => {});
@@ -338,8 +462,16 @@ function watchSessionEnds() {
 test.each<[string, boolean, EventRelayMessage]>([
   ["the stream's opening", true, { kind: "connected" }],
   ["the stream's failure", false, { kind: "disconnected" }],
-  ["the holder's answer that it's connected", true, { kind: "status", connected: true }],
-  ["the holder's answer that it isn't", false, { kind: "status", connected: false }],
+  [
+    "the holder's answer that it's connected",
+    true,
+    { kind: "status", connected: true, latestChanges: [] },
+  ],
+  [
+    "the holder's answer that it isn't",
+    false,
+    { kind: "status", connected: false, latestChanges: [] },
+  ],
 ])("after %s, the tab knows the stream's status: connected is %s", (_name, connected, message) => {
   setStreamConnected(!connected);
   const relay = tabRelay();
@@ -361,11 +493,11 @@ test("the session's end reports it to the session client once, from the stream",
 });
 
 test.each<[string, EventRelayMessage]>([
-  ["an event", { kind: "event", event: { name: "card.deleted", data: { id: makeCard().id } } }],
+  ["an event", otherCardDeleted(1)],
   ["an opening", { kind: "connected" }],
   ["a failure", { kind: "disconnected" }],
   ["a status request", { kind: "status-requested" }],
-  ["an answer", { kind: "status", connected: false }],
+  ["an answer", { kind: "status", connected: false, latestChanges: [] }],
 ])("%s reports no end to the session client", (_, message) => {
   const relay = tabRelay();
   const ended = watchSessionEnds();

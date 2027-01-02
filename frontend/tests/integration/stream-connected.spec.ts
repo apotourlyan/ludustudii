@@ -8,7 +8,7 @@
 // cache (ADR 0072).
 //
 // The requests are counted from inside the page (watchListRequests), from
-// once the stream's opening has refetched the list.
+// once the stream is open and the list has loaded.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -32,7 +32,7 @@ import { createCardThroughUi } from "../support/recent-changes";
 // A heartbeat interval past the clock's jumps of the tests below: a jump
 // fires the page's timers once, as waking from sleep does, so with the
 // server's 25 seconds, the stream's watchdog would take the jump for a
-// silence and reopen the stream, which refetches the list.
+// silence and reopen the stream.
 const LONG_HEARTBEAT_MS = 600_000;
 
 // Opens the overview of the scenario, with its event streams and list

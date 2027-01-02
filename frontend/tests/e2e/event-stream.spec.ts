@@ -1,11 +1,11 @@
-// The real event stream (GET /api/events, ADR 0065) carrying a card change
-// to another browser, and a session's end to the page that holds the
-// session's stream. Each browser is a browser context, logged in with a
-// session of its own; two of them share no channel or lock, so each holds a
-// stream of its own, and only the server carries a change from one to the
-// other. Each test logs in as a freshAccount, without the worker's saved
-// session (tests/support/accounts.ts), so it sees only the cards it
-// creates, and ending its session logs out no other test.
+// The real event stream (GET /api/events, ADR 0065) carrying a card change to
+// another browser, what a browser missed while its stream was down (ADR 0081),
+// and a session's end to the page that holds the session's stream. Each browser
+// is a browser context, logged in with a session of its own; two of them share
+// no channel or lock, so each holds a stream of its own, and only the server
+// carries a change from one to the other. Each test logs in as a freshAccount,
+// without the worker's saved session (tests/support/accounts.ts), so it sees
+// only the cards it creates, and ending its session logs out no other test.
 //
 // The integration tests can't cover this: there the fake backend serves
 // the stream, and tabs share it over a channel.
@@ -13,8 +13,20 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { expect, test, type Account } from "../support/accounts";
-import { unclosedStreams, waitForStreamOpening, watchEventStreams } from "../support/event-streams";
-import { cardItem, listRequestCount, watchListRequests } from "../support/overview";
+import { cardIdOf, createCardElsewhere, deleteCard, updateCardElsewhere } from "../support/cards";
+import {
+  openStreams,
+  unclosedStreams,
+  waitForStreamOpening,
+  watchEventStreams,
+} from "../support/event-streams";
+import {
+  cardAt,
+  cardItem,
+  cardItems,
+  listRequestCount,
+  watchListRequests,
+} from "../support/overview";
 import { createCardThroughUi } from "../support/recent-changes";
 import { recordApiRequests } from "../support/requests";
 
@@ -60,6 +72,73 @@ test("a card created in one browser shows in another's list without a refetch", 
 
   await expect(cardItem(watcher, "Krebs cycle")).toBeVisible();
   expect(await listRequestCount(watcher)).toBe(listRequests);
+});
+
+// The requests the page makes to read cards, from now on.
+function recordCardReads(page: Page): () => string[] {
+  const requests = recordApiRequests(page);
+  return () => requests.filter((request) => request.startsWith("GET /api/library/"));
+}
+
+// Takes the page's stream down: the page opens it again, as when the browser
+// goes online, and can't reach the server. Returns the function that lets it,
+// which EventSource finds out the next time it tries.
+async function takeStreamDown(page: Page): Promise<() => Promise<void>> {
+  await page.route("**/api/events", (route) => route.abort());
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => openStreams(page)).toBe(0);
+  return () => page.unroute("**/api/events");
+}
+
+test("a browser whose stream was down shows the create, the update and the deletion it missed, with one request", async ({
+  browser,
+  baseURL,
+  freshAccount,
+}) => {
+  const other = await openBrowser(browser, baseURL!, freshAccount);
+  const page = await openBrowser(browser, baseURL!, freshAccount);
+  await createCardThroughUi(other, "Krebs cycle");
+  await createCardThroughUi(other, "Photosynthesis");
+  await expect(cardItem(page, "Photosynthesis")).toBeVisible();
+  const reads = recordCardReads(page);
+  const letStreamOpen = await takeStreamDown(page);
+
+  await createCardThroughUi(other, "Glycolysis");
+  await updateCardElsewhere(
+    other,
+    await cardIdOf(cardItem(other, "Krebs cycle")),
+    "Citric acid cycle",
+  );
+  const dialog = await deleteCard(other, cardItem(other, "Photosynthesis"));
+  await expect(dialog).toBeHidden();
+  await expect(cardItem(page, "Krebs cycle")).toBeVisible();
+  await expect(cardItem(page, "Photosynthesis")).toBeVisible();
+  await expect(cardItem(page, "Glycolysis")).toHaveCount(0);
+  await letStreamOpen();
+
+  await expect(cardAt(page, 1)).toContainText("Glycolysis", { timeout: 15_000 });
+  await expect(cardAt(page, 2)).toContainText("Citric acid cycle");
+  await expect(cardItems(page)).toHaveCount(2);
+  expect(reads()).toEqual(["GET /api/library/cards/changes"]);
+});
+
+test("a browser whose stream was down when nothing changed makes no request for cards", async ({
+  browser,
+  baseURL,
+  freshAccount,
+}) => {
+  const page = await openBrowser(browser, baseURL!, freshAccount);
+  await createCardThroughUi(page, "Krebs cycle");
+  const reads = recordCardReads(page);
+  const letStreamOpen = await takeStreamDown(page);
+
+  await letStreamOpen();
+  await expect.poll(() => openStreams(page), { timeout: 15_000 }).toBe(1);
+  // A change that the stream brings comes after what its opening tells.
+  await createCardElsewhere(page, "Glycolysis");
+  await expect(cardItem(page, "Glycolysis")).toBeVisible();
+
+  expect(reads()).toEqual([]);
 });
 
 // A session ended from outside the app, as a logout in another browser

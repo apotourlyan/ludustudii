@@ -13,6 +13,10 @@
   [0080](0080-card-changes-are-numbered-per-owner.md) (events carry their
   change's number; an opening stream sends the owner's latest number; what a
   client missed is asked for, not replayed from `Last-Event-ID`),
+  [0081](0081-a-tab-applies-card-changes-in-order.md) (a tab applies events in
+  the order of their numbers, and asks for what it missed instead of
+  invalidating at every opening; a card goes where its ID puts it in a list; the
+  names of the relay's channel and the stream's lock carry the user's ID),
   [0082](0082-the-error-trail-records-the-event-stream-and-each-session-change.md)
   (the error reporter also reads whether the stream is connected)
 - Date: 2026-12-15
