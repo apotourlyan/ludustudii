@@ -201,7 +201,10 @@ test("an event that leaves a fetching list as it was doesn't refetch it", async 
 
   server.hold();
   const nextPage = observer.fetchNextPage();
-  relay.send({ kind: "event", event: { name: "card.deleted", data: { id: makeCard().id } } });
+  relay.send({
+    kind: "event",
+    event: { name: "card.deleted", data: { id: makeCard().id, change_number: 1 } },
+  });
   server.release();
   await nextPage;
   // Lets anything that follows the fetch run.
@@ -361,7 +364,13 @@ test("the session's end reports it to the session client once, from the stream",
 });
 
 test.each<[string, EventRelayMessage]>([
-  ["an event", { kind: "event", event: { name: "card.deleted", data: { id: makeCard().id } } }],
+  [
+    "an event",
+    {
+      kind: "event",
+      event: { name: "card.deleted", data: { id: makeCard().id, change_number: 1 } },
+    },
+  ],
   ["an opening", { kind: "connected" }],
   ["a failure", { kind: "disconnected" }],
   ["a status request", { kind: "status-requested" }],

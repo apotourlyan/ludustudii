@@ -39,7 +39,10 @@ beforeEach(async () => {
 });
 
 function applyDeletedCard(): void {
-  applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id: card.id } });
+  applyEvent(queryClient, lcardsStream, {
+    name: "card.deleted",
+    data: { id: card.id, change_number: card.change_number + 1 },
+  });
 }
 
 // Has the next request for the card answered with this, once the deletion

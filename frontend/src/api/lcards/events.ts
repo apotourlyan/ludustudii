@@ -10,15 +10,11 @@ import type { LearningCard, LearningCardPage } from "./requests";
 type Schemas = components["schemas"];
 
 // An event of the event stream about a card (ADR 0065): its name, and its
-// data, whose schema the spec names after it. A deletion that this client
-// makes from an answer may have no number, since a 404 has none (ADR 0080).
+// data, whose schema the spec names after it.
 export type CardEvent =
   | { name: "card.created"; data: Schemas["CardCreatedEvent"] }
   | { name: "card.updated"; data: Schemas["CardUpdatedEvent"] }
-  | {
-      name: "card.deleted";
-      data: Partial<Schemas["CardDeletedEvent"]> & Pick<Schemas["CardDeletedEvent"], "id">;
-    }
+  | { name: "card.deleted"; data: Schemas["CardDeletedEvent"] }
   | { name: "card.latest_change"; data: Schemas["CardLatestChangeEvent"] };
 
 // A card list's cache entry: the pages fetched so far, and the cursor each
@@ -54,7 +50,7 @@ function handleCardEvent(queryClient: QueryClient, event: CardEvent): void {
       handleUpdated(queryClient, event.data);
       return;
     case "card.deleted":
-      handleDeleted(queryClient, event.data.id);
+      markDeleted(queryClient, event.data.id);
       return;
     case "card.latest_change":
       // It changes no card, and each opening of the stream still invalidates
@@ -92,8 +88,9 @@ function handleUpdated(queryClient: QueryClient, card: LearningCard): void {
 // removal on the server does, and marks its detail query deleted when the
 // cache has one, so a page that shows the card, or is loading it for the
 // first time, shows that it was deleted. The mark is final: a card's ID is
-// never used again.
-function handleDeleted(queryClient: QueryClient, id: string): void {
+// never used again. A card.deleted does it, and so does a 404 to a save or a
+// delete of the card, which has no number, so it isn't an event (ADR 0081).
+export function markDeleted(queryClient: QueryClient, id: string): void {
   updateLists(queryClient, (data) => withDeleted(data, id));
   const detailKey = lcardKeys.detail(id);
   if (queryClient.getQueryState(detailKey) !== undefined) {

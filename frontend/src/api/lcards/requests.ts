@@ -6,6 +6,7 @@ type Schemas = components["schemas"];
 
 export type LearningCard = Schemas["LearningCard"];
 export type LearningCardPage = Schemas["LearningCardPage"];
+export type DeletedLearningCard = Schemas["DeletedLearningCard"];
 export type CreateLearningCardRequest = Schemas["LearningCardInput"];
 // The card to replace, and its new title and description.
 export type UpdateLearningCardRequest = Pick<LearningCard, "id"> & Schemas["LearningCardInput"];
@@ -29,8 +30,9 @@ export function updateLearningCard({
   );
 }
 
-export async function deleteLearningCard({ id }: Pick<LearningCard, "id">): Promise<void> {
-  await unwrap(client.DELETE("/api/library/cards/{id}", { params: { path: { id } } }));
+// Deletes the card, and returns its ID with the deletion's number.
+export function deleteLearningCard({ id }: Pick<LearningCard, "id">): Promise<DeletedLearningCard> {
+  return unwrap(client.DELETE("/api/library/cards/{id}", { params: { path: { id } } }));
 }
 
 export function getLearningCard(id: string, signal?: AbortSignal): Promise<LearningCard> {

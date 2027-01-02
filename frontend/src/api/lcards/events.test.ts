@@ -15,7 +15,7 @@ import { expect, test } from "vitest";
 import { lcardsStream, setDetail, type CardEvent } from "./events";
 import { makeCard, makeCards } from "./fake/factories";
 import { DELETED_CARD, lcardKeys, lcardQueries } from "./queries";
-import type { LearningCard, LearningCardPage } from "./requests";
+import type { DeletedLearningCard, LearningCard, LearningCardPage } from "./requests";
 
 type CardListData = InfiniteData<LearningCardPage, string | null>;
 
@@ -33,6 +33,11 @@ function withList(...pages: LearningCard[][]): QueryClient {
     pageParams: pages.map((_, index) => (index === 0 ? null : `cursor-${index}`)),
   });
   return queryClient;
+}
+
+// The card's deletion, numbered after every card made so far.
+function deletionOf({ id }: LearningCard): DeletedLearningCard {
+  return { id, change_number: makeCard().change_number };
 }
 
 function cachedList(queryClient: QueryClient): CardListData | undefined {
@@ -101,7 +106,7 @@ test("an updated card replaces the card where a page has it, and the cursors sta
 test.each<[string, (card: LearningCard) => CardEvent]>([
   ["created", () => ({ name: "card.created", data: makeCard() })],
   ["updated", (card) => ({ name: "card.updated", data: { ...card, title: "Updated" } })],
-  ["deleted", (card) => ({ name: "card.deleted", data: { id: card.id } })],
+  ["deleted", (card) => ({ name: "card.deleted", data: deletionOf(card) })],
 ])("a card %s changes the list, which keeps the time of its last fetch", (_, event) => {
   const card = makeCard();
   const queryClient = withList([card]);
@@ -194,7 +199,7 @@ test("an updated card replaces its detail's data", () => {
 
 test.each<[string, CardEvent]>([
   ["an updated", { name: "card.updated", data: makeCard() }],
-  ["a deleted", { name: "card.deleted", data: { id: makeCard().id } }],
+  ["a deleted", { name: "card.deleted", data: deletionOf(makeCard()) }],
 ])("%s card makes neither a list nor a detail that the cache doesn't have", (_, event) => {
   const queryClient = new QueryClient();
 
@@ -224,7 +229,7 @@ test("a deleted card leaves every page, and the cursors stay", () => {
   const [oldest, older, newer] = makeCards(3);
   const queryClient = withList([newer!, older!], [oldest!]);
 
-  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: older!.id } });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(older!) });
 
   expect(cachedList(queryClient)).toEqual({
     pages: [
@@ -240,7 +245,7 @@ test("a deleted card that no page has leaves the list as it was, as fresh as it 
   const queryClient = withList([card!]);
   const before = queryClient.getQueryState(listKey);
 
-  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: other!.id } });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(other!) });
 
   expect(queryClient.getQueryState(listKey)).toBe(before);
 });
@@ -251,7 +256,7 @@ test("a deleted card's detail is marked deleted, and no other's", () => {
   queryClient.setQueryData(lcardKeys.detail(card!.id), card);
   queryClient.setQueryData(lcardKeys.detail(other!.id), other);
 
-  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: card!.id } });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(card!) });
 
   expect(queryClient.getQueryData(lcardKeys.detail(card!.id))).toBe(DELETED_CARD);
   expect(queryClient.getQueryData(lcardKeys.detail(other!.id))).toEqual(other);
@@ -272,7 +277,7 @@ test.each<[string, (queryClient: QueryClient, card: LearningCard) => void]>([
   const card = makeCard({ updated_at: CACHED_AT });
   const queryClient = new QueryClient();
   queryClient.setQueryData(lcardKeys.detail(card.id), card);
-  lcardsStream.handle(queryClient, { name: "card.deleted", data: { id: card.id } });
+  lcardsStream.handle(queryClient, { name: "card.deleted", data: deletionOf(card) });
 
   write(queryClient, { ...card, title: "Later", updated_at: LATER });
 

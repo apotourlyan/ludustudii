@@ -2,9 +2,10 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 
 import { sessionClient } from "@/session";
 
-import { applyEvent } from "../events";
+import { applyEvent, applyWrite } from "../events";
 import { ApiError } from "../http";
-import { lcardsStream, setDetail, type CardEvent } from "./events";
+import { lcardsStream, markDeleted, setDetail, type CardEvent } from "./events";
+import { lcardKeys } from "./queries";
 import { createLearningCard, deleteLearningCard, updateLearningCard } from "./requests";
 
 // A mutation that succeeds applies the server's answer to the cache,
@@ -19,7 +20,8 @@ import { createLearningCard, deleteLearningCard, updateLearningCard } from "./re
 // user (ADR 0075).
 //
 // A 404 not_found to a save or a delete says that the card was deleted
-// elsewhere, and is applied as that deletion, under the same rules. The
+// elsewhere, but not the deletion's number: the card is marked deleted at
+// once, with no event (ADR 0081), if the user is still the same one. The
 // mutation still fails, so its error is shown (a toast, ADR 0041). Any other
 // failure changes nothing.
 
@@ -50,7 +52,7 @@ export function useUpdateLearningCard() {
     },
     onError: (error, { id }, hasUserChanged) => {
       if (isNotFound(error) && hasUserChanged?.() === false) {
-        applyDeletedCard(queryClient, id);
+        applyNotFound(queryClient, id);
       }
     },
   });
@@ -62,14 +64,14 @@ export function useDeleteLearningCard() {
   return useMutation({
     mutationFn: deleteLearningCard,
     onMutate: () => sessionClient.watchForUserChange(),
-    onSuccess: (_data, { id }, hasUserChanged) => {
+    onSuccess: (deleted, _input, hasUserChanged) => {
       if (!hasUserChanged()) {
-        applyDeletedCard(queryClient, id);
+        applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: deleted });
       }
     },
     onError: (error, { id }, hasUserChanged) => {
       if (isNotFound(error) && hasUserChanged?.() === false) {
-        applyDeletedCard(queryClient, id);
+        applyNotFound(queryClient, id);
       }
     },
   });
@@ -87,9 +89,9 @@ function applySavedCard(
   setDetail(queryClient, event.data);
 }
 
-// Applies the card's deletion, by this tab or, as a 404 says, elsewhere.
-function applyDeletedCard(queryClient: QueryClient, id: string): void {
-  applyEvent(queryClient, lcardsStream, { name: "card.deleted", data: { id } });
+// Applies a 404 to a save or a delete of the card: it was deleted elsewhere.
+function applyNotFound(queryClient: QueryClient, id: string): void {
+  applyWrite(queryClient, lcardKeys.all, () => markDeleted(queryClient, id));
 }
 
 // Whether the API answered that the card is gone. A 404 without the API's
